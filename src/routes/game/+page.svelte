@@ -252,6 +252,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     type Room, type Seat, type ChatMessage,
   } from '$lib/game/room';
   import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, type CasualMatchView } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
+  import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
   // ⭐v6.525 回到我之前的房間（中央模組）
   import { myRoomsFromList, mergeMyOldRooms, fetchMyCasualRoom, reclaimCasualSeat, releasableOldRooms, type MyOldRoom } from '$lib/game/casual-reclaim';
   import { getAIAction } from '$lib/game/ai';
@@ -9922,7 +9923,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function cmShowRoomOverlay(opp: string, inRoom = true) {
     onlineError = '';   // 進場前大廳殘留的錯誤訊息清掉（否則遮罩一出現就被「有錯誤」條件拿掉）
-    cmRoomOverlay = { opp, at: Date.now(), inRoom };   // ⭐v6.648 inRoom＝已經進了房（之後離開房間就拿掉）；false＝雙方剛接受、還在建房／等房號
+    cmRoomOverlay = { opp, at: cmRoomOverlay?.at ?? Date.now(), inRoom };   // ⭐v6.675（審查 P3-4）遮罩已開著（進房時換新物件）⇒ 秒數不重新起算   // ⭐v6.648 inRoom＝已經進了房（之後離開房間就拿掉）；false＝雙方剛接受、還在建房／等房號
     if (cmOverlayTimer) clearTimeout(cmOverlayTimer);
     // 60 秒還沒開局（例如對方自動準備失敗）⇒ 拿掉遮罩、露出房間畫面讓玩家自己處理
     cmOverlayTimer = setTimeout(() => { cmOverlayTimer = null; if (cmRoomOverlay) { cmRoomOverlay = null; cmOverlayTimeout(); } }, 60000);   // 審查 P2-1：已有錯誤訊息就不覆寫（保留真正的原因）
@@ -9931,7 +9932,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function cmOverlayTimeout() {
     if (onlineStep === 'room' && (!roomData || roomData.status === 'lobby')) { if (!onlineError) onlineError = '自動開局逾時，請在房間裡確認牌組並按準備'; return; }
     if (onlineStep === 'room') { if (!onlineError) onlineError = '對戰畫面載入逾時，請重新整理頁面'; return; }
-    cmStop(); cmError = '進入對戰逾時，請重新開始自動配對';
+    cmStop(false, true); cmError = '進入對戰逾時，請重新開始自動配對';   // ⭐v6.675（審查 P3-2）一律通知伺服器
   }
   function cmHideRoomOverlay() { cmRoomOverlay = null; if (cmOverlayTimer) { clearTimeout(cmOverlayTimer); cmOverlayTimer = null; } }
   // >>> v6648-automatch-direct
@@ -9948,7 +9949,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   $effect(() => { if (cmRoomOverlay && cmOverlayShouldHide()) cmHideRoomOverlay(); });
   /** 遮罩上的「離開」：放棄這場、回大廳（審查 P3-4）；還沒進房 ⇒ 取消配對 */
-  function cmLeaveFromOverlay() { cmHideRoomOverlay(); if (onlineStep === 'room') leaveOnlineGame().catch(() => { /* noop */ }); else void cmStop(); }
+  // >>> v6675-automatch-overlay-leave
+  // ⭐v6.675（站長 2026-11-29：玩家停在「配對成功！正在進入對戰…」按不了離開）：不論卡在哪一步，按了就
+  //   ①拿掉遮罩 ②結束這次配對（世代號 +1：所有還在途中的請求、輪詢、建房／進房回來都作廢）③**一定**通知伺服器取消
+  //   （舊版只有在配對狀態還在「找到對手／建房」時才通知；已建好房的 hosting／join 不通知、本機狀態也沒清）④在房裡就離開房間。
+  function cmLeaveFromOverlay() {
+    const inRoom = onlineStep === 'room';
+    cmStop(false, true);
+    if (inRoom) leaveOnlineGame().catch(() => { /* noop */ });
+  }
+  // <<< v6675-automatch-overlay-leave
   // <<< v6648-automatch-direct
   // <<< v6646-automatch-firstpref
   let cmView = $state<CasualMatchView | null>(null);
@@ -10024,8 +10034,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   /** 取消配對（按鈕、離開頁面）。 */
   function cmRestoreTitle() { if (cmOrigTitle !== null) { try { document.title = cmOrigTitle; } catch { /* noop */ } cmOrigTitle = null; } }
-  function cmStop(keepalive = false) {
-    const wasActive = cmActive;
+  function cmStop(keepalive = false, forceLeave = false) {   // ⭐v6.675 forceLeave：遮罩上的「離開」一定通知伺服器
+    const wasActive = cmActive || (forceLeave && !!cmView);
     cmGen++; cmClearTimer(); cmRestoreTitle();
     if (cmHostWaitTimer) { clearTimeout(cmHostWaitTimer); cmHostWaitTimer = null; }   // 審查 P2-4：離開頁面時不留殭屍計時器
     cmHideRoomOverlay();   // 審查 P3-1：結束配對時遮罩一起拿掉（含計時器）
@@ -10046,12 +10056,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** 進房後：帶入配對用的牌組（含牌組的先後攻偏好）並按準備 ⇒ 既有流程在雙方都準備好時自動開局。 */
   async function cmSeatReady() {
     if (!roomCode) return;
+    // ⭐v6.675（審查 P3-1）中途按了離開（世代號變了）或換了房 ⇒ 之後的步驟一律不做（不對空房號／新房送準備、不亂報錯）
+    const _g = cmGen, _code = roomCode;
+    const _stale = () => _g !== cmGen || _code !== roomCode;
     myDeckId = cmDeckId;
     const ok = await handleSetDeck();
+    if (_stale()) return;
     if (!ok) { cmHideRoomOverlay(); return; }   // 牌組沒套上 ⇒ 露出房間畫面讓玩家處理（handleSetDeck 會寫錯誤訊息）
     // ⭐v6.646 用配對畫面選的先後攻；失敗重試一次，仍失敗 ⇒ 不自動準備、露出房間畫面（審查 P3-3：不要悄悄用預設的隨機開局）
     let _fpOk = await setSeatFirstChoice(roomCode, cmFirstPref).then(() => true, () => false);
+    if (_stale()) return;
     if (!_fpOk) _fpOk = await setSeatFirstChoice(roomCode, cmFirstPref).then(() => true, () => false);
+    if (_stale()) return;
     if (!_fpOk) { cmHideRoomOverlay(); onlineError = '先後攻設定失敗，請在房間裡確認後按準備'; return; }
     await setSeatReady(roomCode, true).catch((e: any) => { cmHideRoomOverlay(); onlineError = e?.message ?? '自動準備失敗，請手動按準備'; });
   }
@@ -10084,6 +10100,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       startRoomSubscription();
       setIdleTimeout(roomCode, _readLastIdle()).catch(() => { /* best-effort */ });
       await cmSeatReady();
+      if (gen !== cmGen) return;   // ⭐v6.675（審查 P3-1）準備途中按了離開 ⇒ 不再設 45 秒等待計時
       // 對手 45 秒內沒進房 ⇒ 收掉這間房，請玩家重新配對
       if (cmHostWaitTimer) clearTimeout(cmHostWaitTimer);
       const _code = code;
@@ -10096,7 +10113,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } catch (e: any) {
       cmEntering = false;
       cmError = e?.message ?? '建立房間失敗';
-      cmStop();
+      cmStop(false, true);
     }
   }
   async function cmGuestJoin(code: string, gen: number) {
@@ -10130,7 +10147,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     }
     cmEntering = false;
     cmError = '進房失敗：' + lastErr;
-    cmStop();
+    cmStop(false, true);
   }
   // 審查 P2-2：離開線上大廳（← 返回、切到本機對戰）⇒ 取消配對；否則配到了也看不到接受視窗，只會白白逾時
   $effect(() => { if (mode !== 'online' && cmActive) cmStop(); });
@@ -10146,6 +10163,38 @@ function _setupSelfPending(g: any, seat: number): string | null {
   });
   onDestroy(() => cmStop(true));
   // <<< v6645-casual-automatch
+  // >>> v6675-automatch-overlay-stage
+  // ⭐v6.675 遮罩上顯示「現在在等什麼＋已等幾秒」；遮罩開著時網頁程式出錯 ⇒ 把錯誤訊息顯示在遮罩上（下次截圖就看得出原因）。
+  //   只讀玩家端已有的資料，不打任何請求；計時器與錯誤監聽只在遮罩開著時存在。
+  let cmOverlayNow = $state(0);
+  let cmOverlayErr = $state('');
+  const cmOverlayStage = $derived(cmRoomOverlay ? cmOverlayStageText({
+    cmState: cmView?.state ?? null, inRoom: onlineStep === 'room', roomStatus: roomData?.status ?? null,
+    seats: roomData?.seats ?? null,
+    mySeat: roomData?.seats ? roomData.seats.findIndex((x: any) => !!x?.uid && x.uid === myUid) : -1,
+    poolReady,
+  }) : '');
+  const cmOverlaySecs = $derived(cmRoomOverlay ? Math.max(0, Math.floor(((cmOverlayNow || cmRoomOverlay.at) - cmRoomOverlay.at) / 1000)) : 0);
+  // 審查 P3-3：只在遮罩「從關到開」時重設（進房時遮罩換新物件不清掉已抓到的錯誤）
+  const cmOverlayOpen = $derived(!!cmRoomOverlay);
+  $effect(() => {
+    if (!cmOverlayOpen || typeof window === 'undefined') return;
+    cmOverlayErr = '';
+    cmOverlayNow = Date.now();
+    const t = setInterval(() => { cmOverlayNow = Date.now(); }, 1000);
+    // 審查 P3-3：已知無害的訊息（ResizeObserver 迴圈、跨網域腳本的「Script error.」）不顯示；附上檔名最後一段與行號方便定位
+    const onErr = (e: ErrorEvent) => {
+      const m = String(e?.message || e?.error || '未知錯誤');
+      if (cmOverlayErr || /ResizeObserver loop|^Script error\.?$/i.test(m)) return;
+      const at = e?.filename ? ' @' + String(e.filename).split('/').pop() + ':' + (e.lineno ?? '') : '';
+      cmOverlayErr = (m + at).slice(0, 160);
+    };
+    const onRej = (e: PromiseRejectionEvent) => { if (!cmOverlayErr) cmOverlayErr = String((e?.reason as any)?.message ?? e?.reason ?? '未知錯誤').slice(0, 160); };
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onRej);
+    return () => { clearInterval(t); window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onRej); };
+  });
+  // <<< v6675-automatch-overlay-stage
 
   // v2.73 殭屍房間心跳機制：玩家在房內時每 15s 寫 lastSeenAt 到 Firestore
   function startHeartbeat() {
@@ -12840,10 +12889,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <!-- ⭐v6.646 自動配對：配對成功後直接顯示「正在進入對戰」，蓋住房間畫面直到開局 -->
     {#if cmRoomOverlay}
       <div class="cm-found-backdrop cm-enter-backdrop" role="status" aria-live="polite">
-        <div class="cm-found" use:modalDrag>
+        <!-- ⭐v6.675（審查 P2-1）不可折疊：折疊後「離開」會被藏起來，而不透明背景仍擋住整頁 ⇒ 看起來就是按不了離開 -->
+        <div class="cm-found" use:modalDrag={{ collapsible: false }}>
           <h3 class="modal-drag-handle">⚡ 配對成功！</h3>
           <p class="cm-opp">{cmRoomOverlay.opp}</p>
-          <p class="cm-left">正在進入對戰…</p>
+          <!-- >>> v6675-automatch-overlay-stage：目前在等什麼＋秒數；等太久提示可離開；程式出錯時顯示錯誤（截圖就看得到原因） -->
+          <p class="cm-left">{cmOverlayStage} <span class="cm-secs" aria-hidden="true">{cmOverlaySecs} 秒</span></p>
+          {#if cmOverlaySecs * 1000 >= CM_OVERLAY_LEAVE_HINT_MS && !(onlineStep === 'room' && roomData?.status && roomData.status !== 'lobby')}<p class="cm-wait-hint">等太久了嗎？可以按「離開」重新開始自動配對。</p>{/if}
+          {#if cmOverlayErr}<p class="cm-err">⚠ 發生錯誤：{cmOverlayErr}</p>{/if}
+          <!-- <<< v6675-automatch-overlay-stage -->
           <div class="form-btns"><button class="btn-sm" onclick={cmLeaveFromOverlay}>離開</button></div>
         </div>
       </div>
@@ -12851,7 +12905,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <!-- ⭐v6.645 自動配對：找到對手 ⇒ 雙方 15 秒內按接受 -->
     {#if cmView?.state === 'found'}
       <div class="cm-found-backdrop" role="dialog" aria-modal="true" aria-label="找到對手">
-        <div class="cm-found" use:modalDrag>
+        <div class="cm-found" use:modalDrag={{ collapsible: false }}>   <!-- ⭐v6.675（審查 P2-1）折疊後「接受」會消失、背景仍擋住 -->
           <h3 class="modal-drag-handle">⚡ 找到對手！</h3>
           <p class="cm-opp">{cmView.opponentNick}</p>
           <p class="cm-left">剩下 {Math.ceil((cmView.msLeft ?? 0) / 1000)} 秒</p>
@@ -18646,6 +18700,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .cm-found .cm-opp{ font-size:1.15rem; font-weight:700; color:#ffe28a; margin:.2rem 0; word-break:break-all; }
   .cm-found .cm-left{ font-size:.85rem; color:#9ab; margin:.2rem 0 .8rem; }
   .cm-found .form-btns{ display:flex; gap:.6rem; justify-content:center; }
+  .cm-found .cm-secs{ opacity:.75; font-variant-numeric:tabular-nums; }   /* v6.675 遮罩進度 */
+  .cm-found .cm-wait-hint{ font-size:.8rem; color:#ffd27a; margin:0 0 .6rem; }
+  .cm-found .cm-err{ font-size:.75rem; color:#ff9a9a; margin:0 0 .6rem; word-break:break-all; }
   /* 展開狀態：完整 inline 表單 */
   .create-room-inline{
     background:#1e2e1e; border:1px solid #4a8a4a; border-radius:10px;
@@ -22566,6 +22623,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .cm-found { background: #f0f2f5; border: 2px solid #6285d9; color: #00040f; }
     :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-opp { color: #755800; }
     :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-left { color: #435567; }
+    :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-wait-hint { color: #7b5100; }
+    :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-err { color: #650000; }
     :global(html[data-theme='light']:not([data-battle-view])) .create-room-inline { background: #f2f5f2; border: 1px solid #73b773; }
     :global(html[data-theme='light']:not([data-battle-view])) .cri-header h3 { color: #005500; }
     :global(html[data-theme='light']:not([data-battle-view])) .btn-link { color: #246824; }

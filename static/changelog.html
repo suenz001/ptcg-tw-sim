@@ -1,4 +1,12 @@
 <details open>
+        <summary><span class="ver-badge">v6.675</span> <b>自動配對「正在進入對戰」畫面顯示目前進度，按離開一定能取消</b><br>自動配對成功後的「正在進入對戰…」畫面，會顯示目前在等什麼（例如等待對手進房、等待對手準備）與已等待的秒數；等太久會提示可以按「離開」重新配對。按「離開」不論卡在哪一步，都會確實取消這次配對並離開房間。</summary>
+        <div class="log-body">・玩家回報手機配對成功後一直停在「正在進入對戰…」、按離開也沒反應。
+・現在畫面上會顯示目前進度與秒數，等超過 20 秒會提示可以離開重新配對。
+・按「離開」一律取消這次配對、離開房間並通知伺服器，之後不會再跳回這個畫面。
+・這個畫面與「找到對手」視窗不能再被折疊：之前誤觸左上角的 ▾ 折疊鈕後，「離開」與「接受」按鈕會被藏起來，背景又擋住整個畫面，看起來就像按不了。
+・這個畫面開著時如果網頁程式發生錯誤，錯誤訊息會直接顯示在畫面上，方便回報。</div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.674</span> <b>錦標賽通知收不到時，大廳直接提示原因與修正方式</b><br>已報名賽事、但這台裝置收不到報到與進場通知時，錦標賽大廳的賽事清單上方會直接顯示原因（例如 iPhone 要先加入主畫面、通知被封鎖、與伺服器的連線沒建立成功），並提供「開啟通知」或「重新連線」按鈕。</summary>
         <div class="log-body">・之前通知狀態只顯示在「🪪 個人資料」分頁，報名後不容易發現自己其實收不到通知；現在報名中的賽事還沒結束時，大廳就會提醒。
 ・iPhone／iPad 必須用 Safari 的分享鈕「加入主畫面」，再從主畫面圖示開啟本站，才收得到關掉畫面後的通知。
@@ -56,9 +64,8 @@
         <summary><span class="ver-badge">v6.663</span> <b>頭像外框升級 20 款立體原創風格並純粹顯示外框；線上大廳房間玩家名稱可點開名片</b><br>頭像外框全面翻新為 20 款寶可夢主題立體裝飾設計、移除外框名稱與小圖示；線上大廳等待中與對戰中房間的玩家名稱皆可直接點擊查看名片。</summary>
         <div class="log-body"><ul><li><b>20 款立體裝飾頭像外框</b>：全面升級為透明中空立體裝飾設計（榮耀殿堂、屬性王牌、萌耳精靈、經典珍藏四大主題），於名片、編輯預覽、對戰先後攻列與下載 PNG 圖檔一致呈現。</li><li><b>純粹呈現外框</b>：移除頭像右上角小圖示，並拿掉名片、編輯器預覽列與下載 PNG 圖檔上的外框名稱標籤，畫面更乾淨俐落。</li><li><b>線上大廳房間玩家可點擊看名片</b>：在線上連線對戰主畫面的「等待中的房間」與「對戰中的房間」列表中，直接點擊房主或雙方玩家名稱即可開啟個人名片與申請好友。</li></ul></div>
       </details>
-      <details>
+      <details data-ver="v6.662">
         <summary><span class="ver-badge">v6.662</span> <b>縮短玩家名片戰績徽章文字</b><br>名片完整顯示勝場與奪冠數。</summary>
-        <div class="log-body">名片、編輯預覽及下載圖使用簡潔的戰績標籤，狹窄畫面可換行顯示完整數字。</div>
       </details>
       <details data-ver="v6.661">
         <summary><span class="ver-badge">v6.661</span> <b>修正手機牌組編輯器篩選列重疊</b><br>展開篩選時，卡牌清單與按鈕會正確分開顯示。</summary>
@@ -125,9 +132,6 @@
       </details>
       <details data-ver="v6.637">
         <summary><span class="ver-badge">v6.637</span> <b>修正寶可夢檢查的同步結算與處理順序</b><br>中毒同步計算，檢查完成後才確認昏厥。</summary>
-      </details>
-      <details data-ver="v6.636">
-        <summary><span class="ver-badge">v6.636</span> <b>卡牌搜尋新增撤退與招式費用複選篩選</b><br>卡牌資料庫與牌組編輯器可依卡面費用找寶可夢。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →

@@ -36,8 +36,14 @@ await T('A1 ⭐⭐【HEAD-FAIL】一般視窗預設有；contain（浮動按鈕�
   assert.strictEqual(collapsible({ collapsible: false }), false);
   assert.strictEqual(collapsible({ clamp: 'contain', collapsible: true }), true);
 });
-await T('A2 ⭐對戰頁沒有任何視窗偷偷關掉折疊（collapsible:false 需要理由，目前一個都沒有）', () => {
-  assert.ok(!/collapsible:\s*false/.test(PAGE) && !/collapsible:\s*false/.test(MPB), '有視窗關掉了折疊鈕');
+// ⭐v6.675（Rule 40）：關掉折疊鈕仍然需要理由 ⇒ 改成白名單，每一條附理由。
+//   自動配對的兩個 .cm-found（「正在進入對戰」遮罩、「找到對手」接受視窗）：背景是擋住整頁、不會讓開的遮罩，
+//   折疊後「離開」／「接受」會被藏起來 ⇒ 玩家回報「按不了離開」（審查 P2-1）。
+const COLLAPSE_OFF_ALLOW = ['<div class="cm-found" use:modalDrag={{ collapsible: false }}>'];
+await T('A2 ⭐對戰頁關掉折疊的視窗只有白名單裡那幾個（collapsible:false 需要理由）', () => {
+  const offAll = (PAGE.match(/collapsible:\s*false/g) || []).length;
+  const offAllowed = COLLAPSE_OFF_ALLOW.reduce((k, w) => k + PAGE.split(w).length - 1, 0);
+  assert.ok(offAll === offAllowed && offAllowed === 2 && !/collapsible:\s*false/.test(MPB), '有不在白名單的視窗關掉了折疊鈕（' + offAll + ' 處、白名單命中 ' + offAllowed + '）');
   const n = (PAGE.match(/use:modalDrag/g) || []).length + (MPB.match(/use:modalDrag/g) || []).length;
   assert.ok(n >= 25, '只掃到 ' + n + ' 個 use:modalDrag（掃描器壞了？）');
 });

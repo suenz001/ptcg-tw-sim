@@ -55,7 +55,7 @@ function checkStatic(pageRaw, tag) {
     && ['random', 'first', 'second', 'opponent'].every((v) => form.includes(`onchange={() => { cmFirstPref = '${v}'; _saveFirstPref('${v}'); }}`)) && /贏得擲硬幣時/.test(form), JSON.stringify({ roomSpans, cmSpans }));
   ok(`★★ N6${tag} 配對說明文字已移除（連 .cm-hint 樣式也不留）`, !/cm-hint/.test(pageRaw) && !/配對中請保持這個頁面開著/.test(pageRaw) && !/只開放標準賽合法的牌組。找到對手後/.test(pageRaw));
   ok(`★★ N7${tag} 建局前清掉上一次的 startGame 寫入錯誤（審查 P3：否則舊錯誤會讓進場遮罩提早拿掉並顯示無關訊息）`, /try \{ delete \(globalThis as any\)\.__ptcgStartGameError; \} catch \{[^}]*\}\s*startGame\(roomCode, _pendingGame\)\.then\(/.test(page));
-  ok(`★★ N5a${tag} 「配對成功！正在進入對戰…」遮罩與房間畫面在同一個線上區塊裡、早於房間畫面`, /\{#if cmRoomOverlay\}\s*<div class="cm-found-backdrop cm-enter-backdrop"/.test(page) && page.indexOf('{#if cmRoomOverlay}') < page.indexOf("{:else if onlineStep === 'room'}") && /正在進入對戰…/.test(page));
+  ok(`★★ N5a${tag} 「配對成功！正在進入對戰…」遮罩與房間畫面在同一個線上區塊裡、早於房間畫面`, /\{#if cmRoomOverlay\}\s*<div class="cm-found-backdrop cm-enter-backdrop"/.test(page) && page.indexOf('{#if cmRoomOverlay}') < page.indexOf("{:else if onlineStep === 'room'}") && (/正在進入對戰…/.test(page) || /<p class="cm-left">\{cmOverlayStage\}/.test(page)));   // ⭐v6.675（Rule 40）文字改由中央 cmOverlayStageText 給（預設仍是「正在進入對戰…」，由 test-v6675 守）
 }
 
 async function checkBehavior(pageSrc, sapSrc, tag) {

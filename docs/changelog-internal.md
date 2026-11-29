@@ -1,5 +1,16 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.675 — 自動配對「正在進入對戰」遮罩：離開一定清乾淨、顯示進度、出錯顯示錯誤
+
+基準 `60a7967c`（v6.674）。
+- 站長回報（2026-11-29，玩家手機截圖）：配對成功後停在「⚡ 配對成功！正在進入對戰…」，無法配對、也按不了離開。
+- 通盤檢查（玩家端流程與逾時、伺服器配對狀態機、離開按鈕、所有高層級浮動元素、雙方誰開局）：程式邏輯找不到讓「離開」按不動或遮罩超過 60 秒的路徑；截圖看不出卡在哪一步、休閒對戰也沒有錯誤回報。找到的缺口：已進房（hosting／join）時按離開只離開房間，本機配對狀態沒清、伺服器也沒取消。
+- 修法（只改玩家端）：cmLeaveFromOverlay 一律 cmStop(false, true)（forceLeave：本機有配對狀態就通知伺服器取消）＋在房裡就離開房間（哨兵 v6675-automatch-overlay-leave）；中央 src/lib/casual-match/overlay-stage.ts 的 cmOverlayStageText 給遮罩「目前在等什麼」，遮罩顯示秒數、超過 CM_OVERLAY_LEAVE_HINT_MS（20 秒）提示可離開；遮罩開著時監聽 window error／unhandledrejection，把錯誤訊息顯示在遮罩上（哨兵 v6675-automatch-overlay-stage，放在 v6645 區塊之外：配對 harness 會把那個區塊的 runes 換成一般變數）。計時與監聽只在遮罩開著時存在，不打任何請求。
+- Rule 40：test-v6646 N5a 斷言遮罩字面「正在進入對戰…」⇒ 文字改由中央給，接受 {cmOverlayStage}（預設文字由 test-v6675 S1 守）。
+- Opus 審查（含獨立根因調查）：無 P1。⭐P2-1 找到真的會「按不了離開」的路徑：兩個 cm-found 視窗用 use:modalDrag 沒帶參數 ⇒ 預設有 ▾ 折疊鈕（玩家截圖左上角就是它）；手機上誤觸折疊後「離開」／「接受」被藏起來，而 .cm-found-backdrop 不在「拖曳／折疊後讓出背景」的 .dragged 清單裡 ⇒ 不透明背景仍擋住整頁。⇒ 兩個 cm-found 改 collapsible:false（全站盤點 51 個 use:modalDrag，只有這兩個是「可折疊＋背景不讓出」）。P2-2（待確認）大廳轉對戰畫面時若對戰分支元件拋例外，Svelte 5 先建新分支後拆舊分支 ⇒ 大廳＋遮罩會留著、畫面停止更新；全站沒有 svelte:boundary。本版先靠遮罩上的錯誤顯示與秒數分辨（秒數停住＝整頁停住），加 boundary 另案。P3：cmSeatReady 加世代號／房號檢查、cmHostCreate 準備後檢查世代號；60 秒保險絲與建房／進房失敗也 cmStop(false, true)；錯誤只在遮罩從關到開時重設、濾掉 ResizeObserver 迴圈與 Script error、附檔名行號；遮罩已開著時保留起算時間；秒數 aria-hidden；房間已開打時不提示「可以離開」。P3-4 post() 加逾時、P3-7 房主 done 後客人還沒拿房號改 cancelled：未處理。
+- Rule 40：test-v6426 A2「對戰頁不准有 collapsible:false」改成白名單（兩個 .cm-found，附理由）；淺色主題規則改由 scripts/gen-lobby-light.py 重新產生（test-v6477 S5）。
+- 守衛 test-v6675-automatch-overlay（S1 S2 L1 L2 L3 P D1；HEAD-FAIL 對 v6.674 紅 S1 S2 L1 P，正對照 L2 L3 綠；10 個突變全殺）。
+
 ## v6.674 — 推播「有開通知卻收不到」：大廳提醒＋server v1.89 推播結果彙整
 
 基準 `0c78243e`（v6.673）。

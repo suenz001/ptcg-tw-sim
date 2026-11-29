@@ -1,7 +1,8 @@
 // v6.674 的精確歷史還原（推播登記提醒，+page.svelte），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 0c78243e（v6.673）。
-// 鏈：本版是目前最新一節；revert-v6672 的 revertV6672IfPresent 會先呼叫本檔（再往前由各版自己的還原接手）。
+// 鏈：v6.675 起由 revert-v6675 接在本檔前面；revert-v6672 的 revertV6672IfPresent 會先呼叫本檔（再往前由各版自己的還原接手）。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6675IfPresent } from './revert-v6675-automatch-overlay.mjs';   // v6.675 由新到舊
 
 export const V6674_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -59,7 +60,7 @@ export const V6674_PAIRS = {
 const V6674_MARKERS = {"src/routes/game/+page.svelte": [1, 2, 3, 4, 5, 8, 9, 10]};
 
 export function revertV6674IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6675IfPresent(path, normEol(String(source)));   // ⭐v6.675 由新到舊：先退回 v6.675
   const pairs = V6674_PAIRS[path];
   if (!pairs || V6674_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {
