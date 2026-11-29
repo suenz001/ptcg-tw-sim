@@ -473,8 +473,10 @@
       const r = await api('/' + encodeURIComponent(id), { headers: await authHeaders() });
       if (seq !== detailSeq) return;           // 玩家已關閉或改點別篇 ⇒ 不得把 modal 彈回來
       const post: PostDetail = r.post;
-      const { cards, missingIds } = await loadDeckSets(post.entries.map((e) => e.cardId));
+      const { cards, missingIds, failedSets } = await loadDeckSets(post.entries.map((e) => e.cardId));
       if (seq !== detailSeq) return;
+      // ⭐v6.677 loadDeckSets 改成個別卡包失敗不丟錯 ⇒ 這裡要自己當成錯誤（不可以無聲缺卡）
+      if (failedSets.length > 0) throw new Error('卡片資料載入失敗，請稍後再試');
       openPost = post;
       detailCards = buildCardIndex(cards);
       detailMissing = missingIds;

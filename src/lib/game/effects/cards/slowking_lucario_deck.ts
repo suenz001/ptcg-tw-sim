@@ -6,6 +6,7 @@
  *   相同 precedent — AttackPreFn 同步限制）。
  */
 
+import { deckTopOrderFromPicks } from '../../deck-top-order';   // ⭐v6.677 葉子模組
 import type { CardInstance, GameAction, GameState } from '../../types';
 import { copyAttackPostDispatch, dispatchCopiedAttack } from '../_shared';
 // ⭐v6.337 借招家族中央管線（候選枚舉 + 選招判準只有這一份）
@@ -408,7 +409,8 @@ reg('暗碼迷的解讀', (st, idx) => {
     filter: 'Any',
     minCount: 2, maxCount: 2,
     effectKey: 'cipher-geek-arrange-top',
-    params: { titleOverride: '暗碼迷的解讀：選 2 張放回牌庫上方（先選＝上方第 2 位、後選＝最上方）' },
+    // ⭐v6.677 topOrderMode：選擇視窗在卡上標「放回後的位置」（1＝最上面、2＝下面那張）
+    params: { titleOverride: '暗碼迷的解讀：選 2 張放回牌庫上方（卡上的數字＝放回後的位置，1 在最上面）', topOrderMode: 'last-is-top' },
   });
 });
 // 單步 resolver：依玩家選取順序（selectedIids 反映點選序，UI selectionPicked 為 Set 保留插入序）
@@ -429,7 +431,7 @@ regR('cipher-geek-arrange-top', (st, idx, iids) => {
   const chosenIids = new Set(chosen.map(c => c.iid));
   const rest = p.deck.filter(c => !chosenIids.has(c.iid));
   // 先選的放上方第 2 位、後選的放最上方 → 牌庫頂順序 = 選取序反轉
-  const topOrder = [...chosen].reverse();
+  const topOrder = deckTopOrderFromPicks(chosen, 'last-is-top');   // ⭐v6.677 與選擇視窗的數字同一份判準
   const arranged = updatePlayer(st, idx, pl => ({ ...pl, deck: [...topOrder, ...shuffle(rest)] }));
   // ⭐v6.429 記下「自己擺的牌庫頂」（擺牌的那一方合法知道；AI 試算耀閃挑戰要用）。不影響規則。
   return recordKnownDeckTop(arranged, idx as 0 | 1, topOrder.map(c => c.iid));

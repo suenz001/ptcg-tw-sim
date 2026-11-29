@@ -1,5 +1,20 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.677 — 卡包下載失敗後重抓（新卡空白、對戰卡死）＋暗碼迷的解讀標放回順序
+
+基準 `9b527304`（v6.676）。站長 2026-11-30 玩家回報：「最近會看到新卡會顯示不出來，然後對戰會卡死」（截圖 v6.673 觀戰：戰鬥寶可夢空白、HP 0/0）；「每次都搞錯暗碼迷的順序…卡片上有數字 1、2」。
+- 根因（實測重現）：src/lib/cards/pool.ts 的 loadSet 只在成功時清掉 inflight、loadCardSetMap 只在成功時清掉 cardSetMapInflight ⇒ 下載失敗一次（手機網路閃斷；新卡包還沒進快取最容易發生），之後每次呼叫都拿到同一個失敗的 promise，整頁再也不重抓 ⇒ 那個卡包的卡在 pool 裡永遠找不到（畫面空白、getEffectiveHP=0），引擎 getCard 找不到卡會丟錯 ⇒ 對戰卡死。修：成功或失敗都清掉在途記錄。
+- 休閒線上 handleRoomUpdate 收到 room.gameState 時也呼叫 ensurePoolForStateIds（錦標賽 tAdopt v5.921 起就有；休閒原本只靠座位牌組補載）；全部載過時只是一輪比對、不打請求，缺卡才抓靜態卡包檔。ensurePoolForStateIds 補收 activeStadium／activeStadiumPartner。ensurePoolForDeckEntries 改成等完所有下載才併進當下的 pool（原本第二次等待前就先複製 pool，兩個補載同時跑時晚完成的會蓋掉先完成的）。
+- 暗碼迷的解讀（站長裁定：順序不變，只標最終位置）：新增葉子模組 src/lib/game/deck-top-order.ts（deckTopOrderFromPicks／deckTopPositions），resolver 與選擇視窗共用；pending params 加 topOrderMode: 'last-is-top'，選擇視窗依它在卡上畫數字（1＝最上面），不寫死 effectKey。引擎行為不變（後點的放最上面）。
+- Opus 審查（無 P1）修正：P2-1 service worker 網路失敗退回舊卡包資料時加標頭 X-PTCG-Stale: 1，pool.ts 照用但不寫進記憶體快取（v6.672 在 M-P-J／M6a 加了新卡，舊玩家 SW 裡的舊版會被當成功）；P2-2 ensurePoolForDeckEntries 只有真的多了卡才換 pool、比對用 migrateCardId（原本缺卡時座位 $effect 每次都換 pool ⇒ 自己觸發自己、整頁重算）；P2-3 pool.ts 新增唯一下載出口 _fetchCardJson：失敗退避 5／15／60 秒（online 事件清除），原點回 5xx 時不會跟著盤面更新一直重打。P3-3 暗碼迷的數字改成「第幾張點的」固定（maxCount−點選序），點下去就不再變；P3-4 徽章 title 改 aria-label。守衛 B3 改成抽函式實跑（並發、pool 同一性、舊 id），新增 A4（舊資料不快取，含對照表）、A5（退避拉長＋SW 標頭）、C4（送出順序＝點選順序）。
+- Opus 複審（無 P1）修正：P2-A 線上建局 checkAndStartOnlineGame 在卡包退避中不算重試、依 cardDataRetryAfterMs 排一個計時器（_poolWaitTimer，卸載／離房清掉），否則退避期間 6 次重試幾毫秒就用完、永遠「建局卡住」；P2-B loadDeckSets 改 allSettled（回 failedSets），對戰補載改用新的 loadAllSetsSettled（一包失敗不連累整副牌；牌組編輯器仍用 loadAllSets）；P3-B SW 合成回應拿掉 content-length／content-encoding；P3-D 早退改成「原 id 或 migrate 後的 id 在 pool」；P3-F import 註解排版。
+- 第二輪複審（無 P1）修正：P2-1 建局改成「先補載、補完再判斷」——補齊就重判；還缺且缺的卡包在退避中（cardDataRetryAfterMs(failedSets) 只看這兩副牌缺的卡包）才排計時器、不算重試；同時只跑一個（_poolEnsuring）；超過 6 次後仍依退避重試，補齊時收掉「建局卡住」訊息。P3-1 deck-posts 的 loadDeckSets 有 failedSets 時當成錯誤顯示（不無聲缺卡）。P3-2 loadDeckSets 回傳 failedIds，缺的卡全屬下載失敗卡包時不走全載。P3-3「卡在不在 pool」收斂成 _cardInPool 一份（兩個補載函式共用）。
+- 第三輪複審（無 P1／P2）P3 修正：_fetchCardJson 加 20 秒下載上限（CARD_DATA_FETCH_TIMEOUT_MS，AbortController；逾時記失敗進退避，連線掛住時在途記錄與 _poolEnsuring 不會卡幾分鐘）；failedSets 為 null 時只看對照表與卡包清單的退避；顯示「建局卡住」後仍排一個計時器（max(退避, 30 秒)）續試。
+- 已知取捨：P3-A 舊資料裡已有的卡，日後抓到新版不會覆蓋（只有新 id 進來才換 pool），卡文勘誤要重新整理才看得到；P3-E 取消已點的卡時，其餘卡的數字會變成新的正確位置。
+- 未處理：審查 P3-1——停在 v6.672 之前舊 HTML 的玩家，頁面裡的卡包雜湊指向舊網址，要靠版本提示重新整理才拿得到 M7。
+- 部署：錦標賽伺服器引擎也會產生暗碼迷的 pending ⇒ update-tournament.bat 跑過，錦標賽的選擇視窗才有數字（不跑也不會壞）。
+- 守衛 test-v6677-pool-retry-cipher-order（A1～A8 B1～B3 C1～C4 G1；HEAD-FAIL 對 v6.676 紅 A1 A2 A4～A8 B1 B2 B3 C1 C2 C3，正對照 A3 C4 綠；初版 7 個＋審查修正 8 個＋複審修正 5 個＋第二、三輪 7 個突變全殺）。
+
 ## v6.676 — v6.673～v6.675 審查遺留項目收尾
 
 基準 `3ae0a953`（v6.675）。站長 2026-11-29：「請你繼續把還沒處理好的東西都處理好」。

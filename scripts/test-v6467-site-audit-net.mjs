@@ -159,7 +159,9 @@ async function runChat(src, { hidden }) {
   let m = 0;
   const flaky = async () => { m++; if (m === 1) return { ok: false, status: 500 }; return { ok: true, json: async () => [] }; };
   let threw = false; try { await mod2.loadIndex(flaky); } catch { threw = true; }
-  const r2 = await mod2.loadIndex(flaky);
+  // ⭐v6.677（Rule 40）：pool.ts 下載失敗後有退避（5 秒內不重打原點，避免 5xx 時一直加壓）⇒ 把時鐘撥過退避再重試；意圖（失敗後可以重試）不變
+  const _now0 = Date.now; Date.now = () => _now0() + 6000;
+  let r2; try { r2 = await mod2.loadIndex(flaky); } finally { Date.now = _now0; }
   ok('[⑤b] 失敗時清掉在途記錄，下一次呼叫照舊重試（與原本行為相同）', threw && Array.isArray(r2) && m === 2);
 }
 

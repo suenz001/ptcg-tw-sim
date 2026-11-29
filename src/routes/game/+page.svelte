@@ -92,6 +92,9 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { goto } from '$app/navigation';   // v6.284 修：initNotifyNav 的回呼一直呼叫 goto 卻沒 import（ReferenceError 被 try/catch 吞掉 ⇒ 通知點擊導頁靜默失效）
   import type { Card } from '$lib/cards/types';
   import { loadAllSets, buildCardIndex, loadDeckSets, deckEntriesAllInPool, loadCardSetMap } from '$lib/cards/pool';
+  import { deckTopPositions, type DeckTopOrderMode } from '$lib/game/deck-top-order';   // ⭐v6.677 暗碼迷的解讀：卡上標放回後的位置
+  import { migrateCardId } from '$lib/decks/cardIdMigration';   // ⭐v6.677 卡池補載的比對用 migrate 後的 id（與 loadDeckSets 同一份）
+  import { loadAllSetsSettled, cardDataRetryAfterMs } from '$lib/cards/pool';   // ⭐v6.677 對戰補載：失敗的卡包不連累其他；建局重試依退避排程
   import { getBroadcastConfig, type BroadcastConfig } from '$lib/game/broadcast';
   import { loadDecks, saveDecks, sortDecks } from '$lib/decks/storage';
   // v4.925：雲端 sync — 同帳號切換時 game 頁需重載牌組
@@ -2184,6 +2187,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let onlineError   = $state('');
   /** v6.055 診斷：卡包載入自我重呼叫的次數（防無聲無限重試）。 */
   let _poolRetry = 0;
+  let _poolEnsuring = false;   // ⭐v6.677 建局前的卡包補載正在跑（同時只跑一個，不重複計次）
+  let _poolWaitTimer: ReturnType<typeof setTimeout> | null = null;   // ⭐v6.677 卡包退避中的建局重試計時器（只留一個）
   /**
    * 互動式開局（閃焰王牌｜瞬間爆發力）的逃生開關。
    *
@@ -2310,6 +2315,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ── UI 互動狀態 ─────────────────────────────────────────────────────────────
   let selectedEnergyIid = $state<string | null>(null);
   let selectionPicked = $state<Set<string>>(new Set());
+  // ⭐v6.677 依點選順序放回牌庫上方的選擇視窗：每張已點的卡放回後的位置（判準在 deck-top-order.ts，與引擎同一份）
+  //   位置依「這是第幾張點的」固定（要選滿 maxCount 張）⇒ 點了之後數字不會再變
+  const selTopPositions = $derived(deckTopPositions([...selectionPicked], (pendingSelection?.params as { topOrderMode?: DeckTopOrderMode } | undefined)?.topOrderMode, pendingSelection?.maxCount ?? 0));
   // damage-distribute 專用：每隻目標本批次要放幾個 counter
   // 跟 selectionPicked 分開：selectionPicked 是 toggle 集合（單次唯一），這裡是計數器
   let selectionCounts = $state<Record<string, number>>({});
@@ -5542,6 +5550,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   onDestroy(() => {
     if (_startGraceTimer !== null) { clearTimeout(_startGraceTimer); _startGraceTimer = null; }   // v6.518
+    if (_poolWaitTimer !== null) { clearTimeout(_poolWaitTimer); _poolWaitTimer = null; }   // v6.677
     // >>> v6467-destroy-timers
     // ⭐v6.467（全站 audit 2026-10-03）：錦標賽大廳／倒數／跨房提醒這四支 setInterval 建在 $effect 裡、
     //   只在 effect 的 else 分支清除 —— 元件卸載時 effect 直接銷毀、else 永遠不會跑 ⇒ 用站內連結或返回鍵
@@ -10664,6 +10673,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // ⭐v6.526（Fable 補審 v6.518 F4）：換房時清掉上一間的接手建局計時器。
     //   ⚠ typeof 防衛（同 room-oracle oracleTx 的寫法）：test-v6197／test-v6280 會把這支函式原文抽出來實跑，harness 裡沒有這個識別字。
     if (typeof _startGraceTimer !== 'undefined' && _startGraceTimer !== null) { clearTimeout(_startGraceTimer); _startGraceTimer = null; }
+    if (typeof _poolWaitTimer !== 'undefined' && _poolWaitTimer !== null) { clearTimeout(_poolWaitTimer); _poolWaitTimer = null; }   // v6.677
     // ⭐v6.274：進入／換一間房＝grace 計時必須從頭起算。`_onlineReadyAt` 是 per-page 的、
     //   不跟著房間走；少了這一行，離開房間再開一間新房時會沿用上一間房的陳舊起點
     //   （若新房的第一發更新就已經是「雙方就緒」，handleRoomUpdate 的歸零判斷會放行）。
@@ -10786,6 +10796,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   v2.83 已用「playing 期間停心跳」減少 race；本條為最終防線。
     if (room.gameState) {
       const incoming = room.gameState;
+      // ⭐v6.677 休閒線上（含觀戰）也依盤面上實際出現的卡補載卡包（錦標賽 v5.921 起就有）：
+      //   原本只靠房間座位上的牌組補載 ⇒ 卡包下載失敗、或座位資料不完整時，對手的新卡一直顯示不出來。
+      //   全部都載過時只是一輪比對（不打請求）；缺卡才去抓靜態卡包檔（不經伺服器 API）。
+      void ensurePoolForStateIds(incoming);
       // v5.587 強制自癒：自癒升級——卡 >=25s 後本次 snapshot 強制採用伺服器狀態(繞過下方 stale 守衛)＝等同重整。
       //   僅同一局(或本地無局)且非 setup(防 phase 倒退)才採用；game-over 本地時上層 isWaitingOnOpponent=false 不會走到這。
       if (_forceAdoptNext) {
@@ -10944,26 +10958,43 @@ function _setupSelfPending(g: any, seat: number): string | null {
   async function ensurePoolForDeckEntries(
     entriesList: ({ cardId: string }[] | null | undefined)[],
     forceComplete = false,
-  ): Promise<void> {
+  ): Promise<string[] | null> {
+    // ⭐v6.677 回傳這次下載失敗的卡包（null＝對照表就失敗了，不知道是哪些）；呼叫端（線上建局）用它算要等多久
     const ids: string[] = [];
     for (const entries of entriesList) if (entries) for (const e of entries) ids.push(String(e.cardId));
-    if (ids.length === 0) return;
-    if (ids.every((id) => pool.has(id))) return;  // 已全部載入 → 免動作（避免重複抓取/迴圈）
-    try {
-      const { cards, missingIds } = await loadDeckSets(ids);
-      const merged = new Map(pool);
-      for (const c of cards) merged.set(c.id, c);
-      const stillMissing = forceComplete ? ids.filter((id) => !merged.has(id)) : [];
-      if (missingIds.length > 0 || stillMissing.length > 0) {
-        const all = await loadAllSets();
-        for (const c of all) merged.set(c.id, c);
-      }
+    if (ids.length === 0) return [];
+    // ⭐v6.677 比對用 _cardInPool（原 id 或 migrate 後的 id 在 pool 就算）：原本已下架的舊 id 永遠不在 pool 裡 ⇒ 每次都重來一輪
+    if (ids.every(_cardInPool)) return [];  // 已全部載入 → 免動作（避免重複抓取/迴圈）
+    const want = ids.map((id) => migrateCardId(id));
+    // ⭐v6.677 只有真的多了卡才換 pool：pool 每換一次整頁都要重算，而且會讓讀它的 $effect 再跑一次（原本不論有沒有新卡都換 ⇒ 缺卡時自己觸發自己）
+    const _mergeIn = (added: Card[]) => {
+      const cur = pool;
+      if (!added.some((c) => !cur.has(c.id))) return;
+      const merged = new Map(cur);
+      for (const c of added) merged.set(c.id, c);
       pool = merged;
+    };
+    try {
+      const { cards, missingIds, failedSets, failedIds } = await loadDeckSets(ids);
+      const have = new Set(pool.keys());
+      for (const c of cards) have.add(c.id);
+      // ⭐v6.677 屬於下載失敗卡包的卡不算進「還缺」：全載也救不回同一個失敗的卡包，只會讓每個人多下載全部卡包
+      const failedIdSet = new Set(failedIds);
+      const stillMissing = forceComplete ? want.filter((id, i) => !have.has(id) && !have.has(ids[i]) && !failedIdSet.has(id)) : [];
+      const added = [...cards];
+      if (missingIds.length > 0 || stillMissing.length > 0) added.push(...(await loadAllSetsSettled()));
+      // ⭐v6.677 等完所有下載之後才併進「當下的」pool：原本在第二次等待前就先複製了 pool，
+      //   同時有兩個補載在跑時，晚完成的那個會把先完成的那個補進來的卡蓋掉。
+      _mergeIn(added);
+      return failedSets;
     } catch (e) {
       console.error('[pool] ensurePoolForDeckEntries 失敗，fallback 全載', e);
-      try { const all = await loadAllSets(); const merged = new Map(pool); for (const c of all) merged.set(c.id, c); pool = merged; } catch { /* ignore */ }
+      try { _mergeIn(await loadAllSetsSettled()); } catch { /* ignore（pool.ts 有失敗退避，下次盤面更新再試） */ }
+      return null;
     }
   }
+  // ⭐v6.677 「這張卡已經在卡池裡」的唯一判準：原 id 或 migrate 後的 id（已下架重複卡導向保留版）在 pool 就算
+  function _cardInPool(id: string): boolean { return pool.has(id) || pool.has(migrateCardId(id)); }
 
   // v5.921：依「盤面上實際出現的 cardId」補載卡包 — 錦標賽/線上盤面由伺服器送,client 未必載過對手
   //   牌組(尤其促銷卡集)的卡包→getCard 查不到→無法顯示或同名 fallback 錯版。收集雙方 active/bench/
@@ -10986,6 +11017,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (Array.isArray(it.extraTools)) for (const t of it.extraTools) if (t && t.cardId) ids.push(String(t.cardId));
       if (Array.isArray(it.evolvedFromStack)) for (const s of it.evolvedFromStack) if (s && s.cardId) ids.push(String(s.cardId));
     };
+    // ⭐v6.677 場上的競技場（含傳說競技場的另一半）也要算：原本漏收，別人牌組的競技場會顯示不出來
+    pushInst(state.activeStadium);
+    pushInst(state.activeStadiumPartner);
     for (const pl of ps) {
       if (!pl) continue;
       pushInst(pl.active);
@@ -10995,7 +11029,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       }
     }
     if (ids.length === 0) return;
-    if (ids.every((id) => pool.has(id))) return; // 已全載 → 免動作
+    if (ids.every(_cardInPool)) return; // 已全載 → 免動作（⭐v6.677 與 ensurePoolForDeckEntries 同一份判準）
     await ensurePoolForDeckEntries([ids.map((id) => ({ cardId: id }))], true);
   }
 
@@ -11053,18 +11087,36 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // v6.055 診斷：這段是「自我重呼叫」迴圈 —— 若某張卡永遠載不進 pool 就會**無聲無限重試**，
     //   症狀正好是「雙方已準備 ⏳ 但永遠不開始」。加重試上限，超過就把原因寫到畫面上。
     if (!deckEntriesAllInPool(p1.deckEntries, pool) || !deckEntriesAllInPool(p2.deckEntries, pool)) {
-      _poolRetry += 1;
-      if (_poolRetry > 6) {
-        const _miss = [...p1.deckEntries, ...p2.deckEntries]
-          .map((e) => e.cardId).filter((id) => !pool.has(String(id)));
-        onlineError = `建局卡住：牌組卡包載入失敗（已重試 ${_poolRetry - 1} 次）。缺少卡片 id：`
-          + [...new Set(_miss)].slice(0, 8).join('、') + (_miss.length > 8 ? ' …' : '');
-        console.error('[建局診斷] pool 載入失敗', _miss);
-        return;
-      }
-      ensurePoolForDeckEntries([p1.deckEntries, p2.deckEntries], true).then(() => checkAndStartOnlineGame());
+      // ⭐v6.677 先補載，補完再判斷：
+      //   補齊了 ⇒ 馬上重判；還缺、而且缺的卡包正在下載失敗的退避中 ⇒ 不算一次重試，等退避結束再排一次（只排一個計時器）；
+      //   還缺、不在退避 ⇒ 才算一次重試。原本退避期間不發請求、立刻失敗，6 次重試幾毫秒就用完 ⇒ 永遠「建局卡住」。
+      if (_poolEnsuring) return;
+      _poolEnsuring = true;
+      ensurePoolForDeckEntries([p1.deckEntries, p2.deckEntries], true).then((failedSets) => {
+        _poolEnsuring = false;
+        const _a = roomData?.seats?.[0]?.deckEntries, _b = roomData?.seats?.[1]?.deckEntries;
+        if (_a && _b && deckEntriesAllInPool(_a, pool) && deckEntriesAllInPool(_b, pool)) { checkAndStartOnlineGame(); return; }
+        // failedSets 是 null＝對照表就失敗 ⇒ 只看對照表與卡包清單的退避
+        const _wait = cardDataRetryAfterMs(failedSets ?? []);
+        if (_wait > 0) {
+          if (_poolWaitTimer === null) _poolWaitTimer = setTimeout(() => { _poolWaitTimer = null; checkAndStartOnlineGame(); }, _wait + 300);
+          return;
+        }
+        _poolRetry += 1;
+        if (_poolRetry > 6) {
+          const _miss = [...(_a ?? []), ...(_b ?? [])].map((e) => e.cardId).filter((id) => !_cardInPool(String(id)));
+          onlineError = `建局卡住：牌組卡包載入失敗（已重試 ${_poolRetry - 1} 次）。缺少卡片 id：`
+            + [...new Set(_miss)].slice(0, 8).join('、') + (_miss.length > 8 ? ' …' : '');
+          console.error('[建局診斷] pool 載入失敗', _miss);
+          // 顯示卡住之後仍每 30 秒（或退避結束後）自己再試一次（雙方都準備好之後房間可能不再更新）；只排一個
+          if (_poolWaitTimer === null) _poolWaitTimer = setTimeout(() => { _poolWaitTimer = null; checkAndStartOnlineGame(); }, Math.max(cardDataRetryAfterMs(failedSets ?? []), 30000));
+          return;
+        }
+        checkAndStartOnlineGame();
+      }, () => { _poolEnsuring = false; });
       return;
     }
+    if (_poolRetry > 6 && onlineError.startsWith('建局卡住：牌組卡包')) onlineError = '';   // ⭐v6.677 退避後補齊了 ⇒ 舊的卡住訊息收掉
     _poolRetry = 0;
     // v3.75：讀雙方 seat 上的先後攻偏好（贏擲幣的一方套用自己的偏好）
     const prefs: ['random'|'first'|'second'|'opponent', 'random'|'first'|'second'|'opponent'] = [
@@ -11263,6 +11315,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   async function leaveOnlineGame() {
     // ⭐v6.526（Fable 補審 v6.518 F4）：離開房間時清掉接手建局計時器（typeof 防衛：test-v6197 會抽這支函式原文實跑）
     if (typeof _startGraceTimer !== 'undefined' && _startGraceTimer !== null) { clearTimeout(_startGraceTimer); _startGraceTimer = null; }
+    if (typeof _poolWaitTimer !== 'undefined' && _poolWaitTimer !== null) { clearTimeout(_poolWaitTimer); _poolWaitTimer = null; }   // v6.677
     // v3.34 Fix #3：先 unsubRoom 阻斷 onSnapshot callback，再 stopHeartbeat，
     //   最後 await leaveRoom；避免 await 期間 firestore snapshot 仍 fire
     //   handleRoomUpdate → 把 game 重新填回（或誤判房間不存在跳到 onlineError）。
@@ -14912,6 +14965,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
                       </div>
                     {/if}
                     {#if selectionPicked.has(item.iid)}<span class="sel-check">✓</span>{/if}
+                    <!-- ⭐v6.677 放回牌庫上方的順序（暗碼迷的解讀）：1＝最上面、2＝下面那張 -->
+                    {#if selTopPositions.has(item.iid)}<span class="sel-top-pos" aria-label="放回後在牌庫由上數第 {selTopPositions.get(item.iid)} 張（1＝最上面）">{selTopPositions.get(item.iid)}</span>{/if}
                   </button>
                 </div>
               {/if}
@@ -20746,6 +20801,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .sel-hp{ font-size:.58rem; color:#888; }
   .sel-immune{ font-size:.6rem; color:#ffd27a; font-weight:600; }   /* v6.526 不受影響的目標 */
   .sel-check{ position:absolute; top:2px; right:4px; font-size:.9rem; color:#aaff44; font-weight:700; }
+  /* v6.677 放回牌庫上方的位置（1＝最上面） */
+  .sel-top-pos{ position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); min-width:2.2rem; height:2.2rem; padding:0 .3rem; border-radius:50%; background:rgba(20,30,60,.88); border:2px solid #ffd54a; color:#ffd54a; font-size:1.4rem; font-weight:800; line-height:2rem; text-align:center; pointer-events:none; box-shadow:0 0 6px rgba(0,0,0,.7); }
   .sel-empty{ color:#666; font-size:.85rem; grid-column:1/-1; text-align:center; padding:1rem; }
   .sel-footer{ display:flex; gap:.75rem; justify-content:flex-end; flex-wrap:wrap; }
 

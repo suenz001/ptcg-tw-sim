@@ -617,6 +617,7 @@ function makeHandler(src, state, hooks) {
   const playSfx = () => {}, staggerSfx = () => {}, detectSpectatorStateDiffSfx = () => {};
   const pushTracked = async () => {}, tryPromoteToMainForFestival = (g) => g;
   const _casualNotePhantomAdopt = hooks.note;
+  const ensurePoolForStateIds = async () => {};   /* ⭐v6.677（Rule 40）休閒盤面也依盤面補載卡包的替身（只補載卡池，不影響本支守的同步／採納判決） */
   const console = { warn() {}, log() {}, error() {} };
   function apply(room) {
   `;

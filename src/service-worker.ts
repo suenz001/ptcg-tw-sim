@@ -171,7 +171,8 @@ sw.addEventListener('fetch', (event) => {
         return response;
       } catch {
         const old = await dc.match(event.request, { ignoreSearch: true });
-        if (old) return old;
+        // ⭐v6.677 退回的是舊資料（可能不含新卡）⇒ 加標頭讓頁面知道：照用、但不快取，之後還要重抓（src/lib/cards/pool.ts）
+        if (old) { const h = new Headers(old.headers); h.set('X-PTCG-Stale', '1'); h.delete('content-length'); h.delete('content-encoding'); return new Response(old.body, { status: old.status, statusText: old.statusText, headers: h }); }
         throw new Error('offline and not cached: ' + url.pathname);
       }
     })());

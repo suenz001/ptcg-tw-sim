@@ -1,7 +1,8 @@
 // v6.676 的精確歷史還原（審查遺留項目收尾：+page.svelte、ai.ts、notify.ts、match-api.ts），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 3ae0a953（v6.675）。
-// 鏈：本版是目前最新一節；revert-v6675 的 revertV6675IfPresent 會先呼叫本檔。
+// 鏈：v6.677 起由 revert-v6677 接在本檔前面；revert-v6675 的 revertV6675IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6677IfPresent } from './revert-v6677-pool-cipher.mjs';   // v6.677 由新到舊
 
 export const V6676_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -105,7 +106,7 @@ export const V6676_PAIRS = {
 const V6676_MARKERS = {"src/routes/game/+page.svelte": [0, 1, 3], "src/lib/game/ai.ts": [0, 1], "src/lib/notify.ts": [0, 3, 4], "src/lib/casual-match/match-api.ts": [0, 1, 2]};
 
 export function revertV6676IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6677IfPresent(path, normEol(String(source)));   // ⭐v6.677 由新到舊：先退回 v6.677
   const pairs = V6676_PAIRS[path];
   if (!pairs || V6676_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

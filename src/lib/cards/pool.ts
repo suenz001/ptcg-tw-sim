@@ -19,6 +19,52 @@ let indexCache: SetSummary[] | null = null;
 let indexInflight: Promise<SetSummary[]> | null = null;
 const inflight = new Map<string, Promise<Card[]>>();
 
+// >>> v6677-card-data-fetch
+// ⭐v6.677 卡包資料下載的唯一出口：失敗退避＋不快取 service worker 的舊資料（站長 2026-11-30：新卡空白、對戰卡死）。
+//   ① 失敗退避：某個檔下載失敗後 5 秒內不再抓、再失敗 15 秒、之後每 60 秒最多一次。
+//      對戰頁每次盤面更新都可能要求補載；沒有退避的話，原點回 5xx 時會一直重打已經很忙的伺服器（站長鐵律：不可加重伺服器負擔）。
+//      瀏覽器回到線上（online 事件）時清掉退避，馬上可以重抓。
+//   ② service worker 在網路失敗時會退回同路徑的舊資料，並加標頭 X-PTCG-Stale: 1（src/service-worker.ts）。
+//      舊資料照用（總比空白好），但**不寫進記憶體快取**、並記一次退避 ⇒ 之後還會重抓到新的。
+export const CARD_DATA_BACKOFF_MS = [5000, 15000, 60000] as const;
+/** 單次下載上限（毫秒）。 */
+export const CARD_DATA_FETCH_TIMEOUT_MS = 20000;
+const _fail = new Map<string, { until: number; n: number }>();
+const _stale = new Map<string, unknown>();
+function _noteFail(key: string): void {
+  const n = (_fail.get(key)?.n ?? 0) + 1;
+  _fail.set(key, { until: Date.now() + CARD_DATA_BACKOFF_MS[Math.min(n, CARD_DATA_BACKOFF_MS.length) - 1], n });
+}
+if (typeof window !== 'undefined') {
+  try { window.addEventListener('online', () => { _fail.clear(); }); } catch { /* 非瀏覽器環境 */ }
+}
+/** 下載一個卡包資料檔。回傳 { data, fresh }：fresh=false ＝ 是 service worker 退回的舊資料，呼叫端不可以快取。 */
+async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch): Promise<{ data: T; fresh: boolean }> {
+  const f = _fail.get(key);
+  if (f && Date.now() < f.until) {
+    if (_stale.has(key)) return { data: _stale.get(key) as T, fresh: false };
+    throw new Error(`${rel}：剛下載失敗，稍後再試`);
+  }
+  let res: Response;
+  // 下載上限 CARD_DATA_FETCH_TIMEOUT_MS：連線掛住時不讓在途記錄（與建局前的補載）一直卡著；逾時當成一次失敗、進退避
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), CARD_DATA_FETCH_TIMEOUT_MS) : null;
+  try {
+    try { res = await fetchFn(cardDataUrl(base, rel), ctl ? { signal: ctl.signal } : undefined); } catch (e) { _noteFail(key); throw e; }
+    if (!res.ok) { _noteFail(key); throw new Error(`Failed to load ${rel}: HTTP ${res.status}`); }
+    let data: T;
+    try { data = (await res.json()) as T; } catch (e) { _noteFail(key); throw e; }
+    return _finishCardJson(key, res, data);
+  } finally { if (timer) clearTimeout(timer); }
+}
+function _finishCardJson<T>(key: string, res: Response, data: T): { data: T; fresh: boolean } {
+  const stale = res.headers?.get?.('X-PTCG-Stale') === '1';
+  if (stale) { _noteFail(key); _stale.set(key, data); return { data, fresh: false }; }
+  _fail.delete(key); _stale.delete(key);
+  return { data, fresh: true };
+}
+// <<< v6677-card-data-fetch
+
 export async function loadIndex(
   fetchFn: typeof fetch = fetch
 ): Promise<SetSummary[]> {
@@ -27,10 +73,9 @@ export async function loadIndex(
   //   失敗時清掉在途記錄，下一次呼叫照舊重試（與原本行為相同）。
   if (indexInflight) return indexInflight;
   indexInflight = (async () => {
-    const res = await fetchFn(cardDataUrl(base, 'cards/index.json'));
-    if (!res.ok) throw new Error(`Failed to load index.json: HTTP ${res.status}`);
-    indexCache = (await res.json()) as SetSummary[];
-    return indexCache;
+    const { data, fresh } = await _fetchCardJson<SetSummary[]>('cards/index.json', 'cards/index.json', fetchFn);   // ⭐v6.677
+    if (fresh) indexCache = data;   // 舊資料不快取 ⇒ 下次照樣重抓
+    return data;
   })();
   try { return await indexInflight; } finally { indexInflight = null; }
 }
@@ -45,9 +90,7 @@ export async function loadSet(
   if (pending) return pending;
 
   const p = (async () => {
-    const res = await fetchFn(cardDataUrl(base, `cards/${setCode}.json`));
-    if (!res.ok) throw new Error(`Set ${setCode} not found (HTTP ${res.status})`);
-    const raw = (await res.json()) as Card[];
+    const { data: raw, fresh } = await _fetchCardJson<Card[]>('set:' + setCode, `cards/${setCode}.json`, fetchFn);   // ⭐v6.677
     // v2.22：統一訓練家寶可夢命名 — 部分 set（SV9a/MC/SVOM/SVOD）原始卡名帶有
     // <>冠名括號（例：<竹蘭的>烈咬陸鯊ex、<瑪俐的>搗蛋小妖），M2a 復刻版則不帶。
     // 為了統一 effects.ts 裡的效果登錄 key（regA / regPre / regPost 都用純名），
@@ -63,11 +106,14 @@ export async function loadSet(
       const cleaned = c.name.replace(/[<>＜＞‌]/g, '');
       return cleaned !== c.name ? { ...c, name: cleaned } : c;
     });
-    setCache.set(setCode, cards);
-    inflight.delete(setCode);
+    if (fresh) setCache.set(setCode, cards);   // ⭐v6.677 service worker 退回的舊資料照用、不快取
     return cards;
   })();
   inflight.set(setCode, p);
+  // ⭐v6.677 失敗也要清掉在途記錄：原本只在成功時清 ⇒ 下載一次失敗（手機網路閃斷），
+  //   之後每一次 loadSet 都拿到同一個失敗結果、整頁再也不會重抓 ⇒ 那個卡包（多半是剛上架、還沒快取的新卡包）
+  //   的卡一直顯示不出來，引擎找不到卡就整局卡死（站長 2026-11-30 玩家回報）。
+  p.then(() => { inflight.delete(setCode); }, () => { inflight.delete(setCode); });
   return p;
 }
 
@@ -80,6 +126,28 @@ export async function loadAllSets(
     index.map((s) => loadSet(s.code, fetchFn))
   );
   return batches.flat();
+}
+
+/**
+ * ⭐v6.677 對戰補載用：載得到幾包就回幾包（失敗的卡包略過、交給退避之後再試）。
+ *   牌組編輯器等要「全部都要有」的地方照舊用 loadAllSets（任一失敗就丟錯）。
+ */
+export async function loadAllSetsSettled(fetchFn: typeof fetch = fetch): Promise<Card[]> {
+  const index = await loadIndex(fetchFn);
+  const settled = await Promise.allSettled(index.map((s) => loadSet(s.code, fetchFn)));
+  return settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+}
+
+/**
+ * ⭐v6.677 卡包下載失敗還要退避多久（毫秒；沒有在退避 ⇒ 0）。線上建局的自我重試用它排下一次，不在退避期間把重試次數一口氣用完。
+ *   setCodes：只看這幾個卡包（＋對照表與卡包清單）；不給 ⇒ 看全部。
+ */
+export function cardDataRetryAfterMs(setCodes?: readonly string[] | null): number {
+  const now = Date.now();
+  const keys = setCodes ? new Set(['card-set-map.json', 'cards/index.json', ...setCodes.map((c) => 'set:' + c)]) : null;
+  let m = 0;
+  for (const [k, f] of _fail) if (!keys || keys.has(k)) m = Math.max(m, f.until - now);
+  return Math.max(0, m);
 }
 
 /** Build a Map<cardId, Card> for quick lookup during validation. */
@@ -100,13 +168,14 @@ export async function loadCardSetMap(
   if (cardSetMapCache) return cardSetMapCache;
   if (cardSetMapInflight) return cardSetMapInflight;
   cardSetMapInflight = (async () => {
-    const res = await fetchFn(cardDataUrl(base, 'card-set-map.json'));
-    if (!res.ok) throw new Error(`Failed to load card-set-map.json: HTTP ${res.status}`);
-    cardSetMapCache = (await res.json()) as Record<string, string>;
-    cardSetMapInflight = null;
-    return cardSetMapCache;
+    const { data, fresh } = await _fetchCardJson<Record<string, string>>('card-set-map.json', 'card-set-map.json', fetchFn);   // ⭐v6.677
+    if (fresh) cardSetMapCache = data;
+    return data;
   })();
-  return cardSetMapInflight;
+  // ⭐v6.677 失敗也清掉在途記錄（同 loadSet：原本失敗一次就永遠不重抓）
+  const p = cardSetMapInflight;
+  p.then(() => { if (cardSetMapInflight === p) cardSetMapInflight = null; }, () => { if (cardSetMapInflight === p) cardSetMapInflight = null; });
+  return p;
 }
 
 /**
@@ -132,15 +201,24 @@ export function deckEntriesAllInPool(
 export async function loadDeckSets(
   cardIds: string[],
   fetchFn: typeof fetch = fetch
-): Promise<{ cards: Card[]; missingIds: string[] }> {
+): Promise<{ cards: Card[]; missingIds: string[]; failedSets: string[]; failedIds: string[] }> {
   const map = await loadCardSetMap(fetchFn);
   const neededSets = new Set<string>();
   const missingIds: string[] = [];
+  const setOf = new Map<string, string>();
   for (const id of cardIds) {
     const code = map[migrateCardId(String(id))];   // v6.193：已下架重複卡 → 保留版所在卡包
-    if (code) neededSets.add(code);
+    if (code) { neededSets.add(code); setOf.set(migrateCardId(String(id)), code); }
     else missingIds.push(String(id));
   }
-  const batches = await Promise.all([...neededSets].map((code) => loadSet(code, fetchFn)));
-  return { cards: batches.flat(), missingIds };
+  // ⭐v6.677 個別卡包失敗不連累其他卡包（原本 Promise.all：一包失敗，整副牌其他卡包也一起併不進來 ⇒ 整副空白）
+  const codes = [...neededSets];
+  const settled = await Promise.allSettled(codes.map((code) => loadSet(code, fetchFn)));
+  const cards: Card[] = [];
+  const failedSets: string[] = [];
+  settled.forEach((r, i) => { if (r.status === 'fulfilled') cards.push(...r.value); else failedSets.push(codes[i]); });
+  // failedIds（migrate 後的 id）：屬於下載失敗卡包的卡 ⇒ 呼叫端知道「缺這些不是對照表的問題，全載也救不回來」
+  const fs = new Set(failedSets);
+  const failedIds = [...setOf].filter(([, code]) => fs.has(code)).map(([id]) => id);
+  return { cards, missingIds, failedSets, failedIds };
 }
