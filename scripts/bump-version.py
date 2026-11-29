@@ -84,11 +84,17 @@ def t72(s):
           f"  // ⭐v{V}：{spec['allowedNote']}\n" + allowed)
     s = s[:i] + 'const PREV_ALLOWED = [\n' + nb + '];\n' + f'// ── 上一版（v{PV}）的宣告，保留當歷史紀錄（不再被程式使用）──────────────\n' + hist + s[j + 3:]
     # 移除最舊的歷史區塊
-    heads = [m.start() for m in re.finditer(r'// ── 上一版（v[\d.]+）的宣告', s)]
-    lastH = heads[-1]
-    end = s.index("T('★★[玩家端零改動]", lastH)
-    oldest = re.match(r'// ── 上一版（v([\d.]+)）', s[lastH:]).group(1)
-    s = s[:lastH] + s[end:]
+    # ⭐v6.674：至少刪一段；之後只要歷史註解區仍超過 180 行就繼續刪最舊的
+    #   （歷史區整段都是註解，超過 200 行會被 test-lib-strip-comments 的「連續剝掉 ≤ 200 行」護欄擋下；v6.673、v6.674 都踩過）
+    while True:
+        heads = [m.start() for m in re.finditer(r'// ── 上一版（v[\d.]+）的宣告', s)]
+        lastH = heads[-1]
+        end = s.index("T('★★[玩家端零改動]", lastH)
+        oldest = re.match(r'// ── 上一版（v([\d.]+)）', s[lastH:]).group(1)
+        s = s[:lastH] + s[end:]
+        heads = [m.start() for m in re.finditer(r'// ── 上一版（v[\d.]+）的宣告', s)]
+        if len(heads) <= 1 or s[heads[0]:s.index("T('★★[玩家端零改動]", heads[0])].count('\n') <= 180:
+            break
     keep = re.findall(r'// ── 上一版（v([\d.]+)）的宣告', s)[-1]
     s = re.sub(r'// （⭐v[\d.]+：歷史宣告只保留到 v[\d.]+ ——', f'// （⭐v{V}：歷史宣告只保留到 v{keep} ——', s, 1)
     print('v6272 dropped', oldest, 'keep to', keep)

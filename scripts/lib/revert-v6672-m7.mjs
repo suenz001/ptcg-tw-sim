@@ -1,7 +1,8 @@
 // v6.672 的精確歷史還原（擴充包 M7「波導探求者」上架），供舊版守衛使用。表由 difflib 產生、驗證逐位元回 7a98371d（v6.671）。
-// 鏈：本版是目前最新一節；revert-v6671 的 revertV6671IfPresent 會先呼叫本檔。資料層（index.json／card-set-map.json）另有物件層級還原。
+// 鏈：v6.674 起由 revert-v6674 接在本檔前面；revert-v6671 的 revertV6671IfPresent 會先呼叫本檔。資料層（index.json／card-set-map.json）另有物件層級還原。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6674IfPresent } from './revert-v6674-push-readiness.mjs';   // v6.674 由新到舊
 
 // ── 資料層 ──
 export const V6672_M7_IDS = ["20128", "20129", "20130", "20131", "20132", "20133", "20134", "20135", "20136", "20137", "20138", "20139", "20140", "20141", "20142", "20143", "20144", "20145", "20146", "20147", "20148", "20149", "20150", "20151", "20152", "20153", "20154", "20155", "20156", "20157", "20158", "20159", "20160", "20161", "20162", "20163", "20164", "20165", "20166", "20167", "20168", "20169", "20170", "20171", "20172", "20173", "20174", "20175", "20176", "20177", "20178", "20179", "20180", "20181", "20182", "20183", "20184", "20185", "20186", "20187", "20188", "20189", "20190", "20191", "20192", "20193", "20194", "20195", "20196", "20197", "20198", "20199", "20200", "20201", "20202", "20203", "20204", "20205"];
@@ -662,7 +663,7 @@ export const V6672_PAIRS = {
 const V6672_MARKERS = {"oracle-admin/admin.html": [0], "src/lib/cards/regulation.ts": [0], "src/lib/game/ai-energy.ts": [0, 1, 2], "src/lib/game/ai-slowking.ts": [0], "src/lib/game/ai.ts": [0, 2, 3], "src/lib/game/copy-attack.ts": [0, 1, 2], "src/lib/game/effects.ts": [0, 2, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 19, 20, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42], "src/lib/game/effects/cards/maroon_dragon_deck.ts": [0, 1], "src/lib/game/effects/cards/tools.ts": [0, 1], "src/lib/game/effects/cards/v2750_h_wave2_full.ts": [0, 1], "src/lib/game/effects/cards/v2998_g2.ts": [3], "src/lib/game/engine.ts": [0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 24, 26, 27, 28, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40], "src/lib/game/festival.ts": [0, 1], "src/lib/game/hand-card-ops.ts": [0, 1, 2, 4, 6, 7], "src/lib/game/selection-filter.ts": [0], "src/lib/game/types.ts": [0, 1, 2, 3], "src/lib/version.ts": [0], "src/routes/game/+page.svelte": [4, 5], "src/routes/game/MobilePortraitBattle.svelte": [0, 1], "static/changelog-archive.html": [0], "static/changelog-bodies.html": [0, 1], "static/changelog.html": [3], "static/site-version.txt": [0]};
 
 export function revertV6672IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6674IfPresent(path, normEol(String(source)));   // ⭐v6.674 由新到舊：先退回 v6.674
   const pairs = V6672_PAIRS[path];
   if (!pairs || V6672_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

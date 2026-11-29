@@ -1282,6 +1282,26 @@ import('firebase-admin').then(async ({ default: admin }) => {
       //   60 秒判負警告、推播自測）排進 urgent，大批（全站廣播）排進 bulk ⇒ 時效性推播不會排在幾百筆廣播後面。
       const urgent = [], bulk = [];
       let batch = null;
+      // >>> v189-push-stats
+      // ⭐server v1.89（v6.674，站長回報「有開通知卻收不到」）：推播送出的結果原本只有「非 404／410 的失敗」才印一行，
+      //   被 Apple／Google 退回而清掉的失效訂閱（404／410）完全沒有紀錄 ⇒ 事後查不出推了多少、收了多少。
+      //   改成每 60 秒（有送過才印）彙整一行：送出、成功、失效清除（404／410）、其他失敗（依代碼分）。
+      //   ⚠ 只累加記憶體裡的計數，不查資料庫、不改推播內容與對象；計時器 unref，不會讓程序多活。
+      const tally = { n: 0, ok: 0, gone: 0, other: {} };
+      const pushTally = (code) => {
+        tally.n++;
+        if (typeof code === 'number' && code >= 200 && code < 300) tally.ok++;
+        else if (code === 404 || code === 410) tally.gone++;
+        else tally.other[code] = (tally.other[code] || 0) + 1;
+      };
+      const flushTally = () => {
+        if (!tally.n) return;
+        const o = Object.entries(tally.other).map(([k, v]) => k + '×' + v).join(' ');
+        console.log('[push] 最近 60 秒：送出 ' + tally.n + '、成功 ' + tally.ok + '、失效訂閱清除（404/410）' + tally.gone + (o ? '、其他失敗 ' + o : ''));
+        tally.n = 0; tally.ok = 0; tally.gone = 0; tally.other = {};
+      };
+      // ⚠ 計時器在下面「排隊真的啟用」之後才建（審查 P3-5）；「送出」也含玩家按的推播自測。
+      // <<< v189-push-stats
       let inflight = 0, doneTotal = 0, peakQueue = 0;
       const pump = () => {
         while (inflight < cfg.maxInflight && (urgent.length || bulk.length)) {
@@ -1303,6 +1323,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
             }
             const timer = setTimeout(release, cfg.slotTimeoutMs);
             if (timer && typeof timer.unref === 'function') timer.unref();
+            // >>> v189-push-stats
+            p.then((r) => { pushTally(r && r.statusCode ? r.statusCode : 201); }, (e) => { pushTally(e && e.statusCode ? e.statusCode : (/timeout|ETIMEDOUT/i.test(String(e && e.message)) ? 'timeout' : 'error')); });
+            // <<< v189-push-stats
             p.then(job.resolve, job.reject).finally(() => { clearTimeout(timer); doneTotal++; release(); });
           });
         }
@@ -1336,7 +1359,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
         console.warn('[push] 推播排隊未啟用（web-push 模組唯讀，可能是 4.x 的 ESM 版；請維持 3.x），推播照舊一次送出');
         return;
       }
-      wp.__ptcgPushQueue = { cfg, stats: () => ({ inflight, urgent: urgent.length, bulk: bulk.length, doneTotal, peakQueue }) };
+      // >>> v189-push-stats
+      const _tallyTimer = setInterval(flushTally, 60000);
+      if (_tallyTimer && typeof _tallyTimer.unref === 'function') _tallyTimer.unref();
+      // <<< v189-push-stats
+      wp.__ptcgPushQueue = { cfg, stats: () => ({ inflight, urgent: urgent.length, bulk: bulk.length, doneTotal, peakQueue }), tally: () => ({ ...tally, other: { ...tally.other } }), flushTally };   // v189-push-stats：tally／flushTally 給守衛用
       console.log('[push] 推播改為排隊送出（同時最多 ' + cfg.maxInflight + ' 筆，每筆逾時 ' + cfg.requestTimeoutMs + 'ms）');
     } catch (e) { console.warn('[push] 推播排隊未啟用（照舊一次送出）:', e && e.message); }
   })();
