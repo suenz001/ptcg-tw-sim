@@ -1,7 +1,8 @@
 // v6.675 的精確歷史還原（自動配對遮罩，+page.svelte），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 60a7967c（v6.674）。
-// 鏈：本版是目前最新一節；revert-v6674 的 revertV6674IfPresent 會先呼叫本檔。
+// 鏈：v6.676 起由 revert-v6676 接在本檔前面；revert-v6674 的 revertV6674IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6676IfPresent } from './revert-v6676-loose-ends.mjs';   // v6.676 由新到舊
 
 export const V6675_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -83,7 +84,7 @@ export const V6675_PAIRS = {
 const V6675_MARKERS = {"src/routes/game/+page.svelte": [3, 5, 13, 14, 17]};
 
 export function revertV6675IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6676IfPresent(path, normEol(String(source)));   // ⭐v6.676 由新到舊：先退回 v6.676
   const pairs = V6675_PAIRS[path];
   if (!pairs || V6675_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

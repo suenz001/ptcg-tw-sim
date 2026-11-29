@@ -1,5 +1,21 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.676 — v6.673～v6.675 審查遺留項目收尾
+
+基準 `3ae0a953`（v6.675）。站長 2026-11-29：「請你繼續把還沒處理好的東西都處理好」。
+- 對戰畫面錯誤保護（v6.675 審查 P2-2；+page.svelte 哨兵 v6676-battle-boundary）：整個 battle-root 包進 svelte:boundary（全站第一個）；failed 畫面顯示錯誤（battleCrashText：訊息＋第一個 js/ts/svelte 堆疊位置）、重新整理鈕、一般連線對戰的離開對戰鈕；onBattleRenderError 記到主控台與 sessionStorage ptcg.battleCrash，不打請求。Svelte 5 先建新分支後拆舊分支，建對戰畫面時出錯原本會讓大廳＋配對遮罩留著、整頁停止更新。
+- 推播登記（v6.674 複審 P3-b）：notify.ts withPushTimeout（PUSH_STEP_TIMEOUT_MS 15 秒），getSubscription／unsubscribe／subscribe 都包上，逾時記為 subscribe-failed（detail「<步驟> timeout」）。
+- 自動配對請求（v6.675 審查 P3-4）：match-api.ts post() 用 AbortController，CASUAL_MATCH_FETCH_TIMEOUT_MS 15 秒；keepalive 的離開通知不加；計時器在 finally 清掉。
+- 通知勾選框（v6.674 複審 P3-1）：個人資料分頁與設定視窗改 checked={notifyEnabled && notifyPerm === 'granted'}。大廳提醒（v6.674 複審 P3-2）：封鎖／不支援／登記失敗要等 notifyDiag 讀回來（off／ios 不用等）。
+- 自動配對（v6.675 複審）：cmSeatReady 已過時（離開）⇒ 套牌失敗的 onlineError 清掉、setSeatReady 失敗不寫；客人進房座位被搶走改 cmStop(false, true)。
+- 電腦對手（v6.673 審查 P3-3）：ai.ts aiHotBloodOnlyActive——試打吉憲的熱血、讀引擎開出的候選，唯一候選是自己的戰鬥寶可夢 ⇒ 不打（只有這張卡才試打）。harness 與免疫網改前改後一致。
+- v6.676 審查（Opus）修正：P2-1 match-api 取登入憑證加 6 秒上限（CASUAL_MATCH_TOKEN_TIMEOUT_MS，比照 tApi v6.167），逾時回 casual-match-auth；P2-2 failed 畫面加「再試一次」（呼叫 snippet 的 reset）與本機對戰「回到選單」；P3-1 讀回應時被中止回 network（不是 unsupported）；P3-2 兩個勾選框 onchange 後拉回實際狀態；P3-3 回前景（visibilitychange）重讀通知權限（只讀本機）；P3-4 battleCrashText 整段 try、String(stack)；P3-9 還原表補 ai.ts／notify.ts／match-api.ts，ai.ts 的 applyAction import 改成哨兵內獨立一行（不動 v6.633 還原錨點所在的 import 區塊）；P3-10 守衛 A2／B 改讀剝註解後的原始碼、B 驗常數接線、新增 B2 實跑 post()（假登入／假 fetch，憑證不回、請求不回、讀回應被中止、keepalive、正常回應）。
+- v6.676 複審（Opus，無 P1／P2）P3 修正：診斷的 getSubscription 也加 5 秒上限（大廳提醒要等診斷，不能被卡住）；取憑證逾時改回 network（「網路連線不穩」，不再叫玩家重新登入），且不拿假憑證發請求；勾選框改成 onNotifyToggle 結束後（finally）才拉回，詢問權限時不再先閃成未勾；failed 畫面在回放時加「離開回放」（tExitReplay）；AI 試打吉憲的熱血改成 cloneState＋withIsolatedRandom（與 ai-eval 模擬同規矩）。守衛 B 驗 6 秒常數接線、B2 驗憑證逾時不發請求、A2 驗診斷有上限、I1 驗離開回放；讀檔改 normEol（lint-eol-anchors）。
+- 複審 P3-D（report／join 回應超過 15 秒被中止，但伺服器其實已收到）未處理：補送 leave 會多一個請求、機率極低，玩家仍可按「離開」；P3-F（錦標賽自動 reset）不做，維持玩家手動「再試一次」。
+- 取捨：failed 畫面不會自己消失（要按「再試一次」或重新整理）；電腦對手不再用吉憲的熱血救快被打倒的戰鬥寶可夢。
+- 未處理：v6.675 審查 P3-7（房主 done 後、客人還沒拿到房號時離開 ⇒ 客人會進到房主已離開的房間再看到「對手已離開」）要改伺服器配對區塊，影響小，留待需要時再做。
+- 守衛 test-v6676-loose-ends（A1 A2 B B2 C1 C2 D1 D2 E I1～I4 F1 F2 F3 G1；HEAD-FAIL 對 v6.675 紅 A1 A2 B B2 C1 C2 D1 D2 E I1～I4 F1 F2，正對照 F3 綠；初版 8 個＋審查修正 8 個＋複審修正 6 個突變全殺）。
+
 ## v6.675 — 自動配對「正在進入對戰」遮罩：離開一定清乾淨、顯示進度、出錯顯示錯誤
 
 基準 `60a7967c`（v6.674）。

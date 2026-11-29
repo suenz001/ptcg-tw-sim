@@ -393,7 +393,8 @@ export async function getNotifyDiagnostics(): Promise<{
     const reg = await getActiveRegistration();
     out.swRegistered = !!reg?.active;
     if (reg?.pushManager) {
-      const sub = await reg.pushManager.getSubscription();
+      // ⭐v6.676（複審 P3-A）診斷也要有上限：推播服務不回時，大廳提醒要等診斷讀回來才顯示（逾時 ⇒ 落到 catch，記成沒訂閱）
+      const sub = await withPushTimeout(reg.pushManager.getSubscription(), 'getSubscription', 5000);
       out.pushSubscribed = !!sub;
       if (sub) { try { out.pushHost = new URL(sub.endpoint).hostname; } catch { /* 忽略 */ } }
     }
@@ -476,17 +477,19 @@ export async function subscribePush(api: (path: string, body?: unknown) => Promi
     if (!info?.enabled || !info.publicKey) { savePushServerState({ ok: false, stage: 'server-disabled' }); return { ok: false, stage: 'server-disabled' }; }
     const key = urlBase64ToUint8Array(info.publicKey);
     stage = 'subscribe-failed';
-    let sub = await reg.pushManager.getSubscription();
+    // ⭐v6.676（v6.674 複審 P3-b）瀏覽器的推播服務呼叫（getSubscription／unsubscribe／subscribe）原本沒有上限：
+    //   沒有推播服務的裝置可能永遠不回 ⇒ 登記永遠沒結束、大廳提醒也永遠等不到。各給 15 秒，逾時就記為登記失敗（timeout）。
+    let sub = await withPushTimeout(reg.pushManager.getSubscription(), 'getSubscription');
     // v6.026：既有訂閱若綁的是**舊** VAPID 公鑰（伺服器重產過金鑰），推播會被推播服務以 403
     //   VapidPkHashMismatch 擋掉；而伺服器端只清 404/410，這種死訂閱會永久殘留、永遠靜默失敗。
     //   → 公鑰不符就先退訂再重訂，讓它自癒。
     if (sub && !sameApplicationServerKey((sub.options as { applicationServerKey?: ArrayBuffer } | undefined)?.applicationServerKey, key)) {
-      try { await sub.unsubscribe(); } catch { /* 退訂失敗仍嘗試重訂 */ }
+      try { await withPushTimeout(sub.unsubscribe(), 'unsubscribe'); } catch { /* 退訂失敗仍嘗試重訂 */ }
       sub = null;
     }
     // ⚠ TS 5.7 起 Uint8Array 帶了 ArrayBufferLike 泛型，與 DOM 的 BufferSource 不再自動相容
     //   （理論上可能是 SharedArrayBuffer）。urlBase64ToUint8Array 產出的一定是一般 ArrayBuffer。
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource });
+    if (!sub) sub = await withPushTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource }), 'subscribe');
     stage = 'server-reject';
     await api('/push/subscribe', { subscription: sub.toJSON() });
     let host = '';
@@ -501,6 +504,15 @@ export async function subscribePush(api: (path: string, body?: unknown) => Promi
     savePushServerState({ ok: false, stage, detail });
     return { ok: false, stage, detail };   // 只失去「關分頁也收得到」，本地通知與對戰不受影響
   }
+}
+
+/** ⭐v6.676 推播服務呼叫的上限（毫秒）。 */
+export const PUSH_STEP_TIMEOUT_MS = 15000;
+/** ⭐v6.676 給瀏覽器推播服務的呼叫加上限：逾時就丟出「<步驟> timeout」（由 subscribePush 記成登記失敗）。 */
+export function withPushTimeout<T>(p: Promise<T>, step: string, ms = PUSH_STEP_TIMEOUT_MS): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const to = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(step + ' timeout')), ms); });
+  return Promise.race([p, to]).finally(() => { if (t) clearTimeout(t); });
 }
 
 /** 取消推播訂閱（玩家在設定關閉通知時呼叫）。 */

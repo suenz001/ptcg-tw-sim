@@ -55,6 +55,29 @@ import { planGust, isGustSupporter, gustTargetOutcomes, bestGustOutcome, planned
 
 // ── 主要入口 ──────────────────────────────────────────────────────────────────
 
+// >>> v6676-ai-hot-blood
+// （單獨一行 import，不動既有 import 區塊：舊版守衛的還原錨點綁在那裡）
+import { applyAction } from './engine';   // ⭐v6.676 吉憲的熱血：讀引擎開出來的候選（不另寫一份判準）
+import { cloneState as _v6676Clone, withIsolatedRandom as _v6676Iso } from './ai-eval';   // 試打一律複製盤面＋隔離亂數（與 ai-eval 模擬同規矩）
+/**
+ * ⭐v6.676 吉憲的熱血打出去之後，能選的寶可夢是不是只有自己的戰鬥寶可夢？
+ *   候選直接讀引擎打出這張卡開出來的選擇視窗（與玩家畫面同一份候選，不另寫屬性判準）；只有這張卡才試打。
+ */
+export function aiHotBloodOnlyActive(state: GameState, me: 0 | 1, iid: string, pool: Map<string, Card>): boolean {
+  const inst = state.players[me].hand.find((c) => c.iid === iid);
+  if (!inst || pool.get(inst.cardId)?.name !== '吉憲的熱血') return false;
+  try {
+    const r = _v6676Iso(() => applyAction(_v6676Clone(state), { type: 'PLAY_TRAINER', iid }, pool)) as GameState | { state: GameState };
+    const after = (r && 'state' in r ? r.state : r) as GameState;
+    const ps = after?.pendingSelection;
+    if (ps?.effectKey !== 'm7-hot-blood-return') return false;
+    const v = (ps.params?.validIids ?? []) as string[];
+    const act = state.players[me].active?.iid;
+    return v.length > 0 && !!act && v.every((x) => x === act);
+  } catch { return false; }
+}
+// <<< v6676-ai-hot-blood
+
 export function getAIAction(
   state: GameState,
   pool: Map<string, Card>,
@@ -334,6 +357,10 @@ export function getAIAction(
   }
   // ⭐v6.437 會讓這回合的攻擊明顯變差的訓練家先不打（例：打出老大的指令拉上打得倒的寶可夢之後，
   //   又用「能量轉移」把戰鬥位的能量搬走、用交替類物品把打得動的戰鬥位換下場）。中央判定 actionWeakensAttackThisTurn。
+  // >>> v6676-ai-hot-blood
+  // ⭐v6.676（v6.673 審查 P3-3）吉憲的熱血唯一能選的是自己的戰鬥寶可夢 ⇒ 不打（白白把戰鬥寶可夢連能量送回牌庫）。
+  trainerIids = trainerIids.filter(iid => !aiHotBloodOnlyActive(state, myIdx, iid, pool));
+  // <<< v6676-ai-hot-blood
   trainerIids = trainerIids.filter(iid => !actionWeakensAttackThisTurn(state, myIdx, { type: 'PLAY_TRAINER', iid }, pool));
   if (trainerIids.length > 0) {
     const sorted = [...trainerIids].sort((a, b) => {

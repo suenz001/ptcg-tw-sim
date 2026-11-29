@@ -48,27 +48,49 @@ export function casualMatchPollMs(state: CasualMatchState): number {
   return 0;   // idle／hosting／join：不再輪詢
 }
 
+/** ⭐v6.676 自動配對請求的上限（毫秒）。 */
+export const CASUAL_MATCH_FETCH_TIMEOUT_MS = 15000;
+/** ⭐v6.676 取登入憑證的上限（毫秒；與 tApi 的 6 秒相同）。 */
+export const CASUAL_MATCH_TOKEN_TIMEOUT_MS = 6000;
+
 async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean } = {}): Promise<CasualMatchResult> {
   const base = apiBase();
   if (!base) return { ok: false, message: '這個網站沒有連線對戰伺服器', code: 'no-api', status: 0 };
   const u = auth.currentUser;
   if (!u || u.isAnonymous) return { ok: false, message: '自動配對限定登入的玩家使用', code: 'casual-match-auth', status: 0 };
   let token = '';
-  try { token = await u.getIdToken(); } catch { token = ''; }
+  // ⭐v6.676（審查 P2-1）取登入憑證也要有上限：手機從背景回來憑證剛好過期時，換新憑證的請求可能一直不回（tApi v6.167 同一個坑）
+  //   逾時多半只是網路慢 ⇒ 回 network（複審 P3-C）；憑證真的拿不到（丟錯／空值）才回「請重新登入」
+  const TOKEN_TIMEOUT = '__token_timeout__';
+  try {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    token = await Promise.race([u.getIdToken(), new Promise<string>((res) => { t = setTimeout(() => res(TOKEN_TIMEOUT), CASUAL_MATCH_TOKEN_TIMEOUT_MS); })]).finally(() => { if (t) clearTimeout(t); });
+  } catch { token = ''; }
+  if (token === TOKEN_TIMEOUT) return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
   if (!token) return { ok: false, message: '登入狀態失效，請重新登入', code: 'casual-match-auth', status: 0 };
   let res: Response;
-  try {
-    res = await fetch(base + '/api/casual-match/' + path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify(body),
-      keepalive: opts.keepalive === true,
-    });
-  } catch {
-    return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
-  }
+  // ⭐v6.676（v6.675 審查 P3-4）請求原本沒有上限：手機從背景回來時連線可能吊很久，
+  //   「開始配對」會一直停在「準備中…」不能按。給 CASUAL_MATCH_FETCH_TIMEOUT_MS，逾時當成網路不穩。
+  //   （keepalive 的離開通知不加：頁面關掉時本來就不等它回來）
+  const ctl = !opts.keepalive && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), CASUAL_MATCH_FETCH_TIMEOUT_MS) : null;
   let j: Record<string, unknown> | null = null;
-  try { j = (await res.json()) as Record<string, unknown>; } catch { j = null; }
+  try {
+    try {
+      res = await fetch(base + '/api/casual-match/' + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(body),
+        keepalive: opts.keepalive === true,
+        ...(ctl ? { signal: ctl.signal } : {}),
+      });
+    } catch {
+      return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
+    }
+    try { j = (await res.json()) as Record<string, unknown>; } catch { j = null; }
+    // ⭐v6.676（審查 P3-1）讀回應讀到一半逾時被中止 ⇒ 是連線問題，不是「伺服器不支援」
+    if (!j && ctl?.signal.aborted) return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
+  } finally { if (timer) clearTimeout(timer); }
   if (!j || j.casualMatchApi !== 1) {
     // 5xx（伺服器重啟中、閘道錯誤）⇒ 連線問題，不是「不支援」（審查 P3-6）
     if (res.status >= 500) return { ok: false, message: '連線不穩或伺服器忙碌，請稍後再試', code: 'network', status: res.status };

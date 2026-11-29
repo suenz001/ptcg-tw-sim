@@ -9183,7 +9183,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   ・玩家按了重新連線、結果失敗 ⇒ 提醒留著顯示失敗原因（審查 P3-1）
   const tNotifyAlertOn = $derived(!tNotifyAlertHidden && tHasLiveReg && (
     (!!pushSelfTestMsg && !pushSelfTestMsg.ok && !pushSelfTestMsg.neutral && notifyDiag?.serverStage !== 'server-disabled')
-    || (notifyOverall !== 'on' && !(notifyOverall === 'server-missing' && (!_pushSubTried || notifyDiag?.serverStage === 'server-disabled')))));
+    // ⭐v6.676（v6.674 複審 P3-2）封鎖／不支援／登記失敗要等診斷讀回來才判斷（不支援的瀏覽器剛進頁時權限會先讀成 denied ⇒ 閃一下「被封鎖」）
+    || (notifyOverall !== 'on' && (!!notifyDiag || notifyOverall === 'off' || notifyOverall === 'ios') && !(notifyOverall === 'server-missing' && (!_pushSubTried || notifyDiag?.serverStage === 'server-disabled')))));
   // 報名後、以及推播登記完成（_pushSubDone 變 true）後重新檢查（純本機檢查，不打伺服器）
   $effect(() => { const _done = _pushSubDone; void _done; if (tHasLiveReg) void refreshNotifyDiag(); });
   // <<< v6674-push-readiness
@@ -10061,7 +10062,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const _stale = () => _g !== cmGen || _code !== roomCode;
     myDeckId = cmDeckId;
     const ok = await handleSetDeck();
-    if (_stale()) return;
+    if (_stale()) { if (!ok) onlineError = ''; return; }   // ⭐v6.676（v6.675 複審 P3-a）已經離開 ⇒ 套牌失敗的訊息跟現況無關，不留在大廳
     if (!ok) { cmHideRoomOverlay(); return; }   // 牌組沒套上 ⇒ 露出房間畫面讓玩家處理（handleSetDeck 會寫錯誤訊息）
     // ⭐v6.646 用配對畫面選的先後攻；失敗重試一次，仍失敗 ⇒ 不自動準備、露出房間畫面（審查 P3-3：不要悄悄用預設的隨機開局）
     let _fpOk = await setSeatFirstChoice(roomCode, cmFirstPref).then(() => true, () => false);
@@ -10069,7 +10070,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!_fpOk) _fpOk = await setSeatFirstChoice(roomCode, cmFirstPref).then(() => true, () => false);
     if (_stale()) return;
     if (!_fpOk) { cmHideRoomOverlay(); onlineError = '先後攻設定失敗，請在房間裡確認後按準備'; return; }
-    await setSeatReady(roomCode, true).catch((e: any) => { cmHideRoomOverlay(); onlineError = e?.message ?? '自動準備失敗，請手動按準備'; });
+    await setSeatReady(roomCode, true).catch((e: any) => { if (_stale()) return; cmHideRoomOverlay(); onlineError = e?.message ?? '自動準備失敗，請手動按準備'; });   // ⭐v6.676 已離開 ⇒ 不寫過時的錯誤
   }
   async function cmHostCreate(v: CasualMatchView, gen: number) {
     cmEntering = true;
@@ -10132,7 +10133,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           leaveRoom(code).catch(() => { /* noop */ });
           cmEntering = false;
           cmError = _myIdx === 0 ? '對手已離開房間，請重新開始自動配對' : '對戰位置被別人佔走了，請重新開始自動配對';
-          cmStop();
+          cmStop(false, true);   // ⭐v6.676（v6.675 複審）join 狀態也通知伺服器取消（與其他失敗路徑一致）
           return;
         }
         releaseOldLobbyRooms(_oldRooms, code);   // 審查 P3-7：同手動進房，釋放自己還沒開打的舊房
@@ -10195,6 +10196,30 @@ function _setupSelfPending(g: any, seat: number): string | null {
     return () => { clearInterval(t); window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onRej); };
   });
   // <<< v6675-automatch-overlay-stage
+  // >>> v6676-battle-boundary
+  // ⭐v6.676 對戰畫面的錯誤保護（svelte:boundary）：記下錯誤（主控台＋本分頁的 sessionStorage，方便事後查），畫面改顯示錯誤與重新整理鈕。
+  //   不打任何請求。
+  function battleCrashText(err: unknown): string {
+    // ⚠ 這段在 failed 畫面裡執行：自己絕不能再丟錯（外面沒有第二層保護，會變白屏）
+    try {
+      const e = err as { message?: unknown; stack?: unknown } | null;
+      const m = String(e?.message ?? err ?? '未知錯誤');
+      const at = String(e?.stack ?? '').split('\n').find((l) => /\.(js|ts|svelte)/.test(l))?.trim().split('/').pop() ?? '';
+      return (m + (at ? ' @' + at : '')).slice(0, 240);
+    } catch { return '未知錯誤'; }
+  }
+  function onBattleRenderError(err: unknown) {
+    try { console.error('[battle-boundary]', err); } catch { /* noop */ }
+    try { sessionStorage.setItem('ptcg.battleCrash', JSON.stringify({ at: Date.now(), v: VERSION, msg: battleCrashText(err) })); } catch { /* noop */ }
+  }
+  // ⭐v6.676（審查 P3-3）玩家到瀏覽器設定改了通知權限再回來 ⇒ 回前景時重讀一次（只讀本機，不打請求）
+  $effect(() => {
+    if (typeof document === 'undefined') return;
+    const onVis = () => { if (document.visibilityState === 'visible') notifyPerm = getNotifyPermission(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  });
+  // <<< v6676-battle-boundary
 
   // v2.73 殭屍房間心跳機制：玩家在房內時每 15s 寫 lastSeenAt 到 Firestore
   function startHeartbeat() {
@@ -12442,9 +12467,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
               <span class="tourn-nt-badge nt-{notifyOverall}">{NOTIFY_BADGE[notifyOverall]}</span>
             </div>
             <label class="tourn-nt-toggle">
-              <input type="checkbox" checked={notifyEnabled}
+              <input type="checkbox" checked={notifyEnabled && notifyPerm === 'granted'}
                 disabled={notifyOverall === 'ios' || notifyOverall === 'unsupported'}
-                onchange={(e) => onNotifyToggle(e.currentTarget.checked)} />
+                onchange={(e) => { const el = e.currentTarget; void onNotifyToggle(el.checked).finally(() => { el.checked = notifyEnabled && notifyPerm === 'granted'; }); }} />   <!-- v6.676 審查 P3-2：權限被拒時把勾選框拉回實際狀態 -->
               <span>報到開始、輪到你可以進場、對戰中輪到你行動時提醒我</span>
             </label>
             <!-- v6.035 社群賽開辦通知：從屬於總開關（總開關關掉就收不到任何推播，故一併 disabled） -->
@@ -13410,6 +13435,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
      正式對戰（Play Mat 佈局） — setup 和 playing 共用此畫面
   ══════════════════════════════════════════════════════════════════════ -->
 {:else}
+<!-- >>> v6676-battle-boundary：對戰畫面任何一處在算畫面或跑效果時出錯 ⇒ 改顯示錯誤訊息與「重新整理／離開對戰」，
+     不再讓大廳＋配對遮罩卡在畫面上、整頁停止更新（v6.675 審查：Svelte 5 先建新分支後拆舊分支，建對戰畫面時出錯，舊畫面會留著）。 -->
+<svelte:boundary onerror={onBattleRenderError}>
+<!-- <<< v6676-battle-boundary -->
 <div class="battle-root" class:tablet-layout={isTabletLayout && !isFableGeom} class:zoomed={gameZoom !== 1} style="--game-zoom: {gameZoom};">
 
   <!-- v5.478 系統管理員廣播跑馬燈（桌面+手機共用；fixed 浮在最上方，跑一輪後自動收起）-->
@@ -16525,8 +16554,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
                  原本整段被包在裡面 → 把音效靜音的玩家在設定視窗完全看不到通知設定（順手修掉的舊 bug）。 -->
           <div class="setting-row">
             <label for="notify-enabled">🔔 錦標賽背景通知：</label>
-            <input id="notify-enabled" type="checkbox" checked={notifyEnabled}
-              onchange={(e) => onNotifyToggle(e.currentTarget.checked)} />
+            <input id="notify-enabled" type="checkbox" checked={notifyEnabled && notifyPerm === 'granted'}
+              onchange={(e) => { const el = e.currentTarget; void onNotifyToggle(el.checked).finally(() => { el.checked = notifyEnabled && notifyPerm === 'granted'; }); }} />
             <span class="small" style="color:#9aa3b0">（測試與診斷請到錦標賽大廳的「🪪 個人」）</span>
           </div>
         </details>
@@ -17238,6 +17267,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
   {/if}
 
 </div>
+<!-- >>> v6676-battle-boundary -->
+{#snippet failed(err, reset)}
+  <div class="battle-crash" role="alert">
+    <h3>⚠ 對戰畫面發生錯誤</h3>
+    <p class="battle-crash-msg">{battleCrashText(err)}</p>
+    <p class="muted small">可以先按「再試一次」；還是不行就按「重新整理頁面」（連線對戰與錦標賽會接回原本的對局）。方便的話，請把這個畫面截圖回報給站長。</p>
+    <div class="form-btns">
+      <!-- v6.676 審查 P2-2：一次性的錯誤可以按「再試一次」重畫對戰畫面（不必重新整理、本機對戰也不會整局不見） -->
+      <button class="btn-primary" onclick={() => reset()}>↻ 再試一次</button>
+      <button class="btn-secondary" onclick={() => location.reload()}>🔄 重新整理頁面</button>
+      {#if mode === 'online' && onlineStep === 'room' && !isTournament}<button class="btn-secondary" onclick={() => { leaveOnlineGame().catch(() => { /* noop */ }); }}>離開對戰</button>{/if}
+      {#if mode !== 'online' && !isTournament}<button class="btn-secondary" onclick={() => { game = null; mode = null; }}>回到選單</button>{/if}
+      {#if isTReplay}<button class="btn-secondary" onclick={() => tExitReplay()}>離開回放</button>{/if}
+    </div>
+  </div>
+{/snippet}
+</svelte:boundary>
+<!-- <<< v6676-battle-boundary -->
 {/if}
 
 <!-- ── v4.913 Auth modal (port 自牌組編輯器) ─────────────────────────── -->
@@ -18703,6 +18750,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .cm-found .cm-secs{ opacity:.75; font-variant-numeric:tabular-nums; }   /* v6.675 遮罩進度 */
   .cm-found .cm-wait-hint{ font-size:.8rem; color:#ffd27a; margin:0 0 .6rem; }
   .cm-found .cm-err{ font-size:.75rem; color:#ff9a9a; margin:0 0 .6rem; word-break:break-all; }
+  /* v6.676 對戰畫面錯誤保護（svelte:boundary 的 failed 畫面） */
+  .battle-crash{ max-width:520px; margin:12vh auto 0; padding:1.2rem 1.4rem; border-radius:12px; background:#1a2233; color:#e8ecf2; border:1px solid #c0392b; text-align:center; }
+  .battle-crash h3{ margin:0 0 .6rem; color:#ff9a9a; }
+  .battle-crash-msg{ font-family:ui-monospace,monospace; font-size:.8rem; word-break:break-all; background:#0c1424; padding:.5rem; border-radius:6px; margin:0 0 .6rem; }
+  .battle-crash .form-btns{ display:flex; gap:.6rem; justify-content:center; flex-wrap:wrap; margin-top:.6rem; }
   /* 展開狀態：完整 inline 表單 */
   .create-room-inline{
     background:#1e2e1e; border:1px solid #4a8a4a; border-radius:10px;
