@@ -156,7 +156,10 @@ async function runAll(srcRoot, pageRaw) {
     && /if \(failedSets\.length > 0\) throw new Error\(/.test(stripCommentsBlankChecked(normEol(readFileSync(join(srcRoot, 'src/routes/deck-posts/+page.svelte'), 'utf8')), 'svelte'));
   r.B1 = /if \(room\.gameState\) \{\s*const incoming = room\.gameState;\s*void ensurePoolForStateIds\(incoming\);/.test(hru);
   const eps = (() => { const a = page.indexOf('async function ensurePoolForStateIds('); return a < 0 ? '' : page.slice(a, page.indexOf('\n  }\n', a)); })();
-  r.B2 = /pushInst\(state\.activeStadium\);\s*pushInst\(state\.activeStadiumPartner\);/.test(eps);
+  // ⭐v6.680（Rule 40）：盤面卡號的收集抽成 src/lib/cards/state-card-ids.ts（唯一一份）⇒ 補載呼叫它時改驗 lib 也收競技場
+  const _scl = (() => { try { return readFileSync(join(srcRoot, 'src/lib/cards/state-card-ids.ts'), 'utf8'); } catch { return ''; } })();
+  r.B2 = /pushInst\(state\.activeStadium\);\s*pushInst\(state\.activeStadiumPartner\);/.test(eps)
+    || (/const ids = collectStateCardIds\(state\);/.test(eps) && /pushInst\(s!\.activeStadium\);\s*pushInst\(s!\.activeStadiumPartner\);/.test(_scl));
   const epd = (() => { const a = page.indexOf('async function ensurePoolForDeckEntries('); return a < 0 ? '' : page.slice(a, page.indexOf('\n  }\n', a)); })();
   const cip = (() => { const m = /function _cardInPool\(id: string\): boolean \{[^\n]*\}/.exec(page); return m ? m[0] : 'function _cardInPool(id) { return pool.has(id); }'; })();
   r.B3 = await runEnsure(epd, cip);

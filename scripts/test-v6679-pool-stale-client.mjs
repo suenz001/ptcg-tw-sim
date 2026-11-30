@@ -18,6 +18,7 @@ import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ROOT_FOR_LIB = ROOT;
 const BASE_SHA = '30b303be';   // v6.678（main 上）
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? ' — ' + String(x).slice(0, 300) : '')); } };
@@ -30,7 +31,11 @@ async function runA1(pg) {
   if (!s1 || !s2 || !cip) return 'MISSING';
   let js;
   try { js = transformSync(s1 + s2 + cip, { loader: 'ts', target: 'node20' }).code; } catch (e) { return 'transform:' + e.message.slice(0, 80); }
-  const mk = new Function('env', `let pool = env.pool, poolUnknownCardIds = [];
+  // ⭐v6.680（Rule 40）：ensurePoolForStateIds 改呼叫 src/lib/cards/state-card-ids.ts ⇒ 用真的那支（不是替身）
+  let collectSrc = 'function collectStateCardIds() { return []; }';
+  try { collectSrc = transformSync(readFileSync(join(ROOT_FOR_LIB, 'src/lib/cards/state-card-ids.ts'), 'utf8').replace(/export /g, ''), { loader: 'ts', target: 'node20' }).code; } catch { /* BASE 沒有這支：BASE 的函式也不會呼叫它 */ }
+  const mk = new Function('env', `let pool = env.pool, poolUnknownCardIds = [], _poolStateRetryTimer = 1, game = null;   /* ⭐v6.680（Rule 40）重試計時器替身：設成非 null ⇒ 不排計時器（本支只驗提示判斷） */
+    ${collectSrc}
     const loadDeckSets = env.loadDeckSets, loadAllSets = env.loadAllSets, loadAllSetsSettled = env.loadAllSetsSettled, migrateCardId = (x) => x, cardDataRetryAfterMs = env.retry;
     const console = { error() {} };
     ${js}
@@ -64,8 +69,10 @@ async function judge(pgRaw) {
     && /async function poolStaleUpdateNow\(\) \{[\s\S]{0,900}?await hardRefreshNow\(\);/.test(pg);
   const d = fnOf(pg, 'async function dispatch(');
   r.A3 = /if \(poolUnknownCardIds\.length > 0\) \{\s*poolStaleCollapsed = false;\s*try \{ alert\('這場有網頁還不認得的卡/.test(d)
-    && /\} else \{\s*try \{ alert\('這個動作發生錯誤，已略過。[^']*'\); \} catch \{ \/\* ignore \*\/ \}\s*void ensurePoolForStateIds\(game\);/.test(d);
-  r.A4 = /if \(gid !== _poolStaleGameId\) \{ _poolStaleGameId = gid; poolUnknownCardIds = \[\]; poolStaleCollapsed = false; \}/.test(pg)
+    // ⭐v6.680（Rule 40）：訊息後面多接診斷碼（+ '\n\n' + poolDiagText(game, err)）；意圖（原訊息＋馬上再補載）不變
+    && /\} else \{\s*try \{ alert\('這個動作發生錯誤，已略過。[^']*'(?: \+ poolDiagText\(game, err(?:, \(action as \{ type\?: string \}\)\?\.type)?\))?\); \} catch \{ \/\* ignore \*\/ \}\s*void ensurePoolForStateIds\(game\);/.test(d);
+  // ⭐v6.680（Rule 40）：換局時多清一個重試計時器 ⇒ 區塊改成多行；意圖（換局清掉提示與收合）不變
+  r.A4 = /if \(gid !== _poolStaleGameId\) \{\s*_poolStaleGameId = gid; poolUnknownCardIds = \[\]; poolStaleCollapsed = false;/.test(pg)
     && /\{#if game && !isTReplay && game\.phase !== 'game-over' && poolUnknownCardIds\.length > 0\}\s*\{#if poolStaleCollapsed\}/.test(pg)
     && /setTimeout\(\(\) => \{ poolStaleUpdating = false; \}, 5000\);\s*try \{ await hardRefreshNow\(\); \}/.test(pg)
     && /if \(mode === 'online' && !isTournament\) \{ const u = new URL\(location\.href\); u\.searchParams\.set\('mode', 'online'\);/.test(pg)

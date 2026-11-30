@@ -94,7 +94,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { loadAllSets, buildCardIndex, loadDeckSets, deckEntriesAllInPool, loadCardSetMap } from '$lib/cards/pool';
   import { deckTopPositions, type DeckTopOrderMode } from '$lib/game/deck-top-order';   // ⭐v6.677 暗碼迷的解讀：卡上標放回後的位置
   import { migrateCardId } from '$lib/decks/cardIdMigration';   // ⭐v6.677 卡池補載的比對用 migrate 後的 id（與 loadDeckSets 同一份）
-  import { loadAllSetsSettled, cardDataRetryAfterMs } from '$lib/cards/pool';   // ⭐v6.677 對戰補載：失敗的卡包不連累其他；建局重試依退避排程
+  import { loadAllSetsSettled, cardDataRetryAfterMs, cardDataDiag } from '$lib/cards/pool';   // ⭐v6.677 對戰補載：失敗的卡包不連累其他；建局重試依退避排程（v6.680 診斷碼）
+  import { collectStateCardIds } from '$lib/cards/state-card-ids';   // ⭐v6.680 盤面卡號（補載與診斷碼共用）
   import { getBroadcastConfig, type BroadcastConfig } from '$lib/game/broadcast';
   import { loadDecks, saveDecks, sortDecks } from '$lib/decks/storage';
   // v4.925：雲端 sync — 同帳號切換時 game 頁需重載牌組
@@ -5551,6 +5552,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   onDestroy(() => {
     if (_startGraceTimer !== null) { clearTimeout(_startGraceTimer); _startGraceTimer = null; }   // v6.518
     if (_poolWaitTimer !== null) { clearTimeout(_poolWaitTimer); _poolWaitTimer = null; }   // v6.677
+    if (_poolStateRetryTimer !== null) { clearTimeout(_poolStateRetryTimer); _poolStateRetryTimer = null; }   // v6.680
     // >>> v6467-destroy-timers
     // ⭐v6.467（全站 audit 2026-10-03）：錦標賽大廳／倒數／跨房提醒這四支 setInterval 建在 $effect 裡、
     //   只在 effect 的 else 分支清除 —— 元件卸載時 effect 直接銷毀、else 永遠不會跑 ⇒ 用站內連結或返回鍵
@@ -8666,9 +8668,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
         // ⭐v6.679 盤面上有這個網頁不認得的卡 ⇒ 多半是卡片資料比較舊：改請玩家更新網站；否則維持原訊息並馬上再補載一次
         if (poolUnknownCardIds.length > 0) {
           poolStaleCollapsed = false;
-          try { alert('這場有網頁還不認得的卡（可能是新卡包），所以這個動作做不了。請按畫面上方的「🔄 更新網站」' + (mode === 'online' ? '，更新後在線上大廳按「回到房間」。' : '。')); } catch { /* ignore */ }
+          try { alert('這場有網頁還不認得的卡（可能是新卡包），所以這個動作做不了。請按畫面上方的「🔄 更新網站」' + (mode === 'online' ? '，更新後在線上大廳按「回到房間」。' : '。') + '\n\n' + poolDiagText(game, err, (action as { type?: string })?.type)); } catch { /* ignore */ }
         } else {
-          try { alert('這個動作發生錯誤，已略過。若持續卡住，請按「投降」結束本局，或重新整理頁面。'); } catch { /* ignore */ }
+          try { alert('這個動作發生錯誤，已略過。若持續卡住，請按「投降」結束本局，或重新整理頁面。\n\n' + poolDiagText(game, err, (action as { type?: string })?.type)); } catch { /* ignore */ }
           void ensurePoolForStateIds(game);
         }
       }
@@ -11017,33 +11019,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   hand/deck/discard/prizes + 附加能量/道具(含多重轉接)/進化堆的所有 cardId,缺卡即透過
   //   ensurePoolForDeckEntries(forceComplete) 載其 set(對照表)或 loadAllSets 兜底。全載入時 O(n) 早退。
   async function ensurePoolForStateIds(state: any): Promise<void> {
-    const ps = state && state.players;
-    if (!Array.isArray(ps)) return;
-    const ids: string[] = [];
-    // v6.150：錦標賽伺服器把**對手隱藏區**（手牌/牌庫/獎賞）的 cardId 換成佔位 id。
-    //   它不是真卡、永遠不在 pool 裡 ⇒ 不濾掉的話 `ids.every(pool.has)` 永遠 false，
-    //   每次盤面更新都會走 loadDeckSets → missingIds 非空 → loadAllSets() 把 40 個卡包
-    //   重建一次 Map（觀戰端從 v0.68 起就一直在做這件事，同步修掉）。
-    const HIDDEN_CARD_ID = '__HIDDEN__';
-    const pushInst = (it: any) => {
-      if (!it) return;
-      if (it.cardId && String(it.cardId) !== HIDDEN_CARD_ID) ids.push(String(it.cardId));
-      if (Array.isArray(it.energyAttached)) for (const e of it.energyAttached) if (e && e.cardId) ids.push(String(e.cardId));
-      if (it.toolAttached && it.toolAttached.cardId) ids.push(String(it.toolAttached.cardId));
-      if (Array.isArray(it.extraTools)) for (const t of it.extraTools) if (t && t.cardId) ids.push(String(t.cardId));
-      if (Array.isArray(it.evolvedFromStack)) for (const s of it.evolvedFromStack) if (s && s.cardId) ids.push(String(s.cardId));
-    };
-    // ⭐v6.677 場上的競技場（含傳說競技場的另一半）也要算：原本漏收，別人牌組的競技場會顯示不出來
-    pushInst(state.activeStadium);
-    pushInst(state.activeStadiumPartner);
-    for (const pl of ps) {
-      if (!pl) continue;
-      pushInst(pl.active);
-      for (const z of ['bench', 'hand', 'deck', 'discard', 'prizes'] as const) {
-        const arr = pl[z];
-        if (Array.isArray(arr)) for (const it of arr) pushInst(it);
-      }
-    }
+    // ⭐v6.680 盤面卡號的收集抽成葉子模組（診斷碼共用同一份）；錦標賽隱藏佔位 id 照舊不收（v6.150）、競技場照舊收（v6.677）
+    const ids = collectStateCardIds(state);
     if (ids.length === 0) return;
     if (ids.every(_cardInPool)) { if (poolUnknownCardIds.length) poolUnknownCardIds = []; return; } // 已全載 → 免動作（⭐v6.677 與 ensurePoolForDeckEntries 同一份判準）
     const failedSets = await ensurePoolForDeckEntries([ids.map((id) => ({ cardId: id }))], true);
@@ -11051,6 +11028,33 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   （例如對手用了新卡包、自己還開著舊版網頁）。重抓也救不回來 ⇒ 請玩家更新網站（站長 2026-12-01 玩家回報：對手的卡 HP 0/0、不能攻擊）
     const still = [...new Set(ids.filter((id) => !_cardInPool(id)))];
     poolUnknownCardIds = still.length > 0 && Array.isArray(failedSets) && failedSets.length === 0 && cardDataRetryAfterMs() === 0 ? still : [];
+    // ⭐v6.680（審查找到的缺卡路徑）卡包下載失敗後，原本要等下一次盤面更新才會再補載；
+    //   輪到自己出招時對手不動 ⇒ 沒有盤面更新 ⇒ 那張卡整個回合都是「?」、按招式就出錯。
+    //   ⇒ 還缺卡、而且是下載失敗（或對照表失敗）⇒ 等退避結束自己再補載一次（只排一個；換局清掉）。只抓靜態卡包檔，退避 5／15／60 秒。
+    if (still.length > 0 && (failedSets === null || failedSets.length > 0) && _poolStateRetryTimer === null) {
+      _poolStateRetryTimer = setTimeout(() => { _poolStateRetryTimer = null; if (game) void ensurePoolForStateIds(game); }, Math.max(5000, cardDataRetryAfterMs(failedSets ?? []) + 300));   // 下限 5 秒：失敗卻沒有退避紀錄時也不會每 300ms 重跑
+    }
+  }
+  let _poolStateRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  // ⭐v6.680 診斷碼：盤面上找不到的卡（與引擎 getCard 同樣只查原 id）各自的載入狀態＋卡池張數＋版本＋錯誤訊息。
+  //   只在玩家畫面上顯示（截圖回報用），不回傳伺服器。
+  function poolDiagText(state: any, err?: unknown, actionType?: string): string {
+    try {
+      const m = err ? String((err as { message?: unknown })?.message ?? err).slice(0, 60) : '';
+      const miss = [...new Set(collectStateCardIds(state).filter((id) => !pool.has(id)))];
+      // 錯誤訊息裡點名的卡號（引擎 getCard 丟的）不在盤面收集範圍時也一起查（審查 P2-2）
+      const named = /Card not found in pool: (\S+)/.exec(m)?.[1];
+      if (named && !miss.includes(named) && !pool.has(named)) miss.unshift(named);
+      const parts: string[] = [];
+      parts.push(miss.length ? '缺 ' + cardDataDiag(miss.slice(0, 3), (id) => pool.has(id)).join('、') + (miss.length > 3 ? ` 等${miss.length}張` : '') : '不缺卡');
+      parts.push('卡池 ' + pool.size);
+      parts.push('v' + VERSION);
+      parts.push(isTournament ? (isSpectator ? '錦標賽觀戰' : '錦標賽') : mode === 'online' ? (isSpectator ? '觀戰' : '線上') : (mode ?? '?'));
+      const pend = (state as { pendingSelection?: { type?: string } } | null)?.pendingSelection?.type;
+      if (actionType) parts.push(actionType + (pend ? '/' + pend : ''));
+      if (m) parts.push(m);
+      return '診斷碼：' + parts.join('｜');
+    } catch { return '診斷碼：（無法產生）'; }
   }
   // ⭐v6.679 這個網頁的卡片資料裡找不到的卡（不是下載失敗）⇒ 顯示「請更新網站」橫幅
   let poolUnknownCardIds = $state<string[]>([]);
@@ -11060,7 +11064,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let _poolStaleGameId: string | null = null;
   $effect(() => {
     const gid = (game?.id as string | undefined) ?? null;
-    if (gid !== _poolStaleGameId) { _poolStaleGameId = gid; poolUnknownCardIds = []; poolStaleCollapsed = false; }
+    if (gid !== _poolStaleGameId) {
+      _poolStaleGameId = gid; poolUnknownCardIds = []; poolStaleCollapsed = false;
+      if (_poolStateRetryTimer !== null) { clearTimeout(_poolStateRetryTimer); _poolStateRetryTimer = null; }   // ⭐v6.680
+    }
   });
   async function poolStaleUpdateNow() {
     if (poolStaleUpdating) return;
@@ -13534,6 +13541,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   {:else}
     <div class="pool-stale-banner" role="alert">
       <span>⚠️ 這場有網頁還不認得的卡（可能是新卡包），會顯示空白、也可能無法出招。{#if isTournament}更新後會自動回到對局。{:else if mode === 'online'}更新後在線上大廳按「回到房間」。{/if}</span>
+      <small class="pool-stale-diag">{poolDiagText(game)}</small>
       <button class="btn-primary" disabled={poolStaleUpdating} onclick={poolStaleUpdateNow}>{poolStaleUpdating ? '更新中…' : '🔄 更新網站'}</button>
       <button class="pool-stale-x" aria-label="收合" onclick={() => { poolStaleCollapsed = true; }}>✕</button>
     </div>
@@ -18862,6 +18870,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /* v6.679 卡片資料比對手舊的提示（固定在畫面上方，手機也看得到） */
   .pool-stale-banner{ position:fixed; top:calc(var(--safe-top, 0px) + 8px); left:50%; transform:translateX(-50%); z-index:95;   /* 在選擇視窗（100）之下 */ box-sizing:border-box; width:min(560px, calc(100vw - 24px)); display:flex; gap:.6rem; align-items:center; padding:.6rem .8rem; border-radius:10px; background:#3a1f12; color:#ffe2c4; border:1px solid #ff9a4a; box-shadow:0 4px 16px rgba(0,0,0,.5); font-size:.9rem; line-height:1.35; }
   .pool-stale-banner .btn-primary{ flex:none; white-space:nowrap; }
+  /* v6.680 診斷碼：橫幅最下面一整行小字（截圖回報用） */
+  .pool-stale-banner{ flex-wrap:wrap; }
+  .pool-stale-diag{ order:9; flex-basis:100%; font-size:.72rem; opacity:.85; word-break:break-all; line-height:1.3; }
   .pool-stale-x{ flex:none; background:none; border:none; color:#ffe2c4; font-size:1.1rem; padding:.2rem .4rem; cursor:pointer; }
   .pool-stale-pill{ position:fixed; top:calc(var(--safe-top, 0px) + 8px); left:50%; transform:translateX(-50%); white-space:nowrap; z-index:95;   /* 置中：手機頁首左右兩端是 ← 與 ⚙ */ padding:.3rem .7rem; border-radius:999px; background:#3a1f12; color:#ffe2c4; border:1px solid #ff9a4a; font-size:.8rem; cursor:pointer; }
   .battle-crash{ max-width:520px; margin:12vh auto 0; padding:1.2rem 1.4rem; border-radius:12px; background:#1a2233; color:#e8ecf2; border:1px solid #c0392b; text-align:center; }

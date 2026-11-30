@@ -29,17 +29,18 @@ const inflight = new Map<string, Promise<Card[]>>();
 export const CARD_DATA_BACKOFF_MS = [5000, 15000, 60000] as const;
 /** 單次下載上限（毫秒）。 */
 export const CARD_DATA_FETCH_TIMEOUT_MS = 20000;
-const _fail = new Map<string, { until: number; n: number }>();
+// ⭐v6.680 why（診斷碼用）：N＝網路錯誤、T＝逾時中止、H＋狀態碼、J＝內容不是預期的 JSON、S＝service worker 退回舊資料
+const _fail = new Map<string, { until: number; n: number; why: string }>();
 const _stale = new Map<string, unknown>();
-function _noteFail(key: string): void {
+function _noteFail(key: string, why = '?'): void {
   const n = (_fail.get(key)?.n ?? 0) + 1;
-  _fail.set(key, { until: Date.now() + CARD_DATA_BACKOFF_MS[Math.min(n, CARD_DATA_BACKOFF_MS.length) - 1], n });
+  _fail.set(key, { until: Date.now() + CARD_DATA_BACKOFF_MS[Math.min(n, CARD_DATA_BACKOFF_MS.length) - 1], n, why });
 }
 if (typeof window !== 'undefined') {
   try { window.addEventListener('online', () => { _fail.clear(); }); } catch { /* 非瀏覽器環境 */ }
 }
 /** 下載一個卡包資料檔。回傳 { data, fresh }：fresh=false ＝ 是 service worker 退回的舊資料，呼叫端不可以快取。 */
-async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch): Promise<{ data: T; fresh: boolean }> {
+async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch, shape: 'array' | 'object' = 'array'): Promise<{ data: T; fresh: boolean }> {
   const f = _fail.get(key);
   if (f && Date.now() < f.until) {
     if (_stale.has(key)) return { data: _stale.get(key) as T, fresh: false };
@@ -50,16 +51,19 @@ async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), CARD_DATA_FETCH_TIMEOUT_MS) : null;
   try {
-    try { res = await fetchFn(cardDataUrl(base, rel), ctl ? { signal: ctl.signal } : undefined); } catch (e) { _noteFail(key); throw e; }
-    if (!res.ok) { _noteFail(key); throw new Error(`Failed to load ${rel}: HTTP ${res.status}`); }
+    try { res = await fetchFn(cardDataUrl(base, rel), ctl ? { signal: ctl.signal } : undefined); } catch (e) { _noteFail(key, ctl?.signal.aborted ? 'T' : 'N'); throw e; }
+    if (!res.ok) { _noteFail(key, 'H' + res.status); throw new Error(`Failed to load ${rel}: HTTP ${res.status}`); }
     let data: T;
-    try { data = (await res.json()) as T; } catch (e) { _noteFail(key); throw e; }
+    try { data = (await res.json()) as T; } catch (e) { _noteFail(key, ctl?.signal.aborted ? 'T' : 'J'); throw e; }
+    // ⭐v6.680（審查 P2-4）內容形狀不對（例如 200 但回的是 HTML 錯誤頁轉成的物件）⇒ 當成失敗、進退避，不可以當成功快取
+    const okShape = shape === 'array' ? Array.isArray(data) : (!!data && typeof data === 'object' && !Array.isArray(data));
+    if (!okShape) { _noteFail(key, 'J'); throw new Error(`${rel}：內容格式不對`); }
     return _finishCardJson(key, res, data);
   } finally { if (timer) clearTimeout(timer); }
 }
 function _finishCardJson<T>(key: string, res: Response, data: T): { data: T; fresh: boolean } {
   const stale = res.headers?.get?.('X-PTCG-Stale') === '1';
-  if (stale) { _noteFail(key); _stale.set(key, data); return { data, fresh: false }; }
+  if (stale) { _noteFail(key, 'S'); _stale.set(key, data); return { data, fresh: false }; }
   _fail.delete(key); _stale.delete(key);
   return { data, fresh: true };
 }
@@ -150,6 +154,37 @@ export function cardDataRetryAfterMs(setCodes?: readonly string[] | null): numbe
   return Math.max(0, m);
 }
 
+/**
+ * ⭐v6.680 診斷碼（站長 2026-12-01：玩家回報對手的卡 HP 0/0、不能攻擊，版本 ≥ 6.677 仍發生、伺服器資料實查無缺卡）。
+ *   對每個找不到的卡號，回報它在「這個網頁」的載入狀態，讓玩家截圖就能看出卡在哪一步。只讀記憶體，不發請求。
+ *   例：「20184(M7:已載入)」「20184(M7:失敗2次/12s後重試)」「20184(對照表沒有)」「20184(對照表:未載入)」
+ */
+export function cardDataDiag(cardIds: readonly string[], poolHas?: (id: string) => boolean): string[] {
+  const now = Date.now();
+  const st = (key: string, loaded: boolean, inflightNow: boolean): string => {
+    const f = _fail.get(key);
+    if (f) { const left = Math.ceil((f.until - now) / 1000); return `失敗${f.n}次${f.why}` + (left > 0 ? `/${left}s後重試` : '/可重試') + (_stale.has(key) ? '/用舊資料' : ''); }
+    if (loaded) return '已載入';
+    if (inflightNow) return '下載中';
+    return '未載入';
+  };
+  return cardIds.map((raw) => {
+    const id = String(raw);
+    const mid = migrateCardId(id);
+    const tag = id + (mid !== id ? '→' + mid : '');
+    const staleMap = !cardSetMapCache && _stale.has('card-set-map.json');
+    const map = cardSetMapCache ?? (_stale.get('card-set-map.json') as Record<string, string> | undefined) ?? null;
+    if (!map) return `${tag}(對照表:${st('card-set-map.json', false, !!cardSetMapInflight)})`;
+    const code = map[mid];
+    if (!code) return `${tag}(對照表${staleMap ? '(舊)' : ''}沒有/idx:${st('cards/index.json', !!indexCache, !!indexInflight)})`;
+    const set = setCache.get(code);
+    const s = st('set:' + code, !!set, inflight.has(code));
+    const inSet = set ? set.some((c) => c && String(c.id) === mid) : null;
+    const extra = inSet === false ? `/卡包裡沒有(n${set!.length})` : inSet && poolHas && !poolHas(id) ? (poolHas(mid) ? '/池有新號' : '/未併入') : '';
+    return `${tag}(${code}:${s}${extra})`;
+  });
+}
+
 /** Build a Map<cardId, Card> for quick lookup during validation. */
 export function buildCardIndex(cards: Card[]): Map<string, Card> {
   const m = new Map<string, Card>();
@@ -168,7 +203,7 @@ export async function loadCardSetMap(
   if (cardSetMapCache) return cardSetMapCache;
   if (cardSetMapInflight) return cardSetMapInflight;
   cardSetMapInflight = (async () => {
-    const { data, fresh } = await _fetchCardJson<Record<string, string>>('card-set-map.json', 'card-set-map.json', fetchFn);   // ⭐v6.677
+    const { data, fresh } = await _fetchCardJson<Record<string, string>>('card-set-map.json', 'card-set-map.json', fetchFn, 'object');   // ⭐v6.677（v6.680 檢查形狀）
     if (fresh) cardSetMapCache = data;
     return data;
   })();

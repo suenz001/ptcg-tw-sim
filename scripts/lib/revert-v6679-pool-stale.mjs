@@ -1,7 +1,8 @@
 // v6.679 的精確歷史還原（卡片資料過舊提示：+page.svelte），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 30b303be（v6.678）。
-// 鏈：本版是目前最新一節；revert-v6678 的 revertV6678IfPresent 會先呼叫本檔。
+// 鏈：v6.680 起由 revert-v6680 接在本檔前面；revert-v6678 的 revertV6678IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6680IfPresent } from './revert-v6680-pool-diag.mjs';   // v6.680 由新到舊
 
 export const V6679_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -31,7 +32,7 @@ export const V6679_PAIRS = {
 const V6679_MARKERS = {"src/routes/game/+page.svelte": [1, 2, 3]};
 
 export function revertV6679IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6680IfPresent(path, normEol(String(source)));   // ⭐v6.680 由新到舊：先退回 v6.680
   const pairs = V6679_PAIRS[path];
   if (!pairs || V6679_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

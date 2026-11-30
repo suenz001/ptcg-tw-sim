@@ -269,8 +269,12 @@ function scanGameStateExprs(src) {
 
 // ── 10. 前端：ensurePoolForStateIds 必須濾掉佔位 cardId ─────────────────────
 {
-  const PAGE = readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8');
-  ok('前端有 HIDDEN_CARD_ID 常數', PAGE.includes("const HIDDEN_CARD_ID = '__HIDDEN__';"));
+  // ⭐v6.680（Rule 40）：盤面卡號的收集抽成 src/lib/cards/state-card-ids.ts（ensurePoolForStateIds 與診斷碼共用）
+  //   ⇒ 頁面裡呼叫 collectStateCardIds 時，濾佔位的判準改驗 lib（意圖不變：佔位 id 不可以觸發補載）
+  const PAGE0 = readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8');
+  const usesLib = /const ids = collectStateCardIds\(state\);/.test(PAGE0);
+  const PAGE = usesLib ? readFileSync(join(ROOT, 'src/lib/cards/state-card-ids.ts'), 'utf8') : PAGE0;
+  ok('前端有 HIDDEN_CARD_ID 常數', PAGE.includes(usesLib ? "export const HIDDEN_CARD_ID = '__HIDDEN__';" : "const HIDDEN_CARD_ID = '__HIDDEN__';"));
   ok('pushInst 會濾掉佔位 cardId（否則每次盤面更新都全載 40 個卡包）',
     PAGE.includes("if (it.cardId && String(it.cardId) !== HIDDEN_CARD_ID) ids.push(String(it.cardId));"));
   ok('★掃描器自我驗證：舊寫法樣本會被判為未修',
