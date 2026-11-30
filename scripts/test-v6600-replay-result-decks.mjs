@@ -118,8 +118,9 @@ function staticChecks(GAME, STORE) {
   // S2 對手原型取另一側；結束時把雙方牌組交給 finalizeReplay（同一局才用）
   r.S2 = /if \(!canAskOppArchetype\(\{ opp: d\.opp, busy: d\.busy, tries: d\.tries, oracle: ORACLE_MODE, roomCode, seat: me, gameStartTime: g\.gameStartTime, now: gameClockNow\(\), clockSynced: getServerClockOffsetMs\(\) !== null \}\)\) return;/.test(g)
     && /if \(_replayDecks !== d\) return;[^\n]*\n\s*const name = oppArchetypeFrom\(m, code, me\);/.test(g)
-    && /decks: _replayDecks\.gameId === g\.id \? \{ my: _replayDecks\.my \?\? replayMyDeckName\(\), opp: _replayDecks\.opp \} : \{ my: replayMyDeckName\(\) \} \}\);/.test(g)
-    && /_replayDecks = \{ gameId: g\.id, my: replayMyDeckName\(\), opp: null, tries: 0, busy: false \};[^\n]*\n\s*replayFetchOppArchetype\(g\);/.test(g)
+    // ⭐v6.678（Rule 40）：本機雙人只給下載、不帶牌組（_store 為 false）；線上的牌組與原型取值照舊
+    && /decks: !_store \? undefined : _replayDecks\.gameId === g\.id \? \{ my: _replayDecks\.my \?\? replayMyDeckName\(\), opp: _replayDecks\.opp \} : \{ my: replayMyDeckName\(\) \} \}\);/.test(g)
+    && /_replayDecks = \{ gameId: g\.id, my: replayMyDeckName\(\), opp: null, tries: 0, busy: false \};[^\n]*\n\s*if \(_store\) replayFetchOppArchetype\(g\);/.test(g)
     && (g.match(/replayFetchOppArchetype\(g\);/g) || []).length === 2;
   // S3 錦標賽下載帶報名鎖定的牌組名稱（依這場的 eventId）
   r.S3 = /myDeckName: _evId && seat !== null \? \(tEvents\.find\(\(e\) => e && e\._id === _evId\)\?\.myDeckName \?\? null\) : null \}\);/.test(g);

@@ -252,8 +252,10 @@ async function scenarios(L, srcRoot) {
   const blk = a >= 0 && b > a ? pg.slice(a, b) : '';
   // ⭐v6.563（Rule 40，站長改需求）：只記休閒線上對戰，本機雙人／vs AI 不記
   r.W1 = /const replayRecordable = \$derived\(!!game && !isTournament && !isTReplay && !isTournSpectator && !isAdminMode\s*&& mode === 'online' && !isSpectator && \(myPlayerIndex === 0 \|\| myPlayerIndex === 1\)\);/.test(blk)
-    && /finalizeReplay\(\{ rec, finalState: g, online: mode === 'online', seat: \(myPlayerIndex === 0 \|\| myPlayerIndex === 1\) \? myPlayerIndex : null,\s*ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent\(\), appVersion: VERSION, now: (?:Date\.now|gameClockNow)\(\)(?: \}\);|,\s*decks: _replayDecks\.gameId === g\.id \? [^\n]*\}\);)/.test(blk)   /* ⭐v6.600（Rule 40）：多交雙方牌組（test-v6600 守）；其餘條件逐字不變 */   // ⭐v6.565（Rule 40）：savedAt 改用遊戲時鐘（跟盤面同一個時鐘），兩種寫法都只代表「現在」，意圖不變
-    && /if \(data\) \{ lastSavedReplay = data; void saveReplay\(data\); \}/.test(blk) && /if \(!g \|\| !replayRecordable\) return;\s*untrack\(\(\) => onReplayGameState\(g\)\);/.test(blk)
+    && /finalizeReplay\(\{ rec, finalState: g, online: mode === 'online', seat: \(myPlayerIndex === 0 \|\| myPlayerIndex === 1\) \? myPlayerIndex : null,\s*ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent\(\), appVersion: VERSION, now: (?:Date\.now|gameClockNow)\(\)(?: \}\);|,\s*decks: (?:!_store \? undefined : )?_replayDecks\.gameId === g\.id \? [^\n]*\}\);)/.test(blk)   /* ⭐v6.678（Rule 40）：本機雙人不帶牌組（不存裝置） */   /* ⭐v6.600（Rule 40）：多交雙方牌組（test-v6600 守）；其餘條件逐字不變 */   // ⭐v6.565（Rule 40）：savedAt 改用遊戲時鐘（跟盤面同一個時鐘），兩種寫法都只代表「現在」，意圖不變
+    // ⭐v6.678（Rule 40，站長採納玩家建議）：本機雙人也記、但只給下載（_store＝線上才存裝置）；線上存檔路徑不變
+    && /if \(data\) \{ lastSavedReplay = data; lastReplayStored = _store; if \(_store\) void saveReplay\(data\); \}/.test(blk) && /const _store = mode === 'online';/.test(blk)
+    && /if \(!g \|\| !\(replayRecordable \|\| replayLocalDownloadOnly\)\) return;\s*untrack\(\(\) => onReplayGameState\(g\)\);/.test(blk)
     && /const toSave = stepsForStorage\(rec\.steps, \{ online: mode === 'online', seat: \(myPlayerIndex === 0 \|\| myPlayerIndex === 1\) \? myPlayerIndex : null, revealOpp: replayRevealsOpponent\(\) \}\);\s*if \(toSave\) void saveInProgress\(rec\.gameId, toSave\);/.test(blk);
   // W5：onReplayGameState 本體實跑（假的存檔函式）：線上＋開關關 ⇒ 存遮蔽版；開關開 ⇒ 攤開；本機 AI ⇒ kind ai；錦標賽條件外不會被呼叫（W6）
   r.W5 = false; r.W5n = '';
@@ -267,9 +269,10 @@ async function scenarios(L, srcRoot) {
         const saved = [], prog = [];
         // eslint-disable-next-line no-new-func
         const make = new Function('L', 'env', 'saved', 'prog', `
-          let _replayRec = null, _replayFinalizedId = '', _replayLastHalf = '', lastSavedReplay = null;
+          let _replayRec = null, _replayFinalizedId = '', _replayLastHalf = '', lastSavedReplay = null, lastReplayStored = false;   // ⭐v6.678
           const { createReplayRecorder, recordStep, finalizeReplay, stepsForStorage } = L.RR;
-          const loadInProgress = async () => null;
+          let _nLoad = 0, _nArch = 0;   // ⭐v6.678 計次：本機雙人不讀回進度、不問對手原型
+          const loadInProgress = async () => { _nLoad++; return null; };
           const saveInProgress = (id, steps) => { prog.push(steps); };
           const saveReplay = (d) => { saved.push(d); };
           const replayRevealsOpponent = () => env.reveal;
@@ -277,23 +280,26 @@ async function scenarios(L, srcRoot) {
           const gameClockNow = () => Date.now();   // ⭐v6.565（Rule 40）：頁面改用遊戲時鐘，替身＝沒同步過的本機時鐘
           // ⭐v6.600（Rule 40）：記錄時多帶雙方牌組（行為由 test-v6600 守）⇒ 這裡給中性替身，本條守的遮蔽／攤開／kind 不受影響
           let _replayDecks = { gameId: '', my: null, opp: null, tries: 0, busy: false };
-          const replayMyDeckName = () => null, replayFetchOppArchetype = () => {};
+          const replayMyDeckName = () => null, replayFetchOppArchetype = () => { _nArch++; };
           ${fnSrc}
-          return onReplayGameState;`);
-        const f = make(L, env, saved, prog);
-        for (const g of states) f(g);
-        return { saved, prog };
+          return { f: onReplayGameState, last: () => lastSavedReplay, stored: () => lastReplayStored, n: () => [_nLoad, _nArch] };`);
+        const h = make(L, env, saved, prog);
+        for (const g of states) h.f(g);
+        return { saved, prog, last: h.last(), stored: h.stored(), n: h.n() };
       };
       const { states, final: fin } = playAndRecord(L, 5);
       const H = L.RR.HIDDEN_CARD_ID;
       const on = await run(states, { mode: 'online', seat: 0, reveal: false, ai: null });
       const onRev = await run(states, { mode: 'online', seat: 0, reveal: true, ai: null });
-      const loc = await run(states, { mode: 'local', seat: null, reveal: false, ai: 1 });
-      const s0 = on.saved[0], s1 = onRev.saved[0], s2 = loc.saved[0];
+      // ⭐v6.678（Rule 40）：本機雙人只給下載 ⇒ 不存裝置、不存進行中進度，但結束時有一份可下載的攤開紀錄（kind local）
+      const loc = await run(states, { mode: 'local', seat: null, reveal: false, ai: null });
+      const s0 = on.saved[0], s1 = onRev.saved[0], s2 = loc.last;
       r.W5 = !!fin && on.saved.length === 1 && s0.meta.revealed === false && s0.snapshots.every((x) => x.state.players[1].hand.every((c) => c.cardId === H))
         && on.prog.length > 3 && on.prog.every((steps) => steps.every((x) => x.state.players[1].hand.every((c) => c.cardId === H)))
         && s1.meta.revealed === true && s1.snapshots.some((x) => x.state.players[1].hand.some((c) => c.cardId !== H))
-        && s2.meta.kind === 'ai' && s2.meta.revealed === true && s2.snapshots.length > 20;
+        && loc.saved.length === 0 && loc.prog.length === 0 && loc.stored === false && on.stored === true
+        && loc.n[0] === 0 && loc.n[1] === 0 && on.n[0] > 0 && on.n[1] > 0
+        && s2.meta.kind === 'local' && s2.meta.revealed === true && s2.snapshots.length > 20;
       r.W5n = JSON.stringify({ on: on.saved.length, prog: on.prog.length, loc: s2?.meta });
     } catch (e) { r.W5n = 'ERR ' + e.message; }
   }

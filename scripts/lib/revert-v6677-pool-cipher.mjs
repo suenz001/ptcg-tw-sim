@@ -1,7 +1,8 @@
 // v6.677 的精確歷史還原（卡包重抓＋暗碼迷的解讀標號：+page.svelte、pool.ts、slowking_lucario_deck.ts、service-worker.ts、deck-posts），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 9b527304（v6.676）。
-// 鏈：本版是目前最新一節；revert-v6676 的 revertV6676IfPresent 會先呼叫本檔。
+// 鏈：v6.678 起由 revert-v6678 接在本檔前面；revert-v6676 的 revertV6676IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6678IfPresent } from './revert-v6678-local-replay.mjs';   // v6.678 由新到舊
 
 export const V6677_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -163,7 +164,7 @@ export const V6677_PAIRS = {
 const V6677_MARKERS = {"src/routes/game/+page.svelte": [0, 1, 2], "src/lib/cards/pool.ts": [0, 4, 5], "src/lib/game/effects/cards/slowking_lucario_deck.ts": [0, 1, 2], "src/service-worker.ts": [0], "src/routes/deck-posts/+page.svelte": [0]};
 
 export function revertV6677IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6678IfPresent(path, normEol(String(source)));   // ⭐v6.678 由新到舊：先退回 v6.678
   const pairs = V6677_PAIRS[path];
   if (!pairs || V6677_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

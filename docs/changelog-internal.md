@@ -1,5 +1,14 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.678 — 本機雙人對戰結束時也可以下載復盤檔
+
+基準 `dbd4b42f`（v6.677）。站長 2026-11-30 轉述玩家建議：「本機雙人對戰的時候，結束時，也提供下載對戰檔案留存的功能(但不用像跟玩家對戰一樣自動存最新的10場)」。
+- 新增 replayLocalDownloadOnly（mode === 'local' && aiPlayerIndex === null，排除錦標賽／回放／觀戰／admin）；記錄 effect 改成 replayRecordable || replayLocalDownloadOnly。vs AI 維持不記（v6.563 站長裁定）。
+- onReplayGameState 加 _store = mode === 'online'：只有線上才 saveReplay／saveInProgress／讀回進行中進度／問對手原型、才帶牌組欄位；本機雙人只在記憶體記，終局 finalizeReplay（kind local、攤開、viewerSeat null）後設 lastSavedReplay 給下載鈕。新增 lastReplayStored：存進裝置才顯示「已自動存到這台裝置」，本機雙人改顯示「不會自動保存，請下載」。
+- 下載檔用既有 downloadReplayFile；匯入用既有 parseReplayBytes→openReplayData（本來就接受 kind local）。復盤清單 isLocalReplayKind 照舊不列本機紀錄（本機紀錄也不會存進去）。
+- Rule 40（站長改需求）：test-v6560 W1／W5 與 test-v6600 S2 改成接受 _store 分支；W5 本機一局改驗「不存裝置、不存進度、有一份 kind=local 的攤開紀錄可下載」。
+- 守衛 test-v6678-local-replay-download（A1～A4 G1；HEAD-FAIL 對 v6.677 全紅；3 個突變全殺，另加 v6560 W5 抓到「本機也存裝置」的突變）。
+
 ## v6.677 — 卡包下載失敗後重抓（新卡空白、對戰卡死）＋暗碼迷的解讀標放回順序
 
 基準 `9b527304`（v6.676）。站長 2026-11-30 玩家回報：「最近會看到新卡會顯示不出來，然後對戰會卡死」（截圖 v6.673 觀戰：戰鬥寶可夢空白、HP 0/0）；「每次都搞錯暗碼迷的順序…卡片上有數字 1、2」。
