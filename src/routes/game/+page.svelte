@@ -8663,7 +8663,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } catch (err) {
       console.error('[PTCG] applyAction 拋例外，已攔截避免凍結:', action.type, err);
       if (!opts.fromAI) {
-        try { alert('這個動作發生錯誤，已略過。若持續卡住，請按「投降」結束本局，或重新整理頁面。'); } catch { /* ignore */ }
+        // ⭐v6.679 盤面上有這個網頁不認得的卡 ⇒ 多半是卡片資料比較舊：改請玩家更新網站；否則維持原訊息並馬上再補載一次
+        if (poolUnknownCardIds.length > 0) {
+          poolStaleCollapsed = false;
+          try { alert('這場有網頁還不認得的卡（可能是新卡包），所以這個動作做不了。請按畫面上方的「🔄 更新網站」' + (mode === 'online' ? '，更新後在線上大廳按「回到房間」。' : '。')); } catch { /* ignore */ }
+        } else {
+          try { alert('這個動作發生錯誤，已略過。若持續卡住，請按「投降」結束本局，或重新整理頁面。'); } catch { /* ignore */ }
+          void ensurePoolForStateIds(game);
+        }
       }
       return;
     }
@@ -11038,8 +11045,31 @@ function _setupSelfPending(g: any, seat: number): string | null {
       }
     }
     if (ids.length === 0) return;
-    if (ids.every(_cardInPool)) return; // 已全載 → 免動作（⭐v6.677 與 ensurePoolForDeckEntries 同一份判準）
-    await ensurePoolForDeckEntries([ids.map((id) => ({ cardId: id }))], true);
+    if (ids.every(_cardInPool)) { if (poolUnknownCardIds.length) poolUnknownCardIds = []; return; } // 已全載 → 免動作（⭐v6.677 與 ensurePoolForDeckEntries 同一份判準）
+    const failedSets = await ensurePoolForDeckEntries([ids.map((id) => ({ cardId: id }))], true);
+    // ⭐v6.679 全部卡包都載完（沒有下載失敗、也不在退避中）還是找不到的卡 ⇒ 這個網頁的卡片資料比對手舊
+    //   （例如對手用了新卡包、自己還開著舊版網頁）。重抓也救不回來 ⇒ 請玩家更新網站（站長 2026-12-01 玩家回報：對手的卡 HP 0/0、不能攻擊）
+    const still = [...new Set(ids.filter((id) => !_cardInPool(id)))];
+    poolUnknownCardIds = still.length > 0 && Array.isArray(failedSets) && failedSets.length === 0 && cardDataRetryAfterMs() === 0 ? still : [];
+  }
+  // ⭐v6.679 這個網頁的卡片資料裡找不到的卡（不是下載失敗）⇒ 顯示「請更新網站」橫幅
+  let poolUnknownCardIds = $state<string[]>([]);
+  let poolStaleUpdating = $state(false);
+  let poolStaleCollapsed = $state(false);   // 玩家按 ✕ 收合成一顆小鈕（不想現在更新時不要一直擋畫面）
+  // 換局／離開對戰就清掉（審查 P2-1：線上遇到後回大廳開 AI 對戰，橫幅不可以殘留）
+  let _poolStaleGameId: string | null = null;
+  $effect(() => {
+    const gid = (game?.id as string | undefined) ?? null;
+    if (gid !== _poolStaleGameId) { _poolStaleGameId = gid; poolUnknownCardIds = []; poolStaleCollapsed = false; }
+  });
+  async function poolStaleUpdateNow() {
+    if (poolStaleUpdating) return;
+    poolStaleUpdating = true;
+    // 休閒線上：重新整理後直接落在線上大廳（玩家再按「回到房間」）；錦標賽本來就會自己接回
+    try { if (mode === 'online' && !isTournament) { const u = new URL(location.href); u.searchParams.set('mode', 'online'); history.replaceState(history.state, '', u.toString()); } } catch { /* ignore */ }
+    // hardRefreshNow 保證會呼叫 location.replace，但不保證瀏覽器真的換頁（v5.909 那一族）⇒ 5 秒後解鎖按鈕
+    setTimeout(() => { poolStaleUpdating = false; }, 5000);
+    try { await hardRefreshNow(); } catch { poolStaleUpdating = false; }
   }
 
   // v5.894：本機/AI lobby 選定的牌組變動 → 按需載其卡包（驗牌用真 pool；缺卡走輕量檢查不誤判）。
@@ -13497,6 +13527,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
      正式對戰（Play Mat 佈局） — setup 和 playing 共用此畫面
   ══════════════════════════════════════════════════════════════════════ -->
 {:else}
+<!-- ⭐v6.679 這場對戰有這個網頁還不認得的卡（卡片資料比較舊）⇒ 請玩家更新網站；可收合成小鈕；對戰結束後不顯示 -->
+{#if game && !isTReplay && game.phase !== 'game-over' && poolUnknownCardIds.length > 0}
+  {#if poolStaleCollapsed}
+    <button class="pool-stale-pill" onclick={() => { poolStaleCollapsed = false; }}>⚠️ 卡片資料過舊</button>
+  {:else}
+    <div class="pool-stale-banner" role="alert">
+      <span>⚠️ 這場有網頁還不認得的卡（可能是新卡包），會顯示空白、也可能無法出招。{#if isTournament}更新後會自動回到對局。{:else if mode === 'online'}更新後在線上大廳按「回到房間」。{/if}</span>
+      <button class="btn-primary" disabled={poolStaleUpdating} onclick={poolStaleUpdateNow}>{poolStaleUpdating ? '更新中…' : '🔄 更新網站'}</button>
+      <button class="pool-stale-x" aria-label="收合" onclick={() => { poolStaleCollapsed = true; }}>✕</button>
+    </div>
+  {/if}
+{/if}
 <!-- >>> v6676-battle-boundary：對戰畫面任何一處在算畫面或跑效果時出錯 ⇒ 改顯示錯誤訊息與「重新整理／離開對戰」，
      不再讓大廳＋配對遮罩卡在畫面上、整頁停止更新（v6.675 審查：Svelte 5 先建新分支後拆舊分支，建對戰畫面時出錯，舊畫面會留著）。 -->
 <svelte:boundary onerror={onBattleRenderError}>
@@ -18817,6 +18859,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .cm-found .cm-wait-hint{ font-size:.8rem; color:#ffd27a; margin:0 0 .6rem; }
   .cm-found .cm-err{ font-size:.75rem; color:#ff9a9a; margin:0 0 .6rem; word-break:break-all; }
   /* v6.676 對戰畫面錯誤保護（svelte:boundary 的 failed 畫面） */
+  /* v6.679 卡片資料比對手舊的提示（固定在畫面上方，手機也看得到） */
+  .pool-stale-banner{ position:fixed; top:calc(var(--safe-top, 0px) + 8px); left:50%; transform:translateX(-50%); z-index:95;   /* 在選擇視窗（100）之下 */ box-sizing:border-box; width:min(560px, calc(100vw - 24px)); display:flex; gap:.6rem; align-items:center; padding:.6rem .8rem; border-radius:10px; background:#3a1f12; color:#ffe2c4; border:1px solid #ff9a4a; box-shadow:0 4px 16px rgba(0,0,0,.5); font-size:.9rem; line-height:1.35; }
+  .pool-stale-banner .btn-primary{ flex:none; white-space:nowrap; }
+  .pool-stale-x{ flex:none; background:none; border:none; color:#ffe2c4; font-size:1.1rem; padding:.2rem .4rem; cursor:pointer; }
+  .pool-stale-pill{ position:fixed; top:calc(var(--safe-top, 0px) + 8px); left:50%; transform:translateX(-50%); white-space:nowrap; z-index:95;   /* 置中：手機頁首左右兩端是 ← 與 ⚙ */ padding:.3rem .7rem; border-radius:999px; background:#3a1f12; color:#ffe2c4; border:1px solid #ff9a4a; font-size:.8rem; cursor:pointer; }
   .battle-crash{ max-width:520px; margin:12vh auto 0; padding:1.2rem 1.4rem; border-radius:12px; background:#1a2233; color:#e8ecf2; border:1px solid #c0392b; text-align:center; }
   .battle-crash h3{ margin:0 0 .6rem; color:#ff9a9a; }
   .battle-crash-msg{ font-family:ui-monospace,monospace; font-size:.8rem; word-break:break-all; background:#0c1424; padding:.5rem; border-radius:6px; margin:0 0 .6rem; }
@@ -22745,6 +22792,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-left { color: #435567; }
     :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-wait-hint { color: #7b5100; }
     :global(html[data-theme='light']:not([data-battle-view])) .cm-found .cm-err { color: #650000; }
+    :global(html[data-theme='light']:not([data-battle-view])) .pool-stale-banner { background: #f7f3f1; color: #3b1e00; border: 1px solid #ff8f35; }
+    :global(html[data-theme='light']:not([data-battle-view])) .pool-stale-x { color: #3b1e00; }
+    :global(html[data-theme='light']:not([data-battle-view])) .pool-stale-pill { background: #f7f3f1; color: #3b1e00; border: 1px solid #ff8f35; }
     :global(html[data-theme='light']:not([data-battle-view])) .create-room-inline { background: #f2f5f2; border: 1px solid #73b773; }
     :global(html[data-theme='light']:not([data-battle-view])) .cri-header h3 { color: #005500; }
     :global(html[data-theme='light']:not([data-battle-view])) .btn-link { color: #246824; }

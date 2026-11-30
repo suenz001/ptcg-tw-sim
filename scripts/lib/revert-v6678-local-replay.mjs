@@ -1,7 +1,8 @@
 // v6.678 的精確歷史還原（本機雙人復盤下載：+page.svelte），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 dbd4b42f（v6.677）。
-// 鏈：本版是目前最新一節；revert-v6677 的 revertV6677IfPresent 會先呼叫本檔。
+// 鏈：v6.679 起由 revert-v6679 接在本檔前面；revert-v6677 的 revertV6677IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6679IfPresent } from './revert-v6679-pool-stale.mjs';   // v6.679 由新到舊
 
 export const V6678_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -69,7 +70,7 @@ export const V6678_PAIRS = {
 const V6678_MARKERS = {"src/routes/game/+page.svelte": [9, 11], "src/lib/game/replay-label.ts": [0, 1]};
 
 export function revertV6678IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6679IfPresent(path, normEol(String(source)));   // ⭐v6.679 由新到舊：先退回 v6.679
   const pairs = V6678_PAIRS[path];
   if (!pairs || V6678_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {
