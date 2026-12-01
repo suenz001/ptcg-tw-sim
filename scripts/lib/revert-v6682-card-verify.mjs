@@ -1,7 +1,8 @@
 // v6.682 的精確歷史還原（卡包資料內容雜湊驗證：data-url.ts、pool.ts、sw-policy.ts、service-worker.ts、卡牌資料庫頁），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 d0e69876（v6.681）。
-// 鏈：本版是目前最新一節；revert-v6681 的 revertV6681IfPresent 會先呼叫本檔。
+// 鏈：revert-v6681 的 revertV6681IfPresent 會先呼叫本檔；本檔先呼叫 revert-v6683。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6683IfPresent } from './revert-v6683-refetch-tail.mjs';   // v6.683 由新到舊
 
 export const V6682_PAIRS = {
  "src/lib/cards/data-url.ts": [
@@ -79,7 +80,7 @@ export const V6682_PAIRS = {
 const V6682_MARKERS = {"src/lib/cards/data-url.ts": [0], "src/lib/cards/pool.ts": [0, 1, 2], "src/lib/sw-policy.ts": [0], "src/service-worker.ts": [0, 1, 2], "src/routes/cards/+page.ts": [0, 1, 2]};
 
 export function revertV6682IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6683IfPresent(path, normEol(String(source)));   // ⭐v6.683 由新到舊：先退回 v6.682
   const pairs = V6682_PAIRS[path];
   if (!pairs || V6682_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

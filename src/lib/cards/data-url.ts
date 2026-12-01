@@ -59,7 +59,7 @@ function _rebuild(buf: ArrayBuffer, res: Response, extra?: Record<string, string
  *   - 內容雜湊相符（或沒有雜湊可比、或是 service worker 退回的舊資料）⇒ 原樣內容
  *   - 不符 ⇒ 繞過快取重抓一次（cache:'no-store'＋網址加 r＝時間；同一個網址 10 分鐘內最多一次）；相符就回新的
  *   - 重抓還是不符（或 10 分鐘內已重抓過）⇒ 回第一份內容，標頭加 X-PTCG-Stale: 1、X-PTCG-Verify: bad（呼叫端當舊資料：照用、不快取、稍後重抓）；
- *     重抓本身網路失敗 ⇒ 只標 X-PTCG-Stale
+ *     重抓本身網路失敗（含離線時 SW 退回舊資料）⇒ 只標 X-PTCG-Stale、60 秒後可再試； 原點回錯誤碼 ⇒ X-PTCG-Verify: VH＋狀態碼
  */
 export async function fetchCardData(base: string, rel: string, fetchFn: typeof fetch = fetch, init?: RequestInit, hashes?: Record<string, string> | null): Promise<Response> {
   const url = `${base}/${rel}?v=${encodeURIComponent(cardDataVer(rel, hashes))}`;
@@ -74,19 +74,25 @@ export async function fetchCardData(base: string, rel: string, fetchFn: typeof f
   if (last !== undefined && Date.now() - last < CARD_DATA_BUST_MIN_INTERVAL_MS) return _rebuild(buf, res, { 'X-PTCG-Stale': '1', 'X-PTCG-Verify': 'bad' });
   _lastBust.set(url, Date.now());
   let why = 'net';   // 重抓本身失敗（網路）⇒ 只標舊資料，診斷碼不寫成「內容不符」（審查 P3-3）
+  let gotReply = false;   // ⭐v6.683 重抓有沒有真的從網路拿到回應（SW 離線退回的舊資料不算）
   try {
     // no-store：不讀也不寫瀏覽器 HTTP 快取（帶 r 的網址每次都不同，存了也用不到；審查 P3-1）
     const res2 = await fetchFn(`${url}&${CARD_DATA_BUST_PARAM}=${Date.now()}`, { ...(init ?? {}), cache: 'no-store' });
-    if (res2.ok && typeof res2.arrayBuffer === 'function') {
+    const offline = res2.headers?.get?.('X-PTCG-Stale') === '1';   // SW 離線時退回的舊資料 ⇒ 等於沒上到網路
+    gotReply = !offline;
+    if (!res2.ok) why = 'VH' + res2.status;   // ⭐v6.683 原點回錯誤碼 ⇒ 診斷碼記 VH＋狀態碼（V＝第一份內容不符、H＝重抓回錯誤碼；v6.682 未修 P3）
+    else if (typeof res2.arrayBuffer === 'function') {
       const buf2 = await res2.arrayBuffer();
       if ((await cardDataSha1Hex10(buf2)) === want) return _rebuild(buf2, res2);
-      if (res2.headers?.get?.('X-PTCG-Stale') !== '1') why = 'bad';   // 原點回來的內容還是不符
+      if (!offline) why = 'bad';   // 原點回來的內容還是不符
     }
   } catch (e) {
     // 沒拿到回應（網路失敗、逾時中止）⇒ 不算一次完整重抓：60 秒後就可以再試
     _lastBust.set(url, Date.now() - CARD_DATA_BUST_MIN_INTERVAL_MS + CARD_DATA_BUST_RETRY_AFTER_NET_FAIL_MS);
     if (init?.signal?.aborted) throw e;   // 呼叫端的逾時中止照樣往上丟
   }
-  return _rebuild(buf, res, why === 'bad' ? { 'X-PTCG-Stale': '1', 'X-PTCG-Verify': 'bad' } : { 'X-PTCG-Stale': '1' });
+  // ⭐v6.683（v6.682 未修 P3）：重抓時剛好離線、SW 退回舊資料 ⇒ 也算沒上到網路，60 秒後就可以再試（不鎖滿 10 分鐘）
+  if (!gotReply) _lastBust.set(url, Date.now() - CARD_DATA_BUST_MIN_INTERVAL_MS + CARD_DATA_BUST_RETRY_AFTER_NET_FAIL_MS);
+  return _rebuild(buf, res, why === 'net' ? { 'X-PTCG-Stale': '1' } : { 'X-PTCG-Stale': '1', 'X-PTCG-Verify': why });
 }
 // <<< v6682-card-data-verify

@@ -1911,6 +1911,35 @@ export function energyUnitsOnHost(
   return getEnergyProvided(e.cardId, pool).map((ty) => ({ types: [ty] }));
 }
 
+// >>> v6683-energy-choice-sig
+/**
+ * ⭐v6.683 「丟哪一張能量」要不要讓玩家選的唯一判準：signature 相同的兩張能量可以互換（自動丟），不同就要問。
+ *   基本能量：B:＋提供的單位；特殊能量：S:＋卡名＋提供的單位（不同的特殊能量即使提供相同能量，效果也不同——
+ *   玩家回報長耳兔附薄霧＋富裕撤退被自動丟掉富裕；v5.324 只分基本／特殊，v6.683 加卡名）。
+ */
+export function energyChoiceSignature(inst: { cardId: string }, pool: Map<string, Card>): string {
+  const card = pool.get(inst.cardId);
+  const subtypePrefix = card?.subtype === 'Special' ? 'S:' + (card?.name ?? '') + ':' : 'B:';
+  const units = getEnergyUnits(inst.cardId, pool);
+  if (units.length === 0) return subtypePrefix + (card?.name ?? 'unknown');
+  // 多單位（如火箭隊能量）與單純基本能量視為不同 signature
+  return subtypePrefix + units.map(u => [...u.types].sort().join(',')).sort().join('|');
+}
+/** 這組能量是否全部可以互換（signature 只有一種）⇒ 丟哪幾張都一樣，可以自動丟。 */
+export function energiesInterchangeable(insts: { cardId: string }[], pool: Map<string, Card>): boolean {
+  return new Set(insts.map(e => energyChoiceSignature(e, pool))).size <= 1;
+}
+/**
+ * ⭐v6.683 要丟 need 個（單位）時，唯一合法的選法是不是「全部丟」：拿掉任何一張剩下的單位就不夠。
+ *   （單位 host-aware：繁茂、燃火、新衝天…走 totalEnergyUnits。）
+ */
+export function energyDiscardForcedAll(insts: CardInstance[], need: number, pool: Map<string, Card>, state?: GameState, ownerIdx?: 0 | 1, host?: CardInstance): boolean {
+  if (need <= 0 || insts.length === 0) return false;
+  if (totalEnergyUnits(insts, pool, state, ownerIdx, host) < need) return false;
+  return insts.every(e => totalEnergyUnits(insts.filter(x => x.iid !== e.iid), pool, state, ownerIdx, host) < need);
+}
+// <<< v6683-energy-choice-sig
+
 export function getEnergyUnits(cardId: string, pool: Map<string, Card>): EnergyUnit[] {
   // ⭐v6.401：整段改委派給中央 energyUnitsOnHost（host 傳 null ⇒ 稜鏡／新衝天／燃火
   //   走保守分支，與收斂前的 SPECIAL_ENERGY_TYPES 給的「1 個【無】」逐格相同）。
@@ -5503,22 +5532,17 @@ function handlePlaying(
     // 判定「多屬性」：以每張能量的 type signature（sort 後 join）做 set，size ≥ 2 才問。
     // v2.69：即使單一屬性，只要有多單位能量（火箭隊能量）混合單單位能量，仍需問玩家。
     if (retreatCost > 0 && attacker.active.energyAttached.length > 0) {
+      // ⭐v6.683 判準收斂到中央 energyChoiceSignature（撤退與「選擇 N 個自身能量丟棄」的招式共用，Rule 38）
       const typeSig = (iid: string): string => {
         const inst = attacker.active!.energyAttached.find(e => e.iid === iid);
-        if (!inst) return '';
-        const card = pool.get(inst.cardId);
-        // v5.324: subtype prefix — 區隔基本 vs 特殊能量, 確保特殊能量(伏特【雷】等)
-        //   即使 unit types 跟基本同 (如伏特【雷】= ['Lightning'] = 基本【雷】)
-        //   也視為不同 signature → sigs.size >= 2 → 開 picker 讓玩家選, 不會被自動丟掉.
-        //   玩家反映: 基本雷 3 + 伏特【雷】 1, 撤退 2 被自動丟 1 基本 + 1 特殊, 應 picker.
-        const subtypePrefix = card?.subtype === 'Special' ? 'S:' : 'B:';
-        const units = getEnergyUnits(inst.cardId, pool);
-        if (units.length === 0) return subtypePrefix + (card?.name ?? 'unknown');
-        // 多單位（如火箭隊能量）與單純基本能量視為不同 signature
-        return subtypePrefix + units.map(u => [...u.types].sort().join(',')).sort().join('|');
+        return inst ? energyChoiceSignature(inst, pool) : '';
       };
       const sigs = new Set(attacker.active.energyAttached.map(e => typeSig(e.iid)));
-      if (sigs.size >= 2) {
+      // >>> v6683-retreat-all-forced
+      // ⭐v6.683（審查 P3-4）：唯一合法的選法就是「全部丟」（拿掉任何一張就付不起）⇒ 不用問，下面自動全丟
+      const _forcedAll = energyDiscardForcedAll(attacker.active.energyAttached, retreatCost, pool, state, aIdx, attacker.active);
+      // <<< v6683-retreat-all-forced
+      if (sigs.size >= 2 && !_forcedAll) {
         return {
           ...state,
           pendingSelection: {

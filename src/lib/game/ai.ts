@@ -1440,6 +1440,19 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       const _isOpp = sel.sourcePlayerIdx !== sel.actorIdx;
       // v5.949 unitTarget 模式(如噴射旋風):選 maxCount 張(k≤N,guard 已保證單位≥N→合法);否則原邏輯。
       const _uT = sel.params?.unitTarget as number | undefined;
+      // ⭐v6.683（複審 P3-1）自己的能量、unitTarget 模式：和撤退同一個方向——從最後附上的往前逐張累加單位，夠了就停
+      //   （原本一律取最前面 maxCount 張 ⇒ 滑燒火焰會丟掉最先附上的薄霧、火箭隊能量時會多丟）。
+      if (_uT != null && !_isOpp && _srcAct) {
+        const _ownerU = (sel.params?.unitOwnerIdx as 0 | 1 | undefined) ?? (sel.actorIdx as 0 | 1);
+        const _capU = Math.min(sel.maxCount ?? _cand.length, _cand.length);
+        const _pickedU: string[] = [];
+        for (let i = _cand.length - 1; i >= 0 && _pickedU.length < _capU; i--) {
+          _pickedU.unshift(_cand[i]);
+          const _insts = _srcAct.energyAttached.filter(e => _pickedU.includes(e.iid));
+          if (totalEnergyUnits(_insts, pool, state, _ownerU, _srcAct) >= _uT) break;
+        }
+        return { type: 'RESOLVE_SELECTION', selectedIids: _pickedU };
+      }
       const _want = (_uT != null) ? (sel.maxCount ?? 1) : (_isOpp ? (sel.maxCount ?? 1) : (sel.minCount ?? 0));
       return { type: 'RESOLVE_SELECTION', selectedIids: _cand.slice(0, Math.min(_want, _cand.length)) };
     }

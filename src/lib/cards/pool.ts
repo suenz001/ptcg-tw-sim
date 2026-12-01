@@ -63,7 +63,8 @@ async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch
 }
 function _finishCardJson<T>(key: string, res: Response, data: T): { data: T; fresh: boolean } {
   const stale = res.headers?.get?.('X-PTCG-Stale') === '1';
-  if (stale) { _noteFail(key, res.headers?.get?.('X-PTCG-Verify') === 'bad' ? 'V' : 'S'); _stale.set(key, data); return { data, fresh: false }; }
+  // ⭐v6.682 V＝內容與雜湊不符；⭐v6.683 重抓時原點回錯誤碼 ⇒ VH＋狀態碼
+  if (stale) { const vf = res.headers?.get?.('X-PTCG-Verify') ?? ''; _noteFail(key, vf === 'bad' ? 'V' : /^VH\d+$/.test(vf) ? vf : 'S'); _stale.set(key, data); return { data, fresh: false }; }
   _fail.delete(key); _stale.delete(key);
   return { data, fresh: true };
 }
