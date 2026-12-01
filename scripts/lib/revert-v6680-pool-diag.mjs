@@ -1,7 +1,8 @@
 // v6.680 的精確歷史還原（診斷碼：+page.svelte、pool.ts），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 1aea7639（v6.679）。
-// 鏈：本版是目前最新一節；revert-v6679 的 revertV6679IfPresent 會先呼叫本檔。
+// 鏈：v6.681 起由 revert-v6681 接在本檔前面；revert-v6679 的 revertV6679IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6681IfPresent } from './revert-v6681-stale-replay.mjs';   // v6.681 由新到舊
 
 export const V6680_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -85,7 +86,7 @@ export const V6680_PAIRS = {
 const V6680_MARKERS = {"src/routes/game/+page.svelte": [0, 2, 3], "src/lib/cards/pool.ts": [0, 1, 3]};
 
 export function revertV6680IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6681IfPresent(path, normEol(String(source)));   // ⭐v6.681 由新到舊：先退回 v6.681
   const pairs = V6680_PAIRS[path];
   if (!pairs || V6680_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

@@ -1,5 +1,15 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.681 — 舊卡包退避漏報＋復盤寫入確認＋匯入上限（sol 6.2 審查轉交）
+
+基準 `07ad2512`（v6.680）。站長 2026-12-01 轉交 sol 6.2 對 v6.680 的審查（我讀程式查證屬實）。
+- P2 舊卡包退避漏報：service worker 退回的舊卡包在下載層記了退避（S），但 loadDeckSets 當成功 ⇒ failedIds 空 ⇒ 補載以為是對照表問題而全載其他卡包，v6.680 的自動重試也不排（只看 failedSets）。修：loadDeckSets 記下「沒進快取＝舊資料」的卡包，舊包缺所需卡 ⇒ 列入 failedSets／failedIds；對照表本身是舊資料且找不到 ⇒ 列 failedIds＋STALE_CARD_SET_MAP、不列 missingIds（不全載）。舊包已含所需卡照用不算失敗；新對照表確實沒有照舊走 missingIds。
+- P2 復盤寫入失敗卻顯示已儲存：replay-store 的 tx 對寫入不分成功失敗都回 null，saveReplay 一律回 id；結算頁在寫入前就設已存。修：新增 txWrite（oncomplete 才 true），saveReplay 寫入沒完成回 null（外層再包 catch）；對戰頁 replaySaveState（local／saving／saved／failed），寫入確認後才 lastReplayStored；只更新同一份資料（快速換局不蓋別局）；失敗提示並保留下載鈕。
+- P3 復盤匯入上限：實測 AI 對打 8 局（122～207 步）每步約 15KB、壓縮後 37～64KB；REPLAY_JSON_MAX_BYTES 200MB（4000 步×30KB＝120MB 再留餘裕）、REPLAY_FILE_MAX_BYTES 30MB；gunzipText 改串流讀、超過上限中途取消；匯入入口先看 f.size。
+- 未處理：自動配對 done 階段房主先離開的競態（伺服器端，待另版）；Oracle 套件（websocket-driver 0.7.4、protobufjs 7.5.9）待站長在 VM 唯讀查 npm ls 後評估。
+- Rule 40：test-v6560 W1／W5（存檔改等寫入確認；替身 saveReplay 回 Promise、等結算再讀）、test-v6678 A3／A4（改看 replaySaveState）。
+- 守衛 test-v6681-stale-pack-replay-save（A1 A2 B1 B2 C1 C2 G1；HEAD-FAIL 對 v6.680 全紅；8 個突變殺 7 個，1 個等價：saveReplay 外層 catch 在 txWrite 已吞掉寫入例外後不影響結果）。
+
 ## v6.680 — 對戰動作出錯時顯示診斷碼
 
 基準 `1aea7639`（v6.679）。站長 2026-12-01：玩家回報對手的卡「?」HP 0/0、按招式「這個動作發生錯誤，已略過」，站長確認玩家版本已 ≥ 6.677 仍發生。VM 唯讀實查（站長跑）最近 300 場休閒房：盤面裡沒有伺服器卡池（5505 張）不存在的卡號；盤面 52003 個、座位 14886 個 cardId 全是文字 ⇒ 伺服器資料正常，問題在玩家網頁那一端，但程式裡找不到其他會缺卡的路徑 ⇒ 站長同意做診斷碼（不再用猜的）。

@@ -26,20 +26,47 @@ export async function gzipText(text: string): Promise<Uint8Array> {
     return new Uint8Array(await new Response(stream).arrayBuffer());
   } catch { return raw; }
 }
-/** gzip 或原文都能讀（看前兩個位元組 1f 8b）。 */
-export async function gunzipText(bytes: Uint8Array): Promise<string> {
-  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+/**
+ * ⭐v6.681 匯入復盤檔的大小上限（sol 6.2 審查 P3：原本整檔讀入、完整解壓，沒有上限）。
+ *   實測（AI 對打 8 局、122～207 步）：每步約 15KB JSON、壓縮後整局 37～64KB。
+ *   上限步數 4000（MAX_REPLAY_STEPS）× 每步 30KB（實測的兩倍）＝ 120MB ⇒ JSON（解壓後，或未壓縮的檔案）上限 120MB；gzip 壓縮檔上限 30MB。
+ *   未壓縮的檔案（沒有 CompressionStream 的瀏覽器下載的、玩家自己解壓的 JSON）走 JSON 上限，合法長局不會被擋（審查 P3-4）。
+ */
+export const REPLAY_FILE_MAX_BYTES = 30 * 1024 * 1024;
+export const REPLAY_JSON_MAX_BYTES = 120 * 1024 * 1024;
+/** 是不是 gzip（前兩個位元組 1f 8b）。 */
+export function isGzipBytes(head: Uint8Array): boolean { return head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b; }
+/** ⭐v6.681 匯入檔案的大小上限（唯一判準；頁面讀檔前與 parseReplayBytes 共用）：gzip 用壓縮檔上限，原文用 JSON 上限。head＝檔案前兩個位元組。 */
+export function replayImportByteLimit(head: Uint8Array): number { return isGzipBytes(head) ? REPLAY_FILE_MAX_BYTES : REPLAY_JSON_MAX_BYTES; }
+/** gzip 或原文都能讀（看前兩個位元組 1f 8b）。maxOut：解壓後超過就中止（不會整份解完才發現）。 */
+export async function gunzipText(bytes: Uint8Array, maxOut = Infinity): Promise<string> {
+  if (isGzipBytes(bytes)) {
     if (typeof DecompressionStream === 'undefined') throw new Error('這個瀏覽器太舊，無法讀取壓縮的復盤檔');
     const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return await new Response(stream).text();
+    const reader = stream.getReader();
+    // 逐塊解碼（stream:true 會把跨區塊的多位元組字元留到下一塊）⇒ 不必另外拼一份完整的位元組副本（審查 P3-4：手機記憶體）
+    const dec = new TextDecoder();
+    const parts: string[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > maxOut) { try { await reader.cancel(); } catch { /* ignore */ } throw new Error('檔案解壓後太大，不像是復盤檔'); }
+      parts.push(dec.decode(value, { stream: true }));
+    }
+    parts.push(dec.decode());
+    return parts.join('');
   }
+  if (bytes.length > maxOut) throw new Error('檔案太大，不像是復盤檔');
   return new TextDecoder().decode(bytes);
 }
 
 /** 檔案（下載的復盤檔，或玩家自己解壓的 JSON）→ 復盤資料；不合格回 { error }。 */
 export async function parseReplayBytes(bytes: Uint8Array): Promise<{ data: ReplayData } | { error: string }> {
+  if (bytes.length > replayImportByteLimit(bytes)) return { error: '檔案太大，不像是復盤檔' };   // ⭐v6.681
   let text: string;
-  try { text = await gunzipText(bytes); } catch (e) { return { error: e instanceof Error ? e.message : '無法解壓縮' }; }
+  try { text = await gunzipText(bytes, REPLAY_JSON_MAX_BYTES); } catch (e) { return { error: e instanceof Error ? e.message : '無法解壓縮' }; }
   let obj: unknown;
   try { obj = JSON.parse(text); } catch { return { error: '檔案不是有效的復盤檔（格式錯誤）' }; }
   const why = validateReplayData(obj);
@@ -71,26 +98,46 @@ function tx<T>(db: IDBDatabase, mode: IDBTransactionMode, fn: (s: IDBObjectStore
     } catch { resolve(null); }
   });
 }
+/** ⭐v6.681 寫入用：交易真的完成才回 true（中止、錯誤、儲存空間不足都回 false）。原本 tx 對寫入不分成功失敗都回 null。 */
+function txWrite(db: IDBDatabase, fn: (s: IDBObjectStore) => void): Promise<boolean> {
+  return new Promise((resolve) => {
+    let t: IDBTransaction | null = null;
+    try {
+      t = db.transaction(STORE, 'readwrite');
+      t.oncomplete = () => resolve(true);
+      t.onerror = () => resolve(false);
+      t.onabort = () => resolve(false);
+      fn(t.objectStore(STORE));
+    } catch {
+      // 審查 P3-3：fn 中途丟錯（例如 put 的 DataCloneError）時，前面排好的刪除不可以自動送出 ⇒ 整筆中止
+      try { t?.abort(); } catch { /* 已結束 */ }
+      resolve(false);
+    }
+  });
+}
 interface Row { id: string; meta?: ReplayMeta; gz: Uint8Array; savedAt: number; gameId?: string }
 
-/** 存一場完成的復盤；超過 10 場就刪最舊的。同一局（gameId）重複存只留一份。回傳存檔 id。 */
+/** 存一場完成的復盤；超過 10 場就刪最舊的。同一局（gameId）重複存只留一份。回傳存檔 id；⭐v6.681 寫入沒有真的完成（中止、空間不足、例外）回 null。 */
 export async function saveReplay(data: ReplayData): Promise<string | null> {
   const db = await openDb(); if (!db) return null;
   try {
     const gz = await gzipText(JSON.stringify(data));
-    const all = ((await tx<Row[]>(db, 'readonly', (s) => s.getAll() as IDBRequest<Row[]>)) ?? []).filter((r) => r.id !== IN_PROGRESS_ID);
+    // 審查 P3-2：讀舊紀錄失敗（null）不可以當成空清單——那樣不刪重複、不輪替，卻回報已存 ⇒ 直接算沒存到（空的 store 回 []，分得出來）
+    const rows = await tx<Row[]>(db, 'readonly', (s) => s.getAll() as IDBRequest<Row[]>);
+    if (!rows) return null;
+    const all = rows.filter((r) => r.id !== IN_PROGRESS_ID);
     const id = 'r_' + data.meta.savedAt + '_' + String(data.meta.gameId).slice(0, 12);
     const dupes = all.filter((r) => r.meta?.gameId === data.meta.gameId).map((r) => r.id);
     const locals = all.filter((r) => isLocalReplayKind(r.meta?.kind)).map((r) => r.id);   // ⭐v6.600 舊的本機紀錄順便清掉
     const keep = all.filter((r) => !dupes.includes(r.id) && !locals.includes(r.id)).sort((a, b) => b.savedAt - a.savedAt);
     const drop = keep.slice(MAX_SAVED_REPLAYS - 1).map((r) => r.id);
-    await tx(db, 'readwrite', (s) => {
+    const ok = await txWrite(db, (s) => {
       for (const x of [...dupes, ...locals, ...drop]) s.delete(x);
       s.put({ id, meta: data.meta, gz, savedAt: data.meta.savedAt } as Row);
       s.delete(IN_PROGRESS_ID);
     });
-    return id;
-  } finally { db.close(); }
+    return ok ? id : null;
+  } catch { return null; } finally { db.close(); }
 }
 
 /** 最近的復盤（新→舊），只回摘要。 */

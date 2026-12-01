@@ -35,12 +35,13 @@ function judge(pgRaw) {
     && /if \(_store\) replayFetchOppArchetype\(g\);/.test(fn)
     && /if \(_store\) loadInProgress\(g\.id\)\.then\(/.test(fn)
     && /if \(_store && half !== _replayLastHalf\) \{/.test(fn)
-    && /if \(data\) \{ lastSavedReplay = data; lastReplayStored = _store; if \(_store\) void saveReplay\(data\); \}/.test(fn)
+    // ⭐v6.681（Rule 40）：等寫入確認才算已存
+    && /if \(data\) \{\s*lastSavedReplay = data; lastReplayStored = false; replaySaveState = _store \? 'saving' : 'local';\s*if \(_store\) \{ const d = data; void saveReplay\(d\)\.then\(\(sid\) => \{ if \(lastSavedReplay !== d\) return; lastReplayStored = !!sid; replaySaveState = sid \? 'saved' : 'failed'; \}/.test(fn)
     && (fn.match(/saveReplay\(|saveInProgress\(/g) || []).length === 2;
   r.A4 = (pg.match(/\{#if replayForThisGame && !isTReplay && lastReplayStored\}<p class="muted small replay-saved-note">🎞️ 這場已自動存到這台裝置/g) || []).length === 2
-    && (pg.match(/\{#if replayForThisGame && !isTReplay && !lastReplayStored\}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」/g) || []).length === 2
+    && (pg.match(/\{#if replayForThisGame && !isTReplay && (?:!lastReplayStored|replaySaveState === 'local')\}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」/g) || []).length === 2   /* ⭐v6.681（Rule 40）改看 replaySaveState */
     && (pg.match(/\{#if replayForThisGame && !isTReplay\}<button class="btn-secondary" onclick=\{downloadLastReplay\}/g) || []).length === 2
-    && /\{ lastSavedReplay = null; lastReplayStored = false; \}/.test(fn);
+    && /\{ lastSavedReplay = null; lastReplayStored = false;(?: replaySaveState = 'none';)? \}/.test(fn);
   // A5：只認這一局的檔（實跑 derived 的式子）＋下載也用它
   const m5 = pg.match(/const replayForThisGame = \$derived\(([\s\S]*?)\);\n/);
   const ev5 = (o) => { try { /* eslint-disable-next-line no-new-func */ return new Function(...Object.keys(o), 'return (' + m5[1] + ');')(...Object.values(o)); } catch { return 'ERR'; } };

@@ -233,6 +233,8 @@ export function deckEntriesAllInPool(
   return true;
 }
 
+/** ⭐v6.681 loadDeckSets 的 failedSets 裡代表「對照表是舊資料」的標記（不是卡包代號；cardDataRetryAfterMs 本來就會看對照表的退避）。 */
+export const STALE_CARD_SET_MAP = '(對照表舊資料)';
 export async function loadDeckSets(
   cardIds: string[],
   fetchFn: typeof fetch = fetch
@@ -251,9 +253,26 @@ export async function loadDeckSets(
   const settled = await Promise.allSettled(codes.map((code) => loadSet(code, fetchFn)));
   const cards: Card[] = [];
   const failedSets: string[] = [];
-  settled.forEach((r, i) => { if (r.status === 'fulfilled') cards.push(...r.value); else failedSets.push(codes[i]); });
+  const staleSets = new Set<string>();
+  settled.forEach((r, i) => {
+    if (r.status === 'fulfilled') { cards.push(...r.value); if (setCache.get(codes[i]) !== r.value) staleSets.add(codes[i]); }   // 拿到的不是快取那一份＝service worker 退回的舊資料（v6.681 審查：比實例，不比「有沒有快取」——並發的 loadSet 可能已把新的寫進快取，手上這份仍是舊的）
+    else failedSets.push(codes[i]);
+  });
   // failedIds（migrate 後的 id）：屬於下載失敗卡包的卡 ⇒ 呼叫端知道「缺這些不是對照表的問題，全載也救不回來」
   const fs = new Set(failedSets);
   const failedIds = [...setOf].filter(([, code]) => fs.has(code)).map(([id]) => id);
-  return { cards, missingIds, failedSets, failedIds };
+  // ⭐v6.681（sol 6.2 審查 P2）舊卡包裡缺所需的卡 ⇒ 跟下載失敗一樣算（它在下載層已記退避）。
+  //   原本當成成功 ⇒ failedIds 空 ⇒ 呼叫端以為是對照表問題而全載其他卡包，自動重試也不會排。
+  const have = new Set(cards.map((c) => String(c.id)));
+  for (const [id, code] of setOf) {
+    if (staleSets.has(code) && !have.has(id)) { failedIds.push(id); if (!fs.has(code)) { fs.add(code); failedSets.push(code); } }
+  }
+  // 對照表本身是舊資料（沒進快取）⇒ 對照表裡找不到的卡也可能只是舊表沒有：同樣算退避中，不全載
+  let missing = missingIds;
+  if (cardSetMapCache !== map && missingIds.length > 0) {   // 同上：比實例
+    failedIds.push(...missingIds.map((id) => migrateCardId(id)));
+    failedSets.push(STALE_CARD_SET_MAP);
+    missing = [];
+  }
+  return { cards, missingIds: missing, failedSets, failedIds };
 }

@@ -178,7 +178,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { createReplayRecorder, recordStep, finalizeReplay, stepsForStorage, nextTurnStepIndex, prevTurnStepIndex, type ReplayRecorder, type ReplayData } from '$lib/game/replay-record';
   import { buildReplayIndex, replayStepLog, replayStepSummary, replayTimelineMarks, type ReplayIndex } from '$lib/game/replay-index';   // ⭐v6.649 回放共用索引（每份回放只建一次）
   import { replayKeyAction, REPLAY_KEY_BLOCKING_OVERLAYS } from '$lib/game/replay-keys';   // ⭐v6.649 回放鍵盤快捷鍵的唯一判準
-  import { saveReplay, listReplays, loadReplay, deleteReplay, saveInProgress, loadInProgress, downloadReplayFile, parseReplayBytes, MAX_SAVED_REPLAYS, type SavedReplayInfo } from '$lib/game/replay-store';
+  import { saveReplay, listReplays, loadReplay, deleteReplay, saveInProgress, loadInProgress, downloadReplayFile, parseReplayBytes, MAX_SAVED_REPLAYS, replayImportByteLimit, type SavedReplayInfo } from '$lib/game/replay-store';
   import { replayRevealsOpponent } from '$lib/game/replay-policy';   // ⭐v6.557 手牌互疊量依實際寬度計算（唯一判準）
   import { evaluateSelectionFilter, isKnownSelectionFilter, isMegaExCard, isPokemonExCard,
            isBasicEnergyOfType as isBasicEnergyOfTypeCentral,
@@ -6808,6 +6808,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const replayLocalDownloadOnly = $derived(!!game && !isTournament && !isTReplay && !isTournSpectator && !isAdminMode
     && mode === 'local' && aiPlayerIndex === null);
   let lastReplayStored = $state(false);   // ⭐v6.678 lastSavedReplay 是否已存進裝置的復盤紀錄（本機雙人只給下載 ⇒ false）
+  // ⭐v6.681 存檔狀態：'local'＝本機雙人只給下載；'saving'＝正在寫入；'saved'＝寫入確認完成；'failed'＝沒存成（空間不足等）
+  let replaySaveState = $state<'none' | 'local' | 'saving' | 'saved' | 'failed'>('none');
   // ⭐v6.678（審查 P2-1）終局視窗只認「這一局」的復盤檔：換到不記錄的模式（vs AI、錦標賽）時，上一局的檔不會留在下一局的結算視窗
   const replayForThisGame = $derived(lastSavedReplay && game && lastSavedReplay.meta?.gameId === game.id ? lastSavedReplay : null);
   $effect(() => {
@@ -6823,7 +6825,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       _replayRec = rec; _replayLastHalf = '';
       _replayDecks = { gameId: g.id, my: replayMyDeckName(), opp: null, tries: 0, busy: false };   // ⭐v6.600
       if (_store) replayFetchOppArchetype(g);
-      if (_replayFinalizedId !== g.id) { lastSavedReplay = null; lastReplayStored = false; }
+      if (_replayFinalizedId !== g.id) { lastSavedReplay = null; lastReplayStored = false; replaySaveState = 'none'; }
       // 重新整理後的同一局：把之前存的進度接在前面（只取比目前更早的步驟）
       if (_store) loadInProgress(g.id).then((prev) => {
         if (!prev || !prev.length || _replayRec !== rec) return;
@@ -6848,7 +6850,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const data = finalizeReplay({ rec, finalState: g, online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null,
         ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent(), appVersion: VERSION, now: gameClockNow(),
         decks: !_store ? undefined : _replayDecks.gameId === g.id ? { my: _replayDecks.my ?? replayMyDeckName(), opp: _replayDecks.opp } : { my: replayMyDeckName() } });   // ⭐v6.600 勝敗＋雙方牌組   // ⭐v6.565 savedAt＝回放終局格的備用結束時刻，跟盤面同一個時鐘
-      if (data) { lastSavedReplay = data; lastReplayStored = _store; if (_store) void saveReplay(data); }
+      // ⭐v6.681（sol 6.2 審查 P2）等寫入確認完成才說「已存」；沒存成要照實說（保留下載鈕）。快速換局時只更新同一份資料的狀態
+      if (data) {
+        lastSavedReplay = data; lastReplayStored = false; replaySaveState = _store ? 'saving' : 'local';
+        if (_store) { const d = data; void saveReplay(d).then((sid) => { if (lastSavedReplay !== d) return; lastReplayStored = !!sid; replaySaveState = sid ? 'saved' : 'failed'; }, () => { if (lastSavedReplay === d) replaySaveState = 'failed'; }); }
+      }
     }
   }
   async function downloadLastReplay() {
@@ -6960,6 +6966,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!f) return;
     replayLobbyMsg = '';
     dpReturnPost = null;   // ⭐v6.583（審查 P3-6）
+    if (f.size > replayImportByteLimit(new Uint8Array(await f.slice(0, 2).arrayBuffer()))) { replayLobbyMsg = '匯入失敗：檔案太大，不像是復盤檔'; return; }   // ⭐v6.681 先看大小再讀進記憶體（gzip 與原文上限不同）
     const r = await parseReplayBytes(new Uint8Array(await f.arrayBuffer()));
     if ('error' in r) { replayLobbyMsg = '匯入失敗：' + r.error; return; }
     replayLobbyOpen = false;
@@ -17280,8 +17287,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {#if tournReplayMatchId}<button class="btn-secondary" disabled={tournReplayDl.busy} onclick={downloadTournReplay} title="下載這場錦標賽的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">{tournReplayDl.busy ? '⏳ 下載中…' : '🎞️ 下載復盤檔'}</button>{/if}<!-- ⭐v6.595 -->
         </div>
         {#if tournReplayMatchId && tournReplayDl.msg && tournReplayDl.mid === tournReplayMatchId}<p class="muted small replay-saved-note">{tournReplayDl.msg}</p>{/if}
+        {#if replayForThisGame && !isTReplay && replaySaveState === 'saving'}<p class="muted small replay-saved-note">🎞️ 正在把這場存到這台裝置的復盤紀錄…</p>{/if}
+        {#if replayForThisGame && !isTReplay && replaySaveState === 'failed'}<p class="muted small replay-saved-note">⚠️ 這場沒能存進這台裝置的復盤紀錄（可能是瀏覽器儲存空間不足或被封鎖）；想留存請按「下載復盤檔」。</p>{/if}
         {#if replayForThisGame && !isTReplay && lastReplayStored}<p class="muted small replay-saved-note">🎞️ 這場已自動存到這台裝置的復盤紀錄（最近 {MAX_SAVED_REPLAYS} 場），可到「開始對戰 → 🎞️ 復盤」逐步回看。</p>{/if}
-        {#if replayForThisGame && !isTReplay && !lastReplayStored}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」，之後可到「開始對戰 → 🎞️ 復盤 → 📂 匯入復盤檔」回看。</p>{/if}
+        {#if replayForThisGame && !isTReplay && replaySaveState === 'local'}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」，之後可到「開始對戰 → 🎞️ 復盤 → 📂 匯入復盤檔」回看。</p>{/if}
         {#if mode === 'online' || roomCode}
           <div class="lobby-btns">
             <button class="btn-secondary" onclick={() => { game = null; leaveOnlineGame(); }}>離開房間</button>
@@ -17331,8 +17340,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {#if tournReplayMatchId}<button class="btn-secondary" disabled={tournReplayDl.busy} onclick={downloadTournReplay} title="下載這場錦標賽的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">{tournReplayDl.busy ? '⏳ 下載中…' : '🎞️ 下載復盤檔'}</button>{/if}<!-- ⭐v6.595 -->
         </div>
         {#if tournReplayMatchId && tournReplayDl.msg && tournReplayDl.mid === tournReplayMatchId}<p class="muted small replay-saved-note">{tournReplayDl.msg}</p>{/if}
+        {#if replayForThisGame && !isTReplay && replaySaveState === 'saving'}<p class="muted small replay-saved-note">🎞️ 正在把這場存到這台裝置的復盤紀錄…</p>{/if}
+        {#if replayForThisGame && !isTReplay && replaySaveState === 'failed'}<p class="muted small replay-saved-note">⚠️ 這場沒能存進這台裝置的復盤紀錄（可能是瀏覽器儲存空間不足或被封鎖）；想留存請按「下載復盤檔」。</p>{/if}
         {#if replayForThisGame && !isTReplay && lastReplayStored}<p class="muted small replay-saved-note">🎞️ 這場已自動存到這台裝置的復盤紀錄（最近 {MAX_SAVED_REPLAYS} 場），可到「開始對戰 → 🎞️ 復盤」逐步回看。</p>{/if}
-        {#if replayForThisGame && !isTReplay && !lastReplayStored}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」，之後可到「開始對戰 → 🎞️ 復盤 → 📂 匯入復盤檔」回看。</p>{/if}
+        {#if replayForThisGame && !isTReplay && replaySaveState === 'local'}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」，之後可到「開始對戰 → 🎞️ 復盤 → 📂 匯入復盤檔」回看。</p>{/if}
         {#if isTournament}
           <div class="lobby-btns">
             <button class="btn-primary" onclick={tLeaveMatch}>🏆 返回賽事大廳</button>
