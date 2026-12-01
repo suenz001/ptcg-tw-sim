@@ -84,7 +84,8 @@ const CHECKS = [
     const i = S.cards.indexOf("if (setCode === 'ALL') {"); const blk = S.cards.slice(i, i + 3000);
     // ⭐v6.509（Rule 40）：index.json 改走中央 cardDataUrl（內容雜湊）⇒ 兩種寫法擇一；意圖（政策先開始載入）不變
     const iP = blk.indexOf('const policyP = loadCardPolicyOnce();');
-    const iF = Math.max(blk.indexOf('await fetch(`${base}/cards/index.json'), blk.indexOf("await fetch(cardDataUrl(base, 'cards/index.json')"));
+    // ⭐v6.682（Rule 40）：再改走中央 fetchCardData（下載＋驗證內容雜湊）⇒ 第三種寫法；意圖不變
+    const iF = Math.max(blk.indexOf('await fetch(`${base}/cards/index.json'), blk.indexOf("await fetch(cardDataUrl(base, 'cards/index.json')"), blk.indexOf("await fetchCardData(base, 'cards/index.json', fetch)"));
     return iP > 0 && iF > iP && /await policyP;/.test(blk) && !/await loadCardPolicyOnce\(\)/.test(blk);
   }],
 ];
@@ -149,13 +150,14 @@ async function runChat(src, { hidden }) {
 {
   // ⑤ loadIndex 同時呼叫只抓一次；失敗後可以重試
   //   ⭐v6.509（Rule 40）：pool.ts 改 import 中央 cardDataUrl（卡包內容雜湊）⇒ 剝 import 後補一個替身；意圖不變
+  //   ⭐v6.682（Rule 40）：pool.ts 改走中央 fetchCardData（下載＋驗證內容雜湊）⇒ 同樣補一個直接呼叫 fetchFn 的替身；意圖（同時呼叫只抓一次、失敗可重試）不變
   const js = ts2js(CUR.pool.replace(/^import[^\n]*\n/gm, ''));
-  const mod = new Function('base', 'VERSION', 'migrateCardId', 'cardDataUrl', js.replace(/export /g, '') + '\n;return { loadIndex };')('', 'T', (x) => x, (b, r) => `${b}/${r}?v=T`);
+  const mod = new Function('base', 'VERSION', 'migrateCardId', 'cardDataUrl', 'fetchCardData', js.replace(/export /g, '') + '\n;return { loadIndex };')('', 'T', (x) => x, (b, r) => `${b}/${r}?v=T`, (b, r, f, init) => f(`${b}/${r}?v=T`, init));
   let n = 0;
   const fetchFn = async () => { n++; await new Promise((r) => setTimeout(r, 10)); return { ok: true, json: async () => [{ code: 'X' }] }; };
   const [a, b] = await Promise.all([mod.loadIndex(fetchFn), mod.loadIndex(fetchFn)]);
   ok('★★[⑤] loadIndex 同時呼叫只抓一次 index.json、兩邊拿到同一份', n === 1 && a === b && a.length === 1, String(n));
-  const mod2 = new Function('base', 'VERSION', 'migrateCardId', 'cardDataUrl', js.replace(/export /g, '') + '\n;return { loadIndex };')('', 'T', (x) => x, (b, r) => `${b}/${r}?v=T`);
+  const mod2 = new Function('base', 'VERSION', 'migrateCardId', 'cardDataUrl', 'fetchCardData', js.replace(/export /g, '') + '\n;return { loadIndex };')('', 'T', (x) => x, (b, r) => `${b}/${r}?v=T`, (b, r, f, init) => f(`${b}/${r}?v=T`, init));
   let m = 0;
   const flaky = async () => { m++; if (m === 1) return { ok: false, status: 500 }; return { ok: true, json: async () => [] }; };
   let threw = false; try { await mod2.loadIndex(flaky); } catch { threw = true; }

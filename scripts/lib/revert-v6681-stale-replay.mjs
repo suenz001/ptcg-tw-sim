@@ -1,7 +1,8 @@
 // v6.681 的精確歷史還原（舊卡包退避、復盤寫入確認、匯入上限：+page.svelte、pool.ts、replay-store.ts），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 07ad2512（v6.680）。
-// 鏈：本版是目前最新一節；revert-v6680 的 revertV6680IfPresent 會先呼叫本檔。
+// 鏈：revert-v6680 的 revertV6680IfPresent 會先呼叫本檔；本檔先呼叫 revert-v6682。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6682IfPresent } from './revert-v6682-card-verify.mjs';   // v6.682 由新到舊
 
 export const V6681_PAIRS = {
  "src/routes/game/+page.svelte": [
@@ -103,7 +104,7 @@ export const V6681_PAIRS = {
 const V6681_MARKERS = {"src/routes/game/+page.svelte": [0, 1, 2], "src/lib/cards/pool.ts": [0, 1, 2], "src/lib/game/replay-store.ts": [0, 1, 2]};
 
 export function revertV6681IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6682IfPresent(path, normEol(String(source)));   // ⭐v6.682 由新到舊：先退回 v6.681
   const pairs = V6681_PAIRS[path];
   if (!pairs || V6681_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

@@ -12,6 +12,12 @@ export const CARD_DATA_CACHE = 'ptcg-tw-sim-carddata';
 export function isCardDataPath(pathname: string): boolean {
   return /\/cards\/[^/]+\.json$/.test(pathname) || pathname.endsWith('/card-set-map.json');
 }
+/** ⭐v6.682 卡包資料的快取鍵：拿掉「繞過快取重抓」的參數 r（data-url.ts CARD_DATA_BUST_PARAM），重抓到的正確內容存回原本的網址、蓋掉錯的那份。 */
+export function cardDataCacheKey(href: string): string {
+  const u = new URL(href);
+  u.searchParams.delete('r');
+  return u.href;
+}
 /** 存進新的一筆時，同一個檔（同路徑、不同 ?v=）的舊網址要刪掉。 */
 export function staleCardDataUrls(cachedUrls: string[], newUrl: string): string[] {
   const n = new URL(newUrl);

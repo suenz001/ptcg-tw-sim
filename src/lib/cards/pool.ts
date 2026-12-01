@@ -9,7 +9,7 @@
 import { base } from '$app/paths';
 import type { Card, SetSummary } from './types';
 // v4.956：fetch URL 帶版本參數，繞過 Cloudflare 邊緣 cache（每次版本 bump 觸發 cache miss）
-import { cardDataUrl } from '$lib/cards/data-url';   // ⭐v6.509 卡包資料用內容雜湊當快取依據
+import { fetchCardData } from '$lib/cards/data-url';   // ⭐v6.509 卡包資料用內容雜湊當快取依據；⭐v6.682 下載時驗證內容雜湊（唯一出口）
 // v6.193：已下架的重複卡 id 要先對照回保留版，否則對照表查不到 → 卡包永遠載不進來。
 //   ⚠ cardIdMigration 是零 runtime 相依的葉子模組（只 import type），不會造成循環。
 import { migrateCardId } from '$lib/decks/cardIdMigration';
@@ -29,7 +29,7 @@ const inflight = new Map<string, Promise<Card[]>>();
 export const CARD_DATA_BACKOFF_MS = [5000, 15000, 60000] as const;
 /** 單次下載上限（毫秒）。 */
 export const CARD_DATA_FETCH_TIMEOUT_MS = 20000;
-// ⭐v6.680 why（診斷碼用）：N＝網路錯誤、T＝逾時中止、H＋狀態碼、J＝內容不是預期的 JSON、S＝service worker 退回舊資料
+// ⭐v6.680 why（診斷碼用）：N＝網路錯誤、T＝逾時中止、H＋狀態碼、J＝內容不是預期的 JSON、S＝service worker 退回舊資料、⭐v6.682 V＝內容與雜湊不符（重抓也一樣）
 const _fail = new Map<string, { until: number; n: number; why: string }>();
 const _stale = new Map<string, unknown>();
 function _noteFail(key: string, why = '?'): void {
@@ -51,7 +51,7 @@ async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), CARD_DATA_FETCH_TIMEOUT_MS) : null;
   try {
-    try { res = await fetchFn(cardDataUrl(base, rel), ctl ? { signal: ctl.signal } : undefined); } catch (e) { _noteFail(key, ctl?.signal.aborted ? 'T' : 'N'); throw e; }
+    try { res = await fetchCardData(base, rel, fetchFn, ctl ? { signal: ctl.signal } : undefined); } catch (e) { _noteFail(key, ctl?.signal.aborted ? 'T' : 'N'); throw e; }
     if (!res.ok) { _noteFail(key, 'H' + res.status); throw new Error(`Failed to load ${rel}: HTTP ${res.status}`); }
     let data: T;
     try { data = (await res.json()) as T; } catch (e) { _noteFail(key, ctl?.signal.aborted ? 'T' : 'J'); throw e; }
@@ -63,7 +63,7 @@ async function _fetchCardJson<T>(key: string, rel: string, fetchFn: typeof fetch
 }
 function _finishCardJson<T>(key: string, res: Response, data: T): { data: T; fresh: boolean } {
   const stale = res.headers?.get?.('X-PTCG-Stale') === '1';
-  if (stale) { _noteFail(key, 'S'); _stale.set(key, data); return { data, fresh: false }; }
+  if (stale) { _noteFail(key, res.headers?.get?.('X-PTCG-Verify') === 'bad' ? 'V' : 'S'); _stale.set(key, data); return { data, fresh: false }; }
   _fail.delete(key); _stale.delete(key);
   return { data, fresh: true };
 }

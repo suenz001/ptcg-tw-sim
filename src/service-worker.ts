@@ -6,7 +6,7 @@
 // v4.26 PWA service worker — SvelteKit auto-registers this on production builds.
 // 使用 $service-worker 虛擬模組取得 build / files / prerendered / version。
 import { build, files, prerendered, version } from '$service-worker';
-import { cachesToDelete, CARD_DATA_CACHE, isCardDataPath, staleCardDataUrls } from '$lib/sw-policy';
+import { cachesToDelete, CARD_DATA_CACHE, cardDataCacheKey, isCardDataPath, staleCardDataUrls } from '$lib/sw-policy';
 import { resolveClickUrl } from '$lib/notify-core'; // v6.022 通知點擊導頁(base path 由 scope 推)
 
 // Cast self to ServiceWorkerGlobalScope so TS knows the SW APIs.
@@ -157,15 +157,18 @@ sw.addEventListener('fetch', (event) => {
   if (isCardDataPath(url.pathname) && url.searchParams.has('v')) {
     event.respondWith((async () => {
       const dc = await caches.open(CARD_DATA_CACHE);
-      const hit = await dc.match(event.request);
+      // ⭐v6.682 網址帶 r＝頁面驗證內容不符、要繞過快取重抓（data-url.ts fetchCardData）⇒ 不讀快取；抓到的存回原本的網址（蓋掉錯的那份）
+      const bust = url.searchParams.has('r');
+      const key = bust ? cardDataCacheKey(event.request.url) : event.request.url;
+      const hit = bust ? undefined : await dc.match(event.request);
       if (hit) return hit;
       try {
         const response = await fetch(event.request);
         if (response.status === 200) {
           try {
-            await dc.put(event.request, response.clone());
+            await dc.put(key, response.clone());
             const keys = (await dc.keys()).map((r) => r.url);
-            for (const u of staleCardDataUrls(keys, event.request.url)) await dc.delete(u);
+            for (const u of staleCardDataUrls(keys, key)) await dc.delete(u);
           } catch { /* 空間不足等：不影響回應 */ }
         }
         return response;
