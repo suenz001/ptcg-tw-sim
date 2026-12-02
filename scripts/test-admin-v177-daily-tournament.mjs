@@ -518,7 +518,7 @@ console.log('\n【D】錦標賽區塊的 revert-diff 與 28 把鎖重釘（動�
       'test-v6292-tourn-verified-gate2', 'test-v6303-ui-batch', 'test-v6381-archive-gamedraw-and-swiss-note']) {
       const src = normEol(readFileSync(join(ROOT, 'scripts/' + f + '.mjs'), 'utf8'));
       // ⭐v1.52：消費者改從最新一節（tourn-revert-v152）import，v1.50 那一節由它 re-export；鏈上仍必須呼叫 revertV150(。
-      ok(/from '\.\/lib\/tourn-revert-v1\d\d\.mjs'/.test(src) && /revertV150\(/.test(src), f + ' 沒有串上 v1.50');
+      ok(/from '\.\/lib\/tourn-revert-v(?:1\d\d|6685)\.mjs'/.test(src) && /revertV150\(/.test(src), f + ' 沒有串上 v1.50');
     }
   });
 }

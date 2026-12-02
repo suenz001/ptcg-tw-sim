@@ -159,13 +159,15 @@ console.log('\n【D】錦標賽區塊鎖（Rule 68）');
   let L = null;
   try { L = await import('./lib/tourn-revert-v188.mjs'); } catch (e) { ok('★★★ D0 讀得到 tourn-revert-v188', false, e.message); }
   if (L) {
+    const { revertV6685 } = await import('./lib/tourn-revert-v6685.mjs');
+    const historic = revertV6685(SRC);
     const tail = (t) => t.slice(t.indexOf(L.TAIL_ANCHOR));
     const tev = (t) => t.slice(t.indexOf(L.TEV_ANCHOR));
-    ok('★★★ D1 現行 tail／tev／len ＝ v1.88 新值', sha(tail(SRC)) === L.NEW_TAIL_SHA_V188 && sha(tev(SRC)) === L.NEW_TEV_SHA_V188 && tev(SRC).length === L.NEW_TEV_LEN_V188);
-    let back = null; try { back = L.revertV188(tail(SRC)); } catch (e) { back = 'ERR ' + e.message; }
+    ok('★★★ D1 還原後的 tail／tev／len ＝ v1.88 指紋', sha(tail(historic)) === L.NEW_TAIL_SHA_V188 && sha(tev(historic)) === L.NEW_TEV_SHA_V188 && tev(historic).length === L.NEW_TEV_LEN_V188);
+    let back = null; try { back = L.revertV188(tail(historic)); } catch (e) { back = 'ERR ' + e.message; }
     ok('★★★ D2 revertV188 後逐位元回 v1.86 的 tail 指紋', typeof back === 'string' && sha(back) === L.NEW_TAIL_SHA_V186, String(back).slice(0, 80));
-    const mut = SRC.replace('依規則自動棄賽', '依規則自動棄賽!');
-    ok('★★★ D3 自驗：本版改一個字 ⇒ D1 指紋對不上（非恆真）', mut !== SRC && sha(tail(mut)) !== L.NEW_TAIL_SHA_V188);
+    const mut = historic.replace('依規則自動棄賽', '依規則自動棄賽!');
+    ok('★★★ D3 自驗：本版改一個字 ⇒ D1 指紋對不上（非恆真）', mut !== historic && sha(tail(mut)) !== L.NEW_TAIL_SHA_V188);
   }
 }
 

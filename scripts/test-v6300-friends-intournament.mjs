@@ -96,8 +96,8 @@ if (!FR || !FR.includes('async function _frTournPlayingEmails(')) {
   console.log('\n══ v6.300 守衛：' + pass + ' PASS / ' + (fail || 1) + ' FAIL（HEAD-FAIL：本版改動不在，後續無法進行）══');
   process.exit(1);
 }
-const TOURN_TAIL_SHA256 = '66b82f1a9b6f526cdd1bc229bd6d5a48a3155d45f73aceee198fdc1fa59e0c25';   // 與 test-v6272 ⑨ 同一把
-const TOURN_ANCHOR_SHA256 = '1899d805ccbf496e5cd21031641e819e9f2b621ff205bf4841e34822135de1b5'; // 與 test-v6278 I1 同一把
+const TOURN_TAIL_SHA256 = '1b121733574f190f232364e91c200f750a9438e73b8e0d60d90d98e94b80529a';   // 與 test-v6272 ⑨ 同一把
+const TOURN_ANCHOR_SHA256 = 'ad09eefae23999d39eec5042cf844d730e1bb3e6d6d5944e71de164d7f2b7633'; // 與 test-v6278 I1 同一把
 await T('A1 ⚠⚠ 錦標賽區塊逐位元未動（兩把既有 sha256）；好友區塊整段在第一支 /api/tournament 之前', () => {
   const first = PATCH.indexOf("app.get('/api/tournament");
   assert.ok(first > 0, '找不到第一支 /api/tournament 端點');

@@ -13085,7 +13085,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (!e || typeof e !== 'object') return null;
           const cid = String(e.cardId == null ? '' : e.cardId);
           const n = Number(e.count);
-          if (!/^[0-9]+$/.test(cid)) return null;
+          // >>> v6685-deck-post-card-id
+          // 雙連競技場的另一半由站內卡池分配獨立卡號（例如 19622-1）。
+          // 只放行卡池已收錄的非純數字卡號，舊數字卡號交給既有牌組驗證。
+          if (!/^[0-9]+$/.test(cid) && !TPOOL.has(cid)) return null;
+          // <<< v6685-deck-post-card-id
           if (!Number.isInteger(n) || n < 1 || n > 60) return null;
           merged.set(cid, (merged.get(cid) || 0) + n);
         }

@@ -231,7 +231,8 @@ T('⭐ 舊 bundle（還沒跑 update-tournament.bat）時 fail-open，但結構�
 T('⭐ entries 正規化只留 cardId / count（丟掉 role 等前端欄位）', () => {
   const fn = extractFn(DP, 'dpNormalizeEntries');
   ok(/\{ cardId, count \}/.test(fn), '正規化沒有收斂成 {cardId,count}');
-  ok(/\^\[0-9\]\+\$/.test(fn), 'cardId 沒有做純數字驗證');
+  // Rule 40：純數字保留原契約，非純數字必須是伺服器卡池已知卡號。
+  ok(/\^\[0-9\]\+\$/.test(fn) && /TPOOL\.has\(cid\)/.test(fn), '非純數字卡號必須在卡池中');
   ok(/out\.sort/.test(fn), '沒有排序 —— entriesHash 會因為順序不同而算出不同值，去重失效');
 });
 

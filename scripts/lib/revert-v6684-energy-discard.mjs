@@ -1,6 +1,6 @@
 // v6.684 固定數量丟棄能量。歷史守衛可逐位元還原到 v6.683，舊版本維持原樣。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6685IfPresent } from './revert-v6685-deck-post-card-ids.mjs';
 
 export const V6684_PAIRS = {
  "src/lib/game/ai.ts": [
@@ -226,7 +226,7 @@ export const V6684_PAIRS = {
 };
 
 export function revertV6684IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6685IfPresent(path, source);
   const pairs = V6684_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

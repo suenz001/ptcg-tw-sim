@@ -14,6 +14,7 @@
  * ⚠ 需要歷史的段落一律 hasBaseCommit 保護、拿不到時 shallowSkip（v6.371 的教訓）。
  * ⚠ 禁止恆真斷言：每一條都能被 __m6a/mutcheck_v6379.mjs 的某一個突變打紅。
  */
+import * as RV188 from './lib/tourn-revert-v188.mjs';
 import assert from 'node:assert';
 import { build, transform } from 'esbuild';
 import { readFileSync, writeFileSync, unlinkSync, readdirSync, existsSync } from 'node:fs';
@@ -375,6 +376,7 @@ const SRV = rd(SRV_REL);
     ['v1.65 tail', RV165.NEW_TAIL_SHA_V165], ['v1.65 tev', RV165.NEW_TEV_SHA_V165],
     // ⭐v1.69（重賽系統訊息「擲硬幣」）：v1.67 的指紋也從「現行值」變成「舊值」。
     ['v1.67 tail', RV167.NEW_TAIL_SHA_V167], ['v1.67 tev', RV167.NEW_TEV_SHA_V167],
+    ['v1.88 tail', RV188.NEW_TAIL_SHA_V188], ['v1.88 tev', RV188.NEW_TEV_SHA_V188],
   ];
   chk('★ D3-前提：revert-chain 的舊值都拿得到，而且跟現行值不同（否則「零殘留」是恆真式）',
     OLD_VALUES.every(([, v]) => typeof v === 'string' && v.length === 64 && v !== CUR.tail && v !== CUR.tev),
@@ -402,10 +404,11 @@ const SRV = rd(SRV_REL);
     'scripts/lib/tourn-revert-v184.mjs',
     'scripts/lib/tourn-revert-v185.mjs',
     'scripts/lib/tourn-revert-v186.mjs',
+    'scripts/lib/tourn-revert-v6685.mjs',
     'scripts/lib/tourn-revert-v188.mjs',   // ⭐v1.88：新節點（v1.86 節點宣告的新值現在是舊值）
     'scripts/test-v6292-tourn-verified-gate2.mjs']);
   chk('★★ D3-前提：被豁免的 ' + LIB_DECL.size + ' 個檔案**每一個**都真的是還原鏈的一員（豁免不能隨便加）',
-    LIB_DECL.size === 24 && [...LIB_DECL]   /* ⭐v1.67 納入 v1.65 節點 ⇒ 11；⭐v1.69 納入 v1.67 節點 ⇒ 12 */.every((rel) => {   // ⭐v1.50 鏈多一節 ⇒ 7；⭐v1.52 再一節 ⇒ 8；⭐v1.53 再一節 ⇒ 9；⭐v1.54 再一節 ⇒ 10
+    LIB_DECL.size === 25 && [...LIB_DECL]   /* ⭐v1.67 納入 v1.65 節點 ⇒ 11；⭐v1.69 納入 v1.67 節點 ⇒ 12 */.every((rel) => {   // ⭐v1.50 鏈多一節 ⇒ 7；⭐v1.52 再一節 ⇒ 8；⭐v1.53 再一節 ⇒ 9；⭐v1.54 再一節 ⇒ 10
       const s = rd(rel);
       const isLib = /^scripts\/lib\/tourn-revert-v\d+\.mjs$/.test(rel);
       const isConsumer = /from '\.\/lib\/tourn-revert-v\d+\.mjs'/.test(s);
