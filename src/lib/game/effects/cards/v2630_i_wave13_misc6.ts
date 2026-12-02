@@ -12,7 +12,7 @@ import { joinCardNames, logPickedCards } from '../_shared'; // v6.097 揭示卡�
 import { mandatoryTargetCount } from '../_shared'; // ⭐v6.305 卡面寫死目標隻數 → 強制選滿
 import { attachEnergyFromZoneToOwnPokemon } from '../_shared';  // ⭐ v6.174 附能目標解析失敗一律 no-op
 import type { AttackPostFn, AttackPreFn } from '../_shared';
-import { flipCoinsWithLog, flipCoinsUntilTails, dealAttackDamageToTarget, discardOppActiveEnergyPost, returnSelfActiveEnergyPost } from '../../effects';
+import { flipCoinsWithLog, flipCoinsUntilTails, dealAttackDamageToTarget, discardOppActiveEnergyPost, returnSelfActiveEnergyPost, queueAttackEnergyPayment } from '../../effects';
 import { setSelfDamageBonusPendingPost } from '../../effects';   // ⭐v6.414 下回合加傷／覆寫的唯一寫入點
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -528,38 +528,17 @@ regPost('鐵甲蛹|變硬', (state, aIdx, _pool) => {
 // ══════════════════════════════════════════════════════════════════════════════
 // 18. 萊希拉姆ex|火爆發 130+ 對手已得獎賞 ×50 + 自身棄 1 能量
 // ══════════════════════════════════════════════════════════════════════════════
-regPre('萊希拉姆ex|火爆發', (state, aIdx, _pool) => {
+ATTACK_PRE_DISCARD_CHOICE.set('萊希拉姆ex|火爆發', {
+  min: 1, max: 1, scope: 'attacker', baseDamage: 130, damagePerEnergy: 0, countMode: 'units',
+});
+regPre('萊希拉姆ex|火爆發', (state, aIdx, _pool, action) => {
   const dIdx = (1 - aIdx) as 0 | 1;
   const taken = 6 - state.players[dIdx].prizes.length;
   const dmg = 130 + taken * 50;
   const s = addLog(state, `火爆發：對手已得獎賞 ${taken} 張 → 130 + ${taken}×50 = ${dmg}`, aIdx);
-  return { state: s, damage: dmg };
-});
-// v5.499：火爆發傷害動態(130+對手獎賞×50)無法用 SELF_DISCARD_UNITS_BATCH(固定傷害)，
-//   故獨立註冊 ATTACK_PRE_DISCARD_CHOICE 讓 UI 在攻擊前提示玩家「選 1 個自身能量丟棄」，
-//   regPost 改丟玩家選中的能量(action.discardedEnergyIids)而非自動丟最後一張。
-ATTACK_PRE_DISCARD_CHOICE.set('萊希拉姆ex|火爆發', {
-  min: 1, max: 1, scope: 'attacker', baseDamage: 130, damagePerEnergy: 0,
-});
-regPost('萊希拉姆ex|火爆發', (state, aIdx, _pool, action) => {
-  const a = state.players[aIdx].active;
-  if (!a || a.energyAttached.length === 0) return state;
-  // 玩家選中的能量 iid（picker）；無(舊 client / fallback)則丟最後一張。
-  const chosen = action?.discardedEnergyIids?.[0];
-  return updatePlayer(
-    addLog(state, '火爆發：自身丟棄 1 個能量', aIdx),
-    aIdx, p => {
-      if (!p.active || p.active.energyAttached.length === 0) return p;
-      let idx = chosen ? p.active.energyAttached.findIndex(e => e.iid === chosen) : -1;
-      if (idx < 0) idx = p.active.energyAttached.length - 1;
-      const discarded = p.active.energyAttached[idx];
-      return {
-        ...p,
-        active: { ...p.active, energyAttached: p.active.energyAttached.filter((_, i) => i !== idx) },
-        discard: [...p.discard, discarded],
-      };
-    },
-  );
+  // PRE 收到中央驗證過的 IID，與其他固定丟棄同樣等傷害後才付款。
+  const selected = state.players[aIdx].active?.energyAttached.filter(e => action?.discardedEnergyIids?.includes(e.iid)) ?? [];
+  return { state: queueAttackEnergyPayment(s, aIdx, selected, 'discard', '火爆發'), damage: dmg };
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

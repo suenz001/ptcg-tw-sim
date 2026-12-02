@@ -271,7 +271,8 @@ console.log('\n【E】中央性：對齊動作只有一處，而且排在 PRE �
   chk('E2 ⭐掃描器正對照：樣本裡有這段字面時必須算得到（避免恆真）',
     count('a >>> v6367-resync-attacker-after-pre b', '>>> v6367-resync-attacker-after-pre') === 1
     && count('nothing here', '>>> v6367-resync-attacker-after-pre') === 0);
-  const iPre = eng.indexOf('preFn(workingState, aIdx, pool, action)');
+  // Rule 40：PRE 經共用驗證入口；比對執行 PRE 的位置仍在快照與對齊之間。
+  const iPre = eng.search(/^\s*const preResult = (?:runAttackPreWithEnergySelection|preFn)\(/m);
   const iBase = eng.indexOf('const _v6367AtkBeforePre = workingState.players[aIdx];');
   const iSync = eng.indexOf('>>> v6367-resync-attacker-after-pre');
   chk('E3 ⭐⭐對齊必須在 preFn **之後**（放在之前等於沒修）', iPre > 0 && iSync > iPre, `${iPre} / ${iSync}`);

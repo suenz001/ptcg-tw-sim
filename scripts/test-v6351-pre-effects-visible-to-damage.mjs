@@ -202,9 +202,10 @@ console.log('\n【C】中央性：engine 只有一處對齊，而且在 PRE 之�
   chk('C2 ⭐掃描器正對照：樣本裡有這段字面時必須算得到',
     ('x Object.assign(defender, workingState.players[dIdx]); y'
       .split('Object.assign(defender, workingState.players[dIdx]);').length - 1) === 1);
-  chk('C3 ⭐⭐對齊必須在 preFn 之後（在它之前等於沒修）',
-    src.indexOf('preFn(workingState, aIdx, pool, action)') > 0
-    && src.indexOf('Object.assign(defender, workingState.players[dIdx]);') > src.indexOf('preFn(workingState, aIdx, pool, action)'));
+  // Rule 40：固定丟棄加入共用前置驗證，仍在同一個 preResult 呼叫點執行 PRE。
+  const preIndex = src.search(/^\s*const preResult = (?:runAttackPreWithEnergySelection|preFn)\(/m);
+  chk('C3 ⭐⭐對齊必須在 PRE 之後（在它之前等於沒修）',
+    preIndex > 0 && src.indexOf('Object.assign(defender, workingState.players[dIdx]);') > preIndex);
   chk('C4 ⭐只對齊 defender、不動 attacker（attacker 側在 PRE 之前已被本函式動過）',
     (src.split('Object.assign(attacker, workingState.players[aIdx]);').length - 1) === 0);
 }

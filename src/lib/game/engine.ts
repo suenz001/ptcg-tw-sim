@@ -8,7 +8,7 @@
  *   - M3 多人連線時只需傳送動作序列
  */
 
-import { attackGateMatches, attackGateAllows } from './attack-gate';   // ⭐v6.595 出招前擲幣判定與兩步出招
+import { attackGateMatches, attackGateAllows, attackNeedsGateFlip } from './attack-gate';   // ⭐v6.595 出招前擲幣判定與兩步出招
 import { promoteWaitSeat } from './modal-slots';   // ⭐v6.539 雙方同時補位的順序（leaf，唯一判準）
 import { quickRhythmUsable, bigWingUsable, toolAttackUsableBy } from './usable-gates'; // ⭐v6.528 快節奏／大飛翅 gate 唯一判準（leaf）
 import { ancientKey, isPlayerLevelAttackOnCooldown } from './player-attack-cooldown';   // ⭐v6.435 leaf（玩家層級冷卻唯一判準）
@@ -372,7 +372,10 @@ function recordTurnAction(
   // >>> v6595-gate-not-recorded
   // ⭐v6.595（審查 P2-1）：兩步出招的第一步正面時只是「通過擲幣、停下來等玩家選擇」，招式還沒使出 ⇒ 不記「攻擊」，
   //   等第二步真的出招才記一筆（不然對手的回合面板會出現兩筆同一招）。混亂反面那一步照記（招式宣告了、只是失敗）。
-  if (rec !== null && action.type === 'ATTACK' && action._gateOnly === true && after.attackGatePassed) rec = null;
+  // >>> v6684-declared-attack-not-recorded
+  // 單步出招在能量選擇無效後也可進入待選，真正結算時才記錄攻擊。
+  if (rec !== null && action.type === 'ATTACK' && attackGateMatches(after, aIdx, action.attackIndex)) rec = null;
+  // <<< v6684-declared-attack-not-recorded
   // <<< v6595-gate-not-recorded
   // v5.055：先 push 主要 action record（如果有）
   let state = rec ? pushCurrentTurnAction(after, aIdx, rec) : after;
@@ -1088,6 +1091,10 @@ import { sameEvoName, canEvolveOnto, recordOppKO, isAbilityBlockedByOakEye, getA
 import { migrateCardId } from '../decks/cardIdMigration'; // v5.336：對戰咽喉點再 migrate 舊 M5 jp id
 import { addPendingPrize, getPendingPrize, hasAnyPendingPrize, getAbilityFn, hasAbilityFn, discardIllegalRocketEnergy, updatePlayer } from './effects/_shared';
 import { withAttackDamageTaken, withPending } from './effects/_shared';
+// >>> v6684-energy-selection-import
+import { runAttackPreWithEnergySelection } from './effects/_shared';
+import { energySelectionValid, pickFewestEnergyCards } from './energy-selection';
+// <<< v6684-energy-selection-import
 import { isRocketTeamPokemonCard } from './effects/_shared';   // ⭐v6.534 火箭隊的寶可夢判準（與 tools.ts 共用） // ⭐v6.256「受到的招式的傷害」唯一中央寫入點 // v6.020：updatePlayer 修 flushDiverCatchQueue TS2304 runtime 炸彈
 import { canApplyEffectToTarget, taikoBariBlocksAttackDamage, hasEffectiveAbilityByInst, isImmuneToOppAbilityEffect, oppAbilityEffectBlockReason, futureShieldProtects } from './defense';  // v6.196 中央述詞；v6.427 反擊豁免
 // >>> v6410-festival-central-import
@@ -1934,9 +1941,7 @@ export function energiesInterchangeable(insts: { cardId: string }[], pool: Map<s
  *   （單位 host-aware：繁茂、燃火、新衝天…走 totalEnergyUnits。）
  */
 export function energyDiscardForcedAll(insts: CardInstance[], need: number, pool: Map<string, Card>, state?: GameState, ownerIdx?: 0 | 1, host?: CardInstance): boolean {
-  if (need <= 0 || insts.length === 0) return false;
-  if (totalEnergyUnits(insts, pool, state, ownerIdx, host) < need) return false;
-  return insts.every(e => totalEnergyUnits(insts.filter(x => x.iid !== e.iid), pool, state, ownerIdx, host) < need);
+  return need > 0 && energySelectionValid(insts.map(energyUnitCounter(pool, state, ownerIdx, host)), need, 'necessary');
 }
 // <<< v6683-energy-choice-sig
 
@@ -1963,22 +1968,18 @@ export function totalEnergyUnits(
   ownerIdx?: 0 | 1,
   hostInst?: CardInstance,
 ): number {
-  const hasBloom = hasBloomAbilityOnField(state, ownerIdx, pool);
-  // v5.125：燃火能量倍率 — 卡面「若附於進化寶可夢身上，則視為提供 3 個【無】能量」。
-  //   原 getEnergyUnits 簽名只有 cardId 沒 host 資訊 → 燃火能量走 fallback 1 unit，
-  //   撤退用此函式時沒考慮倍率（玩家回報撤退用燃火能量只算 1 個）。
-  //   修法：caller 傳 hostInst（如 attacker.active），inline 判斷進化倍率。
-  // ⭐v6.401：整段改委派給中央 energyUnitsOnHost（收斂前這裡 inline 了繁茂／燃火／新衝天，
-  //   其餘走 getEnergyUnits）。單位數 ＝ 單位清單的長度。
-  //   ⚠ 保留「找不到卡的保底 1 unit」：energyUnitsOnHost 對非能量卡回 []，而撤退時
-  //     附加區出現非能量卡（資料異常）不該讓玩家卡死。
-  let n = 0;
-  for (const e of attached) {
-    const units = energyUnitsOnHost(e, hostInst, pool, { bloom: hasBloom });
-    n += units.length === 0 ? 1 : units.length;
-  }
-  return n;
+  const unitOf = energyUnitCounter(pool, state, ownerIdx, hostInst);
+  return attached.reduce((total, e) => total + unitOf(e), 0);
 }
+
+// >>> v6684-energy-unit-counter
+/** 單一盤面重複計數時，先讀一次繁茂是否有效。 */
+export function energyUnitCounter(pool: Map<string, Card>, state?: GameState, ownerIdx?: 0 | 1, host?: CardInstance) {
+  const options = { bloom: hasBloomAbilityOnField(state, ownerIdx, pool) };
+  // 保留未知卡的原始保底；燃火／新衝天等倍率由實際附加對象決定。
+  return (e: { cardId: string }) => Math.max(1, energyUnitsOnHost(e, host, pool, options).length);
+}
+// <<< v6684-energy-unit-counter
 
 /**
  * 判斷招式能量需求是否滿足。
@@ -4768,6 +4769,12 @@ function runPokemonCheckup(state: GameState, pool: Map<string, Card>, selected?:
 // <<< v6637-checkup-pipeline
 
 
+// >>> v6684-record-attack-gate
+function recordAttackGatePassed(state: GameState, idx: 0 | 1, attackIndex: number): GameState {
+  return { ...state, attackGatePassed: { idx, attackIndex, turn: state.turn, at: state.log.length } };
+}
+// <<< v6684-record-attack-gate
+
 function handlePlaying(
   state: GameState,
   action: GameAction,
@@ -4953,6 +4960,18 @@ function handlePlaying(
         _rejectedResolveStreak: undefined, _rejectedResolveTok: undefined }, pool, picked);
     }
     // <<< v6637-checkup-resolve
+    // >>> v6684-energy-resolve-gate
+    // 在清除視窗前驗證原始選擇。消毒不應把超過上限的選擇截成可付款的組合。
+    if (effectKey === 'retreat-energy-discard' || effectKey === 'slither-flame-discard-pick') {
+      const retreat = effectKey === 'retreat-energy-discard';
+      const host = state.players[actorIdx].active;
+      const chosen = host?.energyAttached.filter(e => _rawIids.includes(e.iid)) ?? [];
+      const need = Number(retreat ? params?.retreatCost : params?.unitTarget);
+      if (!host || _rawIids.length !== chosen.length || _cleanIids.length !== chosen.length || !energySelectionValid(
+        chosen.map(energyUnitCounter(pool, state, actorIdx, host)), need, retreat ? 'necessary' : 'fixed',
+      )) return state;
+    }
+    // <<< v6684-energy-resolve-gate
     let newState: GameState = { ...state, pendingSelection: undefined, _rejectedResolveStreak: undefined, _rejectedResolveTok: undefined };
     if (resolver) {
       newState = resolver(newState, actorIdx, _cleanIids, params, pool);
@@ -5564,41 +5583,15 @@ function handlePlaying(
       }
     }
 
-    // 自動丟棄能量（單屬性 or retreatCost=0，無需詢問）。
-    // v2.69：從後方取，累積 units 直到 ≥ retreatCost；火箭隊能量 1 張 = 2 units。
-    // v2.108：大竺葵繁茂時，基本【草】能量 1 張 = 2 units。
-    const bloomOnR = hasBloomAbilityOnField(state, aIdx, pool);
-    // v5.144：判 active 是否進化（給燃火能量倍率用 — 鏡射 totalEnergyUnits v5.125 邏輯）
-    const activeCardForR = pool.get(attacker.active.cardId);
-    const isActiveEvolutionForR = !!(activeCardForR && (activeCardForR.evolvesFrom
-      || activeCardForR.stage === 'Stage1' || activeCardForR.stage === 'Stage2'
-      || activeCardForR.subtype === 'Stage1' || activeCardForR.subtype === 'Stage2'));
-    // v5.145：判 active 是否 Stage2（給新衝天能量倍率用）
-    const isActiveStage2ForR = !!(activeCardForR && (activeCardForR.stage === 'Stage2' || activeCardForR.subtype === 'Stage2'));
-    let paidUnits = 0;
-    const keepE: CardInstance[] = [];
-    const discardE: CardInstance[] = [];
-    for (let i = attacker.active.energyAttached.length - 1; i >= 0; i--) {
-      const e = attacker.active.energyAttached[i];
-      if (paidUnits < retreatCost) {
-        discardE.unshift(e);
-        const ec = pool.get(e.cardId);
-        if (bloomOnR && isBasicEnergyOfType(ec, 'Grass')) {
-          paidUnits += 2;
-        } else if (ec?.name === '燃火能量' && isActiveEvolutionForR) {
-          // v5.144：燃火能量 on 進化寶可夢 = 3 units
-          paidUnits += 3;
-        } else if (ec?.name === '新衝天能量' && isActiveStage2ForR) {
-          // v5.145：新衝天能量 on Stage2 寶可夢 = 2 units
-          paidUnits += 2;
-        } else {
-          const units = getEnergyUnits(e.cardId, pool);
-          paidUnits += units.length === 0 ? 1 : units.length;
-        }
-      } else {
-        keepE.unshift(e);
-      }
-    }
+    // >>> v6684-retreat-energy-auto
+    // 自動支付與確認視窗採同一份單位計算。免費撤退不丟能量。
+    const activeForRetreat = attacker.active;
+    const paid = pickFewestEnergyCards(activeForRetreat.energyAttached, retreatCost,
+      energyUnitCounter(pool, state, aIdx, activeForRetreat));
+    const paidIds = new Set(paid.map(e => e.iid));
+    const discardE = activeForRetreat.energyAttached.filter(e => paidIds.has(e.iid));
+    const keepE = activeForRetreat.energyAttached.filter(e => !paidIds.has(e.iid));
+    // <<< v6684-retreat-energy-auto
     // v2.08：撤退回備戰時清除狀態旗標（灼傷/中毒/睡眠/混亂/麻痺 以及
     // 「離開戰鬥場前不能再用」類招式鎖），符合 PTCG 官方規則。
     const retreatingPoke = clearActiveEffects({ ...attacker.active, energyAttached: keepE });
@@ -6845,6 +6838,9 @@ function handlePlaying(
     //   原本：混亂在所有宣告檢查之前、也在 2a 之前擲 ⇒ 不能宣告的招式也會擲混亂、反面吃 30；2a 會失敗的局面先吃混亂自傷。
     //   兩步出招：第二步（attackGatePassed 對得上）不重擲；`_gateOnly` 正面就記下 attackGatePassed 停下來等玩家選擇。
     const _gatePassedBefore = attackGateMatches(state, aIdx, action.attackIndex);
+    // >>> v6684-energy-gate-snapshot
+    const declaredAttackForRetry = _gatePassedBefore ? state : undefined;
+    // <<< v6684-energy-gate-snapshot
     if (state.attackGatePassed) state = { ...state, attackGatePassed: null };
     if (!_gatePassedBefore) {
       // 潑沙 / 墨汁噴射類：下次使用招式時擲 N 次硬幣，只要有反面則招式失敗。
@@ -6927,8 +6923,10 @@ function handlePlaying(
       }
     }
     if (action._gateOnly) {
-      return addLog({ ...state, attackGatePassed: { idx: aIdx as 0 | 1, attackIndex: action.attackIndex, turn: state.turn, at: (state.log ?? []).length } },
+      // >>> v6684-mark-declared-attack
+      return addLog(recordAttackGatePassed(state, aIdx, action.attackIndex),
         `${atkNameForStatus}：出招前的擲硬幣判定通過，請選擇「${attack.name}」的內容`, aIdx);
+      // <<< v6684-mark-declared-attack
     }
     // <<< v6595-attack-gate
 
@@ -7107,7 +7105,16 @@ function handlePlaying(
       //   CardInstance（沒有就地 mutate 的寫法），所以「參考相同」＝「PRE 沒動過這個欄位」。
       const _v6367AtkBeforePre = workingState.players[aIdx];
       // <<< v6367-attacker-pre-baseline
-      const preResult = preFn(workingState, aIdx, pool, action);
+      // >>> v6684-attack-energy-validation
+      const preResult = runAttackPreWithEnergySelection(effectKey, preFn, workingState, aIdx, pool, action);
+      if (preResult.invalidEnergySelection) {
+        if (declaredAttackForRetry) return declaredAttackForRetry;
+        // 單步 ATTACK 也可能已經擲出正面。重選時沿用判定，避免重擲或改做其他動作。
+        return attackNeedsGateFlip(attacker.active)
+          ? recordAttackGatePassed(preAttackStateForRetry, aIdx, action.attackIndex)
+          : preAttackStateForRetry;
+      }
+      // <<< v6684-attack-energy-validation
       workingState = preResult.state;
       baseDamage = preResult.damage;
       if (preResult.skipWeakRes) skipWeakRes = true;
@@ -12890,27 +12897,16 @@ export function getUsableAbilities(
 // 把撤退的主流程複製一份但改用「手選」的能量集，再完成上場切換。
 RESOLVERS.set('retreat-energy-discard', (state, actorIdx, selectedIids, params, pool) => {
   const newActiveIid = params?.newActiveIid as string | undefined;
-  const retreatCost = (params?.retreatCost as number | undefined) ?? 0;
   if (!newActiveIid) return state;
 
   const players = [...state.players] as [PlayerState, PlayerState];
   const attacker = { ...players[actorIdx] };
   if (!attacker.active) return state;
 
-  // v2.69：驗證「選取能量的總 units ≥ retreatCost」（火箭隊能量 1 張 = 2 units）。
+  // >>> v6684-retreat-energy-validation
+  // 送入 resolver 前已驗證原始選擇與實際能量單位。
   const picked = new Set(selectedIids);
-  if (picked.size === 0) return state;
-
-  // 驗證每個 iid 都存在於 energyAttached
-  const allIids = new Set(attacker.active.energyAttached.map(e => e.iid));
-  for (const iid of picked) {
-    if (!allIids.has(iid)) return state;
-  }
-
-  // 計算選中能量的總單位數
-  // v2.108：傳 state+actorIdx 讓大竺葵繁茂套上（基本【草】能量 = 2 units）。
-  const pickedInsts = attacker.active.energyAttached.filter(e => picked.has(e.iid));
-  if (totalEnergyUnits(pickedInsts, pool, state, actorIdx, attacker.active) < retreatCost) return state;
+  // <<< v6684-retreat-energy-validation
 
   const bIdx = attacker.bench.findIndex(c => c.iid === newActiveIid);
   if (bIdx < 0) return state;

@@ -191,10 +191,10 @@ for (const [key, min, max, tf, base] of [
   chk('A ⭐閃電猛衝 丟 2 個【雷】→ 身上只剩那 1 個【水】',
     selfEnergy(ok).length === 1 && selfEnergyNames(ok)[0] === '基本【水】能量', String(selfEnergyNames(ok)));
   const bad = run('閃電猛衝', c, { pickDiscard: (es) => [es[2].iid, es[0].iid] });  // 水 + 雷
-  chk('A ⭐⭐閃電猛衝 卡面限【雷】：送進來的【水】不會被丟（只丟掉那 1 個【雷】）',
-    selfEnergy(bad).length === 2 && selfEnergyNames(bad).includes('基本【水】能量')
-    && selfDiscardNames(bad).length === 1 && selfDiscardNames(bad)[0] === '基本【雷】能量',
-    `留=${selfEnergyNames(bad)} 棄=${selfDiscardNames(bad)}`);
+  // Rule 40：仍守屬性限制；新中央入口會整筆拒絕不足額的選擇。
+  chk('A ⭐⭐閃電猛衝 卡面限【雷】：水加一個雷的選擇無效',
+    dmgOf(bad) === 0 && selfEnergy(bad).length === 3 && selfDiscardNames(bad).length === 0,
+    `傷害=${dmgOf(bad)} 留=${selfEnergyNames(bad)} 棄=${selfDiscardNames(bad)}`);
 }
 {
   const c = find('超夢', '精神驅動');      // cost P,P,C → 超,超,水
@@ -210,8 +210,9 @@ for (const [key, min, max, tf, base] of [
   chk('A ⭐全開猛撞 丟 2 個【鬥】→ 身上只剩那 1 個【水】',
     selfEnergy(ok).length === 1 && selfEnergyNames(ok)[0] === '基本【水】能量', String(selfEnergyNames(ok)));
   const bad = run('全開猛撞', c, { pickDiscard: (es) => [es[2].iid, es[0].iid] });
-  chk('A ⭐⭐全開猛撞 卡面限【鬥】：送進來的【水】不會被丟',
-    selfDiscardNames(bad).length === 1 && selfDiscardNames(bad)[0] === '基本【鬥】能量', String(selfDiscardNames(bad)));
+  chk('A ⭐⭐全開猛撞 卡面限【鬥】：水加一個鬥的選擇無效',
+    dmgOf(bad) === 0 && selfEnergy(bad).length === 3 && selfDiscardNames(bad).length === 0,
+    `傷害=${dmgOf(bad)} 留=${selfEnergyNames(bad)} 棄=${selfDiscardNames(bad)}`);
 }
 {
   // ⭐ 正對照：既有同措辭卡（本版沒有動到它們，用來證明 harness 與中央 registrar 沒壞）

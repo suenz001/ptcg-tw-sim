@@ -28,7 +28,8 @@ import { canApplyEffectToTarget } from '../../defense';
 import { getAllAttachedTools } from '../_shared'; // v5.841 丟道具含 extraTools
 import { relocateOwnCounterToOpp } from '../../effects'; // v5.825 改放指示物中央管線
 import type { GameState, CardInstance } from '../../types';
-import { totalEnergyUnits, energiesInterchangeable, energyDiscardForcedAll } from '../../engine';   // ⭐v6.683 自身能量丟棄的單位與可互換判準（中央）
+import { pickFewestEnergyCards } from '../../energy-selection';
+import { energyUnitCounter, energiesInterchangeable } from '../../engine';   // ⭐v6.683 自身能量丟棄的單位與可互換判準（中央）
 import type { Card } from '$lib/cards/types';
 import { coinStatusPost, applyOppActiveDebuffPost, statusPost, flipCoinsWithLog, canApplyAttackEffectToTarget, dealAttackDamageToTarget } from '../../effects';
 import { defHasCountersBonusPre } from '../../effects'; // ⭐v6.388a 收斂：對手身上有指示物則加傷（中央）
@@ -404,14 +405,7 @@ regPre('熔蟻獸|滑燒火焰', (s) => ({ state: s, damage: 130 }));
 //   原本 slice 從最後附上的往前自動丟、而且按張數算 ⇒ 玩家沒得選（薄霧＋富裕會被自動丟一張）、火箭隊能量算錯。
 //   改：要丟 n 個（單位，host-aware）；能量全部可互換（中央 energiesInterchangeable）或唯一合法選法就是全丟 ⇒ 自動；
 //   否則開選擇（unitTarget＝n，與噴射旋風同一套：合法 ⟺ 張數 k ≤ n ≤ Σ單位）。
-function slitherFlameAutoDiscard(s: GameState, aIdx: 0 | 1, n: number, pool: Map<string, Card>): GameState {
-  const act = s.players[aIdx].active;
-  if (!act) return s;
-  const picked: CardInstance[] = [];
-  for (let i = act.energyAttached.length - 1; i >= 0; i--) {
-    if (totalEnergyUnits(picked, pool, s, aIdx, act) >= n) break;
-    picked.unshift(act.energyAttached[i]);
-  }
+function discardSlitherFlameEnergy(s: GameState, aIdx: 0 | 1, picked: CardInstance[], pool: Map<string, Card>): GameState {
   const ids = new Set(picked.map(e => e.iid));
   const names = picked.map(e => pool.get(e.cardId)?.name ?? '?').join('、');
   const s2 = updatePlayer(s, aIdx, p => p.active ? ({ ...p, active: { ...p.active, energyAttached: p.active.energyAttached.filter(e => !ids.has(e.iid)) }, discard: [...p.discard, ...picked] }) : p);
@@ -423,11 +417,17 @@ regPost('熔蟻獸|滑燒火焰', (state, aIdx, pool) => {
   if (tails === 0) return r.state;
   const act = r.state.players[aIdx].active;
   if (!act || act.energyAttached.length === 0) return addLog(r.state, `滑燒火焰：${tails} 次反面，但身上沒有能量可丟棄`, aIdx);
-  const total = totalEnergyUnits(act.energyAttached, pool, r.state, aIdx, act);
+  const unitOf = energyUnitCounter(pool, r.state, aIdx, act);
+  const total = act.energyAttached.reduce((total, e) => total + unitOf(e), 0);
   const n = Math.min(tails, total);
   const s = addLog(r.state, `滑燒火焰：${tails} 次反面 → 丟棄 ${n} 個能量`, aIdx);
-  if (energiesInterchangeable(act.energyAttached, pool) || energyDiscardForcedAll(act.energyAttached, n, pool, s, aIdx, act)) {
-    return slitherFlameAutoDiscard(s, aIdx, n, pool);
+  // 同名卡可互換時，仍須確認合法張數唯一；多張同名多單位能量可能有不同丟棄張數。
+  const picked = pickFewestEnergyCards(act.energyAttached, n, unitOf);
+  const fewest = picked.length;
+  const most = Math.min(n, act.energyAttached.length);
+  const forcedAll = fewest === act.energyAttached.length;
+  if (forcedAll || (fewest === most && energiesInterchangeable(act.energyAttached, pool))) {
+    return discardSlitherFlameEnergy(s, aIdx, picked, pool);
   }
   return withPending(s, {
     type: 'active-energy-discard', actorIdx: aIdx, sourcePlayerIdx: aIdx,
@@ -437,19 +437,9 @@ regPost('熔蟻獸|滑燒火焰', (state, aIdx, pool) => {
   });
 });
 regR('slither-flame-discard-pick', (state, actorIdx, selectedIids, params, pool) => {
-  const p = state.players[actorIdx];
-  const n = Number(params?.unitTarget ?? 0);
-  if (!p.active || n <= 0) return state;
-  // fail-closed 單位驗證（與噴射旋風同一判準：k ≤ n ≤ Σ單位）；不合法 ⇒ 照「從最後附上的往前」自動丟（不讓玩家逃掉代價）
-  const sel = p.active.energyAttached.filter(e => selectedIids.includes(e.iid));
-  const k = sel.length;
-  if (k === 0 || k > n || totalEnergyUnits(sel, pool, state, actorIdx, p.active) < n) {
-    return slitherFlameAutoDiscard(addLog(state, '滑燒火焰：能量選擇不合法，改為自動丟棄', actorIdx), actorIdx, n, pool);
-  }
-  const ids = new Set(sel.map(e => e.iid));
-  const names = sel.map(e => pool.get(e.cardId)?.name ?? '?').join('、');
-  const s2 = updatePlayer(state, actorIdx, pl => pl.active ? ({ ...pl, active: { ...pl.active, energyAttached: pl.active.energyAttached.filter(e => !ids.has(e.iid)) }, discard: [...pl.discard, ...sel] }) : pl);
-  return addLog(s2, `滑燒火焰：丟棄 ${names}`, actorIdx);
+  // 進 resolver 前已驗證原始選擇與單位；棄牌依附加順序記錄。
+  const picked = state.players[actorIdx].active?.energyAttached.filter(e => selectedIids.includes(e.iid));
+  return picked?.length ? discardSlitherFlameEnergy(state, actorIdx, picked, pool) : state;
 });
 // <<< v6683-slither-flame-pick
 

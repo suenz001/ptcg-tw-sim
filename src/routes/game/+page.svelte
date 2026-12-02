@@ -149,7 +149,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     canRetreat, getRetreatBlockReason,
     computeActiveRetreatCostFor,
     getUsableAbilities, isBasicPokemonCard, isRulePokemon, getEffectiveHP, getBasicEnergyType,
-    totalEnergyUnits, getBenchLimit, canBeInitialActiveCard,
+    totalEnergyUnits, energyUnitCounter, getBenchLimit, canBeInitialActiveCard,
     tryAdvanceToPlaying,
     tryPromoteToMainForFestival,
     getHandActivatableAbilities,  // v6.080 手牌特性中央 gate
@@ -196,6 +196,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   // ⭐⭐⭐v6.337 借招（複製他人招式）中央管線 —— 候選枚舉與規則層共用同一份，
   //   且提供「借到的招式本身也是借招卡」時要不要再開一段 picker 的判準。
   import { copyAttackCandidates, isCopyAttackKey, COPY_ATTACK_MAX_DEPTH, type CopyChoice } from '$lib/game/copy-attack';
+  import { energySelectionValid } from '$lib/game/energy-selection';
+  import { fixedAttackEnergyDiscard } from '$lib/game/effects/_shared';
   import { ATTACK_PRE_DISCARD_CHOICE, type PreDiscardSpec, PASSIVE_STADIUMS, getEnergyDiscardUnits, effectivePreDiscardMin, preDiscardOptInThreshold, ABILITY_RETREAT_MOD, SPECIAL_ENERGY_RETREAT_MOD, TOOL_BOTH_SIDES_RETREAT_PLUS, energyProvidesType, preDiscardEnergyEligible, OPTIN_NO_PAYMENT, damageCounterCount, stampClientVersion, isAllPowerSoulBlocked } from '$lib/game/effects'; // v5.992 若希望 opt-in sentinel / ⭐v6.349 preDiscardEnergyEligible
   import { JAMMING_TOWER_STADIUMS } from '$lib/game/effects/cards/stadiums';
   import { ENERGY_LABEL, ENERGY_COLOR } from '$lib/cards/energy';
@@ -5224,29 +5226,21 @@ function _setupSelfPending(g: any, seat: number): string | null {
       //   時 sum 算 1 unit < retreatCost 3 → 確定按鈕灰色卡死。
       const hostForRetreat = game?.players[actorIdxR].active ?? undefined;
       // v3.35：totalEnergyUnits 接受 GameState | undefined；game ($state) 為 GameState | null，做 ?? undefined 轉換
-      const total = totalEnergyUnits(pickedInsts, pool, game ?? undefined, actorIdxR, hostForRetreat);
-      if (total < retreatCost) return false;
-      // v3.823：essential 檢查 — 每張 picked 卡都必要（拿掉它就不足）
-      //   範例：picked = [雙倍渦輪(2)] + retreatCost=1 → 拿掉雙倍渦輪 0<1 → essential ✓ 合法
-      //         picked = [草(1), 火(1)] + retreatCost=1 → 拿掉草 1≥1 → 草非 essential ✗ 不合法
-      for (const inst of pickedInsts) {
-        const remaining = pickedInsts.filter(x => x.iid !== inst.iid);
-        const remainingUnits = totalEnergyUnits(remaining, pool, game ?? undefined, actorIdxR, hostForRetreat);
-        if (remainingUnits >= retreatCost) return false;  // 多丟了
-      }
-      return true;
+      return pickedInsts.length === selectionPicked.size && energySelectionValid(
+        pickedInsts.map(energyUnitCounter(pool, game ?? undefined, actorIdxR, hostForRetreat)),
+        retreatCost, 'necessary',
+      );
     }
     // v5.949「選 N 個能量」(繁茂/特殊能量 host-aware)+彈性卡數:合法 ⟺ 張數 k ≤ N ≤ Σ單位。
     //   噴射旋風等:繁茂下基本草各 2 單位→可只選 2 張(算 2+1=3個)或 3 張(各 1=3個)。非繁茂時 k=N=張數(等價舊行為)。
     if (pendingSelection.type === 'active-energy-discard' && pendingSelection.params?.unitTarget != null) {
       const _N = pendingSelection.params.unitTarget as number;
-      const _k = selectionPicked.size;
-      if (_k === 0 || _k > _N) return false;
       const _pickedU = selectionItems.filter(it => selectionPicked.has(it.iid));
       const _ownerU = (pendingSelection.params.unitOwnerIdx as 0 | 1 | undefined) ?? (pendingSelection.actorIdx as 0 | 1);
       const _hostU = game?.players[_ownerU].active ?? undefined;
-      const _maxU = totalEnergyUnits(_pickedU, pool, game ?? undefined, _ownerU, _hostU);
-      return _N <= _maxU;  // k ≤ N 已於上驗;此處驗 N ≤ Σ單位
+      return _pickedU.length === selectionPicked.size && energySelectionValid(
+        _pickedU.map(energyUnitCounter(pool, game ?? undefined, _ownerU, _hostU)), _N, 'fixed',
+      );
     }
     // v5.424：確定鈕一律需 ≥1（防呆，未選不可確定）；選 0 的合法路徑改走【不選】鈕（僅可略過的 picker 才有）
     return selectionPicked.size >= selectionConfirmFloor(pendingSelection.minCount)
@@ -9470,17 +9464,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
    */
   function computePickedAmount(spec: PreDiscardSpec, picked: Set<string>, energies: ReturnType<typeof getDiscardableEnergies>): number {
     if (spec.countMode !== 'units') return picked.size;
-    let n = 0;
-    for (const e of energies) {
-      if (picked.has(e.iid)) n += getEnergyDiscardUnits(e.cardId, e.hostInst, pool, game, aIdx);
-    }
-    return n;
+    const unitOf = fixedAttackEnergyDiscard(spec)
+      ? energyUnitCounter(pool, game ?? undefined, aIdx, energies[0]?.hostInst)
+      : (e: (typeof energies)[number]) => getEnergyDiscardUnits(e.cardId, e.hostInst, pool, game, aIdx);
+    return energies.reduce((total, e) => total + (picked.has(e.iid) ? unitOf(e) : 0), 0);
   }
 
   // v5.998：可丟能量總量(供 effectivePreDiscardMin 上限;不足spec.min時付能付的,依黃玉伏特官方Q&A)
   function _maxDiscardAmount(spec: PreDiscardSpec): number {
     const energies = getDiscardableEnergies(spec);
     return computePickedAmount(spec, new Set(energies.map(e => e.iid)), energies);
+  }
+
+  function fixedDiscardPickerValid(spec: PreDiscardSpec, picked: Set<string>, energies: ReturnType<typeof getDiscardableEnergies>): boolean {
+    const selected = energies.filter(e => picked.has(e.iid));
+    return selected.length === picked.size && energySelectionValid(
+      selected.map(energyUnitCounter(pool, game ?? undefined, aIdx, energies[0]?.hostInst)),
+      effectivePreDiscardMin(spec, _maxDiscardAmount(spec)), 'fixed',
+    );
   }
 
   function togglePreAttackEnergy(iid: string) {
@@ -9493,7 +9494,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // v4.10：units mode 用 min 為 gate（不是 max）— PTCG 規則「卡 atomic」：
       //   單張卡提供超過 min units 是允許的（例：1 張燃火能量 = 3 units 滿足「丟 2 個」）。
       //   修法：cur < min 可加任何卡；cur >= min 不能再加（達標即停，避免亂丟）。
-      if (countMode === 'units') {
+      if (fixedAttackEnergyDiscard(preAttackDiscard.spec)) {
+        const energies = getDiscardableEnergies(preAttackDiscard.spec);
+        if (!energies.some(e => e.iid === iid) || picked.size >= effectivePreDiscardMin(preAttackDiscard.spec, _maxDiscardAmount(preAttackDiscard.spec))) return;
+      } else if (countMode === 'units') {
         const energies = getDiscardableEnergies(preAttackDiscard.spec);
         const target = energies.find(e => e.iid === iid);
         const addUnits = target ? getEnergyDiscardUnits(target.cardId, target.hostInst, pool, game, aIdx) : 1;
@@ -9529,6 +9533,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const { attackIndex, spec, picked, copyAttackChoice, copyAttackChain, exactRequired } = preAttackDiscard;
     const energies = getDiscardableEnergies(spec);
     const amount = computePickedAmount(spec, picked, energies);
+    if (fixedAttackEnergyDiscard(spec) && !fixedDiscardPickerValid(spec, picked, energies)) return;
     if (amount < effectivePreDiscardMin(spec, _maxDiscardAmount(spec))) return;
     // v4.15：units mode 允許單張 atomic 超過 max（同 v4.12 UI maxOk 修法）
     if (spec.countMode !== 'units' && spec.max !== null && amount > spec.max) return;
@@ -15829,18 +15834,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
               //   金屬之錘/忍者飛旋/災難衝擊/時間爆炸/叢林鞭打/狂暴噴射共用）：
               //   - 0 可付 → OPTIN_NO_PAYMENT sentinel（Wilson 裁定：固定加傷/狀態照給全額）
               //   - 可付 ≤ N（或 N=null 全部）→ 自動全付
-              //   - 可付 > N → 切換 picker（min=max=N 強制選恰 N）
+              //   - 可付 > N → 切換 picker，以固定 N 個能量的判準驗證整張能量卡
               const op = spec.optInPay;
               if (op) {
                 const stage2Spec: PreDiscardSpec = {
-                  min: 0, max: op.payMax, scope: op.scope,
+                  min: op.payMax ?? 0, max: op.payMax, scope: op.scope,
                   baseDamage: spec.baseDamage, damagePerEnergy: 0,
                   energyTypeFilter: op.energyTypeFilter, verb: op.verb, countMode: op.countMode,
                 };
                 const eligible = getDiscardableEnergies(stage2Spec);
-                const totalAmount = op.countMode === 'units'
-                  ? eligible.reduce((n, e) => n + getEnergyDiscardUnits(e.cardId, e.hostInst, pool, game, aIdx), 0)
-                  : eligible.length;
+                const totalAmount = computePickedAmount(stage2Spec, new Set(eligible.map(e => e.iid)), eligible);
                 if (eligible.length === 0) {
                   preAttackDiscard = null;
                   dispatch(GameActions.attack(ai, [OPTIN_NO_PAYMENT], cc, ccChain));
@@ -15848,10 +15851,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
                   preAttackDiscard = null;
                   dispatch(GameActions.attack(ai, eligible.map(e => e.iid), cc, ccChain));
                 } else {
-                  // 超過 N：切換到 picker spec（min=max=N 強制玩家選恰 N）
+                  // 超過 N：交給選擇視窗處理。
                   preAttackDiscard = {
                     attackIndex: ai,
-                    spec: { ...stage2Spec, min: op.payMax, max: op.payMax },
+                    spec: stage2Spec,
                     attackName: preAttackDiscard.attackName,
                     picked: new Set<string>(),
                     exactRequired: op.payMax,
@@ -15890,17 +15893,19 @@ function _setupSelfPending(g: any, seat: number): string | null {
     {@const pickedCount = preAttackDiscard.picked.size}
     {@const pickedAmount = computePickedAmount(spec, preAttackDiscard.picked, energies)}
     {@const isUnits = spec.countMode === 'units'}
+    {@const fixedUnitOf = fixedAttackEnergyDiscard(spec) ? energyUnitCounter(pool, game ?? undefined, aIdx, energies[0]?.hostInst) : undefined}
     {@const isHandDiscard = spec.scope === 'hand-rocket-supporter' || spec.scope === 'hand-tool' || spec.scope === 'hand-energy' || spec.scope === 'hand-reveal'}
     {@const isHandReveal = spec.scope === 'hand-reveal'}
     {@const isHandTool = spec.scope === 'hand-tool'}
     {@const unit = isUnits ? '個' : '張'}
-    {@const minOk = pickedAmount >= effectivePreDiscardMin(spec, _maxDiscardAmount(spec))}
+    {@const minimum = effectivePreDiscardMin(spec, _maxDiscardAmount(spec))}
+    {@const minOk = pickedAmount >= minimum}
     {@const maxOk = isUnits ? true : (spec.max === null || pickedAmount <= spec.max)}
     {@const dmgPicked = isUnits && spec.max !== null ? Math.min(pickedAmount, spec.max) : pickedAmount}
     {@const estDmg = spec.baseDamage + dmgPicked * spec.damagePerEnergy}
     {@const req = preAttackDiscard.exactRequired}
     {@const exactOk = req === undefined ? true : pickedAmount >= req}
-    {@const confirmEnabled = minOk && maxOk && exactOk}
+    {@const confirmEnabled = minOk && maxOk && exactOk && (!fixedAttackEnergyDiscard(spec) || fixedDiscardPickerValid(spec, preAttackDiscard.picked, energies))}
     <!-- v5.115：移除「pickedAmount === 0 旁路」— 玩家回報「就算沒選能量也能按綠色按鈕」。
          原 v4.23 邏輯允許 0 張當「跳過」path，但 footer 已有 secondary「不啟用追加效果」按鈕
          專門走 0 張，primary「啟用追加效果」應只在 pickedAmount >= req 時 enable，
@@ -15921,7 +15926,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
             '能量'
           }</h3>
           <p class="sel-hint">
-            最少 {spec.min} {unit}{spec.max === null ? '（不限上限）' : `，最多 ${spec.max} ${unit}`}
+            {#if fixedAttackEnergyDiscard(spec)}
+              合計至少 {minimum} 個能量，最多選 {minimum} 張
+            {:else}
+              最少 {spec.min} {unit}{spec.max === null ? '（不限上限）' : `，最多 ${spec.max} ${unit}`}
+            {/if}
             · 已選 {pickedCount} 張{isUnits ? `（= ${pickedAmount} 個能量）` : ''}
             {#if spec.damagePerEnergy > 0}· 預估傷害 <strong>{estDmg}</strong>{/if}
             <br/>範圍：{
@@ -15940,7 +15949,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {#each energies as e (e.iid)}{@const ec = getCard(e.cardId)}
             {#if ec}
               {@const picked = preAttackDiscard.picked.has(e.iid)}
-              {@const eUnits = isUnits ? getEnergyDiscardUnits(e.cardId, e.hostInst, pool, game, aIdx) : 1}
+              {@const eUnits = fixedUnitOf ? fixedUnitOf(e) : isUnits ? getEnergyDiscardUnits(e.cardId, e.hostInst, pool, game, aIdx) : 1}
               <!-- v5.219：能量旁加放大鏡 — 玩家可看擁有此能量的寶可夢詳情（HP/能量/狀態），決定要丟哪隻的能量。
                    hand-* scope 沒 hostInst（能量還在手牌）→ 隱藏放大鏡。 -->
               <div class="sel-card-wrap" class:sel-picked={picked}>
@@ -15965,7 +15974,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           <button class="btn-act primary" disabled={!confirmEnabled} onclick={confirmPreAttackDiscard}>
             {#if req !== undefined}
               <!-- ⭐v6.456（審查建議 5）：門檻是「能量單位」⇒ 目前值也用單位（燃火 1 張＝3 個時原本顯示 1/3 卻可按） -->
-              啟用追加效果（需放回 {req} 個能量，目前 {pickedAmount}/{req}）
+              啟用追加效果（需{spec.verb === 'return-to-hand' || spec.verb === 'return-to-deck' ? '放回' : '丟棄'} {req} 個能量，目前 {pickedAmount}/{req}）
             {:else}
               確定使用招式（{spec.verb === 'reveal' ? '給對手看' : (spec.verb === 'return-to-hand' || spec.verb === 'return-to-deck' ? '放回' : '丟')} {pickedCount} 張{isUnits ? `／${pickedAmount} 個能量` : ''}）
             {/if}

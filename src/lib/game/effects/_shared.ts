@@ -14,6 +14,7 @@
  * v2.05 (Session 38b2)：從 effects.ts 抽離，作為模組化第一步骨架。
  */
 
+import { energySelectionValid, pickFewestEnergyCards } from '../energy-selection';
 import { isAllPowerSoulBlocked } from '../usable-gates';   // ⭐v6.633 leaf 模組（不 import 任何東西，不會循環）
 import { runAsCopiedSupporterEffect } from '../supporter-effect-source';   // ⭐v6.530 複製支援者的使用條件判定
 import type { Card } from '$lib/cards/types';
@@ -119,6 +120,7 @@ export type AttackPreFn = (
 ) => {
   state: GameState;
   damage: number;
+  invalidEnergySelection?: true;
   /** 招式傷害不計算弱點・抵抗力（Session 33）。 */
   skipWeakRes?: boolean;
   /**
@@ -233,7 +235,7 @@ export function dispatchCopiedAttack(
   if (copiedPre) {
     // ⭐ v6.338：**整包原樣回傳**。用展開而不是逐欄位列舉 —— 以後 AttackPreFn 新增欄位時
     //   不會再靜默漏掉（v6.337 就是這樣把 skipWeakness / skipResistance / breakdown 吃掉的）。
-    return { ...copiedPre(s, aIdx, pool, next) };
+    return { ...runAttackPreWithEnergySelection(copiedKey, copiedPre, s, aIdx, pool, next) };
   }
   // 被借招式沒有註冊 PRE ⇒ 用印刷傷害（沒有招式文字可繼承 ⇒ 旗標一個都不設）
   return { state: s, damage: fallbackDamage };
@@ -379,6 +381,8 @@ export interface PreDiscardSpec {
    *      內含「opt-in 未足額自動補足」公平性防護（禁逐卡手刻 sentinel 分支）。
    */
   optInPay?: OptInPaySpec;
+  /** 僅退標的舊招保留原本的單位選擇方式。 */
+  legacyFixedDiscard?: boolean;
 }
 
 /** v5.992 見 PreDiscardSpec.optInPay */
@@ -401,6 +405,55 @@ export const OPTIN_NO_PAYMENT = '__optin_no_payment__';
 export const OPTIN_SENTINELS = new Set<string>([OPTIN_NO_PAYMENT, '__metal_hammer_no_metal__', '__yaoshan_borrowed_yes__', 'yes-token']);
 
 export const ATTACK_PRE_DISCARD_CHOICE = new Map<string, PreDiscardSpec>();
+
+// 只有 G 標的舊招式，維持原本的選擇方式；若有標準賽再版，須依新卡面重新審核。
+export const LEGACY_FIXED_ENERGY_DISCARDS = [
+  '尖牙陸鯊|力量爆破', '古劍豹|氣忿利刃', '噴火龍ex|爆焰旋渦', '火恐龍|大字爆炎',
+] as const;
+
+// 固定丟棄接到引擎的能量計數與屬性判斷；_shared 不反向匯入引擎。
+type FixedDiscardRules = {
+  eligible: typeof import('../effects').preDiscardEnergyEligible;
+  unitCounter: typeof import('../engine').energyUnitCounter;
+};
+let fixedDiscardRules: FixedDiscardRules | undefined;
+export function setFixedDiscardRules(rules: FixedDiscardRules): void {
+  fixedDiscardRules = rules;
+}
+
+/** 固定 N 個自身能量丟棄；放回、張數倍率與其他選擇維持各自的規則。 */
+export function fixedAttackEnergyDiscard(spec: PreDiscardSpec | undefined): spec is PreDiscardSpec & { scope: 'attacker'; countMode: 'units'; max: number } {
+  return !!spec && !spec.legacyFixedDiscard && spec.scope === 'attacker' && spec.countMode === 'units'
+    && (spec.verb ?? 'discard') === 'discard' && spec.min > 0 && spec.min === spec.max;
+}
+
+/**
+ * 站長裁定 2026-12-02 依台灣官方「雷電尾」類推：指定丟 2 個，可以選雙重渦輪加基本雷。
+ * 先驗實際出招者身上的卡；借招由 dispatchCopiedAttack 走同一個入口。缺額照可丟單位處理。
+ */
+export function runAttackPreWithEnergySelection(
+  key: string, pre: AttackPreFn, state: GameState, idx: 0 | 1, pool: Map<string, Card>,
+  action?: Extract<GameAction, { type: 'ATTACK' }>,
+): ReturnType<AttackPreFn> {
+  const spec = ATTACK_PRE_DISCARD_CHOICE.get(key);
+  const host = state.players[idx].active;
+  if (!fixedAttackEnergyDiscard(spec) || !host || !action) return pre(state, idx, pool, action);
+  const rules = fixedDiscardRules;
+  if (!rules) return { state, damage: 0, invalidEnergySelection: true };
+  const available = spec.basicEnergyOnly || spec.energyTypeFilter
+    ? host.energyAttached.filter(e => rules.eligible(host, e, pool, { basicOnly: spec.basicEnergyOnly, type: spec.energyTypeFilter }))
+    : host.energyAttached;
+  const unitOf = rules.unitCounter(pool, state, idx, host);
+  const need = effectivePreDiscardMin(spec, available.reduce((sum, e) => sum + unitOf(e), 0));
+  const iids = action.discardedEnergyIids;
+  if (iids !== undefined && !Array.isArray(iids)) return { state, damage: 0, invalidEnergySelection: true };
+  const picked = iids === undefined ? pickFewestEnergyCards(available, need, unitOf)
+    : available.filter(e => iids.includes(e.iid));
+  if ((iids !== undefined && iids.length !== picked.length) || !energySelectionValid(picked.map(unitOf), need, 'fixed')) {
+    return { state, damage: 0, invalidEnergySelection: true };
+  }
+  return pre(state, idx, pool, { ...action, discardedEnergyIids: picked.map(e => e.iid) });
+}
 
 /**
  * v2.129：計算「丟棄這張能量卡」算幾個能量單位。

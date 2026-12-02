@@ -1,7 +1,7 @@
 // v6.683 的精確歷史還原（卡包重抓收尾：data-url.ts、pool.ts），供舊版守衛使用。表由 difflib（行層級）產生、當場驗證逐位元回 788a5714（v6.682）。
 // 鏈：本版是目前最新一節；revert-v6682 的 revertV6682IfPresent 會先呼叫本檔。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6684IfPresent } from './revert-v6684-energy-discard.mjs';
 
 export const V6683_PAIRS = {
  "src/lib/cards/data-url.ts": [
@@ -37,7 +37,7 @@ export const V6683_PAIRS = {
 const V6683_MARKERS = {"src/lib/cards/data-url.ts": [0, 1, 2], "src/lib/cards/pool.ts": [0]};
 
 export function revertV6683IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6684IfPresent(path, source);
   const pairs = V6683_PAIRS[path];
   if (!pairs || V6683_MARKERS[path].every((index) => !text.includes(pairs[index][0]))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

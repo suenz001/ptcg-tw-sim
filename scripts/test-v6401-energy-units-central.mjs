@@ -92,7 +92,13 @@ T('A1 ⭐⭐⭐ 五個入口的 body 都必須呼叫 energyUnitsOnHost', () => {
     const body = fnBody(ENGINE_NOCOMMENT, sig);
     assert.ok(body, '抓不到 ' + name + ' 的 body（anchor 失效）');
     assert.ok(body.length < 12000, name + ' 的 body 抓太長（' + body.length + '）⇒ anchor 可能吃到下一個函式');
-    assert.ok(body.includes('energyUnitsOnHost('), name + ' 沒有走中央 energyUnitsOnHost');
+    // Rule 40：撤退改經一次性計數器讀繁茂，仍要求完整路徑通到唯一單位規則。
+    if (name === 'totalEnergyUnits' && body.includes('energyUnitCounter(')) {
+      const counter = fnBody(ENGINE_NOCOMMENT, 'export function energyUnitCounter(');
+      assert.ok(counter?.includes('energyUnitsOnHost('), 'energyUnitCounter 沒有走中央 energyUnitsOnHost');
+    } else {
+      assert.ok(body.includes('energyUnitsOnHost('), name + ' 沒有走中央 energyUnitsOnHost');
+    }
   }
 });
 T('A2 ⭐⭐⭐ 五個入口的 body 裡不得再出現特殊能量卡名（判準只能留在中央那一份）', () => {

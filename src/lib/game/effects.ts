@@ -8,6 +8,8 @@
  * M3/M4 逐步填入更多效果
  */
 
+import { energySelectionValid, pickFewestEnergyCards } from './energy-selection';
+import { LEGACY_FIXED_ENERGY_DISCARDS, setFixedDiscardRules } from './effects/_shared';
 import type { Card, EnergyType } from '$lib/cards/types';
 import { STATUS_NAME } from './status-display';   // ⭐v6.556 狀態官方用詞的唯一出口
 import { ENERGY_LABEL } from '$lib/cards/energy'; // v5.801 屬性→CJK 標籤(丟對手【X】能量 log)
@@ -305,7 +307,7 @@ import { canApplyEffectToTarget, isOppActiveImmuneToAttackEffect, taikoBariBlock
 //   現在判準住在 leaf `./festival`，engine 與 effects 兩邊 import 同一份。
 import { isFestivalDanceFirstAttack, hasFestivalVenue } from './festival';
 // <<< v6410-festival-central-import-effects
-import { applyDefenderReductionsBlockA, isToolsJammed, getEffectiveHP, computeActiveRetreatCostFor, energyTypeUnitsHostAware, energyProvidesType, composeAttackFormula, attackFormulaReconstructs, type FormulaTerm  } from './engine'; 
+import { applyDefenderReductionsBlockA, isToolsJammed, getEffectiveHP, computeActiveRetreatCostFor, energyTypeUnitsHostAware, energyProvidesType, energyUnitCounter, composeAttackFormula, attackFormulaReconstructs, type FormulaTerm } from './engine';
 import { settlePendingOnDamagedFor } from './engine';   // ⭐v6.535 昏厥離場前先結算該持有者的受傷紀錄（執行期呼叫，非模組初始化）
 import { applyOppActiveReturnedToBenchTriggers } from './engine'; // v5.831 對手回備戰觸發統一入口 // v5.544 防守方減傷中央收斂；v5.677 getEffectiveHP 單一來源；v5.702 host-aware 能量述詞移至 engine 單一來源
 
@@ -11163,6 +11165,7 @@ export function preDiscardEnergyEligible(
   if (opts.type && (!host || !energyProvidesType(host, e, opts.type, pool))) return false;
   return true;
 }
+setFixedDiscardRules({ eligible: preDiscardEnergyEligible, unitCounter: energyUnitCounter });
 
 /**
  * ⭐⭐⭐ v6.398 中央出口：「這隻寶可夢**身上附加的【X】能量卡**」的唯一述詞（單位＝**張**）。
@@ -11352,6 +11355,7 @@ export function registerSelfDiscardMultiply(
       // v6.078：typeFilter='basic'（卡面「基本能量卡」）時，picker 也要只顯示基本能量。
       //   原本只有 regPre 端過濾 → picker 會列出特殊能量，玩家勾了卻丟不掉、傷害對不上。
       basicEnergyOnly: typeFilter === 'basic' ? true : undefined,
+      legacyFixedDiscard: LEGACY_FIXED_ENERGY_DISCARDS.some(legacyKey => legacyKey === key) || undefined,
     });
   }
   regPre(key, (state, aIdx, pool, action) => {
@@ -17921,6 +17925,9 @@ export function resolveOptInPayment(
   opts?: { aiDefault?: 'opt-in' | 'skip'; blockPayment?: boolean },
 ): OptInPaymentOutcome {
   const chosen = action?.discardedEnergyIids;
+  if (chosen !== undefined && !Array.isArray(chosen)) {
+    return { state, optedIn: false, paidCount: 0, paymentBlocked: false };
+  }
   const aiDefault = opts?.aiDefault ?? 'skip';
   let optedIn: boolean;
   let explicit: string[] = [];
@@ -17940,13 +17947,20 @@ export function resolveOptInPayment(
   const eligible = att.energyAttached.filter(e => !filter || energyProvidesType(att, e, filter as import('$lib/cards/types').EnergyType, pool));
   if (eligible.length === 0) return { state, optedIn: true, paidCount: 0, paymentBlocked: false };
   const useUnits = pay.countMode === 'units';
-  const unitOf = (e: CardInstance) => (useUnits ? getEnergyDiscardUnits(e.cardId, att, pool, state, aIdx) : 1);
+  const fixedDiscard = useUnits && (pay.verb ?? 'discard') === 'discard' && pay.payMax !== null;
+  const unitOf = fixedDiscard ? energyUnitCounter(pool, state, aIdx, att)
+    : (e: CardInstance) => useUnits ? getEnergyDiscardUnits(e.cardId, att, pool, state, aIdx) : 1;
   const availUnits = eligible.reduce((n, e) => n + unitOf(e), 0);
   const requiredUnits = pay.payMax === null ? availUnits : Math.min(pay.payMax, availUnits);
   // 玩家指定的 iid 優先；不足 requiredUnits 依序自動補足（公平性防護）
   const explicitSet = new Set(explicit);
-  const picked: CardInstance[] = [];
-  let units = 0;
+  const selected = eligible.filter(e => explicitSet.has(e.iid));
+  // 固定數量的丟棄保留合法選擇；自動付款採最少張數。其他動詞沿用原補足規則。
+  const keepSelection = explicit.length === selected.length && energySelectionValid(selected.map(unitOf), requiredUnits, 'fixed');
+  const picked: CardInstance[] = fixedDiscard
+    ? (keepSelection ? selected : pickFewestEnergyCards(eligible, requiredUnits, unitOf))
+    : [];
+  let units = fixedDiscard ? requiredUnits : 0;
   for (const e of eligible) {
     if (units >= requiredUnits) break;
     if (explicitSet.has(e.iid)) { picked.push(e); units += unitOf(e); }

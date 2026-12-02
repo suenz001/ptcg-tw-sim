@@ -407,7 +407,7 @@ console.log('\n【D】靜態：中央出口不可以再退回「逐欄位列舉�
     !/inheritSkipWeakRes/.test(sh));
   const body = sh.slice(sh.indexOf('export function dispatchCopiedAttack'));
   const fn = body.slice(0, body.indexOf('\nexport '));
-  chk('D3 轉接時整包展開回傳（不是逐欄位列舉）', /return \{ \.\.\.copiedPre\(/.test(fn), fn.length + ' chars');
+  chk('D3 轉接時整包展開回傳（不是逐欄位列舉）', /return \{ \.\.\.(?:runAttackPreWithEnergySelection|copiedPre)\(/.test(fn), fn.length + ' chars');
   // ⚠ 判準要釘在**結構**上，不是釘「skipWeakRes: false 這串字」——
   //   那幾個檔裡別張卡自己的招式合法地回傳 skipWeakRes: false，釘字串會誤紅。
   //   真正的病灶是「把中央出口的回傳拆開再組回去」：一拆開就會漏掉沒列舉到的欄位。

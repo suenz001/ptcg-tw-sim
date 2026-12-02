@@ -19,10 +19,11 @@ import {
   getUsableAbilities, canRetreat, isBasicPokemonCard,
   canBeInitialActiveCard, isRulePokemon,
   getEffectiveHP, canAffordAttack, isBasicEnergyOfType, getBasicEnergyType,
-  totalEnergyUnits, computeActiveRetreatCostFor, canEvolveOnto, canDeckEvolveOnto,   // ⭐v6.633
+  totalEnergyUnits, energyUnitCounter, computeActiveRetreatCostFor, canEvolveOnto, canDeckEvolveOnto,   // ⭐v6.633
 } from './engine';
 // v4.949 Phase 2a：能量分配 role-aware
 import { findMainAttackers } from './ai-roles';
+import { pickFewestEnergyCards } from './energy-selection';
 import { ATTACK_PRE_DISCARD_CHOICE, getEnergyDiscardUnits, preDiscardOptInThreshold, damageCounterCount } from './effects/_shared';   // ⭐v6.456 若希望全有或全無門檻（與引擎／畫面同一支）
 // v6.202：「這隻場上寶可夢的這個特性此刻是否生效」中央述詞（v6.196 建立於 defense.ts）。
 //   ai.ts 已經 import engine（engine 也 import defense）⇒ 不是新的相依方向、無循環風險。
@@ -1428,14 +1429,9 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       //   累加方向與引擎自動丟棄一致（從後往前），避免同一場面 AI 與引擎丟出不同能量。
       const _retreatCost = sel.params?.retreatCost as number | undefined;
       if (_retreatCost != null && _srcAct) {
-        const _cap = Math.min(sel.maxCount ?? _cand.length, _cand.length);
-        const _picked: string[] = [];
-        for (let i = _cand.length - 1; i >= 0 && _picked.length < _cap; i--) {
-          _picked.unshift(_cand[i]);
-          const _insts = _srcAct.energyAttached.filter(e => _picked.includes(e.iid));
-          if (totalEnergyUnits(_insts, pool, state, sel.actorIdx, _srcAct) >= _retreatCost) break;
-        }
-        return { type: 'RESOLVE_SELECTION', selectedIids: _picked };
+        const _eligible = _srcAct.energyAttached.filter(e => _cand.includes(e.iid));
+        const _picked = pickFewestEnergyCards(_eligible, _retreatCost, energyUnitCounter(pool, state, sel.actorIdx, _srcAct));
+        return { type: 'RESOLVE_SELECTION', selectedIids: _picked.map(e => e.iid) };
       }
       const _isOpp = sel.sourcePlayerIdx !== sel.actorIdx;
       // v5.949 unitTarget 模式(如噴射旋風):選 maxCount 張(k≤N,guard 已保證單位≥N→合法);否則原邏輯。
@@ -1444,6 +1440,11 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       //   （原本一律取最前面 maxCount 張 ⇒ 滑燒火焰會丟掉最先附上的薄霧、火箭隊能量時會多丟）。
       if (_uT != null && !_isOpp && _srcAct) {
         const _ownerU = (sel.params?.unitOwnerIdx as 0 | 1 | undefined) ?? (sel.actorIdx as 0 | 1);
+        if (sel.effectKey === 'slither-flame-discard-pick') {
+          const eligible = _srcAct.energyAttached.filter(e => _cand.includes(e.iid));
+          const picked = pickFewestEnergyCards(eligible, _uT, energyUnitCounter(pool, state, _ownerU, _srcAct));
+          return { type: 'RESOLVE_SELECTION', selectedIids: picked.map(e => e.iid) };
+        }
         const _capU = Math.min(sel.maxCount ?? _cand.length, _cand.length);
         const _pickedU: string[] = [];
         for (let i = _cand.length - 1; i >= 0 && _pickedU.length < _capU; i--) {
