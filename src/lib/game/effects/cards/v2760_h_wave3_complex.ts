@@ -13,7 +13,7 @@ import {
   buildDevolvedInstance, // v5.984 中央退化建構
 } from '../_shared';
 import { markDamageCounterMovedFrom, damageCounterCount } from '../_shared'; // v5.947 移動指示物非治療／⭐v6.399 指示物個數唯一判準
-import { getKODefenderEnergyInDiscard, getKODefenderSnapshot, pluckOppEnergyActiveOrDiscard } from '../_shared'; // v5.776 KO對手戰鬥位能量搬移中央
+import { pluckOppEnergyActiveOrDiscard } from '../_shared'; // v5.776 KO對手戰鬥位能量搬移中央
 import { placedBenchInstance } from '../_shared'; // v5.745 放場裸化+justPlaced中央
 import type { AttackPostFn, AttackPreFn } from '../_shared';
 import { hasOakEye } from '../_shared'; // v5.789 監視之眼 gate
@@ -26,6 +26,9 @@ import { copyAttackPostDispatch, dispatchCopiedAttack, copiedSupporterConditionM
 import { copyAttackCandidates, copyAttackCooldownNote, pickCopiedAttack } from '../../copy-attack';
 import { canApplyEffectToTarget } from '../../defense';
 import { getAllAttachedTools } from '../_shared'; // v5.841 丟道具含 extraTools
+// >>> v6686-opponent-energy-import
+import { returnOpponentEnergyUnitsPost, resolveOpponentEnergyReturn } from '../../effects';
+// <<< v6686-opponent-energy-import
 import { relocateOwnCounterToOpp } from '../../effects'; // v5.825 改放指示物中央管線
 import type { GameState, CardInstance } from '../../types';
 import { pickFewestEnergyCards } from '../../energy-selection';
@@ -708,71 +711,13 @@ regR('h-wave3-devolve', (state, aIdx, iids, _params, pool) => {
 // gate：卡面限 2 階進化，非 2 階則 picker 不開。
 // ══════════════════════════════════════════════════════════════════════════════
 regPre('帕底亞 肯泰羅|上搗角擊', (s) => ({ state: s, damage: 30 }));
-regPost('帕底亞 肯泰羅|上搗角擊', (state, aIdx, pool, action) => {
-  // v5.063：若希望 binary-yes-no guard
-  const _chosenIids = action?.discardedEnergyIids;
-  const _choseYes = _chosenIids === undefined ? true : _chosenIids.length >= 1;
-  if (!_choseYes) return addLog(state, '上搗角擊：選擇「否」 — 不放回對手能量', aIdx);
-  const _cb: AttackPostFn = (state, aIdx, pool) => {
-  const dIdx = (1 - aIdx) as 0 | 1;
-  // v5.776：對手戰鬥位被本招式傷害 KO（active=null）→ 官方順序「效果先於昏厥」，仍可把 KO 前戰鬥位能量
-  //   （此刻在棄牌區，_koDefenderSnapshot）放回對手手牌。
-  // v5.986 平穩境地：提前到 KO 分支之前(原 gate 在 KO early-return 之後→KO 分支繞過)。
-  //   被回手的是「對手」的卡(含 KO 前戰鬥位能量快照) → 我方側有平穩境地則擋。
-  if (_calmGroundBlocks(state, (1 - aIdx) as 0 | 1, pool)) {
-    return addLog(state, '對手能量回手效果：我方場上有【平穩境地】，無效', aIdx);
-  }
-  if (!state.players[dIdx].active) {
-    const _snap = getKODefenderSnapshot(state, dIdx);
-    const _snapCard = _snap ? pool.get(_snap.cardId) : null;
-    if (_snapCard?.stage !== 'Stage2') return addLog(state, '上搗角擊：對手戰鬥場（已昏厥）非 2 階進化，沒有附加效果', aIdx);
-    // >>> v6537-thrust-ko-misty
-    // ⭐v6.537 站長裁定（2026-10-12，選項 A）：打昏時也照「沒打昏」那條（v6.528，Q&A L1926 薄霧能量「不可以」）擋。
-    //   以昏厥前的快照判（快照仍帶著薄霧能量；官方順序「先處理招式效果、再處理昏厥」）。
-    //   ⚠ v6.533 起主管線的昏厥延後到招式效果之後 ⇒ 一般流程走到這裡時戰鬥寶可夢還在、由下方那條擋；
-    //     這一段只在「進入效果時戰鬥位已經空了」的路徑生效（縱深防禦，守衛 THRUST_SNAP 直呼 POST 驗）。
-    if (_snap && _snapCard) {
-      const _immKo = canApplyEffectToTarget(state, aIdx, _snap, _snapCard, 'attack-effect', pool, { isBench: false, counterPlacement: false });
-      if (_immKo.blocked) return addLog(state, `上搗角擊：${_snapCard.name}｜${_immKo.reason}（能量不放回手牌）`, aIdx);
-    }
-    // <<< v6537-thrust-ko-misty
-    const _koE = getKODefenderEnergyInDiscard(state, dIdx).map(e => e.iid);
-    if (_koE.length === 0) return addLog(state, '上搗角擊：對手戰鬥無可放回的能量', aIdx);
-    const _capKO = Math.min(2, _koE.length);
-    return withPending(addLog(state, '上搗角擊：對手戰鬥寶可夢已昏厥 — 可從棄牌區將其能量放回對手手牌', aIdx), {
-      type: 'active-energy-discard', actorIdx: aIdx, sourcePlayerIdx: dIdx,
-      minCount: 0, maxCount: _capKO,
-      effectKey: 'v327-tauros-thrust',
-      params: { fromDiscard: true, validIids: _koE, titleOverride: `選擇要放回對手手牌的能量（0∼${_capKO} 張，已昏厥的戰鬥寶可夢）` },
-    });
-  }
-  const da = state.players[dIdx].active;
-  if (!da) return state;
-  const card = pool.get(da.cardId);
-  if (card?.stage !== 'Stage2') return addLog(state, '上搗角擊：對手戰鬥場非 2 階進化，沒有附加效果', aIdx);
-  if (da.energyAttached.length === 0) return addLog(state, '上搗角擊：對手戰鬥無能量', aIdx);
-  // ⭐v6.528 官方 Q&A（PTCG_RULES L1926，帕底亞 肯泰羅｜上搗角擊 × 薄霧能量）：「對手的戰鬥場上的[2階進化]寶可夢身上附有基本能量卡與
-  //   『薄霧能量』各1張時，可以使用…『上搗角擊』，將…能量卡放回對手的手牌嗎？」「不可以。」
-  //   ⇒ 放回能量是招式效果，不受招式效果影響的寶可夢（薄霧能量／化隱／純樸…）整段不發動（中央免疫閘，非放指示物）。
-  const _imm = canApplyEffectToTarget(state, aIdx, da, card, 'attack-effect', pool, { isBench: false, counterPlacement: false });
-  if (_imm.blocked) return addLog(state, `上搗角擊：${card?.name ?? '?'}｜${_imm.reason}（能量不放回手牌）`, aIdx);
-  // v3.08 美納斯｜平穩境地：對手場上有美納斯 → 阻擋
-  if (_calmGroundBlocks(state, (1 - aIdx) as 0 | 1, pool)) { // v5.985 被回手的是對手的卡
-    return addLog(state, '上搗角擊：對手場上有【平穩境地】，能量回手效果無效', aIdx);
-  }
-  const cap = Math.min(2, da.energyAttached.length);
-  const s = addLog(state, `上搗角擊：選擇 0∼${cap} 個對手的戰鬥寶可夢身上的能量放回對手手牌`, aIdx);
-  return withPending(s, {
-    type: 'active-energy-discard',
-    actorIdx: aIdx, sourcePlayerIdx: dIdx,
-    minCount: 0, maxCount: cap,
-    effectKey: 'v327-tauros-thrust',
-    params: { titleOverride: `選擇要放回對手手牌的能量（0∼${cap} 張）` },
-  });
-};
-  return _cb(state, aIdx, pool);
-});
-regR('v327-tauros-thrust', (st, idx, iids, _params, pool) => {
+// >>> v6686-opponent-energy-return
+regPost('帕底亞 肯泰羅|上搗角擊', returnOpponentEnergyUnitsPost('上搗角擊', 'v327-tauros-thrust', 'hand', true));
+// <<< v6686-opponent-energy-return
+regR('v327-tauros-thrust', (st, idx, iids, params, pool) => {
+  // >>> v6686-tauros-thrust
+  if (params?.opponentEnergyReturn === true) return resolveOpponentEnergyReturn(st, idx, iids, params, pool);
+  // <<< v6686-tauros-thrust
   if (iids.length === 0) return addLog(st, '上搗角擊：玩家選擇不發動效果', idx);
   const dIdx = (1 - idx) as 0 | 1;
   // v5.776：能量可能在對手 active(未KO)或棄牌區(已被本招式KO)→ source-agnostic pluck。
@@ -876,50 +821,13 @@ regR('prank-paint-attach-one', (state, aIdx, targetIids, params, pool) => {
 // v3.27：從自動取末端改為 picker；minCount=0 對應「若希望」可選 0∼2 張。
 // ══════════════════════════════════════════════════════════════════════════════
 regPre('呆呆王|付諸東流', (s) => ({ state: s, damage: 70 }));
-regPost('呆呆王|付諸東流', (state, aIdx, pool, action) => {
-  // v5.063：若希望 binary-yes-no guard
-  const _chosenIids = action?.discardedEnergyIids;
-  const _choseYes = _chosenIids === undefined ? true : _chosenIids.length >= 1;
-  if (!_choseYes) return addLog(state, '付諸東流：選擇「否」 — 不放回對手能量', aIdx);
-  const _cb: AttackPostFn = (state, aIdx, pool) => {
-  const dIdx = (1 - aIdx) as 0 | 1;
-  // v5.776：對手戰鬥位被本招式傷害 KO（active=null）→ 官方順序「效果先於昏厥」，仍可把 KO 前戰鬥位能量
-  //   （此刻在棄牌區，_koDefenderSnapshot）放回對手手牌。
-  // v5.986 平穩境地：提前到 KO 分支之前(原 gate 在 KO early-return 之後→KO 分支繞過)。
-  //   被回手的是「對手」的卡(含 KO 前戰鬥位能量快照) → 我方側有平穩境地則擋。
-  if (_calmGroundBlocks(state, (1 - aIdx) as 0 | 1, pool)) {
-    return addLog(state, '對手能量回手效果：我方場上有【平穩境地】，無效', aIdx);
-  }
-  if (!state.players[dIdx].active) {
-    const _koE = getKODefenderEnergyInDiscard(state, dIdx).map(e => e.iid);
-    if (_koE.length === 0) return addLog(state, '付諸東流：對手戰鬥無可放回的能量', aIdx);
-    const _capKO = Math.min(2, _koE.length);
-    return withPending(addLog(state, '付諸東流：對手戰鬥寶可夢已昏厥 — 可從棄牌區將其能量放回對手手牌', aIdx), {
-      type: 'active-energy-discard', actorIdx: aIdx, sourcePlayerIdx: dIdx,
-      minCount: 0, maxCount: _capKO,
-      effectKey: 'v327-slowking-flush',
-      params: { fromDiscard: true, validIids: _koE, titleOverride: `選擇要放回對手手牌的能量（0∼${_capKO} 張，已昏厥的戰鬥寶可夢）` },
-    });
-  }
-  const da = state.players[dIdx].active;
-  if (!da || da.energyAttached.length === 0) return addLog(state, '付諸東流：對手戰鬥無能量', aIdx);
-  // v3.08 美納斯｜平穩境地：對手場上有美納斯 → 阻擋
-  if (_calmGroundBlocks(state, (1 - aIdx) as 0 | 1, pool)) { // v5.985 被回手的是對手的卡
-    return addLog(state, '付諸東流：對手場上有【平穩境地】，能量回手效果無效', aIdx);
-  }
-  const cap = Math.min(2, da.energyAttached.length);
-  const s = addLog(state, `付諸東流：選擇 0∼${cap} 個對手的戰鬥寶可夢身上的能量放回對手手牌`, aIdx);
-  return withPending(s, {
-    type: 'active-energy-discard',
-    actorIdx: aIdx, sourcePlayerIdx: dIdx,
-    minCount: 0, maxCount: cap,
-    effectKey: 'v327-slowking-flush',
-    params: { titleOverride: `選擇要放回對手手牌的能量（0∼${cap} 張）` },
-  });
-};
-  return _cb(state, aIdx, pool);
-});
-regR('v327-slowking-flush', (st, idx, iids, _params, pool) => {
+// >>> v6686-opponent-energy-return
+regPost('呆呆王|付諸東流', returnOpponentEnergyUnitsPost('付諸東流', 'v327-slowking-flush', 'hand'));
+// <<< v6686-opponent-energy-return
+regR('v327-slowking-flush', (st, idx, iids, params, pool) => {
+  // >>> v6686-slowking-flush
+  if (params?.opponentEnergyReturn === true) return resolveOpponentEnergyReturn(st, idx, iids, params, pool);
+  // <<< v6686-slowking-flush
   if (iids.length === 0) return addLog(st, '付諸東流：玩家選擇不發動效果', idx);
   const dIdx = (1 - idx) as 0 | 1;
   // v5.776：能量可能在對手 active(未KO)或棄牌區(已被本招式KO)→ source-agnostic pluck。

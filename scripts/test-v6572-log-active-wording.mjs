@@ -58,8 +58,11 @@ function scenS3() {
 }
 function scenW(read) {
   const e = read('src/lib/game/effects.ts') ?? '', m5 = read('src/lib/game/effects/cards/m5_preview.ts') ?? '', pg = read('src/routes/game/+page.svelte') ?? '';
+  // v6.686：反轉之風改用中央回能流程，改抽查該流程描述對手寶可夢的用詞。
+  const returnWording = e.includes("returnOpponentEnergyUnitsPost('反轉之風'")
+    && e.includes('對手戰鬥寶可夢沒有能量可以放回');
   return {
-    W1: e.includes("choiceNoLabel: '否（留在戰鬥場）'") && e.includes('已昏厥的戰鬥寶可夢）') && e.includes('反轉之風：選擇 0∼${cap} 個對手的戰鬥寶可夢身上的能量放回對手手牌')
+    W1: e.includes("choiceNoLabel: '否（留在戰鬥場）'") && e.includes('已昏厥的戰鬥寶可夢）') && returnWording
       && m5.includes("'介秒迴轉：戰鬥寶可夢與備戰寶可夢互換完成'") && m5.includes("'破壞頭錘：丟棄對手的戰鬥寶可夢身上的 1 個能量'") && m5.includes("'水迴旋：自身已不在戰鬥場'") && pg.includes('・桌墊版 = 仿實體 TCG — 戰鬥場置中'),
   };
 }

@@ -197,6 +197,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   //   且提供「借到的招式本身也是借招卡」時要不要再開一段 picker 的判準。
   import { copyAttackCandidates, isCopyAttackKey, COPY_ATTACK_MAX_DEPTH, type CopyChoice } from '$lib/game/copy-attack';
   import { energySelectionValid } from '$lib/game/energy-selection';
+  import { validateOpponentEnergyReturn } from '$lib/game/effects';  // v6.686 活躍寶可夢能量放回
   import { fixedAttackEnergyDiscard } from '$lib/game/effects/_shared';
   import { ATTACK_PRE_DISCARD_CHOICE, type PreDiscardSpec, PASSIVE_STADIUMS, getEnergyDiscardUnits, effectivePreDiscardMin, preDiscardOptInThreshold, ABILITY_RETREAT_MOD, SPECIAL_ENERGY_RETREAT_MOD, TOOL_BOTH_SIDES_RETREAT_PLUS, energyProvidesType, preDiscardEnergyEligible, OPTIN_NO_PAYMENT, damageCounterCount, stampClientVersion, isAllPowerSoulBlocked } from '$lib/game/effects'; // v5.992 若希望 opt-in sentinel / ⭐v6.349 preDiscardEnergyEligible
   import { JAMMING_TOWER_STADIUMS } from '$lib/game/effects/cards/stadiums';
@@ -5231,6 +5232,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
         retreatCost, 'necessary',
       );
     }
+    // >>> v6686-opponent-energy-picker
+    if (game && pendingSelection.params?.opponentEnergyReturn === true) {
+      return validateOpponentEnergyReturn(game, pendingSelection.actorIdx, pendingSelection.params, [...selectionPicked], pool);
+    }
+    // <<< v6686-opponent-energy-picker
     // v5.949「選 N 個能量」(繁茂/特殊能量 host-aware)+彈性卡數:合法 ⟺ 張數 k ≤ N ≤ Σ單位。
     //   噴射旋風等:繁茂下基本草各 2 單位→可只選 2 張(算 2+1=3個)或 3 張(各 1=3個)。非繁茂時 k=N=張數(等價舊行為)。
     if (pendingSelection.type === 'active-energy-discard' && pendingSelection.params?.unitTarget != null) {

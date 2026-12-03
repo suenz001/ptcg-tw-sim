@@ -13,7 +13,7 @@ import {
 } from '../_shared';
 import {
   countOwnPokemon, hitBenchAllForCard, dealAttackDamageToTarget, discardStadiumPost,
-  registerHandRevealAttack, registerSelfDiscardMultiply, discardOppActiveEnergyPost,
+  registerHandRevealAttack, registerSelfDiscardMultiply, returnOpponentEnergyUnitsPost,
   selfSwapPost, snipeOneOppBenchPost, preDiscardEnergyEligible, queueAttackEnergyPayment,
 } from '../../effects';
 import { computeActiveRetreatCostFor, getEffectiveHP, isBasicEnergyOfType } from '../../engine';
@@ -310,19 +310,16 @@ regPost('普隆隆姆|長程衝鋒', snipeOneOppBenchPost(100, '長程衝鋒'));
 
 // 064 沙漠蜻蜓｜沙漠之風 90：若希望，選擇2個對手的戰鬥寶可夢身上附加的能量，放回對手的牌庫並重洗。
 //   「若希望」⇒ 出招前二選一（v5.063 binary-yes-no 慣例，AI／沒傳＝是）；
-//   是 ⇒ 中央 discardOppActiveEnergyPost(…, count 2, dest 'deck')：攻擊方選哪 2 個（不足 2 個就全部），含招式效果免疫閘。
+//   是 ⇒ 依持有者實際供能判斷 2 個，選擇及效果免疫由中央處理。
 const DESERT_WIND_KEY = '沙漠蜻蜓|沙漠之風';
 ATTACK_PRE_DISCARD_CHOICE.set(DESERT_WIND_KEY, {
   min: 0, max: null, scope: 'binary-yes-no', baseDamage: 90, damagePerEnergy: 0,
   choicePrompt: '是否選擇2個對手的戰鬥寶可夢身上附加的能量，放回對手的牌庫並重洗？',
   choiceYesLabel: '是（放回對手牌庫）', choiceNoLabel: '否',
 });
-regPost(DESERT_WIND_KEY, (state, aIdx, pool, action) => {
-  const c = action?.discardedEnergyIids;
-  const yes = c === undefined ? true : c.length >= 1;
-  if (!yes) return addLog(state, '沙漠之風：選擇「否」 — 不放回能量', aIdx);
-  return discardOppActiveEnergyPost('沙漠之風', 'any', 2, 'attack-effect', 'deck')(state, aIdx, pool);
-});
+// >>> v6686-desert-wind
+regPost(DESERT_WIND_KEY, returnOpponentEnergyUnitsPost('沙漠之風', 'discard-opp-active-energy-pick', 'deck'));
+// <<< v6686-desert-wind
 
 // 062 拖拖蚓｜潛入補給：將這隻寶可夢與備戰寶可夢互換。然後，從自己的棄牌區選擇1張「基本【鋼】能量」卡，附於這隻寶可夢身上。
 //   ⚠「這隻寶可夢」＝出招的拖拖蚓（換到備戰後仍是它）⇒ 先記下它的 iid，兩段 pending 依序排隊（v4.933 pendingChainQueue）。

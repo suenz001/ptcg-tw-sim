@@ -20,6 +20,9 @@
  */
 
 import type { GameState, CardInstance } from '../../types';
+// >>> v6686-grudge-evolution-import
+import { finishHandEvolution } from '../../effects';
+// <<< v6686-grudge-evolution-import
 import {
   addLog,
   regA,
@@ -261,9 +264,9 @@ regR('phantump-grudge-evolve', (state, aIdx, iids, params, pool) => {
       : x.bench.map(c => (c.iid === base.iid ? evolved : c)),
   }));
 
-  return addLog(
-    state,
-    `怨恨進化：${baseCard?.name ?? '小木靈'} 進化為 ${evoCard.name}，放置 2 個傷害指示物（+20 damage）`,
-    aIdx,
-  );
+  // >>> v6686-grudge-hand-evolution
+  const completed = addLog(state,
+    `怨恨進化：${baseCard?.name ?? '小木靈'} 進化為 ${evoCard.name}，放置 2 個傷害指示物（+20 damage）`, aIdx);
+  return finishHandEvolution(completed, aIdx, evoCard, evolved, pool, 'effect');
+  // <<< v6686-grudge-hand-evolution
 });

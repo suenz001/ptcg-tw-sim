@@ -334,6 +334,21 @@ console.log('④ 白名單衛生');
 
 T('⭐ OPTIONAL_SELECTION_EFFECT_KEYS 不得留下沒有任何 withPending 在用的死條目', () => {
   const live2 = new Set(scanPendings().map((x) => x.eff));
+  // v6.686：中央回能透過參數傳入 effectKey，字面掃描看不到。從三個實際招式取得待選資料。
+  const inStandard = card => ['H', 'I', 'J'].includes(card.regulationMark);
+  const stage2 = [...pool.values()].find(card => card.stage === 'Stage2' && inStandard(card));
+  const basic = [...pool.values()].find(card => card.supertype === 'Energy' && card.subtype === 'Basic' && inStandard(card));
+  ok(stage2 && basic, '缺少標準賽的二階寶可夢或基本能量');
+  for (const move of ['高傲雉雞|反轉之風', '帕底亞 肯泰羅|上搗角擊', '呆呆王|付諸東流']) {
+    const state = mkState();
+    state.players[1].active = { ...inst('qact', String(stage2.id)), energyAttached: [inst('energy', String(basic.id))] };
+    const post = mod.ATTACK_POST.get(move);
+    const pending = post?.(state, 0, pool, { type: 'ATTACK', discardedEnergyIids: ['yes'] }).pendingSelection;
+    ok(pending?.type === 'active-energy-discard', move + ' 未開啟回能選擇');
+    ok(!uiAllowsSkip(pending) && uiAllowsSkip({ ...pending, minCount: 0 }),
+      move + ' 在新版確認後要求選能量，同時可辨識舊版零張選擇');
+    live2.add(pending.effectKey);
+  }
   const dead = [...mod.OPTIONAL_SELECTION_EFFECT_KEYS].filter((k) => !live2.has(k));
   ok(dead.length === 0,
     '白名單有死條目（沒有任何 withPending 用這個 effectKey）：' + dead.join('、')

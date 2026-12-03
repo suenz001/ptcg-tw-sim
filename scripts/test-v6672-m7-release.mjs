@@ -422,7 +422,7 @@ function scenarios(M) {
     const mine = [st.players[0].active, ...st.players[0].bench].find((x) => x?.iid === me.iid);
     return { onBench: st.players[0].bench.some((b) => b.iid === me.iid), metal: mine ? mine.energyAttached.filter((e) => m.some((x) => x.iid === e.iid)).length : -1, left: st.players[0].discard.filter((d) => m.some((x) => x.iid === d.iid)).length };
   });
-  // ── B24 沙漠之風：放回對手牌庫（dest 'deck'）、送 3 個只收 2 個（審查 P2-3、P3-1）──
+  // ── B24 沙漠之風：選足 2 個後放回對手牌庫。v6.686 改在選擇入口拒絕超額，個數檢查另有行為守衛。──
   T('B24', () => {
     const c = pool.get(id('沙漠蜻蜓')), ai = atkIdx('沙漠蜻蜓', '沙漠之風');
     const es = [inst(EID.Water), inst(EID.Fire), inst(EID.Grass)];
@@ -431,7 +431,7 @@ function scenarios(M) {
     st = act(st, { type: 'ATTACK', attackIndex: ai, discardedEnergyIids: ['yes'] });
     for (let k = 0; k < 3 && st.pendingSelection && st.pendingSelection.actorIdx === 0; k++) {
       const pd = st.pendingSelection;
-      const sel = pd.effectKey === 'discard-opp-active-energy-pick' ? es.map((e) => e.iid) : (pd.type === 'modal-choice' ? ['yes'] : []);
+      const sel = pd.effectKey === 'discard-opp-active-energy-pick' ? es.slice(0, 2).map((e) => e.iid) : (pd.type === 'modal-choice' ? ['yes'] : []);
       st = act(st, { type: 'RESOLVE_SELECTION', selectedIids: sel, pendingToken: pd.token });
     }
     return { left: st.players[1].active.energyAttached.length, deck: st.players[1].deck.length - deck0, discard: st.players[1].discard.length };
@@ -512,7 +512,7 @@ const LABEL = {
   B32: '★★★ B32 同一動作：備戰九尾被擋、戰鬥位非九尾正常昏厥 ⇒ 1＋奇跡之吻 1＝2',
   B22: '★★★ B22 障眼法 × 感激放大：手牌 5 張 ⇒ 0；4 張 ⇒ 1＋1＝2（正對照）',
   B23: '★★★ B23 潛入補給：換到備戰、送 3 張（含重複）基本【鋼】只附 1 張',
-  B24: '★★★ B24 沙漠之風：送 3 個只放回 2 個、進對手牌庫（不是棄牌區）',
+  B24: '★★★ B24 沙漠之風：合法選 2 個、進對手牌庫（不是棄牌區）',
   B25: '★★★ B25 熱血頭擊：不給看 20、給看 1 張 140、送 2 張仍是 140',
   B26: '★★ B26 增水泵：兩隻水箭龜備戰仍 50（不重複）、戰鬥寶可夢不加',
   B27: '★★ B27 血紅恐懼的鎖只到對手那個回合結束',

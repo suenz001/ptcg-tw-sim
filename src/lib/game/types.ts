@@ -1087,6 +1087,10 @@ export interface GameState {
    */
   _pendingReturnHandToDeck?: { aIdx: 0 | 1; label: string };
   pendingChainQueue?: PendingSelection[];
+  // >>> v6686-hand-evolution-pending
+  /** 先處理進化特性時，待其所有選擇完成再處理已觸發的黑暗脈衝。 */
+  _afterHandEvolutionPulse?: { owner: 0 | 1; iid: string; cardId: string };
+  // <<< v6686-hand-evolution-pending
   /**
    * v2.160：上一次招式套用後實際造成的傷害量（含弱抗 / 道具減傷後最終值）。
    * 由 engine ATTACK handler 在傷害套用點寫入；ATTACK_POST 可讀取。

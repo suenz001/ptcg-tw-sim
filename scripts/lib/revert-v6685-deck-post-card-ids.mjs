@@ -1,6 +1,6 @@
 // v6.685 的歷史差異只供還原守衛使用。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6686IfPresent } from './revert-v6686-evolution-energy.mjs';
 
 export const V6685_PAIRS = {
  "oracle-admin/server_admin_patch.js": [
@@ -60,7 +60,7 @@ export const V6685_PAIRS = {
 };
 
 export function revertV6685IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6686IfPresent(path, source);
   const pairs = V6685_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

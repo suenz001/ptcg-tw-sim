@@ -1115,6 +1115,9 @@ export { twoCardStadiumHalfIndex, twoCardStadiumSide, isTwoCardStadiumName };
 import { legendPeakPrizeReduction } from './effects/_shared'; // v6.077 傳說的山頂
 // v6.066：未實裝訓練家卡 fail-closed（判定需要 TRAINER_EFFECTS，故從 effects.ts 取）
 import { isTrainerPendingImplementation } from './effects';
+// >>> v6686-hand-evolution-engine-import
+import { HAND_EVOLUTION_ORDER, finishHandEvolution, settleHandEvolutionPulse, validateOpponentEnergyReturn } from './effects';
+// <<< v6686-hand-evolution-engine-import
 // >>> v6355-ko-after-prize-import
 // ⭐v6.355 耿鬼ex｜死亡宣告：「獎賞結算完才輪到的 on-KO 特性」中央家族
 //   （入列 gate 與 effects.fireDefenderOnKO ④ 共用；出列只在 sanityKOSweep）。
@@ -1195,6 +1198,9 @@ import {
   collectAsOfDeclarationHolders,  // ⭐v6.373 站長裁定 A-3：宣告當時的持有者 iid 收集器
   // <<< v6373-collect-holders-import
 } from './effects/cards/v3001_g3_wave3';
+// >>> v6686-hand-evolution-pulse-gate
+export { hasRocketAmpharosDarkPulse };
+// <<< v6686-hand-evolution-pulse-gate
 // >>> v6376-max-hp-import
 // ⭐v6.376：最大 HP 型的「宣告當時」判準入口（全站唯一一份，見 as-of-declaration.ts）。
 import { asOfDeclarationHolderIids as _v6376HolderIids } from './as-of-declaration';
@@ -4972,6 +4978,14 @@ function handlePlaying(
       )) return state;
     }
     // <<< v6684-energy-resolve-gate
+    // >>> v6686-hand-evolution-order-input
+    if (effectKey === HAND_EVOLUTION_ORDER
+      && (_rawIids.length !== 1 || !Array.isArray(params?.options)
+        || !params.options.some(option => option?.id === _rawIids[0]))) return state;
+    // <<< v6686-hand-evolution-order-input
+    // >>> v6686-opponent-energy-resolve-gate
+    if (params?.opponentEnergyReturn === true && !validateOpponentEnergyReturn(state, actorIdx, params, _rawIids, pool)) return state;
+    // <<< v6686-opponent-energy-resolve-gate
     let newState: GameState = { ...state, pendingSelection: undefined, _rejectedResolveStreak: undefined, _rejectedResolveTok: undefined };
     if (resolver) {
       newState = resolver(newState, actorIdx, _cleanIids, params, pool);
@@ -5449,46 +5463,14 @@ function handlePlaying(
       attacker.bench = attacker.bench.map(c => c.iid === action.fromIid ? evolved : c);
     }
     players[aIdx] = attacker;
-    let afterEvolve = addLog(
+    const afterEvolve = addLog(
       { ...state, players },
       `${attacker.name} 的 ${cardLink(evolved.iid, baseCard.name)} 進化為 ${cardLink(evolved.iid, evoCard.name)}！`,
       aIdx
     );
-    // v2.320：自動提示「從手牌進化時」的特性（如龐克練肌、精神抽出等）
-    // v3.76：火箭隊的監視塔在場時，【無】寶可夢的 on-evolve 特性也要被消除
-    if (!isColorlessAbilityBlocked(afterEvolve, evoCard, pool)) {
-      afterEvolve = promptPlayAbilities(afterEvolve, aIdx, evoCard, evolved, pool, true);
-    }
-
-    // v3.01 Wave 3 — 火箭隊的電龍｜黑暗脈衝：對手場上有 → 該進化卡 +4 指示物
-    //   卡面明文「不重複」 → 多隻只 +4 一次（per-evolution）
-    if (hasRocketAmpharosDarkPulse(afterEvolve, aIdx, pool)) {
-      // v4.56：改用 unified('ability-effect', isBench:?) — 涵蓋對戰圓形/球形盾牌/藏隱/深度下潛/羽毛化石/光之翼
-      const updPlayer = afterEvolve.players[aIdx];
-      const evolvedOnBench = updPlayer.active?.iid !== evolved.iid;
-      const _darkOwnerIdx = (1 - aIdx) as 0 | 1;
-      const _darkGuard = canApplyEffectToTarget(afterEvolve, _darkOwnerIdx, evolved, evoCard, 'ability-effect', pool, { isBench: evolvedOnBench });
-      if (_darkGuard.blocked) {
-        afterEvolve = addLog(afterEvolve,
-          `黑暗脈衝：${evoCard.name} ${_darkGuard.reason}（不放指示物）`,
-          _darkOwnerIdx);
-      } else {
-        const updateInst = (inst: CardInstance) => inst.iid === evolved.iid
-          ? { ...inst, damage: (inst.damage ?? 0) + 40 } : inst;
-        const newPl: PlayerState = {
-          ...updPlayer,
-          active: updPlayer.active ? updateInst(updPlayer.active) : null,
-          bench: updPlayer.bench.map(updateInst),
-        };
-        const newPlayers: [PlayerState, PlayerState] = [...afterEvolve.players] as [PlayerState, PlayerState];
-        newPlayers[aIdx] = newPl;
-        afterEvolve = addLog({ ...afterEvolve, players: newPlayers },
-          `黑暗脈衝：${evoCard.name} 身上放置 4 個傷害指示物`,
-          (1 - aIdx) as 0 | 1);
-      }
-    }
-
-    return afterEvolve;
+    // >>> v6686-normal-hand-evolution
+    return finishHandEvolution(afterEvolve, aIdx, evoCard, evolved, pool, 'normal');
+    // <<< v6686-normal-hand-evolution
   }
 
   // ── 撤退 ──────────────────────────────────────────────────────────────────
@@ -10718,6 +10700,10 @@ function applyActionImpl(
   // v3.20 多重轉接 reconcile：若某方場上沒有「洛托姆ex 多重轉接」啟用，
   //   該方所有寶可夢的 extraTools 全部丟到棄牌堆（卡面「特性消除時，將身上多附的道具丟棄」）。
   next = reconcileMultiToolRelay(next, pool);
+  // >>> v6686-hand-evolution-drain
+  // 自方先處理特性時，等全部選擇結束，再補黑暗脈衝並由下方中央昏厥流程結算。
+  if (next._afterHandEvolutionPulse) next = settleHandEvolutionPulse(next, pool);
+  // <<< v6686-hand-evolution-drain
 
   // v4.498：activeStadium 變化 → 雙邊 sanityKOSweep
   //   涵蓋所有 path：PLAY_TRAINER Stadium、ability/招式 discardActiveStadium（敲壞 / 大地斷裂等）。

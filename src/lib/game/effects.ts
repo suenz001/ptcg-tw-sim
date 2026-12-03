@@ -48,7 +48,7 @@ import { placedBenchInstance } from './effects/_shared'; // v5.745 放場裸化+
 import { mandatoryTargetCount } from './effects/_shared'; // ⭐v6.305 卡面寫死目標隻數 → 強制選滿
 import { startEnergyChain } from './effects/cards/v158_energy_chain';
 import { copyAttackPostDispatch } from './effects/_shared';
-import { getKODefenderEnergyInDiscard, pluckOppEnergyActiveOrDiscard } from './effects/_shared'; // v5.774 KO 對手戰鬥位 pre-KO 快照中央存取
+import { getKODefenderEnergyInDiscard, getKODefenderSnapshot, pluckOppEnergyActiveOrDiscard } from './effects/_shared'; // v5.774 KO 對手戰鬥位 pre-KO 快照中央存取
 import { openDeckViewReshuffle, setBloomEffectiveFn, setAbilityHolderEffectiveFn, setAbilityHolderEffectiveAtFn, setEffectivePokemonTypesFn, abilityUsedAfterSwap, setPromoteAbilityReadyFn } from './effects/_shared';
 import {
   // Maps
@@ -140,6 +140,9 @@ export {
 import { JAMMING_TOWER_STADIUMS, ROCKET_WATCHTOWER_STADIUMS, BENCH_PROTECTION_STADIUMS, PASSIVE_STADIUMS } from './effects/cards/stadiums';
 // v5.293: import field-wide damage-reduce helpers for bench damage path
 import { steelixPalaceReduce, bronzongShelterReduce, gearCoatingReduce, hasIronTracksDualCore, curlWallReduce, shieldFossilGuardReduce } from './effects/cards/v2999_g3_wave1';
+// >>> v6686-hand-evolution-import
+import { hasRocketAmpharosDarkPulse } from './engine';
+// <<< v6686-hand-evolution-import
 import { isOppEvilEyeBlocking } from './effects/cards/v3001_g3_wave3'; // v5.887 神奇糖果進化也要過瞪眼效用 gate
 // >>> v6373-as-of-declaration-import
 // ⭐v6.373 站長裁定 A-3：「宣告當時」家族的全站唯一述詞（判準本體在該檔，本檔只消費）。
@@ -2503,17 +2506,16 @@ regR('rare-candy-evolve', (st, idx, picked, params, pool) => {
     };
   });
 
-  // v2.322：神奇糖果進化後也要觸發「進化時」特性（龐克練肌、精神抽出等）
+  // >>> v6686-candy-hand-evolution
+  // 神奇糖果 E-05：精確找本次進化的場上實體，與一般進化共用觸發。
   const evolvedPlayer = result.players[idx];
-  const evolvedInst = evolvedPlayer.active?.cardId === stage2InstPrev?.cardId
-    ? evolvedPlayer.active
-    : evolvedPlayer.bench.find(c => c.cardId === stage2InstPrev?.cardId && c.evolvedThisTurn);
-  if (evolvedInst && stage2InstPrev) {
-    const evoCard = pool.get(stage2InstPrev.cardId);
-    if (evoCard) {
-      result = promptPlayAbilities(result, idx as 0 | 1, evoCard, evolvedInst, pool, true);
-    }
+  const evolvedInst = evolvedPlayer.active?.iid === targetIid
+    ? evolvedPlayer.active : evolvedPlayer.bench.find(c => c.iid === targetIid);
+  const evoCard = stage2InstPrev && pool.get(stage2InstPrev.cardId);
+  if (evolvedInst && evoCard) {
+    result = finishHandEvolution(result, idx, evoCard, evolvedInst, pool, 'effect');
   }
+  // <<< v6686-candy-hand-evolution
 
   return result;
 });
@@ -11712,6 +11714,107 @@ regR('dragapult-snipe', (st, actorIdx, selectedIids, params, pool) => {
 //   噬沙堡爺ex|重晶石之獄 — 對手所有備戰設置 damage 直到剩 HP=100
 // ══════════════════════════════════════════════════════════════════════════════
 
+// >>> v6686-opponent-energy-return
+// 台灣「上搗角擊」與「螺旋射擊」Q&A：選擇能量個數與選擇卡片張數有別，整張卡移動。
+type OpponentEnergyReturnParams = {
+  opponentEnergyReturn: true;
+  unitTarget: number;
+  unitOwnerIdx: 0 | 1;
+  dest: 'hand' | 'deck';
+  label: string;
+  targetIid: string;
+  validIids: string[];
+  fromDiscard: boolean;
+  titleOverride: string;
+};
+
+function opponentEnergyReturnSource(state: GameState, actor: 0 | 1, params: OpponentEnergyReturnParams, pool: Map<string, Card>) {
+  const owner = (1 - actor) as 0 | 1;
+  const host = params.fromDiscard ? getKODefenderSnapshot(state, owner) : state.players[owner].active;
+  if (!host || host.iid !== params.targetIid) return null;
+  const attached = params.fromDiscard ? getKODefenderEnergyInDiscard(state, owner) : host.energyAttached;
+  const unitOf = energyUnitCounter(pool, state, owner, host);
+  const allowed = new Set(params.validIids);
+  return { owner, unitOf, candidates: attached.filter(e => allowed.has(e.iid) && unitOf(e) > 0) };
+}
+
+export function validateOpponentEnergyReturn(
+  state: GameState, actor: 0 | 1, params: Record<string, unknown> | undefined, ids: readonly string[], pool: Map<string, Card>,
+): boolean {
+  if (params?.opponentEnergyReturn !== true) return false;
+  const spec = params as OpponentEnergyReturnParams;
+  const src = opponentEnergyReturnSource(state, actor, spec, pool);
+  if (!src) return false;
+  const chosen = src.candidates.filter(e => ids.includes(e.iid));
+  return chosen.length === ids.length && energySelectionValid(chosen.map(src.unitOf), spec.unitTarget, 'fixed');
+}
+
+export function chooseOpponentEnergyReturn(
+  state: GameState, actor: 0 | 1, params: Record<string, unknown>, pool: Map<string, Card>,
+): string[] {
+  const spec = params as OpponentEnergyReturnParams;
+  const src = opponentEnergyReturnSource(state, actor, spec, pool);
+  if (!src) return [];
+  return pickFewestEnergyCards(src.candidates, spec.unitTarget, src.unitOf).map(e => e.iid);
+}
+
+export function resolveOpponentEnergyReturn(
+  state: GameState, actor: 0 | 1, ids: string[], params: Record<string, unknown>, pool: Map<string, Card>,
+): GameState {
+  if (!validateOpponentEnergyReturn(state, actor, params, ids, pool)) return state;
+  const spec = params as OpponentEnergyReturnParams;
+  const owner = (1 - actor) as 0 | 1;
+  const defender = state.players[owner];
+  const picked = new Set(ids);
+  const energies = (spec.fromDiscard ? defender.discard : defender.active!.energyAttached).filter(e => picked.has(e.iid));
+  const next = updatePlayer(state, owner, p => ({
+    ...p,
+    ...(spec.fromDiscard ? { discard: p.discard.filter(e => !picked.has(e.iid)) }
+      : { active: { ...p.active!, energyAttached: p.active!.energyAttached.filter(e => !picked.has(e.iid)) } }),
+    ...(spec.dest === 'deck' ? { deck: shuffle([...p.deck, ...energies]) } : { hand: [...p.hand, ...energies] }),
+  }));
+  const destination = spec.dest === 'deck' ? '對手牌庫並重洗' : '對手手牌';
+  const names = energies.map(e => pool.get(e.cardId)?.name ?? '能量').join('、');
+  return addLog(next, `${spec.label}：將 ${names}（${energies.length} 張，計為 ${spec.unitTarget} 個）放回${destination}`, actor);
+}
+
+export function returnOpponentEnergyUnitsPost(label: string, effectKey: string, dest: 'hand' | 'deck', stage2Only = false): AttackPostFn {
+  return (state, actor, pool, action) => {
+    if (action?.discardedEnergyIids?.length === 0) return addLog(state, `${label}：選擇「否」 — 不放回對手能量`, actor);
+    const owner = (1 - actor) as 0 | 1;
+    if (dest === 'hand' && _calmGroundBlocks(state, owner, pool)) {
+      return addLog(state, `${label}：平穩境地生效，能量不能放回手牌`, actor);
+    }
+    const active = state.players[owner].active;
+    const host = active ?? getKODefenderSnapshot(state, owner);
+    if (!host) return state;
+    const card = pool.get(host.cardId);
+    if (stage2Only && card?.stage !== 'Stage2') return addLog(state, `${label}：對手戰鬥場非 2 階進化，沒有附加效果`, actor);
+    const guard = canApplyEffectToTarget(state, actor, host, card, 'attack-effect', pool, { isBench: false, counterPlacement: false });
+    if (guard.blocked) return addLog(state, `${label}：${guard.reason}（能量不放回）`, actor);
+    const unitOf = energyUnitCounter(pool, state, owner, host);
+    const attached = active ? host.energyAttached : getKODefenderEnergyInDiscard(state, owner);
+    const candidates = attached.filter(e => unitOf(e) > 0);
+    const total = candidates.reduce((sum, e) => sum + unitOf(e), 0);
+    if (total === 0) return addLog(state, `${label}：對手戰鬥寶可夢沒有能量可以放回`, actor);
+    const need = Math.min(2, total);
+    const title = `${label}：選擇合計 ${need} 個能量放回${dest === 'deck' ? '對手牌庫' : '對手手牌'}`;
+    const params: OpponentEnergyReturnParams = {
+      opponentEnergyReturn: true, unitTarget: need, unitOwnerIdx: owner, dest, label,
+      targetIid: host.iid, validIids: candidates.map(e => e.iid), fromDiscard: !active, titleOverride: title,
+    };
+    // 沙漠之風沿用唯一合法組合自動結算，供能超過需求而有選項時才打開選擇。
+    if (dest === 'deck' && candidates.every(e => total - unitOf(e) < need)) {
+      return resolveOpponentEnergyReturn(state, actor, params.validIids, params, pool);
+    }
+    return withPending(addLog(state, title, actor), {
+      type: 'active-energy-discard', actorIdx: actor, sourcePlayerIdx: owner,
+      minCount: 1, maxCount: Math.min(need, candidates.length), effectKey, params,
+    });
+  };
+}
+// <<< v6686-opponent-energy-return
+
 export function discardOppActiveEnergyPost(
   label: string,
   filter: 'any' | 'special' | EnergyType = 'any',
@@ -11776,6 +11879,9 @@ export function discardOppActiveEnergyPost(
   };
 }
 regR('discard-opp-active-energy-pick', (st, idx, iids, params, pool) => {
+  // >>> v6686-deck-energy-return-resolver
+  if (params?.opponentEnergyReturn === true) return resolveOpponentEnergyReturn(st, idx, iids, params, pool);
+  // <<< v6686-deck-energy-return-resolver
   const dIdx = (1 - idx) as 0 | 1;
   const label = (params?.label as string | undefined) ?? '丟棄能量';
   const dp = st.players[dIdx];
@@ -11990,55 +12096,13 @@ regPost('鐵轍跡|路徑輪', returnSelfActiveEnergyPost(1, false, '路徑輪')
 // v3.27：原 returnOppActiveEnergyPost(2, ...) 為自動取末端 N 張（違反 Rule 7「若希望」必須玩家選）。
 //   改為 active-energy-discard picker（sourcePlayerIdx=dIdx + minCount=0 + 自訂 resolver 把能量放對手手）。
 regPre('高傲雉雞|反轉之風', (state, _aIdx, _pool) => ({ state, damage: 70 }));
-regPost('高傲雉雞|反轉之風', (state, aIdx, pool, action) => {
-  // v5.063：若希望 binary-yes-no guard
-  const _chosenIids = action?.discardedEnergyIids;
-  const _choseYes = _chosenIids === undefined ? true : _chosenIids.length >= 1;
-  if (!_choseYes) return addLog(state, '反轉之風：選擇「否」 — 不放回對手能量', aIdx);
-  const _cb: AttackPostFn = (state, aIdx, pool) => {
-  const dIdx = (1 - aIdx) as 0 | 1;
-  // v5.769：對手戰鬥位被本招式傷害 KO（active=null）→ 官方順序「效果先於昏厥」，仍可把 KO 前戰鬥位能量
-  //   （此刻在棄牌區，_koDefenderEnergySnapshot）放回對手手牌。
-  // v5.986 平穩境地：提前到 KO 分支之前(原 gate 在 KO early-return 之後→KO 分支繞過)。
-  //   被回手的是「對手」的卡(含 KO 前戰鬥位能量快照) → 我方側有平穩境地則擋。
-  if (_calmGroundBlocks(state, (1 - aIdx) as 0 | 1, pool)) {
-    return addLog(state, '對手能量回手效果：我方場上有【平穩境地】，無效', aIdx);
-  }
-  if (!state.players[dIdx].active) {
-    const koEnergyIids = getKODefenderEnergyInDiscard(state, dIdx).map(e => e.iid);
-    if (koEnergyIids.length === 0) return addLog(state, '反轉之風：對手戰鬥無可放回的能量', aIdx);
-    const capKO = Math.min(2, koEnergyIids.length);
-    return withPending(addLog(state, '反轉之風：對手戰鬥寶可夢已昏厥 — 可從棄牌區將其能量放回對手手牌', aIdx), {
-      type: 'active-energy-discard', actorIdx: aIdx, sourcePlayerIdx: dIdx,
-      minCount: 0, maxCount: capKO,
-      effectKey: 'v327-unfezant-reverse-wind',
-      params: { fromDiscard: true, validIids: koEnergyIids, titleOverride: `選擇要放回對手手牌的能量（0∼${capKO} 張，已昏厥的戰鬥寶可夢）` },
-    });
-  }
-  const da = state.players[dIdx].active;
-  if (!da || da.energyAttached.length === 0) return addLog(state, '反轉之風：對手戰鬥無能量', aIdx);
-  // v5.555 收斂：免疫對手招式效果 → 不可放回能量
-  {
-    const _imm = isOppActiveImmuneToAttackEffect(state, aIdx, pool);
-    if (_imm.blocked) return addLog(state, `反轉之風：${_imm.reason}（對手戰鬥寶可夢不受招式效果影響）`, aIdx);
-  }
-  // v3.08 美納斯｜平穩境地：對手場上有美納斯 → 阻擋
-  if (_calmGroundBlocks(state, (1 - aIdx) as 0 | 1, pool)) { // v5.985 被回手的是對手的卡
-    return addLog(state, '反轉之風：對手場上有【平穩境地】，能量回手效果無效', aIdx);
-  }
-  const cap = Math.min(2, da.energyAttached.length);
-  const s = addLog(state, `反轉之風：選擇 0∼${cap} 個對手的戰鬥寶可夢身上的能量放回對手手牌`, aIdx);
-  return withPending(s, {
-    type: 'active-energy-discard',
-    actorIdx: aIdx, sourcePlayerIdx: dIdx,
-    minCount: 0, maxCount: cap,
-    effectKey: 'v327-unfezant-reverse-wind',
-    params: { titleOverride: `選擇要放回對手手牌的能量（0∼${cap} 張）` },
-  });
-};
-  return _cb(state, aIdx, pool);
-});
-regR('v327-unfezant-reverse-wind', (st, idx, iids, _params, pool) => {
+// >>> v6686-opponent-energy-return
+regPost('高傲雉雞|反轉之風', returnOpponentEnergyUnitsPost('反轉之風', 'v327-unfezant-reverse-wind', 'hand'));
+// <<< v6686-opponent-energy-return
+regR('v327-unfezant-reverse-wind', (st, idx, iids, params, pool) => {
+  // >>> v6686-wind-energy-return-resolver
+  if (params?.opponentEnergyReturn === true) return resolveOpponentEnergyReturn(st, idx, iids, params, pool);
+  // <<< v6686-wind-energy-return-resolver
   if (iids.length === 0) return addLog(st, '反轉之風：玩家選擇不發動效果', idx);
   const dIdx = (1 - idx) as 0 | 1;
   // v5.769：能量可能在對手 active（未KO）或棄牌區（已被本招式KO）→ source-agnostic pluck。
@@ -20198,6 +20262,85 @@ export function askUsePlayAbility(
     }
   });
 }
+
+// >>> v6686-hand-evolution
+export const HAND_EVOLUTION_ORDER = 'hand-evolution-trigger-order';
+type HandEvolutionTarget = NonNullable<GameState['_afterHandEvolutionPulse']>;
+
+function evolvedInPlay(state: GameState, { owner, iid, cardId }: HandEvolutionTarget) {
+  const player = state.players[owner];
+  const inst = player.active?.iid === iid ? player.active : player.bench.find(card => card.iid === iid);
+  return inst?.cardId === cardId ? inst : undefined;
+}
+
+function handEvolutionPulseBlock(state: GameState, owner: 0 | 1, inst: CardInstance, pool: Map<string, Card>) {
+  return oppAbilityEffectBlockReason(state, (1 - owner) as 0 | 1, inst, pool, true);
+}
+
+function applyHandEvolutionPulse(state: GameState, target: HandEvolutionTarget, pool: Map<string, Card>): GameState {
+  const inst = evolvedInPlay(state, target);
+  const card = inst && pool.get(inst.cardId);
+  if (!inst || !card) return state;
+  const { owner } = target;
+  const source = (1 - owner) as 0 | 1;
+  const blocked = handEvolutionPulseBlock(state, owner, inst, pool);
+  if (blocked) return addLog(state, `黑暗脈衝：${card.name} ${blocked}（不放指示物）`, source);
+  const hit = { ...inst, damage: (inst.damage ?? 0) + 40 };
+  const next = updatePlayer(state, owner, p => p.active?.iid === inst.iid
+    ? { ...p, active: hit }
+    : { ...p, bench: p.bench.map(b => b.iid === inst.iid ? hit : b) });
+  return addLog(next, `黑暗脈衝：${card.name} 身上放置 4 個傷害指示物`, source);
+}
+
+/** 台灣官方「搜尋寶石」「全滿油」問答及進階手冊 E-05：由完成進化的一方決定順序。 */
+export function finishHandEvolution(
+  state: GameState, owner: 0 | 1, card: Card, inst: CardInstance, pool: Map<string, Card>, source: 'normal' | 'effect',
+): GameState {
+  const own = promptPlayAbilities(state, owner, card, inst, pool, true);
+  const standard = card.regulationMark === 'H' || card.regulationMark === 'I' || card.regulationMark === 'J';
+  if ((!standard && source === 'effect') || !hasRocketAmpharosDarkPulse(state, owner, pool)) return own;
+  const target: HandEvolutionTarget = { owner, iid: inst.iid, cardId: inst.cardId };
+  if (!standard || own.pendingSelection === state.pendingSelection || handEvolutionPulseBlock(state, owner, inst, pool)) {
+    return applyHandEvolutionPulse(own, target, pool);
+  }
+  const label = own.pendingSelection?.params?.abilityName as string;
+  return withPending(state, {
+    type: 'modal-choice', actorIdx: owner, sourcePlayerIdx: owner, minCount: 1, maxCount: 1,
+    effectKey: HAND_EVOLUTION_ORDER,
+    params: {
+      target, label: '選擇先處理的進化效果',
+      options: [
+        { id: 'ability-first', text: `先處理${label}` },
+        { id: 'pulse-first', text: '先處理黑暗脈衝' },
+      ],
+    },
+  });
+}
+
+regR(HAND_EVOLUTION_ORDER, (state, actor, selected, params, pool) => {
+  const target = params?.target as HandEvolutionTarget | undefined;
+  const inst = target?.owner === actor ? evolvedInPlay(state, target) : undefined;
+  const card = inst && pool.get(inst.cardId);
+  if (!target || !inst || !card) return state;
+  if (selected[0] === 'pulse-first') {
+    const next = applyHandEvolutionPulse(state, target, pool);
+    const after = evolvedInPlay(next, target);
+    // 先處理黑暗脈衝且已達昏厥條件時，交給既有昏厥管線處理。
+    return after && after.damage < getEffectiveHP(after, pool, next)
+      ? promptPlayAbilities(next, actor, card, after, pool, true) : next;
+  }
+  const next = promptPlayAbilities(state, actor, card, inst, pool, true);
+  return next.pendingSelection ? { ...next, _afterHandEvolutionPulse: target } : applyHandEvolutionPulse(next, target, pool);
+});
+
+export function settleHandEvolutionPulse(state: GameState, pool: Map<string, Card>): GameState {
+  const target = state._afterHandEvolutionPulse;
+  if (!target || (state.phase === 'playing' && (state.pendingSelection || state.pendingChainQueue?.length))) return state;
+  const next = { ...state };
+  delete next._afterHandEvolutionPulse;
+  return next.phase === 'playing' ? applyHandEvolutionPulse(next, target, pool) : next;
+}
+// <<< v6686-hand-evolution
 
 // ── resolve-play-ability-prompt resolver ─────────────────────────────────────
 regR('resolve-play-ability-prompt', (state, actorIdx, selectedIids, params, pool) => {

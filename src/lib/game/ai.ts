@@ -24,6 +24,9 @@ import {
 // v4.949 Phase 2a：能量分配 role-aware
 import { findMainAttackers } from './ai-roles';
 import { pickFewestEnergyCards } from './energy-selection';
+// >>> v6686-opponent-energy-ai-import
+import { chooseOpponentEnergyReturn } from './effects';
+// <<< v6686-opponent-energy-ai-import
 import { ATTACK_PRE_DISCARD_CHOICE, getEnergyDiscardUnits, preDiscardOptInThreshold, damageCounterCount } from './effects/_shared';   // ⭐v6.456 若希望全有或全無門檻（與引擎／畫面同一支）
 // v6.202：「這隻場上寶可夢的這個特性此刻是否生效」中央述詞（v6.196 建立於 defense.ts）。
 //   ai.ts 已經 import engine（engine 也 import defense）⇒ 不是新的相依方向、無循環風險。
@@ -1412,6 +1415,11 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
     }
 
     case 'active-energy-discard': {
+      // >>> v6686-opponent-energy-ai
+      if (sel.params?.opponentEnergyReturn === true) {
+        return { type: 'RESOLVE_SELECTION', selectedIids: chooseOpponentEnergyReturn(state, sel.actorIdx, sel.params, pool) };
+      }
+      // <<< v6686-opponent-energy-ai
       // v5.800：丟/移對手能量或回手(sourcePlayerIdx≠actor)=對 AI 有利→取滿 maxCount；
       //   丟自己能量(成本，sourcePlayerIdx=actor)→只取 minCount。
       const _srcAct = srcPlayer.active;
