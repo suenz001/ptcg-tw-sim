@@ -22,6 +22,7 @@ import {
   isOracleUploadBudgetTimeout,
   // ⭐⭐⭐v6.270 休閒 PUT 上行增量：哨兵在＝送 patch；缺席／熔斷＝送全量（行為與 v6.269 逐字相同）
   deltaPutBase, oracleUpsertRoomDelta,
+  OracleRoomIdentityChanged,
   type OracleRoom, type OracleUpsertResult,
 } from './oracle-client';
 // v4.961：oracle mode 也有 firebase auth（signInAnonymously / sign-in upgrade），
@@ -86,11 +87,11 @@ const TX_TIMEOUT_RETRY_MAX = 1;
 async function oracleTx(
   roomCode: string,
   fn: (data: RoomData) => RoomData | Promise<RoomData>,
-  opts?: { timeoutMs?: number },
+  opts?: { timeoutMs?: number; expectedUid?: string; initialRoom?: OracleRoom },
 ): Promise<RoomData> {
   let timeoutRetries = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const room = await oracleGetRoom(roomCode);
+    const room = (attempt === 0 ? opts?.initialRoom : undefined) ?? await oracleGetRoom(roomCode);
     if (!room) throw new Error('room not found');
     const data = room as unknown as RoomData;
     const ver = (room as OracleRoom)._version;
@@ -172,6 +173,19 @@ async function getMyUid(): Promise<string> {
   return uid;
 }
 
+// >>> v6687-retry-room-entry
+/** 只有進房或建房時，重簽身分後可用新身分重新計算座位，最多一次。 */
+async function withRoomEntryUid<T>(enter: (uid: string) => Promise<T>): Promise<T> {
+  const uid = await getMyUid();
+  try {
+    return await enter(uid);
+  } catch (error) {
+    if (!(error instanceof OracleRoomIdentityChanged)) throw error;
+    return enter(await getMyUid());
+  }
+}
+// <<< v6687-retry-room-entry
+
 // ── CRUD ────────────────────────────────────────────────────────────────────
 
 export async function createRoom(
@@ -181,7 +195,12 @@ export async function createRoom(
   visible: boolean = true,     // v5.003 私密房旗標（false = 不在大廳顯示）
   extra?: { autoMatch?: true }, // ⭐v6.645 自動配對開的房（等待中不在大廳顯示，開打後照常可觀戰）
 ): Promise<string> {
-  const uid = await getMyUid();
+  return withRoomEntryUid(uid => createRoomForUid(uid, roomName, hostName, allowUndo, visible, extra));
+}
+
+async function createRoomForUid(
+  uid: string, roomName: string, hostName: string, allowUndo: boolean, visible: boolean, extra?: { autoMatch?: true },
+): Promise<string> {
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = generateRoomCode();
     const seats = emptySeats();
@@ -205,7 +224,7 @@ export async function createRoom(
     // upsert with no expectedVersion → creates if missing
     // ⚠v6.245 建房失敗**有狀態副作用**（伺服器其實建好了、client 卻以為失敗 → 換房號再建一間
     //   ⇒ 大廳出現孤兒房）⇒ 逾時放寬到 60 秒，慢網路不該被誤殺。房間初始 doc 很小（沒有盤面）。
-    const result = await oracleUpsertRoom(code, data, undefined, { timeoutMs: ORACLE_SIDEEFFECT_TIMEOUT_MS });
+    const result = await oracleUpsertRoom(code, data, undefined, { timeoutMs: ORACLE_SIDEEFFECT_TIMEOUT_MS, expectedUid: uid });
     if ('ok' in result && result.room._version === 1) return code;
     // hit existing room code → retry with new code
   }
@@ -213,8 +232,11 @@ export async function createRoom(
 }
 
 export async function joinRoom(roomCode: string, guestName: string): Promise<Room> {
-  const uid = await getMyUid();
   const code = roomCode.toUpperCase().trim();
+  return withRoomEntryUid(uid => joinRoomForUid(uid, code, guestName));
+}
+
+async function joinRoomForUid(uid: string, code: string, guestName: string): Promise<Room> {
   const room = await oracleGetRoom(code);
   if (!room) throw new Error('找不到房間，請確認房號');
   const data = room as unknown as RoomData;
@@ -258,7 +280,7 @@ export async function joinRoom(roomCode: string, guestName: string): Promise<Roo
     });
     return { ...cur, seats: newSeats, memberUids: computeMemberUids(newSeats) };
     // ⚠v6.245 進場＝「失敗有狀態副作用」⇒ 逾時放寬到 60 秒（慢網路不該被誤殺）。
-  }, { timeoutMs: ORACLE_SIDEEFFECT_TIMEOUT_MS }).then(updated => ({ ...updated, roomId: code }));
+  }, { timeoutMs: ORACLE_SIDEEFFECT_TIMEOUT_MS, expectedUid: uid }).then(updated => ({ ...updated, roomId: code }));
 }
 
 export async function takeSeat(roomCode: string, targetIdx: number): Promise<void> {
@@ -424,13 +446,13 @@ export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1): 
  *   ⚠ 清空後不刪房：房主位空了大廳就不列（isLobbyHostDead），伺服器 5 分鐘後清掉；
  *     刪房要另外一發、中間有人加入就會把他的房刪掉（leaveRoom 既有的競態，這裡不複製）。
  */
-export async function releaseLobbySeat(roomCode: string): Promise<boolean> {
-  const uid = oracleCurrentUid();
-  if (!uid) return false;
+export async function releaseLobbySeat(roomCode: string, expected?: { uid: string; room: OracleRoom }): Promise<boolean> {
+  const uid = expected?.uid ?? oracleCurrentUid();
+  if (!uid || oracleCurrentUid() !== uid) return false;
   const NOT_LOBBY = new Error('not-lobby');
   try {
     await oracleTx(roomCode.toUpperCase(), (cur) => {
-      if (cur.status !== 'lobby') throw NOT_LOBBY;
+      if (cur.status !== 'lobby' || (expected && cur.createdAt !== expected.room.createdAt)) throw NOT_LOBBY;
       const seats = cur.seats ?? [];
       const i = findMySeatIdx(seats, uid);
       if (i < 0) throw NOT_LOBBY;
@@ -438,7 +460,7 @@ export async function releaseLobbySeat(roomCode: string): Promise<boolean> {
         k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
       );
       return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
-    });
+    }, { expectedUid: uid, initialRoom: expected?.room });
     return true;
   } catch (err) {
     if (err !== NOT_LOBBY) console.warn('[oracle releaseLobbySeat]', err);
@@ -447,7 +469,7 @@ export async function releaseLobbySeat(roomCode: string): Promise<boolean> {
 }
 // <<< v6525-release-lobby
 
-export async function leaveRoom(roomCode: string): Promise<void> {
+export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {
   const uid = oracleCurrentUid();
   if (!uid) return;
   const code = roomCode.toUpperCase();
@@ -458,9 +480,13 @@ export async function leaveRoom(roomCode: string): Promise<void> {
     const myIdx = findMySeatIdx(data.seats, uid);
     if (myIdx < 0) return;
     // v4.499 playing 期間棄賽 — 設 gameState.phase='game-over' + winner=對手 + status='ended'
-    if (data.status === 'playing' && data.gameState && (myIdx === 0 || myIdx === 1)) {
+    if (forfeitGameId !== undefined) {
+      if (typeof forfeitGameId !== 'string' || !forfeitGameId || data.status !== 'playing' || data.gameState?.id !== forfeitGameId
+        || myIdx > 1 || oracleCurrentUid() !== uid) return;
+      const staleSurrender = new Error('stale-surrender');
       await oracleTx(code, (cur) => {
-        if (cur.status !== 'playing' || !cur.gameState) return cur;
+        if (cur.status !== 'playing' || cur.createdAt !== data.createdAt || cur.gameState?.id !== forfeitGameId
+          || findMySeatIdx(cur.seats, uid) !== myIdx) throw staleSurrender;
         const myGs = cur.gameState;
         const winnerIdx = (1 - myIdx) as 0 | 1;
         const myName = myGs.players?.[myIdx]?.name ?? ('P' + (myIdx + 1));
@@ -475,7 +501,7 @@ export async function leaveRoom(roomCode: string): Promise<void> {
           ],
         };
         return { ...cur, gameState: JSON.parse(JSON.stringify(forfeitGame)), status: 'ended' };
-      });
+      }, { expectedUid: uid }).catch(error => { if (error !== staleSurrender) throw error; });
       return;
     }
     // ⭐⭐⭐v6.197 觀戰者離開房間要真的把觀戰位還回去。
@@ -487,26 +513,20 @@ export async function leaveRoom(roomCode: string): Promise<void> {
     //   ⚠ 交易內要**重新**找一次自己的座位（上面讀到的 data 可能已經過期）。
     if (data.status !== 'lobby') {
       if (myIdx < 2) return;
+      const staleSpectator = new Error('stale-spectator');
       await oracleTx(code, (cur) => {
         const seats = cur.seats ?? [];
         const i = findMySeatIdx(seats, uid);
-        if (i < 2) return cur;
+        if (i < 2 || cur.createdAt !== data.createdAt) throw staleSpectator;
         const ns = seats.map((s, k) =>
           k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
         );
         return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
-      });
+      }, { expectedUid: uid }).catch(error => { if (error !== staleSpectator) throw error; });
       return;
     }
-    const newSeats = data.seats.map((s, i) =>
-      i === myIdx ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
-    );
-    const allEmpty = newSeats.every(s => s.uid === null);
-    if (allEmpty) {
-      await oracleDeleteRoom(code);
-    } else {
-      await oracleTx(code, (cur) => ({ ...cur, seats: newSeats, memberUids: computeMemberUids(newSeats) }));
-    }
+    // 用交易最新資料清席，避免配對取消和開局交錯時覆寫新座位或刪掉對戰房。
+    await releaseLobbySeat(code, { uid, room });
   } catch (err) {
     console.warn('[oracle leaveRoom]', err);
   }

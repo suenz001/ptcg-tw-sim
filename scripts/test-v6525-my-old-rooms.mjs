@@ -251,6 +251,7 @@ async function judgeClient(files) {
           ROOMS_UNCHANGED: UNCH, ROOMS_COMBINED_UNSUPPORTED: UNSUP,
           isOracleTimeout: () => false, isOracleUploadBudgetTimeout: () => false, ORACLE_SIDEEFFECT_TIMEOUT_MS: 60000,
           deltaPutBase: () => null, oracleUpsertRoomDelta: async () => { throw new Error('no'); },
+          OracleRoomIdentityChanged: class extends Error {},
         },
         '$lib/firebase': { auth: { currentUser: null } },
         './engine': { createGame: () => ({}) },

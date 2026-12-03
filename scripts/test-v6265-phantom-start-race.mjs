@@ -25,6 +25,7 @@ import { transform, transformSync } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { eolFind, normEol } from './lib/eol-agnostic.mjs';   // ⭐v6.371（乙）多行錨點／BASE blob(LF) vs 工作樹(CRLF) 的中央收斂
 import { createHash } from 'node:crypto';
+import { revertV6687IfPresent } from './lib/revert-v6687-casual-room-identity.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_SHA = '3fd89b566d729ccddebb3014cdcb9d3cd4bd8fd5';   // v6.264（本版的前一版）
@@ -788,7 +789,8 @@ await T('F4d ⭐⭐⭐ oracle-client.ts 位元組釘：剝掉 v6.270 的合法�
     //   ⚠ 順便讓底下那些「LF 字面」的剝除器（stripV6310/V6331/V6334/V6348…）真的匹配得到 ——
     //     它們在 CRLF 工作樹是全部落空的（`ok(s1 !== s0, '剝除器過期')` 因此假性翻紅）。
     const raw = normEol(readFileSync(join(ROOT, p), 'utf8'));
-    const cur = stripV6270(stripV6568(raw));   // ⚠ 2026-10-01：原本這裡夾帶一條 engine.ts 的死分支（迴圈只跑 oracle-client.ts），已刪
+    // v6.687：只還原已驗證的 UID／房間寫入變動，既有指紋仍逐字比對。
+    const cur = stripV6270(stripV6568(revertV6687IfPresent(p, raw)));
     assert.strictEqual(cur, b.out, p + ' 被改動了（本版不該碰它）');
   }
 });

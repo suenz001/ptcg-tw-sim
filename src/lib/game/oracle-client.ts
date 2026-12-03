@@ -23,6 +23,7 @@ const UID_KEY = 'ptcg_oracle_uid';
 
 let _token: string | null = null;
 let _uid: string | null = null;
+let _authGeneration = 0; // v6.687：晚到的登入不得覆蓋現在的房間身分。
 
 // ── ⭐⭐⭐v6.245 休閒對戰網路逾時（守衛 scripts/test-v6245-oracle-api-timeout.mjs）──────
 // >>> v6245-oracle-timeout-core
@@ -225,6 +226,7 @@ export async function oracleAuth(signal?: AbortSignal): Promise<{ uid: string; t
 
   // 沒 cache → 跟 server 拿
   if (!API_URL) throw new Error('VITE_ORACLE_API_URL not set');
+  const session = _authGeneration;
   // ⭐⭐⭐v6.246 沒有外部 signal 時，這一發也要有自己的時間上限（獨立審查者【問題1】的順帶項）。
   //   v6.245 只保護了 oracleApi 內部那一條路；**裸呼叫**的四個點完全沒有上限：
   //     room-oracle.ts getMyUid()／auth-facade.ts ensureSignedIn()、onUidChange()／
@@ -258,6 +260,9 @@ export async function oracleAuth(signal?: AbortSignal): Promise<{ uid: string; t
   }
   if (!res.ok) throw new Error(`oracleAuth failed: ${res.status} ${await res.text()}`);
   const { uid, token } = await res.json();
+  // 同時登入時，以先完成且仍有效的身分為準；手動登出後不接受舊回應。
+  if (_token && _uid) return { uid: _uid, token: _token };
+  if (session !== _authGeneration) throw new OracleRoomIdentityChanged();
   _token = token; _setUid(uid);   // v6.197：新簽發的匿名身分要通知出去
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(TOKEN_KEY, token);
@@ -277,6 +282,7 @@ export function oracleCurrentUid(): string | null {
 
 /** 清除 token（登出） */
 export function oracleSignOut(): void {
+  _authGeneration++;
   _token = null; _uid = null;
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(TOKEN_KEY);
@@ -292,6 +298,14 @@ export function oracleSignOut(): void {
  *     與一顆 setTimeout（成功回來就在 finally 清掉）。
  *   ⚠ 204 / 304 / 409 / 401 四條既有路徑的回傳值逐字不變。
  */
+// >>> v6687-room-entry-identity
+export class OracleRoomIdentityChanged extends Error {
+  constructor() {
+    super('房間連線身分已更新，請重新進房');
+  }
+}
+type OracleRoomWriteOptions = { timeoutMs?: number; expectedUid?: string };
+// <<< v6687-room-entry-identity
 export async function oracleApi<T = any>(
   path: string,
   options: {
@@ -300,6 +314,7 @@ export async function oracleApi<T = any>(
     headers?: Record<string, string>;
     /** ⭐v6.245 逃生口（比照 v6.179 tournamentDispatch 的 opts.timeoutMs）。 */
     timeoutMs?: number;
+    expectedUid?: string;
   } = {},
   _retry = true,  // v5.628 內部用：401(token 過期/失效) 時自動重新登入並重試一次
 ): Promise<T> {
@@ -320,7 +335,8 @@ export async function oracleApi<T = any>(
   const _to = setTimeout(() => { _timedOut = true; try { _ac.abort(); } catch { /* ignore */ } }, _toMs);
   try {
     // ⚠ oracleAuth 也吃這顆 signal：快取沒命中時它會自己發一支 fetch，那一支掛住同樣會卡死整支。
-    const { token } = await oracleAuth(_ac.signal);
+    const { token, uid } = await oracleAuth(_ac.signal);
+    if (options.expectedUid !== undefined && uid !== options.expectedUid) throw new OracleRoomIdentityChanged();
     // v4.68: 加 Cache-Control 阻止 Chrome 自動發 If-None-Match → server 回 304 → body 空
     const headers: Record<string, string> = {
       'Authorization': `Bearer ${token}`,
@@ -352,7 +368,8 @@ export async function oracleApi<T = any>(
       //   否則它會在重試進行中誤觸，並讓 `_timedOut` 把重試的錯誤誤標成逾時。
       clearTimeout(_to);
       _timedOut = false;
-      oracleSignOut();
+      // 晚到的舊 401 不能清除另一支請求已換好的登入。
+      if (_token === token) oracleSignOut();
       // ⭐⭐⭐v6.246 這裡原本還有一發 `await oracleAuth();` —— 它**不帶任何 signal、沒有上限**，
       //   auth 端點黑洞時整支 oracleApi 就永遠不 settle（實跑推進 10 分鐘仍未 settle），
       //   「按了沒反應」在 401 這條路上原封不動存活。
@@ -518,7 +535,7 @@ export async function oracleUpsertRoom(
   data: Record<string, any>,
   expectedVersion?: number,
   /** ⭐v6.245 逃生口：建房／進場／入座／開局這類「失敗有狀態副作用」的寫入放寬逾時。 */
-  opts?: { timeoutMs?: number },
+  opts?: OracleRoomWriteOptions,
 ): Promise<OracleUpsertResult> {
   const body: any = { data };
   if (expectedVersion !== undefined) body.expectedVersion = expectedVersion;
@@ -535,6 +552,7 @@ export async function oracleUpsertRoom(
     body,
     // ⚠ 缺席時是 undefined ⇒ oracleApi 內的 `?? ORACLE_API_TIMEOUT_MS` 取預設 30 秒。
     timeoutMs: opts?.timeoutMs,
+    expectedUid: opts?.expectedUid,
   });
   try {
     if (res && 'ok' in res && res.ok && res.room) {
@@ -1064,7 +1082,7 @@ export async function oracleUpsertRoomDelta(
   data: Record<string, any>,
   expectedVersion: number | undefined,
   base: Record<string, unknown> | null,
-  opts?: { timeoutMs?: number },
+  opts?: OracleRoomWriteOptions,
 ): Promise<OracleUpsertResult> {
   // ①基底缺席／版本不明 ⇒ 與 BASE 逐字相同的全量路徑（伺服器 expectedVersion 要 ≥1 的整數）
   if (!base || expectedVersion === undefined || !Number.isInteger(expectedVersion) || expectedVersion < 1) {
@@ -1134,6 +1152,7 @@ export async function oracleUpsertRoomDelta(
       method: 'PUT',
       body,
       timeoutMs: opts?.timeoutMs,   // 缺席 ⇒ oracleApi 取預設 30 秒（patch 很小，大小預算不會放寬）
+      expectedUid: opts?.expectedUid,
     });
     if (res && 'ok' in res && res.ok) {
       _dpRejectStreak = 0;   // 成功送達 ⇒ 連續拒收歸零（「連 3 次」是指連續）

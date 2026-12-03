@@ -105,7 +105,7 @@ function judgeSrc(P) {
     U: /const selImmuneIids = \$derived\(new Set<string>\(Array\.isArray\(pendingSelection\?\.params\?\.immuneIids\)/.test(P)
       && /\{#if selImmuneIids\.has\(item\.iid\)\}<span class="sel-immune"[^>]*>🛡 不受影響<\/span>\{\/if\}/.test(P),
     T: /^function startRoomSubscription\(\) \{\n(\s*\/\/[^\n]*\n)*\s*if \(typeof _startGraceTimer !== 'undefined' && _startGraceTimer !== null\) \{ clearTimeout\(_startGraceTimer\); _startGraceTimer = null; \}/.test(fnHead('startRoomSubscription', 500))
-      && /^function leaveOnlineGame\(\) \{\n(\s*\/\/[^\n]*\n)*\s*if \(typeof _startGraceTimer !== 'undefined' && _startGraceTimer !== null\) \{ clearTimeout\(_startGraceTimer\); _startGraceTimer = null; \}/.test(fnHead('leaveOnlineGame', 500)),
+      && /^function leaveOnlineGame\(forfeitGameId\?: string\) \{\n(\s*\/\/[^\n]*\n)*\s*if \(typeof _startGraceTimer !== 'undefined' && _startGraceTimer !== null\) \{ clearTimeout\(_startGraceTimer\); _startGraceTimer = null; \}/.test(fnHead('leaveOnlineGame', 500)),
   };
 }
 

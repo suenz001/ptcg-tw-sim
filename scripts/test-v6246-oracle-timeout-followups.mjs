@@ -145,7 +145,7 @@ try {
 /** 把 v6.246 的三個機制逐一改回 v6.245 的樣子（＝ CI 淺複製時的等價 BASE，也是突變測試的素材）。 */
 function revert401NakedAuth(s) {
   // 把「已刪掉的那發沒有上限的 oracleAuth()」加回去
-  return s.replace('      oracleSignOut();\n', '      oracleSignOut();\n      await oracleAuth();\n');
+  return s.replace('      if (_token === token) oracleSignOut();\n', '      if (_token === token) oracleSignOut();\n      await oracleAuth();\n');
 }
 function revertAuthTimeout(s) {
   // 讓 oracleAuth 不再自己開計時器（＝裸呼叫又變成無限等待）

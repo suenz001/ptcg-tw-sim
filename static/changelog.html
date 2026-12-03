@@ -1,4 +1,8 @@
 <details open>
+        <summary><span class="ver-badge">v6.687</span> <b>修正自動配對後誤顯示觀戰</b><br>修正配對開房前連線身分更新，導致有座位的玩家無法操作。</summary>
+        <div class="log-body">登入身分更新後，建立或加入房間會使用目前身分。座位暫時無法辨識時，可重新整理並從線上大廳回到房間。</div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.686</span> <b>修正進化特性的順序與能量放回</b><br>手牌進化遇上黑暗脈衝時，可依規則處理特性。部分招式可選擇提供多個能量的卡放回。</summary>
         <div class="log-body">貓頭夜鷹等寶可夢從手牌進化時，可選擇先處理自身進化特性或黑暗脈衝。沙漠之風、反轉之風、上搗角擊及付諸東流會依能量個數判定，並將選中的卡放回指定位置。</div>
       </details>
@@ -47,13 +51,8 @@
 ・自動配對中途按「離開」後，大廳不會再留下已經沒有意義的錯誤訊息。
 ・電腦對手不會在只能選自己戰鬥寶可夢時打出吉憲的熱血。</div>
       </details>
-      <details>
+      <details data-ver="v6.675">
         <summary><span class="ver-badge">v6.675</span> <b>自動配對「正在進入對戰」畫面顯示目前進度，按離開一定能取消</b><br>自動配對成功後的「正在進入對戰…」畫面，會顯示目前在等什麼（例如等待對手進房、等待對手準備）與已等待的秒數；等太久會提示可以按「離開」重新配對。按「離開」不論卡在哪一步，都會確實取消這次配對並離開房間。</summary>
-        <div class="log-body">・玩家回報手機配對成功後一直停在「正在進入對戰…」、按離開也沒反應。
-・現在畫面上會顯示目前進度與秒數，等超過 20 秒會提示可以離開重新配對。
-・按「離開」一律取消這次配對、離開房間並通知伺服器，之後不會再跳回這個畫面。
-・這個畫面與「找到對手」視窗不能再被折疊：之前誤觸左上角的 ▾ 折疊鈕後，「離開」與「接受」按鈕會被藏起來，背景又擋住整個畫面，看起來就像按不了。
-・這個畫面開著時如果網頁程式發生錯誤，錯誤訊息會直接顯示在畫面上，方便回報。</div>
       </details>
       <details data-ver="v6.674">
         <summary><span class="ver-badge">v6.674</span> <b>錦標賽通知收不到時，大廳直接提示原因與修正方式</b><br>已報名賽事、但這台裝置收不到報到與進場通知時，錦標賽大廳的賽事清單上方會直接顯示原因（例如 iPhone 要先加入主畫面、通知被封鎖、與伺服器的連線沒建立成功），並提供「開啟通知」或「重新連線」按鈕。</summary>
@@ -120,9 +119,6 @@
       </details>
       <details data-ver="v6.652">
         <summary><span class="ver-badge">v6.652</span> <b>新增 Google 解除綁定與信箱辨識</b><br>可驗證原帳號密碼後解除 Google 綁定。</summary>
-      </details>
-      <details data-ver="v6.651">
-        <summary><span class="ver-badge">v6.651</span> <b>新增 Google 登入與帳號綁定</b><br>對戰、組牌與錦標賽可使用 Google 登入。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →

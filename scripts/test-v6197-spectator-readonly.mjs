@@ -159,9 +159,9 @@ T('3a 桌機頂欄：觀戰／認不出座位一律不出現投降鈕；真玩�
 
 T('3b 桌機休閒觀戰有專屬「離開觀戰」鈕（會真的呼叫 leaveRoom 釋放觀戰位）', () => {
   const blk = slice(PAGE, '<button class="small-back" onclick={surrenderLeave}>', '{/if}', '桌機頂欄離開區');
-  assert.ok(blk.includes('onclick={leaveOnlineGame}'),
+  assert.ok(blk.includes('onclick={() => leaveOnlineGame()}'),
     '桌機休閒觀戰仍只有 <a> 首頁 ⇒ 整頁換掉、走不到 leaveRoom ⇒ 8 個觀戰位會被殘留佔滿');
-  const m = blk.match(/\{:else if ([^}]+)\}/);
+  const m = blk.match(/\{:else if (mode === [^}]+)\}/);
   assert.ok(m, '找不到休閒觀戰分支');
   const cond = new Function('mode', 'isTournSpectator', 'isTReplay', 'isAdminMode', 'return (' + m[1] + ');');
   assert.equal(cond('online', false, false, false), true, '休閒觀戰看不到離開觀戰鈕');
@@ -203,30 +203,30 @@ T('5a 按「離開」時：觀戰／認不出座位一律不進投降流程', ()
   const body = h.slice(h.indexOf('{', h.indexOf('=>')) + 1, h.lastIndexOf('}}'));
   const run = (st) => {
     const calls = [];
-    const f = new Function('mode', 'isSpectator', 'isTournSpectator', 'tLeaveSpectate', 'leaveOnlineGame',
+    const f = new Function('mode', 'isSpectator', 'isTournSpectator', 'tLeaveSpectate', 'leaveOnlineGame', 'seatUnknown', 'reloadCasualSeat',
       'surrenderLeave', '__set', body.replace(/\bgame = null; mode = null;/g, '__set("localReset");'));
     f(st.mode, PSPEC(st), !!st.isTournSpectator,
-      () => calls.push('tLeaveSpectate'), () => calls.push('leaveOnlineGame'),
-      () => calls.push('surrenderLeave'), (x) => calls.push(x));
+      () => calls.push('tLeaveSpectate'), () => calls.push('leaveOnlineGame'), st.mySeatIdx < 0 && st.mode === 'online' && !st.isTournSpectator,
+      () => calls.push('reload'), () => calls.push('surrenderLeave'), (x) => calls.push(x));
     return calls;
   };
   assert.deepEqual(run(S_CASUAL_SPEC), ['leaveOnlineGame'], '休閒觀戰按離開沒走離開房間');
-  assert.deepEqual(run(S_SEAT_UNKNOWN), ['leaveOnlineGame'], '⭐認不出座位按離開走到了投降（回報的症狀）');
+  assert.deepEqual(run(S_SEAT_UNKNOWN), ['reload'], '⭐認不出座位按離開走到了投降（回報的症狀）');
   assert.deepEqual(run(S_TOURN_SPEC), ['tLeaveSpectate']);
   assert.deepEqual(run(S_P1), ['surrenderLeave'], '正對照：真玩家按離開應走投降確認');
   assert.deepEqual(run(S_LOCAL), ['localReset'], '正對照：本機雙人按離開應直接回大廳');
 });
 T('5b surrenderLeave 第二道閘：不可操作的人連 confirm 都不該看到', () => {
-  const fn = slice(PAGE, 'function surrenderLeave() {', "leaveOnlineGame();\n  }", 'surrenderLeave');
+  const fn = slice(PAGE, 'function surrenderLeave() {', "leaveOnlineGame(game.id);\n  }", 'surrenderLeave');
   const body = fn.slice(fn.indexOf('{') + 1, fn.lastIndexOf('}'));
   const run = (st) => {
     const calls = [];
     new Function('canAct', 'mode', 'isTournSpectator', 'confirm', 'isTournament', 'tForfeitAndLeave',
-      'leaveOnlineGame', 'tLeaveSpectate', body)(
+      'leaveOnlineGame', 'tLeaveSpectate', 'game', body)(
       PACT(st), st.mode, !!st.isTournSpectator,
       () => { calls.push('confirm'); return true; },
       false, () => calls.push('tForfeitAndLeave'),
-      () => calls.push('leaveOnlineGame'), () => calls.push('tLeaveSpectate'));
+      () => calls.push('leaveOnlineGame'), () => calls.push('tLeaveSpectate'), { id: 'GAME' });
     return calls;
   };
   assert.equal(run(S_CASUAL_SPEC).includes('confirm'), false, '觀戰者看到了投降確認');
@@ -237,7 +237,7 @@ T('5b surrenderLeave 第二道閘：不可操作的人連 confirm 都不該看�
 
 // ── 6) leaveOnlineGame：離開的過程中不可以還停在對戰頁 ───────────────
 await TA('6a leaveOnlineGame：打網路之前盤面/座位已經清乾淨', async () => {
-  const fn = slice(PAGE, 'async function leaveOnlineGame() {', "mode = 'online';\n  }", 'leaveOnlineGame');
+  const fn = slice(PAGE, 'async function leaveOnlineGame(forfeitGameId?: string) {', "mode = 'online';\n  }", 'leaveOnlineGame');
   const body = fn.slice(fn.indexOf('{') + 1, fn.lastIndexOf('}'));
   let snap = null;
   const src = `
@@ -245,7 +245,8 @@ await TA('6a leaveOnlineGame：打網路之前盤面/座位已經清乾淨', asy
     let roomCode = 'ABCD', roomData = { seats: [] }, game = { phase: 'playing' };
     let chatMessages = [1], chatInput = 'x', onlineStep = 'room', showCreateForm = false;
     let onlineError = '', myPlayerIndex = null, mySeatIdx = 5, myDeckId = 'd', roomNameInput = '';
-    let mode = 'online';
+    let mode = 'online', forfeitGameId;
+    const ORACLE_MODE = false;
     const stopHeartbeat = () => {};
     const localStorage = { getItem: () => null };
     const leaveRoom = async () => { __snap({ game, mySeatIdx, roomCode, roomData, onlineStep }); };
@@ -303,31 +304,31 @@ await TA('7b 正對照：沒 unsub 時該 callback 還是要 callback', async ()
 
 // ── 8) leaveRoom：觀戰位真的被還回去（且不碰 P1/P2 的棄賽語義）──────
 await TA('8a room-oracle.leaveRoom：對戰中的觀戰者離開 ⇒ 座位釋放', async () => {
-  const fn = slice(RO, 'export async function leaveRoom(roomCode: string): Promise<void> {', '\n}\n', 'oracle leaveRoom');
+  const fn = slice(RO, 'export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {', '\n}\n', 'oracle leaveRoom');
   const src = ts(fn).replace(/export\s+/g, '') + '\n; return leaveRoom;';
   const mk = (status, seatIdx) => {
     // 另一位玩家固定坐 P1/P2 其中一席 ⇒ 房間不會因為「全空」而被刪掉（lobby 正對照要看得到清座位）
     const otherIdx = seatIdx === 0 ? 1 : 0;
     const seats = Array.from({ length: 10 }, (_, i) => ({ role: i < 2 ? 'p' + (i + 1) : 'spectator', uid: i === seatIdx ? 'ME' : (i === otherIdx ? 'OTHER' : null), name: null, deckEntries: null, ready: false }));
-    return { _id: 'ABCD', status, seats, gameState: status === 'playing' ? { players: [{}, {}], log: [], turn: 1 } : null };
+    return { _id: 'ABCD', status, seats, gameState: status === 'playing' ? { id: 'GAME', players: [{}, {}], log: [], turn: 1 } : null };
   };
-  const run = async (status, seatIdx) => {
+  const run = async (status, seatIdx, forfeitGameId) => {
     let cur = mk(status, seatIdx); const ops = [];
     const leaveRoom = new Function('oracleCurrentUid', 'oracleGetRoom', 'findMySeatIdx', 'computeMemberUids',
-      'oracleTx', 'oracleDeleteRoom', 'console', 'gameClockNow', src)(
+      'oracleTx', 'releaseLobbySeat', 'console', 'gameClockNow', src)(
       () => 'ME', async () => cur,
       (seats, uid) => seats.findIndex((s) => s.uid === uid),
       (seats) => seats.filter((s) => s.uid).map((s) => s.uid),
       async (_c, f) => { cur = f(cur); ops.push('tx'); return cur; },
-      async () => { ops.push('del'); }, console,
+      async () => { cur.seats[seatIdx].uid = null; ops.push('release'); }, console,
       () => Date.now());   // ⭐v6.565（Rule 40）：離場判負的紀錄改蓋遊戲時鐘；替身＝沒同步過的本機時鐘
-    await leaveRoom('ABCD');
+    await leaveRoom('ABCD', forfeitGameId);
     return { cur, ops };
   };
   const spec = await run('playing', 3);
   assert.equal(spec.cur.seats[3].uid, null, '⭐對戰中的觀戰位離開後仍被佔著');
   assert.equal(spec.cur.status, 'playing', '觀戰者離開不可以動到房間狀態');
-  const p1 = await run('playing', 0);
+  const p1 = await run('playing', 0, 'GAME');
   assert.equal(p1.cur.seats[0].uid, 'ME', '正對照：P1 在 playing 離場不可以清座位（要保留給 rematch）');
   assert.equal(p1.cur.status, 'ended', '正對照：P1 在 playing 離場應走棄賽判對手勝');
   const lob = await run('lobby', 1);
@@ -335,9 +336,9 @@ await TA('8a room-oracle.leaveRoom：對戰中的觀戰者離開 ⇒ 座位釋�
 });
 T('8b room.ts（Firebase 後端）逐行同步了同一條規則', () => {
   const nc = stripComments(RF);
-  const fn = slice(nc, 'export async function leaveRoom(roomCode: string): Promise<void> {', '\n}\n', 'firebase leaveRoom');
-  assert.ok(fn.includes("if (data.status !== 'lobby') {"), 'room.ts 沒有同步觀戰位釋放');
-  assert.ok(fn.includes('if (myIdx < 2) return;'), 'room.ts 的觀戰位釋放沒有限定 >= 2');
+  const fn = slice(nc, 'export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {', '\n}\n', 'firebase leaveRoom');
+  assert.ok(fn.includes("if (data.status !== 'lobby' && myIdx < 2) return;"), 'room.ts 沒有同步觀戰位釋放');
+  assert.ok(fn.includes('tx.update('), '房間釋放沒有在交易中完成');
 });
 
 // ── 9) 身分變動要通知出去（mySeatIdx 變 -1 的真因）──────────────────
@@ -352,7 +353,7 @@ T('9b ⭐身分變動訂閱只「補空白」，絕不取代一個進行中的�
   const line = slice(PAGE, 'onOracleUidChange((uid) =>', ');', '身分變動訂閱');
   const body = line.slice(line.indexOf('{') + 1, line.lastIndexOf('}'));
   const run = (cur, incoming) =>
-    new Function('uid', 'let myUid = ' + JSON.stringify(cur) + ';' + body + '; return myUid;')(incoming);
+    new Function('uid', 'roomCode', 'let myUid = ' + JSON.stringify(cur) + ';' + body + '; return myUid;')(incoming, 'ROOM');
   assert.equal(run(null, 'U1'), 'U1', 'onMount 取身分失敗留下的空白沒有被補上');
   assert.equal(run('U0', 'U1'), 'U0',
     '⭐把進行中的身分換成 401 重登後的新 uid ＝ 座位裡存的還是舊 uid ⇒ 親手把對戰中的 P1/P2 鎖成唯讀');

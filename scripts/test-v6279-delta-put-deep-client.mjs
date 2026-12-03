@@ -90,13 +90,15 @@ function assertThisIsNotBase(thisSha = THIS_SHA) {
 //     scripts/lib/strip-comments.mjs 量出、再用獨立的 Python 行級狀態機重算核對後手抄（三個 blob 數字相同）。
 //   ⚠ 合法新增 Firestore 呼叫點時要同步改表並在 changelog-internal 說明；不可以放寬成 >=。
 const FS_TOKENS = ['getDoc(', 'getDocs(', 'onSnapshot(', 'runTransaction(', 'tx.get(', 'setDoc(', 'updateDoc(', 'deleteDoc(', 'addDoc(', 'query(', 'collection('];
-const FS_EXPECTED = {
-  room: { 'getDoc(': 12, 'getDocs(': 1, 'onSnapshot(': 3, 'runTransaction(': 12, 'tx.get(': 12, 'setDoc(': 1, 'updateDoc(': 19, 'deleteDoc(': 4, 'addDoc(': 1, 'query(': 3, 'collection(': 4 },
+const FS_EXPECTED_V6279 = {
+  room: { 'getDoc(': 12, 'getDocs(': 1, 'onSnapshot(': 3, 'runTransaction(': 11, 'tx.get(': 11, 'setDoc(': 1, 'updateDoc(': 19, 'deleteDoc(': 4, 'addDoc(': 1, 'query(': 3, 'collection(': 4 },
   firebase: { 'getDoc(': 0, 'getDocs(': 0, 'onSnapshot(': 0, 'runTransaction(': 0, 'tx.get(': 0, 'setDoc(': 0, 'updateDoc(': 0, 'deleteDoc(': 0, 'addDoc(': 0, 'query(': 0, 'collection(': 0 },
 };
-// ⭐v6.582（Rule 40）：上面是「現況」；v6.278／v6.279 歷史 blob 的值另存（核對抄寫正確用）。
-//   現況比歷史多 runTransaction／tx.get 各 1＝concedeAndProposeRestart（認輸並提議重新開局，只在玩家按按鈕時一次，與 proposeRestart 同形）。
-const FS_EXPECTED_V6279 = { ...FS_EXPECTED, room: { ...FS_EXPECTED.room, 'runTransaction(': 11, 'tx.get(': 11 } };
+// v6.687（Rule 40）：現行離房將獨立讀取及清席寫入收進交易，讀取須以同一次交易的座位快照作準。
+const FS_EXPECTED = {
+  ...FS_EXPECTED_V6279,
+  room: { ...FS_EXPECTED_V6279.room, 'getDoc(': 11, 'runTransaction(': 13, 'tx.get(': 13, 'updateDoc(': 16, 'deleteDoc(': 3 },
+};
 const FS_STRIP = {
   room: { label: 'room.ts', minRatio: 0.5, mustKeep: ['getDoc(', 'runTransaction('] },
   firebase: { label: 'firebase.ts', minRatio: 0.5, mustKeep: ['getFirestore('] },

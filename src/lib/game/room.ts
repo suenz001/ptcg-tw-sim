@@ -617,69 +617,45 @@ export async function releaseLobbySeat(_roomCode: string): Promise<boolean> {
   return false;
 }
 
-export async function leaveRoom(roomCode: string): Promise<void> {
+// >>> v6687-firestore-leave
+export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
   const ref = doc(db, 'rooms', roomCode.toUpperCase());
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return;
-  const data = snap.data() as RoomData;
-  const myIdx = findMySeatIdx(data.seats, uid);
-  if (myIdx < 0) return;
-
-  // v4.499 Fix #3: playing 期間棄賽 — 設 gameState.phase='game-over' + winner=對手 + status='ended'
-  //   原本 `if (data.status !== 'lobby') return;` 在 playing 期間直接 return，
-  //   對手 onSnapshot 收不到 seat / gameState 變化 → 對手永遠卡在「等待 X 行動...」。
-  //   修法：playing 期間（且我是 P1/P2）→ 強制給對手勝利。
-  //   - 用單一 updateDoc，無 transaction (race 風險低 — 雙方同時離場兩個 update 都會收斂到 ended)
-  //   - 不刪 seat（保留 deckEntries 供 rematch 與 history）
-  if (data.status === 'playing' && data.gameState && (myIdx === 0 || myIdx === 1)) {
-    const myGs = data.gameState;
-    const winnerIdx = (1 - myIdx) as 0 | 1;
-    const myName = myGs.players?.[myIdx]?.name ?? `P${myIdx + 1}`;
-    const forfeitGame = {
-      ...myGs,
-      phase: 'game-over' as const,
-      winner: winnerIdx,
-      winReason: '對手承認技不如人，先行離開了',
-      log: [
-        ...(myGs.log ?? []),
-        { turn: myGs.turn, playerIndex: null, message: `${myName} 中途離開遊戲，對手獲勝`, timestamp: gameClockNow() },
-      ],
-    };
-    await updateDoc(ref, {
-      gameState: JSON.parse(JSON.stringify(forfeitGame)),
-      status: 'ended',
-      updatedAt: serverTimestamp(),
-    });
-    return;
-  }
-
-  // ⭐⭐⭐v6.197 與 room-oracle.ts 逐行同步：觀戰者離開要真的把觀戰位還回去
-  //   （P1/P2 在 playing 的離場語義是上面的棄賽分支，不可碰）。
-  if (data.status !== 'lobby') {
-    if (myIdx < 2) return;
-    const specSeats = data.seats.map((s, i) =>
+  await runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists() || auth.currentUser?.uid !== uid) return;
+    const data = snap.data() as RoomData;
+    const myIdx = findMySeatIdx(data.seats, uid);
+    if (myIdx < 0) return;
+    if (forfeitGameId !== undefined) {
+      const myGs = data.gameState;
+      if (typeof forfeitGameId !== 'string' || !forfeitGameId || data.status !== 'playing' || myGs?.id !== forfeitGameId || myIdx > 1) return;
+      const winnerIdx = (1 - myIdx) as 0 | 1;
+      const myName = myGs.players?.[myIdx]?.name ?? ('P' + (myIdx + 1));
+      const forfeitGame = {
+        ...myGs,
+        phase: 'game-over' as const,
+        winner: winnerIdx,
+        winReason: '對手承認技不如人，先行離開了',
+        log: [
+          ...(myGs.log ?? []),
+          { turn: myGs.turn, playerIndex: null, message: myName + ' 中途離開遊戲，對手獲勝', timestamp: gameClockNow() },
+        ],
+      };
+      tx.update(ref, { gameState: JSON.parse(JSON.stringify(forfeitGame)), status: 'ended', updatedAt: serverTimestamp() });
+      return;
+    }
+    // 以交易當下的座位為準，開打後只清除自己占用的觀戰位。
+    if (data.status !== 'lobby' && myIdx < 2) return;
+    const newSeats = data.seats.map((s, i) =>
       i === myIdx ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
     );
-    await updateDoc(ref, {
-      seats: specSeats,
-      memberUids: computeMemberUids(specSeats),
-      updatedAt: serverTimestamp(),
-    });
-    return;
-  }
-  const newSeats = data.seats.map((s, i) =>
-    i === myIdx ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
-  );
-  // v2.275：檢查清完我之後是否全空
-  const allEmpty = newSeats.every(s => s.uid === null);
-  if (allEmpty) {
-    await deleteDoc(ref);
-  } else {
-    await updateDoc(ref, { seats: newSeats, memberUids: computeMemberUids(newSeats), updatedAt: serverTimestamp() });
-  }
+    if (data.status === 'lobby' && newSeats.every(s => s.uid === null)) tx.delete(ref);
+    else tx.update(ref, { seats: newSeats, memberUids: computeMemberUids(newSeats), updatedAt: serverTimestamp() });
+  });
 }
+// <<< v6687-firestore-leave
 
 /**
  * 啟動遊戲。

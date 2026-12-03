@@ -223,7 +223,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   // ⚠ v6.249：`ORACLE_API_TIMEOUT_MAX_MS` / `ORACLE_TX_MAX_TOTAL_MS` 原本只被
   //   `PUSH_INFLIGHT_FAILSAFE_MS` 的 Math.max 用到；常數搬去 oracle-client.ts 後這裡不再引用
   //   （留著會變成未使用的 import）。它們的推導與守衛都留在 oracle-client.ts。
-  import { ORACLE_MODE, oracleAuth, oracleRoomArchetypes, onOracleUidChange, isOracleTimeout,
+  import { ORACLE_MODE, oracleAuth, oracleCurrentUid, oracleRoomArchetypes, onOracleUidChange, isOracleTimeout,
            PUSH_INFLIGHT_FAILSAFE_MS,
            // ⭐v6.270 休閒 PUT 上行增量的診斷（bodyBytes ＋ 熔斷指紋；量測本體在 oracle-client）
            deltaPutFuseTripped, deltaPutDiag } from '$lib/game/oracle-client';
@@ -5528,11 +5528,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
       //   ⚠⚠ 訂閱只**補空白**、絕不取代一個已經在用的身分：401 自動重登（v5.628）會換到一個
       //   全新的 uid，但**座位裡存的是加入當下那個舊 uid**；把 myUid 換成新的等於親手把
       //   對戰中的 P1/P2 打成「認不出座位」（fail-closed 之後就是直接鎖成唯讀）。
-      //   ⇒ 只有「本來就沒有身分」時才填。
-      _unsubOracleUid = onOracleUidChange((uid) => { if (!myUid) myUid = uid; });
+      // >>> v6687-lobby-room-identity
+      // 大廳尚無座位可保留，建房／進房前要同步最新身分。已在房內時保留原先確認過的身分。
+      _unsubOracleUid = onOracleUidChange((uid) => { if (!myUid || !roomCode) myUid = uid; });
+      // <<< v6687-lobby-room-identity
       try {
         const { uid } = await oracleAuth();
-        myUid = uid;
+        myUid = oracleCurrentUid() ?? uid;
       } catch (err) {
         console.error('[oracle auth]', err);
       }
@@ -10172,7 +10174,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
         const _joined = await joinRoom(code, myName.trim());
         if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }
         // 審查 P3-3：一定要坐在對戰位 P2（座位 1）；被別人搶先坐走 ⇒ 離房並提示（不要變成觀戰）
-        const _uid = myUid || (await oracleAuth().catch(() => null))?.uid || null;
+        // >>> v6687-match-guest-identity
+        const _uid = (await oracleAuth().catch(() => null))?.uid ?? null;
+        if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }
         const _myIdx = _uid ? findMySeatIdx(_joined?.seats ?? [], _uid) : -1;
         if (_myIdx !== 1) {
           leaveRoom(code).catch(() => { /* noop */ });
@@ -10181,6 +10185,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
           cmStop(false, true);   // ⭐v6.676（v6.675 複審）join 狀態也通知伺服器取消（與其他失敗路徑一致）
           return;
         }
+        myUid = _uid;
+        // <<< v6687-match-guest-identity
         releaseOldLobbyRooms(_oldRooms, code);   // 審查 P3-7：同手動進房，釋放自己還沒開打的舊房
         roomCode = code;
         amIHost = false;
@@ -11370,13 +11376,20 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!confirm('中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？')) return;
     // v5.568：錦標賽模式投降 → 伺服器即時判對手勝+晉級，再返回賽事大廳(不走一般 leaveOnlineGame)
     if (isTournament) { tForfeitAndLeave(); return; }
-    leaveOnlineGame();
+    if (game?.id) leaveOnlineGame(game.id);
   }
   async function tForfeitAndLeave() {
     try { await tApi('/match/forfeit', { room: tActiveRoom }); } catch (e) { console.warn('[tForfeit]', e); }
     tLeaveMatch();
   }
-  async function leaveOnlineGame() {
+  // >>> v6687-seat-recovery
+  function reloadCasualSeat() {
+    const url = new URL(window.location.href);
+    url.searchParams.set('mode', 'online');
+    window.location.replace(url.href);
+  }
+  // <<< v6687-seat-recovery
+  async function leaveOnlineGame(forfeitGameId?: string) {
     // ⭐v6.526（Fable 補審 v6.518 F4）：離開房間時清掉接手建局計時器（typeof 防衛：test-v6197 會抽這支函式原文實跑）
     if (typeof _startGraceTimer !== 'undefined' && _startGraceTimer !== null) { clearTimeout(_startGraceTimer); _startGraceTimer = null; }
     if (typeof _poolWaitTimer !== 'undefined' && _poolWaitTimer !== null) { clearTimeout(_poolWaitTimer); _poolWaitTimer = null; }   // v6.677
@@ -11403,7 +11416,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (_cancelMyRestart && typeof cancelRestart === 'function') {
         try { await cancelRestart(_leavingRoomCode); } catch (e) { console.warn('[leave] cancelRestart failed:', e); }
       }
-      try { await leaveRoom(_leavingRoomCode); }
+      try { await leaveRoom(_leavingRoomCode, forfeitGameId); }
       catch (e) { console.warn('[leaveRoom] failed:', e); }
     }
     // v5.321: 不清空 roomNameInput, 從 localStorage 讀回上次值
@@ -11412,6 +11425,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       roomNameInput = typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastRoomName') ?? '') : '';
     } catch { roomNameInput = ''; }
     myDeckId = '';
+    if (ORACLE_MODE && !roomCode) myUid = oracleCurrentUid() ?? myUid;
     // v5.130：保留 mode='online' — 玩家離開房間後留在線上對戰大廳（看其他房間列表），
     //   不要跳回首頁逼玩家重新點「線上連線對戰」按鈕。
     //   onlineStep='join' 已會顯示大廳房間列表。
@@ -12770,7 +12784,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 {:else}
 {#if isTournament && tError}<div class="tourn-toast">{tError}</div>{/if}
 <!-- ⭐v6.568 休閒房間已不存在（被解散／對局結束後刪除）：對戰畫面與大廳都看得到；房間若被重建會自動消失 -->
-{#if !isTournament && roomGone && roomCode}<div class="room-gone-bar" role="alert"><span>⚠️ 房間已不存在</span><button class="room-gone-btn" onclick={leaveOnlineGame}>回大廳</button></div>{/if}
+{#if !isTournament && roomGone && roomCode}<div class="room-gone-bar" role="alert"><span>⚠️ 房間已不存在</span><button class="room-gone-btn" onclick={() => leaveOnlineGame()}>回大廳</button></div>{/if}
 {#if isTournament && tIdleWarnSec != null && tIdleWarnSec <= 90}<div class="tourn-idle-warn">⏳ 對手閒置中：剩 {tIdleWarnSec} 秒未行動將自動判你勝</div>{/if}
 <!-- ⭐⭐v6.156「我還在」確認框：把「事後看監控」換成「當場問玩家」。
      ⚠⚠ 這個區塊**必須留在手機／桌機版面分支之外**（v6.149 剛踩過：失聯橫幅寫在桌機的
@@ -13315,7 +13329,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             <div class="room-title">{roomData?.roomName ?? '房間'}</div>
             <div class="room-code-inline">房號 <strong>{roomCode}</strong></div>
           </div>
-          <button class="btn-secondary" onclick={leaveOnlineGame}>離開房間</button>
+          <button class="btn-secondary" onclick={() => leaveOnlineGame()}>離開房間</button>
         </div>
 
         <!-- v3.992 觀戰開關（v5.116：只有房主 P1 可改）-->
@@ -13694,6 +13708,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       pendingPrizes={myPendingPrizes}
       version={VERSION}
       roomCode={roomCode}
+      {seatUnknown}
       onResync={isTournament ? tForceResync : undefined}
       actionBusy={actionBusy}
       actionSending={actionSending}
@@ -13711,7 +13726,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       onLeave={() => {
         // v5.566：手機直式離開鈕也要走投降確認(原直接 leaveOnlineGame 漏了確認視窗)
         // 觀戰者不投降：錦標賽走離開觀戰、一般線上走離開房間
-        if (mode === 'online' && isSpectator) { if (isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); }
+        if (seatUnknown) reloadCasualSeat();
+        else if (mode === 'online' && isSpectator) { if (isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); }
         else if (mode === 'online') surrenderLeave();
         else { game = null; mode = null; }
       }}
@@ -13778,11 +13794,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <header class="battle-header">
     {#if mode === 'online' && !isSpectator}
       <button class="small-back" onclick={surrenderLeave}>🏳 投降離開</button>
+    {:else if seatUnknown}
+      <button class="small-back" onclick={reloadCasualSeat}>↻ 重新整理</button>
     {:else if mode === 'online' && !isTournSpectator && !isTReplay && !isAdminMode}
       <!-- ⭐⭐v6.197 桌機的休閒觀戰原本只有一條 `← 首頁` 的 <a>，整頁換掉、**不會呼叫
            leaveRoom** ⇒ 伺服器上那個觀戰位一直被佔著（只有 8 個），後面的人會被「觀戰位已滿」
            擋在外面。錦標賽觀戰早就有專屬離開鈕（tourn-return-bar），休閒這邊補齊。 -->
-      <button class="small-back" onclick={leaveOnlineGame}>← 離開觀戰</button>
+      <button class="small-back" onclick={() => leaveOnlineGame()}>← 離開觀戰</button>
     {:else}
       <a href="{base}/" class="small-back">← 首頁</a>
     {/if}
@@ -13822,7 +13840,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <span class="chip wait-chip" title="伺服器上認不出你的座位（多半是連線期間身分被重新簽發）。這個分頁已切成唯讀，請重新整理後再進房。">⚠ 認不出你的座位（唯讀）</span>
       {/if}
       <!-- v2.276 Phase 3：觀戰模式 — 視角切換 -->
-      {#if isSpectator}
+      {#if isSpectator && !seatUnknown}
         <span class="chip spec-chip">👀 觀戰中（看 P{myIdx + 1}）</span>
         <!-- ⭐v6.560 遮蔽的復盤（線上對戰、只含記錄者看得到的資訊）固定記錄者視角，不給切 -->
         {#if replayRevealAll}

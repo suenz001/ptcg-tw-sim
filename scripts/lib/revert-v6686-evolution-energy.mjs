@@ -1,6 +1,6 @@
 // v6.686 的精確變更區塊，供歷史守衛還原；歷史快照本身不變。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6687IfPresent } from './revert-v6687-casual-room-identity.mjs';
 
 export const V6686_PAIRS = {
  "oracle-admin/admin.html": [
@@ -170,7 +170,7 @@ export const V6686_PAIRS = {
 };
 
 export function revertV6686IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6687IfPresent(path, source);
   const pairs = V6686_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

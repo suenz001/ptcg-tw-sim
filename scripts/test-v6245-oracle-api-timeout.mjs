@@ -204,8 +204,8 @@ await T('⭐⭐ 「失敗有狀態副作用」的四個呼叫點**逐一**都帶
   const b = stripComments(RO);
   // 正對照：抽取器真的分得出四個不同的 body（長度互異、彼此不包含）
   const bodies = {};
-  for (const [fnName, decl] of [['createRoom', 'export async function createRoom('],
-                                ['joinRoom', 'export async function joinRoom('],
+  for (const [fnName, decl] of [['createRoom', 'async function createRoomForUid('],
+                                ['joinRoom', 'async function joinRoomForUid('],
                                 ['takeSeat', 'export async function takeSeat('],
                                 ['startGame', 'export async function startGame(']]) {
     bodies[fnName] = fnBody(b, decl, fnName);
@@ -237,7 +237,7 @@ function mutateRemoveTimeout(src) {
   return src
     .replace(/const _to = setTimeout\([^\n]*\n/, 'const _to = 0;\n')
     .replace(/\n      signal: _ac\.signal,/, '')
-    .replace(/const \{ token \} = await oracleAuth\(_ac\.signal\);/, 'const { token } = await oracleAuth();');
+    .replace(/const \{ token, uid \} = await oracleAuth\(_ac\.signal\);/, 'const { token, uid } = await oracleAuth();');
 }
 await T('⭐⭐⭐ HEAD-FAIL：BASE 版（無逾時）遇到黑洞會**永遠掛住**（推進 10 分鐘仍未 settle）', async () => {
   const src = baseOC || mutateRemoveTimeout(OC);

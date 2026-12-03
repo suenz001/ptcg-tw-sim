@@ -134,10 +134,12 @@ const FS_TOKENS = ['getDoc(', 'getDocs(', 'onSnapshot(', 'runTransaction(', 'tx.
 //   現況＝歷史值＋v6.582 合法新增的一個 Firestore 交易：concedeAndProposeRestart（認輸並提議重新開局；
 //   只在玩家按按鈕時發一次 runTransaction＋tx.get，與既有 proposeRestart 同形，不是輪詢、不增加日常讀取）。
 const FS_ROOM_EXPECTED_V6267 = { 'getDoc(': 12, 'getDocs(': 1, 'onSnapshot(': 3, 'runTransaction(': 11, 'tx.get(': 11, 'setDoc(': 1, 'updateDoc(': 19, 'deleteDoc(': 4, 'addDoc(': 1, 'query(': 3, 'collection(': 4 };
-const FS_ROOM_EXPECTED = { ...FS_ROOM_EXPECTED_V6267, 'runTransaction(': 12, 'tx.get(': 12 };
+// v6.687：離房的普通讀取、三個寫入分支及刪除改成共用一筆 Firestore 交易。
+const FS_ROOM_EXPECTED = { ...FS_ROOM_EXPECTED_V6267, 'getDoc(': 11, 'runTransaction(': 13, 'tx.get(': 13, 'updateDoc(': 16, 'deleteDoc(': 3 };
 const ORACLE_TOKENS = ['oracleGetRoom(', 'oracleUpsertRoom(', 'oracleUpsertRoomDelta(', 'oracleDeleteRoom(', 'oracleListRooms(', 'oracleApi(', 'fetch(',
   'oraclePollRoom(', 'oracleListMessages(', 'oracleListRoomsCombined(', 'oracleAuth('];
-const ORACLE_ROOM_EXPECTED = { 'oracleGetRoom(': 3, 'oracleUpsertRoom(': 2, 'oracleUpsertRoomDelta(': 1, 'oracleDeleteRoom(': 2, 'oracleListRooms(': 2, 'oracleApi(': 1, 'fetch(': 0,
+// v6.687：取消離房路徑的無條件 DELETE，空房由既有清理流程處理。
+const ORACLE_ROOM_EXPECTED = { 'oracleGetRoom(': 3, 'oracleUpsertRoom(': 2, 'oracleUpsertRoomDelta(': 1, 'oracleDeleteRoom(': 1, 'oracleListRooms(': 2, 'oracleApi(': 1, 'fetch(': 0,
   'oraclePollRoom(': 1, 'oracleListMessages(': 2, 'oracleListRoomsCombined(': 1, 'oracleAuth(': 1 };
 // 從 oracle-client import 進來、名字以 oracle 開頭但**不發請求**的符號（行為端：只讀 _uid／localStorage，見 oracle-client.ts oracleCurrentUid）
 const ORACLE_NON_NET = ['oracleCurrentUid'];
@@ -302,10 +304,11 @@ await T('A3 ⭐⭐ 座位被清空／換人坐時 deckId 一起清掉（實跑 t
   assert.strictEqual(out.seats[0].deckEntries, null, '既有的清空行為被改壞了');
 });
 await T('A4 ⭐ 兩份 room 檔內「清空座位」的每一處都同時清掉 deckId（枚舉，剝註解，含下限斷言）', () => {
-  for (const [name, raw] of [['room.ts', RT], ['room-oracle.ts', RO]]) {
+  for (const [name, raw, minimum] of [['room.ts', RT, 8], ['room-oracle.ts', RO, 9]]) {
     const src = stripComments(raw);
     const clears = src.split('deckEntries: null,').length - 1;
-    assert.ok(clears >= 9, name + ' 只找到 ' + clears + ' 處清空座位 —— 掃描器壞了？');
+    // v6.687：保留各後端現有的清席數下限，仍檢查所有清席點都一起清掉 deckId。
+    assert.ok(clears >= minimum, name + ' 只找到 ' + clears + ' 處清空座位 —— 掃描器壞了？');
     const withDeckId = src.split('deckEntries: null, deckId: null,').length - 1;
     assert.strictEqual(withDeckId, clears, name + ' 有 ' + (clears - withDeckId) + ' 處清空座位沒有一起清 deckId');
   }

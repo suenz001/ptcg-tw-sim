@@ -91,6 +91,7 @@
     canUseStadium?: boolean;
     // v5.116 觀戰模式：true 時整個 UI 進入唯讀（按鈕全 gate 掉，純看不操作）
     isSpectator?: boolean;
+    seatUnknown?: boolean;
     // v5.895 錦標賽觀戰：手牌已被伺服器 redact → 渲染成卡背（比照桌機 spectator-hand-back）
     isTournSpectator?: boolean;
     // v5.954 回放：攤開主視角(行動方)手牌明牌
@@ -147,6 +148,7 @@
     pendingPrizes = 0,
     canUseStadium = false,
     isSpectator = false,  // v5.116
+    seatUnknown = false,
     isTournSpectator = false,  // v5.895
     isTReplay = false,  // v5.954
     replayShowsHidden = false,  // v6.560
@@ -764,7 +766,9 @@
 
   <!-- ─── Top bar：1 行 ─── -->
   <header class="mp-top">
-    <button class="mp-icon-btn" onclick={onLeave} title="離開">←</button>
+    <button class="mp-icon-btn" onclick={onLeave}
+      title={seatUnknown ? '座位未確認，重新整理後可回到房間' : '離開'}
+      aria-label={seatUnknown ? '座位未確認，重新整理' : '離開'}>{seatUnknown ? '↻' : '←'}</button>
     <!-- v5.194：手機版悔棋按鈕（只當 undoAvailable=true 顯示，鏡射桌面版邏輯） -->
     {#if undoAvailable && onUndo && !isSpectator}
       <button class="mp-icon-btn mp-undo-btn" onclick={onUndo} title="悔棋（回到上一步）">↶</button>

@@ -128,7 +128,7 @@ function scenD(PG) {
       && iv.indexOf('roomGone) { oppInactivityWarn = false; return; }') < iv.indexOf('_lastResyncAt = Date.now();'),
     D3: /    if \(typeof roomGone !== 'undefined'\) roomGone = false;[^\n]*\n    unsubRoom\?\.\(\);\n    unsubRoom = subscribeRoom\(roomCode, handleRoomUpdate/.test(PG)
       && /    _subscribeChatFor\(roomCode\);\n  \}/.test(PG) && (PG.match(/subscribeMessages\(/g) || []).length === 1,
-    D4: /\{#if !isTournament && roomGone && roomCode\}<div class="room-gone-bar" role="alert">[^\n]*<button class="room-gone-btn" onclick=\{leaveOnlineGame\}>回大廳<\/button><\/div>\{\/if\}/.test(PG)
+    D4: /\{#if !isTournament && roomGone && roomCode\}<div class="room-gone-bar" role="alert">[^\n]*<button class="room-gone-btn" onclick=\{\(\) => leaveOnlineGame\(\)\}>回大廳<\/button><\/div>\{\/if\}/.test(PG)
       && PG.includes('<span>⚠️ 房間已不存在</span>') && /    if \(typeof roomGone !== 'undefined'\) roomGone = false;[^\n]*\n    if \(_leavingRoomCode\) \{/.test(PG)
       && /\.room-gone-bar \{ position: fixed;[^}]*max-width: calc\(100vw - 32px\)/.test(PG),
   };

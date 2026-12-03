@@ -55,6 +55,7 @@ async function loadLib(srcRoot) {
 const ORACLE_STUB = `
 export const ROOMS = new Map(); export let UID = 'u0'; export function setUid(u) { UID = u; }
 export async function oracleAuth() { return { uid: UID }; }
+export class OracleRoomIdentityChanged extends Error {}
 export function oracleCurrentUid() { return UID; }
 export async function oracleGetRoom(code) { const r = ROOMS.get(code); return r ? JSON.parse(JSON.stringify(r)) : null; }
 export async function oracleUpsertRoom(code, data, ver) { const cur = ROOMS.get(code); if ((cur?._version ?? 0) !== (ver ?? 0)) return { conflict: true }; const n = { ...JSON.parse(JSON.stringify(data)), _version: (ver ?? 0) + 1 }; ROOMS.set(code, n); return { ok: true, room: n }; }
@@ -267,9 +268,9 @@ function pageChecks(pg, rf, ro) {
     && /\{#if !isTournament && !isTReplay && !isSpectator\}\s*<button class="toggle-btn restart-game-btn concede-restart-btn"/.test(pg)
     && /roomData\?\.restartConcededBy === 1 - mySeatIdx && game\?\.phase === 'game-over'/.test(pg) && /game\.phase === 'playing' && !isTournament/.test(h);
   // S5（審查 P2-1）離開房間前撤回自己還在等的重開提議
-  const lv = (pg.match(/async function leaveOnlineGame\(\) \{[\s\S]*?\n  \}\n/) || [''])[0];
+  const lv = (pg.match(/async function leaveOnlineGame\(forfeitGameId\?: string\) \{[\s\S]*?\n  \}\n/) || [''])[0];
   s.S5 = /const _cancelMyRestart = \(typeof myRestartProposed !== 'undefined'\) && myRestartProposed === true;/.test(lv)
-    && /if \(_cancelMyRestart && typeof cancelRestart === 'function'\) \{\s*try \{ await cancelRestart\(_leavingRoomCode\); \}/.test(lv) && lv.indexOf('cancelRestart(_leavingRoomCode)') < lv.indexOf('await leaveRoom(_leavingRoomCode)');
+    && /if \(_cancelMyRestart && typeof cancelRestart === 'function'\) \{\s*try \{ await cancelRestart\(_leavingRoomCode\); \}/.test(lv) && lv.indexOf('cancelRestart(_leavingRoomCode)') < lv.indexOf('await leaveRoom(_leavingRoomCode, forfeitGameId)');
   // 兩套房間 API 的認輸都只走 buildConcededGame（判準不寫第二份，Rule 38）
   s.S4 = [rf, ro].every((t) => /export async function concedeAndProposeRestart/.test(t) && /buildConcededGame\(data\.gameState as any, myIdx, gameClockNow\(\)\)/.test(t) && !/認輸，對手獲勝/.test(t));
   return s;
