@@ -464,14 +464,18 @@ T('[HEAD-FAIL⑥] +page.svelte 只剩兩個裸呼叫，且都在中央 helper �
     'pushTracked 沒有用 finally 還原標記（拋錯就永久留著）');
   assert.ok(/try \{ await pushUndoRollback\(code, st\);[^}]*\} finally \{ _endPushTrack\(m\);/.test(pu),
     'pushUndoTracked 沒有用 finally 還原標記');
-  // 四個呼叫端都必須走中央 helper
+  // 每個盤面推送入口都必須走中央 helper。
   for (const need of [
     'await pushTracked(code, st);',                                    // pushWithRetry
     'pushTracked(roomCode, _st)',                                      // 自癒重推
     'pushTracked(roomCode, decision.game)',                            // merge-setup advance
-    'pushTracked(roomCode, _festPromoted)',                            // 祭典樂舞 promote
     'await pushUndoTracked(roomCode, snap);',                          // 悔棋 rollback
   ]) assert.ok(GP.includes(need), '這個呼叫端沒有走中央 helper：' + need);
+  // v6.689：連擊從合併分支搬到兼看盤面與卡池的 effect，仍須驗這個入口的推送。
+  const repeatStart = GP.indexOf('// >>> v6689-double-attack-pool-resume');
+  const repeatEnd = GP.indexOf('// <<< v6689-double-attack-pool-resume', repeatStart + 1);
+  assert.ok(repeatStart >= 0 && repeatEnd > repeatStart, '找不到線上連擊的重判區段');
+  assert.ok(GP.slice(repeatStart, repeatEnd).includes('pushTracked(room, next)'), '線上連擊重判沒有走中央 helper');
 });
 
 // ══════════════════════════════════════════════════════════════════════════

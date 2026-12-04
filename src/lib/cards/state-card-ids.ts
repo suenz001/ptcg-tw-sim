@@ -15,7 +15,7 @@ type InstLike = {
   evolvedFromStack?: unknown;
 } | null | undefined;
 
-export function collectStateCardIds(state: unknown): string[] {
+export function collectStateCardIds(state: unknown, fieldOnly = false): string[] {
   const s = state as { players?: unknown; activeStadium?: InstLike; activeStadiumPartner?: InstLike } | null;
   const ps = s && s.players;
   if (!Array.isArray(ps)) return [];
@@ -30,10 +30,11 @@ export function collectStateCardIds(state: unknown): string[] {
   };
   pushInst(s!.activeStadium);
   pushInst(s!.activeStadiumPartner);
+  const zones = fieldOnly ? ['bench'] : ['bench', 'hand', 'deck', 'discard', 'prizes'];
   for (const pl of ps as Record<string, unknown>[]) {
     if (!pl) continue;
     pushInst(pl.active as InstLike);
-    for (const z of ['bench', 'hand', 'deck', 'discard', 'prizes'] as const) {
+    for (const z of zones) {
       const arr = pl[z];
       if (Array.isArray(arr)) for (const it of arr) pushInst(it as InstLike);
     }

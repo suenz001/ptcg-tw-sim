@@ -1103,7 +1103,13 @@ import { canApplyEffectToTarget, taikoBariBlocksAttackDamage, hasEffectiveAbilit
 //   三個 local 實作，而 effects.ts 另有一份逐字複製的本地版
 //   （註解自承「effects.ts 不能 import engine」）⇒ 判準兩份＝安慰劑型態 11。
 //   下沉到 leaf `./festival`（只 import types 與 defense，兩邊都能 import、無循環）。
-import { hasFestivalDanceActive, hasFestivalVenue, isFestivalDanceFirstAttack, hasDoubleAttackActive, doubleAttackSourceName } from './festival';   // ⭐v6.672 二連打 共用祭典樂舞狀態機
+// >>> v6689-double-attack-import
+import { collectStateCardIds } from '$lib/cards/state-card-ids';
+import {
+  hasFestivalDanceActive, isFestivalDanceFirstAttack, doubleAttackSourceCandidate, pendingDoubleAttackSource,
+  canSelectDoubleAttack, isRepeatAttackAbility, DOUBLE_ATTACK_ABILITY,
+} from './festival';
+// <<< v6689-double-attack-import
 // <<< v6410-festival-central-import
 // v6.059：M6 傳說競技場（兩張合一機制未實作）→ fail-closed 禁止打出。述詞放 _shared(leaf) 避免底層反向 import 卡檔。
 import { isStadiumPendingImplementation, isTwoCardStadiumName, canPlayTwoCardStadium, assignTwoCardStadiumHalves, twoCardStadiumPartnerCardId, splitTwoCardStadiumDeckEntries } from './effects/_shared'; // v6.084 兩張合一競技場 / v6.090 左右身分 / v6.093 左右拆成兩張卡 / v6.094 建局入口 fail-safe
@@ -2538,147 +2544,81 @@ function addLog(
 // 它是這一族判準的一部分，本版正在收斂這一族 ⇒ 順手刪掉，
 // 不讓它日後變成「看起來有人在用的第二份判準」。
 // <<< v6410-festival-dead-code-removed
-/**
- * v5.201 改寫：祭典樂舞「若場上有『祭典會場』，則這隻寶可夢可使用持有的招式 2 次。」
- *
- * 第 1 次招式剛打完：設 festivalDancePendingSecondAttack pending field 後
- * 立即 call tryPromoteToMainForFestival — atomic 自動執行第 2 次（玩家無機會介入）。
- * 若有 pendingSelection / pendingPrize / 對手 active=null，tryPromoteToMainForFestival
- * 留 flag 等下次 hook（ATTACK / RESOLVE_SELECTION / TAKE_PRIZES / SEND_NEW_ACTIVE）re-try。
- */
-function startFestivalDanceSecondAttackWindow(
-  state: GameState,
-  idx: 0 | 1,
-  pool: Map<string, Card>,
-  attackIndex: number,  // v5.201：傳入剛打的 attackIndex（用於 auto-second-attack）
-): GameState {
-  if (state.phase !== 'playing' || state.turnPhase !== 'end') return state;
-  // >>> v6672-double-attack-window
-  if (!hasDoubleAttackActive(state, idx, pool)) return state;   // ⭐v6.672 祭典樂舞＋祭典會場，或巴布土撥｜二連打
-  // <<< v6672-double-attack-window
-
-  // v2.381 BUG FIX：第 2 次招式已用過 → 不再開窗（flag2 = SecondAttackUsed）
-  if (state.festivalDanceSecondAttackUsed?.[idx]) return state;
-
-  // 第 2 次招式才剛打完（flag1 已 true）→ set flag2 標記「窗已關閉」
-  // v5.211：同時清 pending flag（第 2 次成功完成，不再 pending）
-  if (state.festivalDanceUsedThisTurn?.[idx]) {
-    const used2: [boolean, boolean] = [...(state.festivalDanceSecondAttackUsed ?? [false, false])] as [boolean, boolean];
-    used2[idx] = true;
-    return { ...state, festivalDanceSecondAttackUsed: used2, festivalDancePendingSecondAttack: null };
-  }
-
-  // 第 1 次招式剛打完
-  // v5.201 修法：依卡面語義，第 1 跟第 2 次屬同一回合的 atomic 操作 — 玩家中間不能介入。
-  //   舊邏輯把 turnPhase 改回 main 讓玩家手動再點，違反卡面「使用持有的招式 2 次」連續性。
-  //   新邏輯：設 festivalDancePendingSecondAttack pending field，立即 tryPromoteToMainForFestival；
-  //   無 pending → 同步 atomic dispatch；有 pending → 留 flag 等 hook re-try。
-  const flag: [boolean, boolean] = [...(state.festivalDanceUsedThisTurn ?? [false, false])] as [boolean, boolean];
-  flag[idx] = true;
-  const attacker = state.players[idx].active;
-  if (!attacker) return { ...state, festivalDanceUsedThisTurn: flag };  // defensive
-  let next: GameState = {
-    ...state,
-    festivalDanceUsedThisTurn: flag,
-    festivalDancePendingSecondAttack: {
-      idx,
-      attackIndex,
-      originalCardId: attacker.cardId,
-      sourceName: doubleAttackSourceName(state, idx, pool),   // ⭐v6.672
-    },
-  };
-  // v5.211：依玩家反映改為「手動選擇」— 玩家可再用同招式 1 次或跳過攻擊（END_TURN）。
-  //   pending 期間其他動作（附能、用支援者、放寶可夢、撤退、進化等）全被 handlePlaying gate 擋掉。
-  // >>> v6672-double-attack-log
-  next = addLog(next, doubleAttackSourceName(state, idx, pool) === '二連打'
-    ? `二連打：可再用相同招式 1 次或結束回合（其他動作禁止）`
-    : `祭典樂舞：場上有「祭典會場」— 可再用相同招式 1 次或結束回合（其他動作禁止）`, idx);
-  // <<< v6672-double-attack-log
-  return tryPromoteToMainForFestival(next, pool);
+// >>> v6689-double-attack-window
+function spendSecondAttack(state: GameState, idx: 0 | 1): GameState {
+  if (state.festivalDancePendingSecondAttack?.idx !== idx) return state;
+  const used: [boolean, boolean] = [...(state.festivalDanceSecondAttackUsed ?? [false, false])];
+  used[idx] = true;
+  return { ...state, festivalDanceSecondAttackUsed: used, festivalDancePendingSecondAttack: null };
 }
 
-/**
- * v5.211：祭典樂舞「promote 到 main phase」核心 helper（前身 v5.201 tryPromoteToMainForFestival）。
- *
- * 改動：依玩家反映，第 2 次招式不再 atomic 自動執行 — 玩家可選「再用相同招式」或「跳過攻擊
- * （END_TURN）」。pending 期間其他動作（附能 / 進化 / 用支援者 / 場地 / 道具 / 放寶可夢 /
- * 撤退）由 handlePlaying L2157 gate 擋掉。
- *
- * 觸發點：所有可能解鎖 pending 的 hook 末端（ATTACK 結算 / RESOLVE_SELECTION /
- * TAKE_PRIZES / SEND_NEW_ACTIVE）。
- *
- * 邏輯：
- *   1. 無 pending field → no-op
- *   2. 仍有 pendingSelection / pendingPrize / 對手 active=null → 留 flag 等下次 hook
- *   3. 中斷例外（攻擊者反擊 KO / 身分變化 / 失去祭典特性 / 場地換掉 / 狀態異常）→ 清 flag + log
- *   4. 否則 turnPhase 設 main 讓玩家手動操作（不再 dispatch ATTACK）
- */
-export function tryPromoteToMainForFestival(
-  state: GameState,
-  pool: Map<string, Card>,
+function markFirstRepeatAttackUsed(state: GameState, idx: 0 | 1): GameState {
+  if (state.festivalDanceUsedThisTurn?.[idx]) return state;
+  const used: [boolean, boolean] = [...(state.festivalDanceUsedThisTurn ?? [false, false])];
+  used[idx] = true;
+  return { ...state, festivalDanceUsedThisTurn: used };
+}
+
+/** 第一招結算後保留第二招，取獎與補位等中介事件由同一個開窗入口處理。 */
+function startFestivalDanceSecondAttackWindow(
+  state: GameState, idx: 0 | 1, pool: Map<string, Card>, attackIndex: number, declaredBy: CardInstance,
 ): GameState {
+  if (state.phase !== 'playing' || state.turnPhase !== 'end') return state;
+  if (state.festivalDancePendingSecondAttack?.idx === idx) return spendSecondAttack(state, idx);
+  if (state.festivalDanceUsedThisTurn?.[idx] || state.festivalDanceSecondAttackUsed?.[idx]) return state;
+  const active = state.players[idx].active;
+  if (!active || active.iid !== declaredBy.iid || active.cardId !== declaredBy.cardId) return state;
+  // 首招可能還在等玩家選目標。先保留合格的來源，結算後才檢查振翼髮等特性封鎖。
+  const source = doubleAttackSourceCandidate(state, idx, pool, attackIndex);
+  if (!source) return state;
+  const next: GameState = {
+    ...state,
+    festivalDancePendingSecondAttack: {
+      idx, attackIndex, originalCardId: active.cardId, originalIid: active.iid, sourceName: source,
+    },
+  };
+  // 曾生效的首招保留旗標（含等補位）。暫被封鎖的候選，等到真的能用第二招才標記。
+  const firstUsed = pendingDoubleAttackSource(next, idx, pool) ? markFirstRepeatAttackUsed(next, idx) : next;
+  return tryPromoteToMainForFestival(firstUsed, pool);
+}
+
+export function tryPromoteToMainForFestival(state: GameState, pool: Map<string, Card>): GameState {
   const pending = state.festivalDancePendingSecondAttack;
-  if (!pending) return state;
-
-  // (2) 仍有中介事件 → 留 flag
-  if (state.phase !== 'playing') return state;
-  if (state.pendingSelection) return state;
-  if (hasAnyPendingPrize(state)) return state;
+  if (!pending || state.phase !== 'playing' || state.pendingSelection || hasAnyPendingPrize(state)) return state;
   const oppIdx = (1 - pending.idx) as 0 | 1;
-  if (!state.players[oppIdx].active) return state;  // 對手還在挑新戰鬥位
+  if (!state.players[oppIdx].active) return state;
 
-  // (3) 中斷例外
-  const player = state.players[pending.idx];
-  if (!player.active) {
-    return abortFestivalSecondAttack(state, '攻擊方已昏厥');
-  }
-  if (player.active.cardId !== pending.originalCardId) {
-    return abortFestivalSecondAttack(state, '攻擊者身分變化（進化解除 / 變身效果）');
-  }
-  // >>> v6672-double-attack-keep
-  const _daName = doubleAttackSourceName(state, pending.idx, pool);
-  if (_daName === '二連打') {
-    // ⭐v6.672 二連打：特性此刻還有效嗎（中央述詞含全部消除來源）
-    if (!hasDoubleAttackActive(state, pending.idx, pool)) return abortFestivalSecondAttack(state, '二連打特性已無效');
-  } else if (!hasFestivalDanceActive(state, pending.idx, pool)) {
-    return abortFestivalSecondAttack(state, '已無祭典樂舞特性');
-  }
-  // <<< v6672-double-attack-keep
-  // v5.447：祭典樂舞被對手特性消除（振翼髮｜暗夜羽擊「對手戰鬥寶可夢的特性全部消除」）
-  //   → 不能使用第 2 次。第一拳擊倒對手後對手推出振翼髮，攻擊方祭典樂舞即被壓制。
-  // ⭐ v6.202 更正：上一行的 hasFestivalDanceActive **已經**走中央述詞
-  //   hasEffectiveAbilityByInst（涵蓋本段的暗夜羽擊在內全部 6 種消除來源），
-  //   本段因此變成冗餘的縱深防禦，保留但不再是唯一防線（原註解「只看特性是否存在」已過期）。
-  {
-    const fdCard = pool.get(player.active.cardId);
-    if (isAbilityNullifiedByPassive(state, pending.idx, player.active, fdCard, _daName, 'active', pool)) {
-      return abortFestivalSecondAttack(state, `${_daName}特性被對手消除（暗夜羽擊）`);
-    }
-  }
-  if (_daName !== '二連打' && !hasFestivalVenue(state, pool)) {   // ⭐v6.672 二連打不需要祭典會場
-    return abortFestivalSecondAttack(state, '祭典會場已不在場');
-  }
-  if (player.active.cantAttackThisTurn) {
-    return abortFestivalSecondAttack(state, '本回合無法再次攻擊');
-  }
-  if (player.active.status === 'asleep' || player.active.status === 'paralyzed') {
-    const sName = player.active.status === 'asleep' ? '睡眠' : '麻痺';
-    return abortFestivalSecondAttack(state, `狀態異常（${sName}）`);
+  // 房間重連時，卡片資料從靜態卡包補載。資料不齊時保留資格，不能當成沒有招式。
+  if (collectStateCardIds(state, true).some(id => !pool.has(id))) return state;
+  const active = state.players[pending.idx].active;
+  const source = pendingDoubleAttackSource(state, pending.idx, pool);
+  if (!active || !source) return abortFestivalSecondAttack(state, '攻擊者、招式來源、特性或場地已變更');
+  if (active.cantAttackThisTurn) return abortFestivalSecondAttack(state, '本回合無法再次攻擊');
+  if (active.status === 'asleep' || active.status === 'paralyzed') {
+    return abortFestivalSecondAttack(state, active.status === 'asleep' ? '陷入睡眠' : '陷入麻痺');
   }
 
-  // (4) 可進行第 2 次：turnPhase 切 main 讓玩家手動點同招式或 END_TURN
-  //   pending flag 保留 — 由 ATTACK 第 2 次成功（startFestival used2 分支清）或 END_TURN（清旗標）負責清除
-  let s: GameState = { ...state, turnPhase: 'main' as const };
-  s = addLog(s, `${_daName}：請使用相同招式或點結束回合跳過第 2 次（其他動作禁止）`, pending.idx);
-  return s;
+  const ready = state.turnPhase === 'main' ? state : { ...state, turnPhase: 'main' as const };
+  if (getAvailableAttacks(ready, pool).length === 0) {
+    return abortFestivalSecondAttack(state, '沒有可使用的招式');
+  }
+  if (ready === state) return state;
+  const choices = source === DOUBLE_ATTACK_ABILITY ? '可選擇目前能使用的招式' : '可使用持有且目前能使用的招式';
+  return addLog(markFirstRepeatAttackUsed(ready, pending.idx),
+    `${source}：${choices}，或點結束回合跳過第 2 次招式`, pending.idx);
 }
 
 function abortFestivalSecondAttack(state: GameState, reason: string): GameState {
   const pending = state.festivalDancePendingSecondAttack;
   if (!pending) return state;
-  const cleared: GameState = { ...state, festivalDancePendingSecondAttack: null };
-  return addLog(cleared, `${pending.sourceName ?? '祭典樂舞'}：第 2 次招式中斷（${reason}）`, pending.idx);   // ⭐v6.672
+  return addLog({ ...spendSecondAttack(state, pending.idx), turnPhase: 'end' },
+    `${pending.sourceName ?? '祭典樂舞'}：第 2 次招式中斷（${reason}）`, pending.idx);
 }
+function frozenFangsBlocksAttack(state: GameState, idx: 0 | 1, active: CardInstance, pool: Map<string, Card>): boolean {
+  return !!state.lowEnergyCantAttackThisTurn?.[idx]
+    && totalEnergyUnits(active.energyAttached, pool, state, idx, active) <= 2;
+}
+// <<< v6689-double-attack-window
 
 // ── 遊戲建立 ────────────────────────────────────────────────────────────────
 
@@ -4828,7 +4768,7 @@ function handlePlaying(
   // <<< v6515-promote-first
 
   // ── v5.211 祭典樂舞第 2 次招式 pending — 只允許 ATTACK / END_TURN / mid-flow actions ──
-  // 卡面語意：第 1 次後玩家只能「再用相同招式」或「跳過攻擊」（END_TURN）。
+  // 卡面語意：第 1 次後玩家只能宣告符合來源條件的招式，或結束回合。
   // pending 期間禁止：附能 / 進化 / 用支援者 / 場地 / 道具 / 放寶可夢 / 撤退 / 特性。
   // 例外：RESOLVE_SELECTION / TAKE_PRIZES / SEND_NEW_ACTIVE（mid-flow flush）+ DRAW_CARD（防呆）。
   if (
@@ -4840,7 +4780,7 @@ function handlePlaying(
     && action.type !== 'SEND_NEW_ACTIVE'
     && action.type !== 'DRAW_CARD'
   ) {
-    return addLog(state, `${state.festivalDancePendingSecondAttack.sourceName ?? '祭典樂舞'}：第 2 次招式 pending 期間，只能再用相同招式或結束回合`, state.activePlayerIndex);   // ⭐v6.672 二連打共用
+    return addLog(state, `${state.festivalDancePendingSecondAttack.sourceName ?? '祭典樂舞'}：第 2 次招式期間，只能使用符合條件的招式或結束回合`, state.activePlayerIndex);   // ⭐v6.672 二連打共用
   }
 
   // ── 選擇解析 ──────────────────────────────────────────────────────────────
@@ -6658,12 +6598,9 @@ function handlePlaying(
     //   對手回合面板多一筆「攻擊 XX」（實際什麼都沒發生）。
     if (state._koDefenderSnapshot != null) state = { ...state, _koDefenderSnapshot: null };
     // <<< v6517-attack-reject-identity
-    // v5.211：祭典樂舞第 2 次必須使用相同招式（卡面「使用持有的招式 2 次」）
-    if (state.festivalDancePendingSecondAttack
-        && state.festivalDancePendingSecondAttack.idx === aIdx
-        && action.attackIndex !== state.festivalDancePendingSecondAttack.attackIndex) {
-      return addLog(state, '祭典樂舞：第 2 次必須使用相同招式（或點結束回合跳過）', aIdx);
-    }
+    // >>> v6689-double-attack-declare
+    if (!canSelectDoubleAttack(state, aIdx, pool, action.attackIndex)) return state;
+    // <<< v6689-double-attack-declare
     // v3.0 美洛耶塔ex｜出道演出 — 此寶可夢可在先手第 1 回合使用招式（解除限制）
     const meloettaBypassFirstTurn = state.isFirstTurn && aIdx === state.firstPlayerIdx
       && hasMeloettaExDebut(state, aIdx, pool);
@@ -6777,7 +6714,9 @@ function handlePlaying(
     if (attacker.noAttacksThisTurn) {
       const atkName = pool.get(attacker.active.cardId)?.name ?? '?';
       return addLog(
-        { ...state, players, turnPhase: 'end' },
+        // >>> v6689-double-attack-player-lock
+        spendSecondAttack({ ...state, players, turnPhase: 'end' }, aIdx),
+        // <<< v6689-double-attack-player-lock
         `${attacker.name} 因雷電在地類效果，本回合所有寶可夢無法使用招式（${atkName} 強制結束攻擊階段）！`,
         aIdx
       );
@@ -6805,13 +6744,14 @@ function handlePlaying(
     // 確認能量足夠（v2.103 傳 state+aIdx 讓 canAffordAttack 能判定大竺葵繁茂 / 燃火能量倍率）
     // v2.127 多傳 attack.name 讓 canAffordAttack 能判定 酋雷姆｜反等離子 條件式減費
     // v2.78 凍結獠牙 — 全場低能量鎖招（player-level）
-    if (state.lowEnergyCantAttackThisTurn?.[aIdx]
-        && totalEnergyUnits(attacker.active.energyAttached, pool, state, aIdx, attacker.active) <= 2) {
+    // >>> v6689-double-attack-frozen-fangs
+    if (frozenFangsBlocksAttack(state, aIdx, attacker.active, pool)) {
       // v5.250：必須設 turnPhase='end' 強制進入 end phase，否則 AI 反覆 retry attack 造成無限迴圈
       //   玩家回報：對手用含羞苞癢癢花粉後 AI 想攻擊但能量 ≤ 2 觸發凍結獠牙 lock → 卡住
-      return addLog({ ...state, turnPhase: 'end' as const },
+      return addLog(spendSecondAttack({ ...state, turnPhase: 'end' }, aIdx),
         '[凍結獠牙]能量 ≤ 2 的寶可夢無法使用招式（自動進入結束階段）', aIdx);
     }
+    // <<< v6689-double-attack-frozen-fangs
     if (!canAffordAttack(attacker.active, attack.cost, pool, state, aIdx, attack.name)) return state;
     // >>> v6595-attack-gate
     // ⭐v6.595 出招前的擲硬幣判定（站長 2026-10-23 核對官方後裁定修正；判準見 $lib/game/attack-gate.ts）。
@@ -6839,7 +6779,9 @@ function handlePlaying(
         delete nextActive.attackFailureFlipCountThisTurn;
         players[aIdx] = { ...attacker, active: nextActive };
         if (hasTails) {
-          return addLog({ ...s, players, turnPhase: 'end' }, '干擾命中判定：出現反面，招式失敗！', aIdx);
+          // >>> v6689-double-attack-interference
+          return addLog(spendSecondAttack({ ...s, players, turnPhase: 'end' }, aIdx), '干擾命中判定：出現反面，招式失敗！', aIdx);
+          // <<< v6689-double-attack-interference
         }
         state = addLog({ ...s, players }, '干擾命中判定：全部正面，招式繼續', aIdx);
       }
@@ -6858,6 +6800,9 @@ function handlePlaying(
         state = flipResult.state;
         const coin = flipResult.heads === 1;
         if (!coin) {
+          // >>> v6689-double-attack-failed
+          state = spendSecondAttack(state, aIdx);
+          // <<< v6689-double-attack-failed
           const selfDmg = (attacker.active.damage ?? 0) + (attacker.active.confusionSelfDamageCounters ?? 3) * 10; // v5.679 自傷指示物可被改寫(錯亂閃光=8)
           const atkHP = getEffectiveHP(attacker.active, pool, state);
           const atkCard = pool.get(attacker.active.cardId);
@@ -7061,6 +7006,11 @@ function handlePlaying(
     //     這樣延後結算／狙擊路徑讀到的也是同一份快照。
     workingState = { ...workingState, _attackTimeAttackName: attack.name };
     // <<< v6414-attack-time-attack-name-set
+    // >>> v6689-double-attack-snapshot
+    if (attackerCard.abilities?.some(ability => isRepeatAttackAbility(ability.name))) {
+      workingState = { ...workingState, _attackTimeRepeatFirst: isFestivalDanceFirstAttack(state, aIdx, pool, action.attackIndex) };
+    }
+    // <<< v6689-double-attack-snapshot
     // >>> v6373-as-of-declaration-holders-set
     // ⭐⭐⭐v6.373 站長裁定 A-3（逐字：「凡是有這種類似的狀況，請你都比照 謝米［特性］花之帷幔
     //   的判定邏輯」）：上面那 5 份 boolean 快照只記「宣告當時生沒生效」，分不出持有者後來是
@@ -7499,7 +7449,7 @@ if (!isAbilityHolderEffective(state, defender.active, defenderCard, dIdx, ab.nam
       formula.push({ sign: '-', value: drBefore - baseDamage, label: '下次被擊減傷' });
       // v5.226：祭典樂舞第一次攻擊不消耗 — 第二次攻擊也能套用「鐵羽毛」等減傷
       // >>> v6410-festival-central-call
-      if (!isFestivalDanceFirstAttack(state, aIdx, pool)) {
+      if (!isFestivalDanceFirstAttack(state, aIdx, pool, action.attackIndex)) {
       // <<< v6410-festival-central-call
         defenderState.active = { ...defenderState.active, damageReduceNextHit: undefined };
       }
@@ -8268,8 +8218,9 @@ if (!isAbilityHolderEffective(state, defender.active, defenderCard, dIdx, ab.nam
 
     // v2.335：祭典樂舞完整 state-machine：第 1 次招式即使 KO 對手戰鬥位，也要先保留
     // 第 2 次招式權；待獎賞卡與對手新戰鬥寶可夢處理完成後，再回到 main 使用第 2 次招式。
-    // v5.201：傳 action.attackIndex 讓 auto-second-attack 知道要重打哪個招式
-    newState = startFestivalDanceSecondAttackWindow(newState, aIdx, pool, action.attackIndex);
+    // >>> v6689-double-attack-after-effects
+    newState = startFestivalDanceSecondAttackWindow(newState, aIdx, pool, action.attackIndex, attacker.active);
+    // <<< v6689-double-attack-after-effects
 
     // v4.898/v4.899 重試徽章 — ATTACK 末端條件 check（位置已修為 ATTACK handler 內）
     // v5.165 重設計：modal popup 時 engine **rollback state 回 preAttackStateForRetry**，
@@ -10625,6 +10576,13 @@ function applyActionImpl(
     next = cleared;
   }
   // <<< v6414-attack-time-attack-name-clear
+  // >>> v6689-double-attack-snapshot-clear
+  if (next._attackTimeRepeatFirst !== undefined && !next.pendingSelection) {
+    const cleared = { ...next };
+    delete cleared._attackTimeRepeatFirst;
+    next = cleared;
+  }
+  // <<< v6689-double-attack-snapshot-clear
 
   // v5.335：集中偵測「自方戰鬥寶可夢於自己回合回到自己備戰區」→ 觸發 ON_RETREAT_TO_BENCH 類特性
   //   （海豚俠｜全能變身 / 鋼炮臂蝦｜返回重載）。原本只有 RETREAT handler inline 觸發；衝浪手 /
@@ -11388,17 +11346,17 @@ export function getAvailableAttacks(
   if (state.turnPhase !== 'main') return [];
   // v3.0 美洛耶塔ex｜出道演出 — 此寶可夢可在先手第 1 回合使用招式（解除 UI 限制）
   // v5.214 Bug 3：招式名稱白名單（信使鳥|急速之禮 / 卡璞・鳴鳴|急速飛行）也能用
-  if (state.isFirstTurn && state.activePlayerIndex === state.firstPlayerIdx) {
+  // >>> v6689-double-attack-first-turn
+  const secondAttack = state.festivalDancePendingSecondAttack?.idx === state.activePlayerIndex;
+  const firstTurnLimited = state.isFirstTurn && state.activePlayerIndex === state.firstPlayerIdx
+    && !hasMeloettaExDebut(state, state.activePlayerIndex, pool);
+  // <<< v6689-double-attack-first-turn
+  if (firstTurnLimited && !secondAttack) {
     const player0 = state.players[state.activePlayerIndex];
-    if (!hasMeloettaExDebut(state, state.activePlayerIndex as 0 | 1, pool)) {
-      // 非美洛耶塔 — 只允許白名單招式 indices
-      if (!player0.active) return [];
-      const atks_uft = getEffectiveAttacks(state, player0.active, pool);
-      const whitelistIdx = atks_uft
-        .map((e, i) => FIRST_TURN_USABLE_ATTACKS.has(e.atk.name) ? i : -1)
-        .filter(i => i >= 0);
-      return whitelistIdx;
-    }
+    if (!player0.active) return [];
+    return getEffectiveAttacks(state, player0.active, pool)
+      .map((e, i) => FIRST_TURN_USABLE_ATTACKS.has(e.atk.name) ? i : -1)
+      .filter(i => i >= 0);
   }
   const player = state.players[state.activePlayerIndex];
   if (!player.active) return [];
@@ -11409,6 +11367,9 @@ export function getAvailableAttacks(
   if (player.active.cantAttackThisTurn) return [];
   // Wave 36：玩家級封鎖（電擊魔獸｜雷電在地類）
   if (player.noAttacksThisTurn) return [];
+  // >>> v6689-double-attack-lock-options
+  if (frozenFangsBlocksAttack(state, state.activePlayerIndex, player.active, pool)) return [];
+  // <<< v6689-double-attack-lock-options
   const card = pool.get(player.active.cardId);
   if (!card) return [];
   // v6.080：自身條件 gate（力量抑制者 / 啟動限制）走同一個中央述詞（見 selfAttackPreconditionBlock）
@@ -11418,6 +11379,10 @@ export function getAvailableAttacks(
   if (effective.length === 0) return [];
   return effective
     .map(({ atk }, i) => {
+      // >>> v6689-double-attack-options
+      if (firstTurnLimited && !FIRST_TURN_USABLE_ATTACKS.has(atk.name)) return -1;
+      if (!canSelectDoubleAttack(state, state.activePlayerIndex, pool, i)) return -1;
+      // <<< v6689-double-attack-options
       // >>> v6350-attack-precondition-ui
       // ⭐v6.350 與 ATTACK handler 共用**同一份** per-attack 使用前提述詞。
       {
@@ -11448,14 +11413,17 @@ export function getAvailableAttacks(
     .filter((i) => i >= 0);
 }
 
-/** 判斷是否有待處理的緊急事項（需要先解決才能 END_TURN） */
-export function hasPendingActions(state: GameState): boolean {
+// >>> v6689-double-attack-end-wait
+/** 自動結束須等第二招重判；玩家可自行跳過。取獎、補位和招式選擇仍須完成。 */
+export function hasPendingActions(state: GameState, includeSecondAttack = false): boolean {
   return hasAnyPendingPrize(state) ||
     !!state.pendingSelection ||
+    (includeSecondAttack && state.turnPhase === 'end' && !!state.festivalDancePendingSecondAttack) ||
     // 雙方都必須有 active 才能結束回合（防守方被擊倒後必須先送新 active）
     state.players[0].active === null ||
     state.players[1].active === null;
 }
+// <<< v6689-double-attack-end-wait
 
 /**
  * 列出目前行動玩家場上每隻寶可夢可接受哪些進化。
@@ -11882,6 +11850,9 @@ export function canRetreat(state: GameState, pool: Map<string, Card>): boolean {
 export function getRetreatBlockReason(state: GameState, pool: Map<string, Card>): string | null {
   if (state.phase !== 'playing') return '對戰未進行中';
   if (state.turnPhase !== 'main') return '當前不在主階段（無法撤退）';
+  // >>> v6689-double-attack-retreat
+  if (state.festivalDancePendingSecondAttack) return '第 2 次招式期間無法撤退';
+  // <<< v6689-double-attack-retreat
   const player = state.players[state.activePlayerIndex];
   if (!player.active) return '尚未派出戰鬥場寶可夢';
   if (player.active.fossilOnField) return '化石無法撤退（化石不是寶可夢）';

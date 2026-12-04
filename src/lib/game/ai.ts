@@ -82,6 +82,149 @@ export function aiHotBloodOnlyActive(state: GameState, me: 0 | 1, iid: string, p
 }
 // <<< v6676-ai-hot-blood
 
+// >>> v6689-ai-attack-picker
+function pickBattleAttack(
+  state: GameState, pool: Map<string, Card>, myIdx: 0 | 1, _tc: boolean, _tcProtect: boolean,
+): GameAction | undefined {
+  const player = state.players[myIdx];
+  // 攻擊（選傷害最高的）
+  const atkIdxs = getAvailableAttacks(state, pool);
+  if (atkIdxs.length > 0 && player.active) {
+    const card = pool.get(player.active.cardId);
+    // v2.214：用 effective list（含工具上寫的招式），attackIndex 對應到合併後 list
+    const eff = getEffectiveAttacks(state, player.active, pool);
+    // v2.141 評估招式潛在傷害 — 處理「暗黑底牌」這類複製招式
+    //   原本只看 attacks[i].damage，但暗黑底牌 damage='' 會被低估為 0。
+    //   改為：暗黑底牌時，跨備戰所有 N寶可夢的招式找最強 damage 作為估值。
+    const estimateDamage = (atkIdx: number): number => {
+      const atk = eff[atkIdx]?.atk;
+      if (!atk) return 0;
+      const printedDmg = parseInt(atk.damage ?? '0') || 0;
+      if (printedDmg > 0) return printedDmg;
+      // 暗黑底牌（N的索羅亞克ex）— 估算備戰最強招式
+      if (card?.name === 'N的索羅亞克ex' && atk.name === '暗黑底牌') {
+        // ⭐v6.553（審查 P3-3）：改走借招候選唯一來源（排除冷卻、使用條件；v6.558 起借用方的名稱鎖不影響借招），不再手寫一份枚舉（Rule 38）
+        return copyAttackCandidates('N的索羅亞克ex|暗黑底牌', state, myIdx, pool).reduce((m, c) => Math.max(m, c.damage), 0);
+      }
+      return 0;
+    };
+    // ── v6.040 批次4d：選招改用「引擎試打後的盤面差」評分 ────────────────
+    // 舊版只比 `estimateDamage`（印刷傷害），完全看不到弱點×2、減傷、免疫，
+    // 也看不到「這一擊拿幾張獎賞」與「我付出什麼代價」。
+    // 新版的收益／代價全部讀自引擎試打的盤面差，AI 不解讀卡面文字：
+    //   收益＝新增的待取獎賞（自動涵蓋 ex=2／Mega ex=3／一擊多殺）＋對手全場傷害增量
+    //   代價＝丟掉的能量、自身反衝傷害、下回合不能攻擊
+    const _oppIdx = (1 - myIdx) as 0 | 1;
+    const _oppActive = state.players[_oppIdx].active;
+    const _oppRem = _oppActive ? _remHP(_oppActive, pool, state) : 0;
+    // ⭐v6.429 牌庫頂已知（自己擺的）時，耀閃挑戰逐招試打「借哪一招」，選中的記下來放進 ATTACK 動作
+    const _copyChoice = new Map<number, { pokeIid: string; attackIndex: number }>();
+    // ⭐v6.430（批次 C）每一招最近一次的試打結果（「打不動」判定用；借招那條路徑記 null＝不當成打不動）
+    const _evOf = new Map<number, AttackEval | null>();
+    const _scoreOf = new Map<number, number>();   // 每一招最近一次的評分（批次 C 換招用）
+    const _scoreRaw = (atkIdx: number): number => {
+      if (_tc && eff[atkIdx]?.atk?.name === TOP_COPY_ATTACK_NAME) {
+        const kt = bestKnownTopCopy(state, myIdx, atkIdx, pool);
+        if (kt && kt.ok && !kt.unresolved) { _copyChoice.set(atkIdx, kt.choice); _evOf.set(atkIdx, null); return kt.score; }   // null＝不當成打不動
+      }
+      const ev = evaluateAttack(state, myIdx, atkIdx, pool);
+      _evOf.set(atkIdx, ev);
+      // ⚠會開選擇視窗的招（暗黑底牌等）在試打當下傷害還沒結算 → 試打值會嚴重低估。
+      //   這類招退回舊的 estimateDamage 估值，並換算成同一個評分尺度：
+      //   估計傷害打得死對手戰鬥位就補上一張獎賞的份量，否則只算傷害。
+      //   不換算尺度的話，「能擊倒」的招（分數上千）會永遠輾過暗黑底牌（分數幾百）。
+      if (!ev.ok || ev.unresolved) {
+        const est = estimateDamage(atkIdx);
+        // ⚠fallback 判定「打得死」時只補**一張**獎賞的份量，不再加上 est ——
+        //   否則會超過真正試打出來的擊倒分數（打 ex 明明值 2 張獎賞），
+        //   AI 反而會選開選擇視窗的那一招而放掉真的能擊倒的招。
+        //   fallback 只有印刷傷害可用，不知道對手值幾張獎賞，保守給 1 張。
+        // >>> v6552-ai-fallback-cost
+        // ⭐v6.552（審查 P2-1）：試打停在對手的選擇視窗（推倒等）時傷害端改用印刷估值，但**代價端**（自己被反擊打倒送出的獎賞、
+        //   受傷反擊的傷害）試打已經算得出來（v6.551 afterForSelf）⇒ 扣回去；會直接輸 ⇒ 排到最後（與試打評分同一個常數）。
+        if (ev.ok && ev.gameLost) return LOSE_SCORE;
+        const _fb = (_oppRem > 0 && est >= _oppRem) ? PRIZE_SCORE_UNIT : est;
+        return ev.ok ? _fb - ev.costScore : _fb;
+        // <<< v6552-ai-fallback-cost
+      }
+      return ev.score;
+    };
+    const scoreOfAttack = (atkIdx: number): number => { const v = _scoreRaw(atkIdx); _scoreOf.set(atkIdx, v); return v; };
+    let best = atkIdxs.reduce((prev, cur) => {
+      return scoreOfAttack(cur) > scoreOfAttack(prev) ? cur : prev;
+    });
+    // 只有一招可用時 reduce 不會呼叫 scoreOfAttack ⇒ 借招選擇沒有算到；補算一次（只在牌庫頂借招打法時）
+    if (_tc && eff[best]?.atk?.name === TOP_COPY_ATTACK_NAME && !_copyChoice.has(best)) scoreOfAttack(best);
+    // ⭐v6.430（批次 C）「打不動」偵測：**每一招**都是引擎接受、沒擊倒、沒拿獎賞、對手零傷害、盤面沒有任何其他變化、
+    //   也沒用到亂數（isPointlessAttack，中央判定在 ai-eval）⇒ 不出招，落到下面的撤退換人；撤退也不成立才結束回合。
+    //   舊版一定 return ATTACK（reduce 永遠選得出一招），對手完全免疫時會一直空打、永遠走不到換人。
+    //   只有一招可用時 reduce 沒有試打過 ⇒ 補試打一次。
+    if (!_evOf.has(best)) scoreOfAttack(best);
+    const _pointless = atkIdxs.every(i => _evOf.has(i) && isPointlessAttack(_evOf.get(i)));
+    // ⭐v6.430（fable 審查 A①）選中的那招打不動、但另有一招「有其他效果、評分不是負的」（例：溶食獸 對 本回合不受傷害的對手，
+    //   口水 0 分打不動、毒之氣息 0 分但會讓對手中毒；reduce 平手取第一招 ⇒ 舊版會空打口水）⇒ 改出那一招。
+    //   負分的招（代價大於量得到的收益）不換過去，維持原選擇。
+    if (!_pointless && isPointlessAttack(_evOf.get(best))) {
+      const alt = atkIdxs
+        .filter(i => i !== best && !isPointlessAttack(_evOf.get(i)) && (_scoreOf.get(i) ?? -Infinity) >= 0)
+        .sort((a, b) => (_scoreOf.get(b) ?? 0) - (_scoreOf.get(a) ?? 0))[0];
+      if (alt !== undefined) best = alt;
+    }
+    // ⭐v6.429 牌庫頂借招：戰鬥位不是會耀閃挑戰的寶可夢（例：超級袋獸ex 剛用完使者衝刺），而牌庫頂已擺好目標、
+    //   可以免費撤退（拉帝亞斯ex｜天空徑線）、換上去打得比現在好 ⇒ 先撤退換呆呆王（站長說明的打法）
+    if (_tcProtect && player.active && !pool.get(player.active.cardId)?.attacks?.some(a => a.name === TOP_COPY_ATTACK_NAME)
+        && canRetreat(state, pool) && computeActiveRetreatCostFor(state, myIdx, pool) === 0) {
+      const user = topCopyUser(state, myIdx, pool);
+      const topIid = knownDeckTopIids(state, myIdx)[0];
+      if (user && topIid && user.iid !== player.active.iid) {
+        const v = valueAsTop(state, myIdx, topIid, pool);
+        if (canPayTopCopy(state, myIdx, user, pool) && v > scoreOfAttack(best)) {
+          return { type: 'RETREAT', newActiveIid: user.iid };
+        }
+      }
+    }
+    // v3.883：AI 對 PRE_DISCARD_CHOICE 招式自動填 discardedEnergyIids
+    //   目前只處理「若希望，選擇 N 個能量…。這個情況下…」的全有或全無型（spec.optInThreshold，例：激流水泵）——
+    //   對手有備戰時自動啟用（多一段備戰傷害很值得）。
+    //   ⭐v6.456：門檻改呼叫中央 preDiscardOptInThreshold（與引擎、畫面同一支）＝ min(N, 身上可付單位)；
+    //     原本這裡寫死「太晶＋璀璨結晶 2、否則 3」且用張數比，借招／特殊能量時與引擎不一致。
+    //     付款挑法：依序累加能量單位直到達門檻（單位 host-aware，與引擎 getEnergyDiscardUnits 同源）。
+    let aiDiscardedEnergyIids: string[] | undefined;
+    const bestAtk = eff[best]?.atk;
+    if (bestAtk && player.active && !_copyChoice.get(best)) {
+      // ⭐v6.456（審查應修 2）：key 用 getEffectiveAttacks 給的 sourceCardName（工具招式時是工具名），與畫面同源
+      const _srcName = eff[best]?.sourceCardName ?? '';
+      const _spec = ATTACK_PRE_DISCARD_CHOICE.get(`${_srcName}|${bestAtk.name}`);
+      const oppBench = state.players[(1 - myIdx) as 0 | 1].bench.length;
+      if (_spec?.optInThreshold !== undefined && oppBench > 0) {
+        const act = player.active;
+        const unitsOf = (e: CardInstance) => getEnergyDiscardUnits(e.cardId, act, pool, state, myIdx);
+        const avail = act.energyAttached.reduce((n, e) => n + unitsOf(e), 0);
+        const need = preDiscardOptInThreshold(_spec, avail) ?? 0;
+        if (need > 0) {
+          // ⭐v6.456（審查建議 6）：最小組合——由大到小累加到門檻，再拿掉「拿掉後仍達標」的多餘張（與畫面的最小組合規則一致）
+          const sorted = [...act.energyAttached].sort((x, y) => unitsOf(y) - unitsOf(x));
+          const picked: CardInstance[] = []; let got = 0;
+          for (const e of sorted) { if (got >= need) break; picked.push(e); got += unitsOf(e); }
+          for (let k = picked.length - 1; k >= 0; k--) { const u = unitsOf(picked[k]); if (got - u >= need) { got -= u; picked.splice(k, 1); } }
+          if (got >= need) aiDiscardedEnergyIids = picked.map((e) => e.iid);
+        }
+      }
+    }
+    // ⭐v6.430（批次 C）每一招都打不動 ⇒ 不出招（判定在上面，這裡只是出口）
+    // ⭐v6.552（v6552-ai-fallback-cost）：每一招都會讓自己直接輸（分數壓底 -1e12）⇒ 也不出招（落到撤退換人／結束回合）
+    const _allLose = atkIdxs.every(i => (_scoreOf.get(i) ?? 0) <= LOSE_SCORE / 10);
+    if (!_pointless && !_allLose) {
+      const _cc = _copyChoice.get(best);
+      if (_cc) return { type: 'ATTACK', attackIndex: best, copyAttackChoice: _cc };
+      return aiDiscardedEnergyIids
+        ? { type: 'ATTACK', attackIndex: best, discardedEnergyIids: aiDiscardedEnergyIids }
+        : { type: 'ATTACK', attackIndex: best };
+    }
+  }
+}
+// <<< v6689-ai-attack-picker
+
 export function getAIAction(
   state: GameState,
   pool: Map<string, Card>,
@@ -148,10 +291,16 @@ export function getAIAction(
 
   // ⭐v6.429「牌庫頂借招」打法的狀態（其他牌組 _tc=false，下面每一處改動都不生效）
   const _tc = isTopCopyPlayer(state, myIdx, pool);
+  // >>> v6689-ai-second-attack
+  const _tcProtect = _tc && hasValuableKnownTop(state, myIdx, pool);
+  // 第一次招式後跳過一般主階段。選招仍走既有評分，沒有合適招式可直接結束。
+  if (state.festivalDancePendingSecondAttack?.idx === myIdx) {
+    return pickBattleAttack(state, pool, myIdx, _tc, _tcProtect) ?? { type: 'END_TURN' };
+  }
+  // <<< v6689-ai-second-attack
   // 牌組裡有會耀閃挑戰的寶可夢（場上還沒有也算）：暗碼迷的解讀要留給擺牌庫頂用，不要當一般支援者打掉
   //   （牌庫＋獎賞卡一起看＝牌組清單扣掉看得到的，玩家本來就知道；不單看牌庫）
   const _tcDeck = _tc || [...player.hand, ...player.deck, ...player.prizes].some(c => pool.get(c.cardId)?.attacks?.some(a => a.name === TOP_COPY_ATTACK_NAME));
-  const _tcProtect = _tc && hasValuableKnownTop(state, myIdx, pool);   // 已經擺好借招目標 ⇒ 別讓抽牌／洗牌弄掉
 
   // 進化
   const evoTargets = getEvolvableTargets(state, pool);
@@ -496,141 +645,10 @@ export function getAIAction(
     return { type: 'USE_STADIUM' };
   }
 
-  // 攻擊（選傷害最高的）
-  const atkIdxs = getAvailableAttacks(state, pool);
-  if (atkIdxs.length > 0 && player.active) {
-    const card = pool.get(player.active.cardId);
-    // v2.214：用 effective list（含工具上寫的招式），attackIndex 對應到合併後 list
-    const eff = getEffectiveAttacks(state, player.active, pool);
-    // v2.141 評估招式潛在傷害 — 處理「暗黑底牌」這類複製招式
-    //   原本只看 attacks[i].damage，但暗黑底牌 damage='' 會被低估為 0。
-    //   改為：暗黑底牌時，跨備戰所有 N寶可夢的招式找最強 damage 作為估值。
-    const estimateDamage = (atkIdx: number): number => {
-      const atk = eff[atkIdx]?.atk;
-      if (!atk) return 0;
-      const printedDmg = parseInt(atk.damage ?? '0') || 0;
-      if (printedDmg > 0) return printedDmg;
-      // 暗黑底牌（N的索羅亞克ex）— 估算備戰最強招式
-      if (card?.name === 'N的索羅亞克ex' && atk.name === '暗黑底牌') {
-        // ⭐v6.553（審查 P3-3）：改走借招候選唯一來源（排除冷卻、使用條件；v6.558 起借用方的名稱鎖不影響借招），不再手寫一份枚舉（Rule 38）
-        return copyAttackCandidates('N的索羅亞克ex|暗黑底牌', state, myIdx, pool).reduce((m, c) => Math.max(m, c.damage), 0);
-      }
-      return 0;
-    };
-    // ── v6.040 批次4d：選招改用「引擎試打後的盤面差」評分 ────────────────
-    // 舊版只比 `estimateDamage`（印刷傷害），完全看不到弱點×2、減傷、免疫，
-    // 也看不到「這一擊拿幾張獎賞」與「我付出什麼代價」。
-    // 新版的收益／代價全部讀自引擎試打的盤面差，AI 不解讀卡面文字：
-    //   收益＝新增的待取獎賞（自動涵蓋 ex=2／Mega ex=3／一擊多殺）＋對手全場傷害增量
-    //   代價＝丟掉的能量、自身反衝傷害、下回合不能攻擊
-    const _oppIdx = (1 - myIdx) as 0 | 1;
-    const _oppActive = state.players[_oppIdx].active;
-    const _oppRem = _oppActive ? _remHP(_oppActive, pool, state) : 0;
-    // ⭐v6.429 牌庫頂已知（自己擺的）時，耀閃挑戰逐招試打「借哪一招」，選中的記下來放進 ATTACK 動作
-    const _copyChoice = new Map<number, { pokeIid: string; attackIndex: number }>();
-    // ⭐v6.430（批次 C）每一招最近一次的試打結果（「打不動」判定用；借招那條路徑記 null＝不當成打不動）
-    const _evOf = new Map<number, AttackEval | null>();
-    const _scoreOf = new Map<number, number>();   // 每一招最近一次的評分（批次 C 換招用）
-    const _scoreRaw = (atkIdx: number): number => {
-      if (_tc && eff[atkIdx]?.atk?.name === TOP_COPY_ATTACK_NAME) {
-        const kt = bestKnownTopCopy(state, myIdx, atkIdx, pool);
-        if (kt && kt.ok && !kt.unresolved) { _copyChoice.set(atkIdx, kt.choice); _evOf.set(atkIdx, null); return kt.score; }   // null＝不當成打不動
-      }
-      const ev = evaluateAttack(state, myIdx, atkIdx, pool);
-      _evOf.set(atkIdx, ev);
-      // ⚠會開選擇視窗的招（暗黑底牌等）在試打當下傷害還沒結算 → 試打值會嚴重低估。
-      //   這類招退回舊的 estimateDamage 估值，並換算成同一個評分尺度：
-      //   估計傷害打得死對手戰鬥位就補上一張獎賞的份量，否則只算傷害。
-      //   不換算尺度的話，「能擊倒」的招（分數上千）會永遠輾過暗黑底牌（分數幾百）。
-      if (!ev.ok || ev.unresolved) {
-        const est = estimateDamage(atkIdx);
-        // ⚠fallback 判定「打得死」時只補**一張**獎賞的份量，不再加上 est ——
-        //   否則會超過真正試打出來的擊倒分數（打 ex 明明值 2 張獎賞），
-        //   AI 反而會選開選擇視窗的那一招而放掉真的能擊倒的招。
-        //   fallback 只有印刷傷害可用，不知道對手值幾張獎賞，保守給 1 張。
-        // >>> v6552-ai-fallback-cost
-        // ⭐v6.552（審查 P2-1）：試打停在對手的選擇視窗（推倒等）時傷害端改用印刷估值，但**代價端**（自己被反擊打倒送出的獎賞、
-        //   受傷反擊的傷害）試打已經算得出來（v6.551 afterForSelf）⇒ 扣回去；會直接輸 ⇒ 排到最後（與試打評分同一個常數）。
-        if (ev.ok && ev.gameLost) return LOSE_SCORE;
-        const _fb = (_oppRem > 0 && est >= _oppRem) ? PRIZE_SCORE_UNIT : est;
-        return ev.ok ? _fb - ev.costScore : _fb;
-        // <<< v6552-ai-fallback-cost
-      }
-      return ev.score;
-    };
-    const scoreOfAttack = (atkIdx: number): number => { const v = _scoreRaw(atkIdx); _scoreOf.set(atkIdx, v); return v; };
-    let best = atkIdxs.reduce((prev, cur) => {
-      return scoreOfAttack(cur) > scoreOfAttack(prev) ? cur : prev;
-    });
-    // 只有一招可用時 reduce 不會呼叫 scoreOfAttack ⇒ 借招選擇沒有算到；補算一次（只在牌庫頂借招打法時）
-    if (_tc && eff[best]?.atk?.name === TOP_COPY_ATTACK_NAME && !_copyChoice.has(best)) scoreOfAttack(best);
-    // ⭐v6.430（批次 C）「打不動」偵測：**每一招**都是引擎接受、沒擊倒、沒拿獎賞、對手零傷害、盤面沒有任何其他變化、
-    //   也沒用到亂數（isPointlessAttack，中央判定在 ai-eval）⇒ 不出招，落到下面的撤退換人；撤退也不成立才結束回合。
-    //   舊版一定 return ATTACK（reduce 永遠選得出一招），對手完全免疫時會一直空打、永遠走不到換人。
-    //   只有一招可用時 reduce 沒有試打過 ⇒ 補試打一次。
-    if (!_evOf.has(best)) scoreOfAttack(best);
-    const _pointless = atkIdxs.every(i => _evOf.has(i) && isPointlessAttack(_evOf.get(i)));
-    // ⭐v6.430（fable 審查 A①）選中的那招打不動、但另有一招「有其他效果、評分不是負的」（例：溶食獸 對 本回合不受傷害的對手，
-    //   口水 0 分打不動、毒之氣息 0 分但會讓對手中毒；reduce 平手取第一招 ⇒ 舊版會空打口水）⇒ 改出那一招。
-    //   負分的招（代價大於量得到的收益）不換過去，維持原選擇。
-    if (!_pointless && isPointlessAttack(_evOf.get(best))) {
-      const alt = atkIdxs
-        .filter(i => i !== best && !isPointlessAttack(_evOf.get(i)) && (_scoreOf.get(i) ?? -Infinity) >= 0)
-        .sort((a, b) => (_scoreOf.get(b) ?? 0) - (_scoreOf.get(a) ?? 0))[0];
-      if (alt !== undefined) best = alt;
-    }
-    // ⭐v6.429 牌庫頂借招：戰鬥位不是會耀閃挑戰的寶可夢（例：超級袋獸ex 剛用完使者衝刺），而牌庫頂已擺好目標、
-    //   可以免費撤退（拉帝亞斯ex｜天空徑線）、換上去打得比現在好 ⇒ 先撤退換呆呆王（站長說明的打法）
-    if (_tcProtect && player.active && !pool.get(player.active.cardId)?.attacks?.some(a => a.name === TOP_COPY_ATTACK_NAME)
-        && canRetreat(state, pool) && computeActiveRetreatCostFor(state, myIdx, pool) === 0) {
-      const user = topCopyUser(state, myIdx, pool);
-      const topIid = knownDeckTopIids(state, myIdx)[0];
-      if (user && topIid && user.iid !== player.active.iid) {
-        const v = valueAsTop(state, myIdx, topIid, pool);
-        if (canPayTopCopy(state, myIdx, user, pool) && v > scoreOfAttack(best)) {
-          return { type: 'RETREAT', newActiveIid: user.iid };
-        }
-      }
-    }
-    // v3.883：AI 對 PRE_DISCARD_CHOICE 招式自動填 discardedEnergyIids
-    //   目前只處理「若希望，選擇 N 個能量…。這個情況下…」的全有或全無型（spec.optInThreshold，例：激流水泵）——
-    //   對手有備戰時自動啟用（多一段備戰傷害很值得）。
-    //   ⭐v6.456：門檻改呼叫中央 preDiscardOptInThreshold（與引擎、畫面同一支）＝ min(N, 身上可付單位)；
-    //     原本這裡寫死「太晶＋璀璨結晶 2、否則 3」且用張數比，借招／特殊能量時與引擎不一致。
-    //     付款挑法：依序累加能量單位直到達門檻（單位 host-aware，與引擎 getEnergyDiscardUnits 同源）。
-    let aiDiscardedEnergyIids: string[] | undefined;
-    const bestAtk = eff[best]?.atk;
-    if (bestAtk && player.active && !_copyChoice.get(best)) {
-      // ⭐v6.456（審查應修 2）：key 用 getEffectiveAttacks 給的 sourceCardName（工具招式時是工具名），與畫面同源
-      const _srcName = eff[best]?.sourceCardName ?? '';
-      const _spec = ATTACK_PRE_DISCARD_CHOICE.get(`${_srcName}|${bestAtk.name}`);
-      const oppBench = state.players[(1 - myIdx) as 0 | 1].bench.length;
-      if (_spec?.optInThreshold !== undefined && oppBench > 0) {
-        const act = player.active;
-        const unitsOf = (e: CardInstance) => getEnergyDiscardUnits(e.cardId, act, pool, state, myIdx);
-        const avail = act.energyAttached.reduce((n, e) => n + unitsOf(e), 0);
-        const need = preDiscardOptInThreshold(_spec, avail) ?? 0;
-        if (need > 0) {
-          // ⭐v6.456（審查建議 6）：最小組合——由大到小累加到門檻，再拿掉「拿掉後仍達標」的多餘張（與畫面的最小組合規則一致）
-          const sorted = [...act.energyAttached].sort((x, y) => unitsOf(y) - unitsOf(x));
-          const picked: CardInstance[] = []; let got = 0;
-          for (const e of sorted) { if (got >= need) break; picked.push(e); got += unitsOf(e); }
-          for (let k = picked.length - 1; k >= 0; k--) { const u = unitsOf(picked[k]); if (got - u >= need) { got -= u; picked.splice(k, 1); } }
-          if (got >= need) aiDiscardedEnergyIids = picked.map((e) => e.iid);
-        }
-      }
-    }
-    // ⭐v6.430（批次 C）每一招都打不動 ⇒ 不出招（判定在上面，這裡只是出口）
-    // ⭐v6.552（v6552-ai-fallback-cost）：每一招都會讓自己直接輸（分數壓底 -1e12）⇒ 也不出招（落到撤退換人／結束回合）
-    const _allLose = atkIdxs.every(i => (_scoreOf.get(i) ?? 0) <= LOSE_SCORE / 10);
-    if (!_pointless && !_allLose) {
-      const _cc = _copyChoice.get(best);
-      if (_cc) return { type: 'ATTACK', attackIndex: best, copyAttackChoice: _cc };
-      return aiDiscardedEnergyIids
-        ? { type: 'ATTACK', attackIndex: best, discardedEnergyIids: aiDiscardedEnergyIids }
-        : { type: 'ATTACK', attackIndex: best };
-    }
-  }
+  // >>> v6689-ai-attack-select
+  const attackAction = pickBattleAttack(state, pool, myIdx, _tc, _tcProtect);
+  if (attackAction) return attackAction;
+  // <<< v6689-ai-attack-select
 
   // ── v6.039 撤退換人 ────────────────────────────────────────────────────────
   // ⭐**位置本身就是條件**：攻擊分支在上面，有招可發早就 return 了。能走到這裡

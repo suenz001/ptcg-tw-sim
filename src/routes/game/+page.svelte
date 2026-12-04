@@ -4068,7 +4068,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const g = game;
     if (g.phase !== 'playing') return;
     if (g.turnPhase !== 'end') return;
-    if (hasPendingActions(g)) return;
+    if (hasPendingActions(g, true)) return;
 
     // 線上：只有當前 active player 自己那一端可自動觸發
     // v2.332 fix：不能用 turn%2 判斷，因為本遊戲的 turn 不會在每次換手時 +1。
@@ -4093,7 +4093,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (!game) return;
       if (game.phase !== 'playing') return;
       if (game.turnPhase !== 'end') return;
-      if (hasPendingActions(game)) return;
+      if (hasPendingActions(game, true)) return;
       if (mode === 'online') {
         if (myPlayerIndex === null) return;
         if (game.activePlayerIndex !== myPlayerIndex) return;
@@ -8820,6 +8820,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const eff = getEffectiveAttacks(game, activePlayer.active, pool);
     const entry = eff[attackIndex];
     if (!entry) return;
+    // >>> v6689-double-attack-ui
+    if (game.festivalDancePendingSecondAttack && !availableAttacks.includes(attackIndex)) return;
+    // <<< v6689-double-attack-ui
     const { atk, sourceCardName } = entry;
     // >>> v6595-attack-gate-ui
     // ⭐v6.595 官方「使出招式的順序」：先擲招式失敗／混亂的硬幣，正面才進到招式的「若希望…／借哪一招」選擇。
@@ -10954,23 +10957,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
           if (decision.kind === 'adopt' && decision.game.phase === 'setup') {
             lastAdoptedRestartCount = (room.restartProposalCount as number | undefined) ?? 0;
           }
-          // v5.432：線上祭典樂舞第二次攻擊修正 — 「取獎賞」(攻擊方) 與「對手補位」分屬兩 client，
-          //   各自 action 當下開窗條件未齊（一邊只取獎賞、一邊只補位）；對方動作 merge 進來後沒有任何一方
-          //   重新評估 → 第二次攻擊視窗永遠不開、玩家被迫結束回合。修法：merge 後由「攻擊方本人 client」
-          //   (festival pending.idx===myPlayerIndex) 在尚未 promote(turnPhase!=='main') 時重跑
-          //   tryPromoteToMainForFestival（內部已檢查 pending/獎賞/對手active/中斷例外，條件齊才 promote）。
-          //   只由攻擊方一端做（避免兩端各自 promote 造成 log 分歧），promote 後推同步。
-          if (game && myPlayerIndex !== null
-              && game.festivalDancePendingSecondAttack
-              && game.festivalDancePendingSecondAttack.idx === myPlayerIndex
-              && game.turnPhase !== 'main') {
-            const _festPromoted = tryPromoteToMainForFestival(game, pool);
-            if (_festPromoted !== game) {
-              game = _festPromoted;
-              // ⭐v6.248【問題4】這一處 v6.247 也漏標在途。
-              if (roomCode) pushTracked(roomCode, _festPromoted).catch((e: unknown) => console.warn('[festival promote push] failed:', e));
-            }
-          }
           return;
         default:
           return;
@@ -11102,6 +11088,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
     setTimeout(() => { poolStaleUpdating = false; }, 5000);
     try { await hardRefreshNow(); } catch { poolStaleUpdating = false; }
   }
+
+  // >>> v6689-double-attack-pool-resume
+  // 收到對手完成選擇或補位的盤面，以及靜態卡包載好時，都由攻擊方重檢連擊。
+  // 錦標賽以伺服器結算為準，觀戰端不會推送盤面。
+  $effect(() => {
+    const current = game;
+    const room = roomCode;
+    if (mode !== 'online' || isTournament || isSpectator || !room || myPlayerIndex === null || isSyncing
+      || !current || current.turnPhase !== 'end'
+      || current.festivalDancePendingSecondAttack?.idx !== myPlayerIndex) return;
+    const next = tryPromoteToMainForFestival(current, pool);
+    if (next === current) return;
+    untrack(() => {
+      game = next;
+      pushTracked(room, next).catch((error: unknown) => console.warn('[festival promote push] failed:', error));
+    });
+  });
+  // <<< v6689-double-attack-pool-resume
 
   // v5.894：本機/AI lobby 選定的牌組變動 → 按需載其卡包（驗牌用真 pool；缺卡走輕量檢查不誤判）。
   $effect(() => {

@@ -1,6 +1,6 @@
 // v6.688 歷史守衛的精確還原，逐區塊回到 v6.687。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6689IfPresent } from './revert-v6689-double-attack.mjs';
 
 export const V6688_PAIRS = {
  "oracle-admin/admin.html": [
@@ -96,7 +96,7 @@ export const V6688_PAIRS = {
 };
 
 export function revertV6688IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6689IfPresent(path, source);
   const pairs = V6688_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {
