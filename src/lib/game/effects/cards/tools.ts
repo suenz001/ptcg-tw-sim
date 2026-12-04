@@ -763,7 +763,7 @@ function toolAttachableTargets(
     const capacityOk = !pk.toolAttached
       || (relayActive && isLotomFamily(pool.get(pk.cardId)) && (pk.extraTools?.length ?? 0) < 1);
     if (!capacityOk) return false;
-    // holder gate（核心記憶碟 等限定持有者）
+    // 只檢查限制附加對象的道具。
     if (!gate) return true;
     const card = pool.get(pk.cardId);
     return card ? gate(card) : false;
@@ -829,7 +829,7 @@ regR('attach-tool', (st, idx, picked, params, pool) => {
     const targetName2 = targetCard?.name ?? '?';
     if (lotomFamily && relayActive && currentExtraCount < 1) {
       // gate 通過 → push 進 extraTools
-      // 注意：先檢查 TOOL_ATTACH_GATE（核心記憶碟 等限定 holder）
+      // 多重轉接只增加容量，仍須通過道具的附加對象檢查。
       const gateFn = TOOL_ATTACH_GATE.get(toolName2);
       if (gateFn && targetCard && !gateFn(targetCard)) {
         return updatePlayer(
@@ -861,7 +861,7 @@ regR('attach-tool', (st, idx, picked, params, pool) => {
   }
   const targetName = target ? (pool.get(target.cardId)?.name ?? '?') : '?';
   const toolName = pool.get(toolInst.cardId)?.name ?? '道具';
-  // v2.214：TOOL_ATTACH_GATE — 限定 holder（例：核心記憶碟 只能附超級基格爾德ex）
+  // v2.214：TOOL_ATTACH_GATE — 道具卡本身的附加對象限制。
   const gate = TOOL_ATTACH_GATE.get(toolName);
   if (gate && target) {
     const targetCard = pool.get(target.cardId);
@@ -902,6 +902,12 @@ regR('attach-tool', (st, idx, picked, params, pool) => {
 //   讓檔尾的 guard 自動登記也用同一份名單（含 氣球 / 龐克頭盔 / 等沒有 TOOL_* hook 的純機械道具）。
 export const ATTACH_TOOL_NAMES = new Set<string>([
   '氣球', '龐克頭盔',
+  // >>> v6690-tool-playability
+  // 附加效果與可用性由同一張表登記。只手動登記效果會漏掉擲幣前的合法對象檢查。
+  '超級烈空坐帽子',
+  '招式學習器 螢石',
+  '核心記憶碟',
+  // <<< v6690-tool-playability
   // v3.04 hotfix: inline-handled tools（engine.ts hardcoded 名字檢查，沒在任何 TOOL_* Map 裡）
   // 必須顯式加入此 Set，否則檔尾 auto-register loop 抓不到 → engine PLAY_TRAINER 走 isTool 分支
   // 但 TRAINER_EFFECTS 沒 entry → 報「效果尚未實裝」並把卡刪除！v2.149 璀璨結晶 等入坑案例
@@ -951,7 +957,7 @@ export const ATTACH_TOOL_NAMES = new Set<string>([
 // 1. TOOL_ATTACH_GATE — 附加閘門
 //    - fn(holderCard) => boolean (true = 可附加)
 //    - 在 attach-tool resolver 檢查；返 false 則退回手牌並 log
-//    - 用例：核心記憶碟 只能附「超級基格爾德ex」
+//    - 只用在卡面確實限制可附加對象的道具；招式使用者限制另行判定。
 //
 // 2. TOOL_END_TURN_DISCARD — 持有方自己回合結束時自動棄
 //    - 在 engine.ts END_TURN handler 觸發（在 力之沙漏 hook 附近）
@@ -983,7 +989,6 @@ export const TOOL_END_TURN_DISCARD = new Set<string>();
 //   （多重轉接時道具會在 extraTools，只讀 toolAttached 會漏，v5.835 教訓）。
 // ⚠「各 1 張」→ 每隻**剛好 1 張**，不是自由分配 → 逐隻開 picker（禁 startEnergyChain 的自由分配）。
 // ⚠ 無 attach gate（卡面沒限定持有者）、不自棄（卡面沒寫回合結束丟棄）。
-reg('超級烈空坐帽子', toolAttachEffect('超級烈空坐帽子'));
 
 /** 找出自己場上所有「身上附有指定道具」的寶可夢（含 extraTools） */
 function hostsWithTool(state: GameState, idx: 0 | 1, pool: Map<string, Card>, toolName: string): CardInstance[] {
@@ -1132,7 +1137,6 @@ regR('m6-delta-gift-step', (state, idx, iids, params, pool) => {
 });
 
 TOOL_END_TURN_DISCARD.add('招式學習器 螢石');
-reg('招式學習器 螢石', toolAttachEffect('招式學習器 螢石'));
 
 regPost('招式學習器 螢石|螢石', (state, aIdx, pool) => {
   const players = [...state.players] as [import('../../types').PlayerState, import('../../types').PlayerState];
@@ -1178,12 +1182,10 @@ regPost('招式學習器 螢石|螢石', (state, aIdx, pool) => {
 //   將這隻寶可夢身上附加的能量卡全部丟棄。
 //
 // 實裝：
-//   - TOOL_ATTACH_GATE 限定 holder.name === '超級基格爾德ex'
 //   - regPost('核心記憶碟|大地光炮') 招式後棄全部能量
 //     350 base damage 由 attack.damage 處理（engine 自動讀）
 // ⭐v6.530 官方 Q&A（PTCG_RULES L2801）：可以附加在超級基格爾德ex 以外的寶可夢身上，只是不能使用卡上的招式
 //   ⇒ 移除附加限制；招式限制改在 engine getEffectiveAttacks（usable-gates.ts toolAttackUsableBy）。
-reg('核心記憶碟', toolAttachEffect('核心記憶碟'));
 
 // v5.273: 移除 v5.162 設的「重試徽章 Colorless 限制」
 //   根因: 卡面「附有這張卡的【無屬性】寶可夢使用招式時...」是效果端 gate,
