@@ -135,9 +135,13 @@ function evalActiveCardFace(css, phase) {
   const parentContentH = pBs === 'border-box' ? pHeightSpec - pPadTB * 2 - pBdTB * 2 : pHeightSpec;
 
   const anc = [{ tag: 'div', classes: ['mp'] }, { tag: 'div', classes: ['mp-active-row'] }, parentEl];
+  // v6.688：正面卡圖的同尺寸外框承載道具縮圖，舊版對照仍量原本的 img。
+  const frontEl = css.includes('.mp-active-art,')
+    ? { tag: 'div', classes: ['mp-active-art'], ancestors: anc }
+    : { tag: 'img', classes: [], ancestors: anc };
   const childEl = phase === 'setup'
     ? { tag: 'div', classes: ['mp-card-back', 'mp-active-card-back'], ancestors: anc }
-    : { tag: 'img', classes: [], ancestors: anc };
+    : frontEl;
   const cw = cascade(rules, childEl);
   const cBs = boxSizing(cw, childEl.tag);
   const [cPadTB, cPadLR] = edges(cw, 'padding');

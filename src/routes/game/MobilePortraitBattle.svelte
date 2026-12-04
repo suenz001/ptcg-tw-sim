@@ -43,6 +43,9 @@
   // <<< v6593-ios-top-clearance
   import type { GameState, CardInstance, PendingSelection } from '$lib/game/types';
   import { retryImg } from '$lib/img-retry';
+  // >>> v6688-mobile-tools-import
+  import { getAllAttachedTools } from '$lib/game/effects/_shared';
+  // <<< v6688-mobile-tools-import
   import { cardThumb } from '$lib/cards/thumb'; // v6.464 小尺寸顯示改用縮圖（失敗由 retryImg 立刻退回官方原圖）
   import { modalDrag } from '$lib/modal-drag';   // ⭐v6.420：與桌機版共用同一份拖曳＋邊界夾制
   // v6.609：卡片張數與特殊能量身分顯示，與引擎供能計算分離。
@@ -757,6 +760,37 @@
   }
 </script>
 
+<!-- >>> v6688-mobile-tools-display -->
+{#snippet attachedToolBadge(inst: CardInstance)}
+  {@const tools = getAllAttachedTools(inst)}
+  {#if tools.length}
+    {@const first = cardOf(tools[0])}
+    <span class="mp-tool-badge" role="img"
+      aria-label="寶可夢道具：{tools.map(tool => cardOf(tool)?.name ?? '道具').join('、')}">
+      <span aria-hidden="true">🔧</span>
+      {#if first?.imageUrl}
+        {#key first.imageUrl}
+          <img class="mp-tool-image" use:retryImg={first.imageUrl}
+            src={cardThumb(first.imageUrl)} alt="" aria-hidden="true"
+            onload={event => event.currentTarget.setAttribute('data-tool-ready', '')}
+            onerror={event => event.currentTarget.removeAttribute('data-tool-ready')} />
+        {/key}
+      {/if}
+      {#if tools.length > 1}<span class="mp-tool-count" aria-hidden="true">×{tools.length}</span>{/if}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet activeCardArt(inst: CardInstance, card: Card | null)}
+  <div class="mp-active-art">
+    <div class="mp-active-face">
+      {#if card?.imageUrl}<img use:retryImg={card.imageUrl} src={cardThumb(card.imageUrl)} alt={card.name}/>{/if}
+      {@render attachedToolBadge(inst)}
+    </div>
+  </div>
+{/snippet}
+<!-- <<< v6688-mobile-tools-display -->
+
 <div class="mp" class:mp-ios-standalone={isIPhoneStandalone} use:preventScroll>
 
   <!-- v4.22 場地卡在場時的背景圖層（手機版同樣只抓上半藝術圖區） -->
@@ -851,6 +885,7 @@
         <div class="mp-slot mp-opp-slot" onclick={() => onOpenZoom(inst.cardId, inst)}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
             {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+            {@render attachedToolBadge(inst)}
             <span class="mp-slot-hp">{hpRemaining(inst)}</span>
             {#if inst.energyAttached.length > 0}
               <span class="mp-slot-eg">
@@ -912,7 +947,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="mp-active mp-active-opp mp-status-{inst.status ?? 'none'}" onclick={() => onOpenZoom(inst.cardId, inst)}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
-          {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+          {@render activeCardArt(inst, c)}
           <div class="mp-active-info">
             <div class="mp-active-name">{c?.name ?? '?'}</div>
             <div class="mp-hp {hpClass(inst)}">
@@ -927,7 +962,6 @@
                   {/each}<SpecialEnergyBadges {inst} {pool} compact={false} mobile oninspect={onOpenEnergy}/>
                 </span>
               {/if}
-              {#if inst.toolAttached || (inst.extraTools && inst.extraTools.length > 0)}<span>🔧{(inst.extraTools && inst.extraTools.length > 0) ? `×${1 + inst.extraTools.length}` : ''}</span>{/if}
               <!-- v5.071：顯示中文 label + emoji，並補 secondaryStatus 雙狀態同顯 -->
               {#if inst.status}<span class="mp-status mp-status-chip-{inst.status}">{statusLabel(inst.status)}</span>{/if}
               {#if inst.secondaryStatus}<span class="mp-status mp-status-chip-{inst.secondaryStatus}">{statusLabel(inst.secondaryStatus)}</span>{/if}{#if inst.tertiaryStatus}<span class="mp-status mp-status-chip-{inst.tertiaryStatus}">{statusLabel(inst.tertiaryStatus)}</span>{/if}
@@ -972,7 +1006,7 @@
         <div class="mp-active mp-active-mine mp-status-{inst.status ?? 'none'}"
         class:mp-actionable={isPlaying && isMyTurn && isMainPhase && !pendingSelection} onclick={() => sheet = { type: 'active' }}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
-        {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+        {@render activeCardArt(inst, c)}
         <div class="mp-active-info">
           <div class="mp-active-name">{c?.name ?? '?'}</div>
           <div class="mp-hp {hpClass(inst)}">
@@ -987,7 +1021,6 @@
                 {/each}<SpecialEnergyBadges {inst} {pool} compact={false} mobile oninspect={onOpenEnergy}/>
               </span>
             {/if}
-            {#if inst.toolAttached || (inst.extraTools && inst.extraTools.length > 0)}<span>🔧{(inst.extraTools && inst.extraTools.length > 0) ? `×${1 + inst.extraTools.length}` : ''}</span>{/if}
             <!-- v5.071：顯示中文 label + emoji，並補 secondaryStatus 雙狀態同顯 -->
               {#if inst.status}<span class="mp-status mp-status-chip-{inst.status}">{statusLabel(inst.status)}</span>{/if}
               {#if inst.secondaryStatus}<span class="mp-status mp-status-chip-{inst.secondaryStatus}">{statusLabel(inst.secondaryStatus)}</span>{/if}{#if inst.tertiaryStatus}<span class="mp-status mp-status-chip-{inst.tertiaryStatus}">{statusLabel(inst.tertiaryStatus)}</span>{/if}
@@ -1048,6 +1081,7 @@
           class:mp-actionable={hasUsableAbility || isEvoTarget} onclick={() => sheet = { type: 'bench', inst }}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
           {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+          {@render attachedToolBadge(inst)}
           <span class="mp-slot-hp">{hpRemaining(inst)}</span>
           {#if inst.energyAttached.length > 0}
             <span class="mp-slot-eg">
@@ -1400,7 +1434,7 @@
     border-style: dashed; border-color: rgba(255,255,255,0.1);
     background: transparent; cursor: default;
   }
-  .mp-slot img {
+  .mp-slot > img {
     width: 100%; height: 100%;
     object-fit: cover; border-radius: 3px;
     pointer-events: none;
@@ -1512,20 +1546,61 @@
   .mp-active.mp-active-opp { border-color: #5a3a3a; background: linear-gradient(180deg, rgba(80,30,30,0.5), rgba(40,20,20,0.4)); }
   .mp-active.mp-active-mine { border-color: #3a6a3a; background: linear-gradient(0deg, rgba(30,60,30,0.5), rgba(20,40,20,0.4)); }
   .mp-active.mp-actionable { border-color: #e0b030; box-shadow: 0 0 12px rgba(255,212,74,0.4); }
-  /* v6.186 ⭐ 戰鬥位「卡面尺寸單一來源」：
-     setup 的卡背（.mp-active-card-back）與 playing 的卡圖（img）共用同一組幾何宣告，
-     不是各寫各的數字 —— 以後只要改這一處，兩個階段一定同步。 */
-  .mp-active img,
+  /* >>> v6688-mobile-tools-css */
+  /* 戰鬥位卡圖與卡背共用尺寸。道具由卡圖自身的比例框定位。 */
+  .mp-active-art,
   .mp-active .mp-active-card-back {
     height: 100%; width: auto;
     aspect-ratio: var(--mp-card-ar, 63 / 88);
     max-width: 120px;
     flex-shrink: 0;
   }
-  .mp-active img {
-    object-fit: contain; border-radius: 4px;
+  .mp-active-art { display: grid; align-items: center; }
+  .mp-active-face {
+    position: relative;
+    width: 100%;
+    aspect-ratio: var(--mp-card-ar);
+    overflow: hidden;
+    border-radius: 4px;
+  }
+  .mp-active-face > img {
+    display: block;
+    width: 100%; height: 100%;
+    object-fit: contain;
     pointer-events: none;
   }
+  .mp-tool-badge {
+    position: absolute; right: 3px; bottom: 3px;
+    z-index: 2;
+    width: min(19px, 28%);
+    aspect-ratio: var(--mp-card-ar);
+    box-sizing: border-box;
+    display: grid; place-items: center;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #ffd795; border-radius: 4px;
+    background: #291d13; color: #fff2cc;
+    box-shadow: 0 1px 3px #000c;
+    font-size: 10px; line-height: 1;
+    pointer-events: none;
+  }
+  .mp-active-face .mp-tool-badge { width: min(28px, 28%); }
+  .mp-tool-image {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    visibility: hidden;
+  }
+  .mp-tool-image:global([data-tool-ready]) { visibility: visible; }
+  .mp-tool-count {
+    position: absolute; right: 0; bottom: 0;
+    padding: 0 2px;
+    border-radius: 3px 0 0 0;
+    border-top: 1px solid #ffd795; border-left: 1px solid #ffd795;
+    background: #2a1e14; color: #fff2cc;
+    font-size: 10px; line-height: 12px; font-weight: 700;
+  }
+  /* <<< v6688-mobile-tools-css */
   /* v5.955 卡背改用桌機版同款仿真卡背(紅白同心圓),手機/桌機視覺一致 */
   .mp-card-back {
     /* v6.186 border-box：卡背有 2px 邊框，若用 content-box，aspect-ratio 會算在內容盒上，
