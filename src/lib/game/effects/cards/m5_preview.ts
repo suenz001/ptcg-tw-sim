@@ -579,17 +579,17 @@ regPre('薩戮德|暗影鞭打', (state, aIdx, pool) => {
   };
 });
 
-// ── A3. 超級龍頭地鼠ex|極限鑽 — 200 + 自身能量單位 ≥ cost+2 (=5) +130 ─
-//   卡面：「若這隻寶可夢身上附加的能量數，比此招式所需能量數多 2 個以上，則此招式傷害 +130。」
+// ── A3. 超級龍頭地鼠ex|極限鑽 — 200，能量比宣告費用多 2 個時 +130 ─
+//   卡面：「若身上附有的能量比使用這個招式所需的能量多2個，則增加130點傷害。」
 //   注意：「能量數」指 units，且需 host-aware — 燃火(進化=3)/新衝天(Stage2=2)/火箭隊(=2)/大竺葵繁茂(基本草=2)。
-//   cost 從 JSON 取 = 3 (1 鬥 + 2 無)，所以 ≥ 5 觸發。
+//   極限鑽印刷費為 3 鋼。官方 Q&A：技能操控借極限鑽，以技能操控的 1 無計算。
 //   v5.862：原逐張 getEnergyUnits(host-unaware)會少算——超級龍頭地鼠ex 是 Stage1 進化，燃火應算 3 個。
 //   改用中央 host-aware totalEnergyUnits(與撤退/canAffordAttack 同一條 host 倍率邏輯)。
-regPre('超級龍頭地鼠ex|極限鑽', (state, aIdx, pool) => {
+regPre('超級龍頭地鼠ex|極限鑽', (state, aIdx, pool, action) => {
   const att = state.players[aIdx].active;
   if (!att) return { state, damage: 200 };
   // ⭐v6.530（類推 反擊增幅器 × 高電壓壓制）：所需能量走中央 attackEnergySurplus（套用費用增減）
-  const { have: totalUnits, need: required } = attackEnergySurplus(state, aIdx, '極限鑽', pool, 3);
+  const { have: totalUnits, need: required } = attackEnergySurplus(state, aIdx, '極限鑽', pool, 3, action?.attackIndex);
   const threshold = required + 2;
   const bonus = totalUnits >= threshold ? 130 : 0;
   const dmg = 200 + bonus;

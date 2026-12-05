@@ -136,11 +136,11 @@ function selfEnergyMinPre(
 function selfExtraEnergyPre(
   base: number, bonus: number, costCount: number, label: string,
 ): AttackPreFn {
-  return (state, aIdx, pool) => {
+  return (state, aIdx, pool, action) => {
     const a = state.players[aIdx].active;
     if (!a) return { state, damage: base };
     // ⭐v6.530 所需能量走中央 attackEnergySurplus（套用反擊增幅器等增減；官方 Q&A 反擊增幅器 × 高電壓壓制「可以」+100）
-    const { have, need } = attackEnergySurplus(state, aIdx, label, pool, costCount);
+    const { have, need } = attackEnergySurplus(state, aIdx, label, pool, costCount, action?.attackIndex);
     const cond = have >= need + 2;
     const dmg = base + (cond ? bonus : 0);
     const s = addLog(state, `${label}：自身能量 ${have} 個（所需 ${need}＋2 = ${need + 2}）${cond ? `→ +${bonus}` : '不足'} = ${dmg}`, aIdx);

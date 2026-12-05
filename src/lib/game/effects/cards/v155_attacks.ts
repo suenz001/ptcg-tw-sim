@@ -659,13 +659,13 @@ regPost('超級盔甲鳥ex|音波拆裂', (state, aIdx, pool) => {
 // (20) 精神尖槍（代歐奇希斯）— 120 + 若能量單位≥cost+2 → 對手備戰 1 隻 120
 // ══════════════════════════════════════════════════════════════════════════════
 regPre('代歐奇希斯|精神尖槍', (state) => ({ state, damage: 120 }));
-regPost('代歐奇希斯|精神尖槍', (state, aIdx, pool) => {
+regPost('代歐奇希斯|精神尖槍', (state, aIdx, pool, action) => {
   const att = state.players[aIdx].active;
   if (!att) return state;
   const card = pool.get(att.cardId);
   if (!card) return state;
   // ⭐v6.530（類推：卡面同一句「比使用這個招式所需的能量多2個」，官方 Q&A 反擊增幅器 × 高電壓壓制）：所需能量走中央 attackEnergySurplus
-  const { have: unitCount, need: costLen } = attackEnergySurplus(state, aIdx, '精神尖槍', pool, 3);
+  const { have: unitCount, need: costLen } = attackEnergySurplus(state, aIdx, '精神尖槍', pool, 3, action?.attackIndex);
   if (unitCount < costLen + 2) {
     return addLog(state, `精神尖槍：能量 ${unitCount} 不滿所需＋2（${costLen + 2}）→ 不觸發備戰打擊`, aIdx);
   }

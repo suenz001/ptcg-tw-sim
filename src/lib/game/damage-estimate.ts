@@ -36,7 +36,8 @@
  * 預估在瀏覽器端跑、用的是玩家自己那一份 GameState —— 但那份盤面**含有玩家不該知道的
  * 東西**（雙方牌庫順序、獎賞卡、對手手牌）。若某一招的傷害取決於這些，把數字顯示出來
  * 就等於作弊（實例：呆呆王｜耀閃挑戰 的傷害取決於自己牌庫頂那一張）。
- * ⇒ 再跑一次「換一種可能的隱藏牌況」的乾跑，只要結果不同就一律降級成「依看不到的牌而定」。
+ * ⇒ 已知依賴隱藏牌面或牌序的招式，預估直接顯示「依看不到的牌而定」。
+ *   換牌況乾跑仍能偵測未列入的情境，但兩種牌況碰巧同值不代表傷害可先公開。
  *
  * ⚠⚠ v6.236：這一段原本**只反轉順序**，於是「傷害取決於隱藏區**內容**（而不是順序）」的招式
  *   完全偵測不到 —— 實證兩張：`狩獵鳳蝶｜能量吸管`（對手手牌中能量卡張數×80）與
@@ -51,6 +52,7 @@ import { applyAction } from './engine';
 //   `import { applyAction } from './engine'` 這個字串，用來證明「傷害只由真實引擎算出、
 //   本檔沒有自己再算一份」。合併成一行會讓那條守衛靜默失效。
 import { canAffordAttack, getEffectiveAttacks } from './engine';
+import { COPY_ATTACK_MAX_DEPTH, copyAttackCandidates, isCopyAttackKey } from './copy-attack';
 import { getBasicEnergyType, evaluateSelectionFilter, isKnownSelectionFilter } from './selection-filter';
 // ⭐v6.239【B】「若希望」型招式的宣告表（`ATTACK_PRE_DISCARD_CHOICE`）——
 //   用來知道「這一招在出招前會不會先問玩家要不要發動選用效果」。
@@ -162,20 +164,50 @@ function basicEnergyIdByType(pool: Map<string, Card>): Map<string, string> {
   return m;
 }
 
-/** 目前附著的能量付不付得出這一招。⚠ 判斷不了一律回 true（＝不啟用假設，維持 v6.236 的行為）。 */
-function canAffordNow(base: GameState, attackIndex: number, pool: Map<string, Card>): boolean {
-  try {
-    const aIdx = base.activePlayerIndex;
-    const act = base.players?.[aIdx]?.active;
-    if (!act) return true;
-    const entry = getEffectiveAttacks(base, act, pool)[attackIndex];
-    if (!entry) return true;
-    return canAffordAttack(act, entry.atk.cost ?? [], pool, base, aIdx, entry.atk.name);
-  } catch (err) {
-    warnEstimateOnce('判斷能量是否足夠時丟出例外', err);
-    return true;
-  }
+// >>> v6691-hidden-damage-preview
+// 依台灣官方 H／I／J 卡面核對。列的是「卡片身分影響傷害／借招來源」；
+// 只看公開張數、以獎賞卡翻面的選擇付代價，或造成傷害後才看牌的招式不在此列。
+const HIDDEN_DAMAGE_ATTACKS: ReadonlySet<string> = new Set([
+  // 自己的牌庫上方或下方
+  '小霞的暴鯉龍|嘩啦嘩啦恐慌',
+  '沼王|濕透頭擊',
+  '鐵荊棘|壞死壓榨',
+  '鐵荊棘|壊死壓榨',
+  '超級暴雪王ex|山崩之錘',
+  '冰岩怪|冰山崩裂',
+  '雨翅蛾|蟲蟲恐慌',
+  '燒火蚣|蟲蟲恐慌',
+  '三蜜蜂|蟲蟲恐慌',
+  '圓絲蛛|蟲蟲恐慌',
+  // 雙方牌庫上方
+  '熔岩蝸牛ex|大地灼燒',
+  '布莉姆溫|魔法觸手',
+  // 對手手牌中的卡片種類
+  '狩獵鳳蝶|能量吸管',
+  '風妖精ex|奇跡棉花',
+  // 借招的候選本身來自尚未公開的牌庫
+  '呆呆王|耀閃挑戰',
+  '火箭隊的貓老大ex|高傲指令',
+  // 隱藏牌也能決定是否開啟場上的選擇，不能用預估有無分辨。
+  '九尾|靈怪變化',
+  '超級烈空坐帽子|德爾塔之禮',
+]);
+
+function previewUsesHiddenCards(
+  key: string, state: GameState, idx: 0 | 1, pool: Map<string, Card>, depth = 0, seen?: Set<string>,
+): boolean {
+  // 先檢查候選來自隱藏區的借招，避免為了預估而查牌庫。
+  if (HIDDEN_DAMAGE_ATTACKS.has(key)) return true;
+  if (!isCopyAttackKey(key) || depth >= COPY_ATTACK_MAX_DEPTH) return false;
+  // 其他借招只看公開場上的候選，深度沿用正式引擎。同一層的同名候選只查一次。
+  const visited = seen ?? new Set<string>();
+  const entry = `${depth}:${key}`;
+  if (visited.has(entry)) return false;
+  visited.add(entry);
+  return copyAttackCandidates(key, state, idx, pool, depth).some(({ ownerName, attackName }) =>
+    previewUsesHiddenCards(`${ownerName}|${attackName}`, state, idx, pool, depth + 1, visited));
 }
+// <<< v6691-hidden-damage-preview
 
 /**
  * ⭐v6.237【D】把「剛好付得出這一招」所缺的基本能量補到**丟棄用的複本**上。
@@ -254,7 +286,7 @@ function bandedRandom(mode: CoinMode): () => number {
 
 /**
  * 把「玩家不該知道內容／順序」的區域換成**另一種同樣可能的牌況**：
- * 自己這一側＝牌庫＋獎賞卡；對手那一側＝牌庫＋獎賞卡＋手牌。
+ * 自己這一側＝牌庫＋反面獎賞卡；對手那一側再加手牌。公開的正面獎賞保留原位置。
  * 自己的手牌與雙方場上是公開資訊，不動。
  *
  * 做法：把同一側的隱藏區**串成一串、反轉、再按原本各區的張數切回去**。
@@ -275,12 +307,12 @@ function permuteHiddenZones(s: GameState, viewerIdx: 0 | 1): void {
     const hand = (i !== viewerIdx && Array.isArray(p.hand)) ? p.hand : null;
     const pooled: CardInstance[] = [];
     if (deck) pooled.push(...deck);
-    if (prizes) pooled.push(...prizes);
+    if (prizes) pooled.push(...prizes.filter(card => !card.faceUp));
     if (hand) pooled.push(...hand);
     pooled.reverse();
     let k = 0;
     if (deck) { p.deck = pooled.slice(k, k + deck.length); k += deck.length; }
-    if (prizes) { p.prizes = pooled.slice(k, k + prizes.length); k += prizes.length; }
+    if (prizes) p.prizes = prizes.map(card => card.faceUp ? card : pooled[k++]);
     if (hand) { p.hand = pooled.slice(k, k + hand.length); k += hand.length; }
   }
 }
@@ -537,12 +569,16 @@ function runOnce(
 
   const added = (out.log ?? []).slice(beforeLogLen).map(l => l?.message ?? '');
   const formula = pickFormula(added);
+  const selection = out.pendingSelection;
+  // 開啟搜尋或排序不代表有傷害。是否出現這類選擇本身可能暴露隱藏區的卡。
+  const publicSelection = !!selection && selection.type !== 'deck-search' && selection.type !== 'reorder-deck-top'
+    && ((selection.type !== 'hand-choose' && selection.type !== 'hand-discard') || selection.sourcePlayerIdx === viewerIdx);
   return {
     ok: true,
     dmg: readDealt(out),   // ⭐v6.238 延後造成的傷害也讀得到（見 readDealt）
     // flipCoinsWithLog 每擲一次就 append 一筆；ATTACK 開頭會清空 ⇒ 這就是「本招擲了幾次」。
     flips: (out._machineGunLastFlips ?? []).length,
-    pending: !!out.pendingSelection,
+    pending: publicSelection,
     formula,
     terms: parseFormulaTerms(formula),
     logAdded: added.length,
@@ -587,12 +623,26 @@ export function estimateAttackDamage(
   pool: Map<string, Card>,
   viewerIdx: 0 | 1,
 ): DamageEstimate {
-  if (!base || base.phase !== 'playing' || base.pendingSelection) return { kind: 'unknown' };
+  if (!base || base.phase !== 'playing' || base.turnPhase !== 'main' || base.pendingSelection) return { kind: 'unknown' };
   if (!Number.isInteger(attackIndex) || attackIndex < 0) return { kind: 'unknown' };
 
-  // ⭐v6.237【D】目前付不出這一招 ⇒ 改用「剛好把費用附滿」的假設再估（見 topUpEnergyForCost）。
-  //   ⚠ 付得出來的招式：`topUp === null`，整條路徑與 v6.236 逐字相同（零行為變動）。
-  const assumedEnergy = !canAffordNow(base, attackIndex, pool);
+  const idx = base.activePlayerIndex;
+  const active = base.players?.[idx]?.active;
+  if (!active) return { kind: 'unknown' };
+  let assumedEnergy: boolean;
+  try {
+    // 使用有效招式的原始來源，進化前招式及記憶螺旋提供的招式也遵循同一判準。
+    const entry = getEffectiveAttacks(base, active, pool)[attackIndex];
+    if (!entry) return { kind: 'unknown' };
+    if (previewUsesHiddenCards(`${entry.sourceCardName}|${entry.atk.name}`, base, idx, pool)) {
+      return { kind: 'depends', why: 'hidden' };
+    }
+    // ⭐v6.237【D】目前付不出費用時，預估仍可假設「剛好付得出」（見 topUpEnergyForCost）。
+    assumedEnergy = !canAffordAttack(active, entry.atk.cost ?? [], pool, base, idx, entry.atk.name);
+  } catch (err) {
+    warnEstimateOnce('判斷招式預估條件時丟出例外', err);
+    return { kind: 'unknown' };
+  }
   const topUp: number | null = assumedEnergy ? 0 : null;
 
   const t = runOnce(base, attackIndex, pool, 'tails', viewerIdx, false, topUp);
@@ -617,7 +667,7 @@ export function estimateAttackDamage(
     return { ...note, kind: 'open', min: Math.min(t.dmg, h.dmg), formula: '', terms: h.terms };
   }
 
-  // ② 會跳選擇視窗、而且此刻還沒造成傷害 ⇒ 依選擇而定（**不可顯示成 0**）。
+  // ② 公開選擇尚未解決且尚未造成傷害 ⇒ 依選擇而定（**不可顯示成 0**）。
   //    ⚠ 先造成傷害、之後才開 picker 的招式（例：拉普拉斯ex｜水炮迴旋）傷害已經定案，
   //      那種要照常顯示數字，所以這裡要同時看 dmg === 0。
   if ((t.pending && t.dmg === 0) || (h.pending && h.dmg === 0)) return { ...note, kind: 'depends', why: 'selection' };

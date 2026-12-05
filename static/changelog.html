@@ -1,4 +1,8 @@
 <details open>
+        <summary><span class="ver-badge">v6.691</span> <b>修正隱藏牌傷害預估與借用招式的增傷判定</b><br>嘩啦嘩啦恐慌等招式在翻牌前顯示傷害未定。烏賊王的技能操控依原招式費用判定增傷。</summary>
+        <div class="log-body">小霞的暴鯉龍、蟲蟲恐慌等招式在結算後才顯示確切傷害。烏賊王附有燃火能量，使用技能操控借用極限鑽時，依官方判例造成 330 點傷害。其他同類招式的增傷與追加傷害亦已校正。</div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.690</span> <b>修正寶可夢道具無法附加時仍亮黃框</b><br>場上沒有合法附加對象時，相關道具不會顯示可使用。</summary>
         <div class="log-body">修正超級烈空坐帽子、招式學習器 螢石、核心記憶碟的手牌提示，並避免受撼盪拳影響時誤擲硬幣或丟棄道具。</div>
       </details>
@@ -42,9 +46,8 @@
         <summary><span class="ver-badge">v6.680</span> <b>對戰動作出錯時顯示診斷碼</b><br>對戰中出現「這個動作發生錯誤」時，訊息下方會多一行診斷碼，截圖回報就能看出原因。</summary>
         <div class="log-body">・對戰中出現「這個動作發生錯誤，已略過」，或對手的卡顯示空白、HP 0/0 時，訊息下方會多一行「診斷碼」（缺哪張卡、卡片資料的載入狀態、網站版本）。遇到時請連同診斷碼一起截圖回報。<br>・修正：對手剛換上新卡時如果卡片資料下載失敗，原本要等對手下一個動作才會再下載，輪到自己出招時那張卡會一直空白、按招式出錯；現在會自己再下載一次。<br>・診斷碼只顯示在自己的畫面上，不會傳到伺服器。</div>
       </details>
-      <details>
+      <details data-ver="v6.679">
         <summary><span class="ver-badge">v6.679</span> <b>對手用了網頁還不認得的新卡時，提示更新網站</b><br>對戰中如果對手的卡顯示空白、HP 0/0（網頁的卡片資料比對手舊），畫面上方會出現「🔄 更新網站」提示。</summary>
-        <div class="log-body">・對手用了新卡包、而自己開著的網頁還是舊版時，對手的卡會顯示「?」、HP 0/0，也可能按招式出現「這個動作發生錯誤」而不能攻擊。現在會在畫面上方提示「🔄 更新網站」，按下去更新後，連線對戰與錦標賽會接回原本的對局。<br>・這種情況下按招式，訊息也會改成請更新網站，不再只說「已略過」。</div>
       </details>
       <details data-ver="v6.678">
         <summary><span class="ver-badge">v6.678</span> <b>本機雙人對戰結束時也可以下載復盤檔</b><br>本機雙人對戰結束後，結算視窗多了「下載復盤檔」，可以把這場留存下來。</summary>
@@ -111,9 +114,6 @@
       </details>
       <details data-ver="v6.656">
         <summary><span class="ver-badge">v6.656</span> <b>卡牌篩選新增稀有度與特性，改善排列</b><br>查卡與組牌可篩選稀有卡、有無特性，費用改為簡潔數字。</summary>
-      </details>
-      <details data-ver="v6.655">
-        <summary><span class="ver-badge">v6.655</span> <b>修正錦標賽對戰與回放點選 P1 頭像／名片誤載入管理員帳號的問題</b><br>錦標賽觀戰與回放改依實際場次與觀戰房號解析雙方玩家名片，測試房不再讀取預設殘留的 P1 管理員紀錄。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →

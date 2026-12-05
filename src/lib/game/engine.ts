@@ -2298,22 +2298,27 @@ export function printedAttackCostCount(attackName: string, pool: Map<string, Car
 /**
  * ⭐v6.530「若身上附有的能量比使用這個招式所需的能量多 N 個」唯一判準（高電壓壓制、力量壓制、精神尖槍、肌力鞭打、極限鑽）。
  *   所需能量＝effectiveAttackCost（套用增減後，官方 Q&A 反擊增幅器 × 高電壓壓制）；身上能量＝host-aware totalEnergyUnits。
- *   ⭐v6.547 站長裁定（2026-10-12 第 11 項）：借來的招式（使用者身上沒有這一招）「用高電壓壓制原本的所需能量 雷雷無 去當作所需能量」
- *     ⇒ 所需能量＝被借招式的**印刷費用**個數（不套用使用者身上的費用增減），由卡片資料中央查出（printedAttackCostCount），
- *       查不到或印刷不一致時才用呼叫端的 fallbackCost。
+ *   台灣官方「技能操控 × 極限鑽」：所需能量取實際宣告的招式。借招時，ATTACK 的 attackIndex
+ *   仍指向借招者宣告的招式，內層的招式選擇另由 copyAttackChoice 與 copyAttackChain 傳遞。
+ *   沒有宣告的舊呼叫保留依招式名稱查找及印刷費用的備援。
  */
+// >>> v6691-declared-attack-energy-surplus
 export function attackEnergySurplus(
   state: GameState, aIdx: 0 | 1, attackName: string, pool: Map<string, Card>, fallbackCost: number,
+  declaredAttackIndex?: number,
 ): { have: number; need: number } {
-  const printed = printedAttackCostCount(attackName, pool) ?? fallbackCost;
   const a = state.players[aIdx].active;
-  if (!a) return { have: 0, need: printed };
-  const atk = getEffectiveAttacks(state, a, pool).find(x => x.atk.name === attackName)?.atk;
+  if (!a) return { have: 0, need: printedAttackCostCount(attackName, pool) ?? fallbackCost };
+  const attacks = getEffectiveAttacks(state, a, pool);
+  const atk = (declaredAttackIndex === undefined
+    ? attacks.find(x => x.atk.name === attackName)
+    : attacks[declaredAttackIndex])?.atk;
   const have = totalEnergyUnits(a.energyAttached, pool, state, aIdx, a);
-  if (!atk) return { have, need: printed };
-  const ec = effectiveAttackCost(a, (atk.cost ?? []) as EnergyType[], pool, state, aIdx, attackName);
+  if (!atk) return { have, need: printedAttackCostCount(attackName, pool) ?? fallbackCost };
+  const ec = effectiveAttackCost(a, (atk.cost ?? []) as EnergyType[], pool, state, aIdx, atk.name);
   return { have, need: Math.max(0, ec.cost.length - (ec.shinyCrystal && ec.cost.length > 0 ? 1 : 0)) };
 }
+// <<< v6691-declared-attack-energy-surplus
 
 /** 判斷一張 ex 卡（name 含 'ex' 後綴）對應獎賞卡數 */
 export function prizesForKO(card: Card): number {

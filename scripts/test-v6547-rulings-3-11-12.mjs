@@ -2,7 +2,7 @@
 /**
  * v6.547 守衛（站長 2026-10-12 裁定第 3、11、12 項）：
  *   3. 特性被消除的寶可夢不受冰冷之帳（v6.049 起已正確；本守衛補齊初始化／暗夜羽擊／熔岩洞三種來源的行為釘）。
- *   11. 借來的高電壓壓制，所需能量＝印刷費用（中央 printedAttackCostCount）。
+ *   11. 無宣告索引的舊備援：高電壓壓制所需能量採印刷費用（中央 printedAttackCostCount）。
  *   12. 手持循環扇改附的候選排除使用招式的那一隻（中央 cycleFanTargetIids）。
  * 【H】BASE（v6.546）：第 12 項兩條紅；第 3、11 項是「現況已符合裁定」的行為釘（兩版都綠）。
  */
@@ -112,7 +112,7 @@ function scenarios(M) {
     return { e1, step1Pending: s1.pendingSelection?.effectKey ?? null, e2 };
   });
   T('FAN_OTHER', () => { const b2 = inst(ID.filler); const r = fan([b2]); return { ...r, b2: b2.iid }; });
-  // ── 第 11 項（站長裁定）：借來的高電壓壓制，所需能量＝印刷費用（雷雷無＝3），不套用使用者身上的費用增減
+  // ── 第 11 項：本段直呼 PRE、無宣告索引，保留印刷費用備援。實戰改依官方 Q&A，如 v6691 借招守衛。
   T('BORROW_COST', () => {
     const pre = M.ATTACK_PRE.get('電擊魔獸ex|高電壓壓制');
     const copier = (k) => inst(ID.filler, { energyAttached: many(ID.L, k), attackCostIncreaseColorlessThisTurn: 1 });
@@ -141,8 +141,8 @@ const LABEL = {
   FAN_ONLY_SOURCE: '★★★ 第 12 項：使用招式的寶可夢換到備戰、備戰只剩它 ⇒ 手持循環扇沒有可改附的目標，不發動、能量不動',
   FAN_RESOLVERS: '★★★ 第 12 項 resolver 自保：step1 沒有其他備戰 ⇒ 不拿走能量；step2 送使用招式的那一隻 ⇒ 不改附',
   FAN_OTHER: '★★★ 第 12 項：有其他備戰 ⇒ 改附的候選不含使用招式的那一隻',
-  BORROW_COST: '★★ 第 11 項：借來的高電壓壓制所需能量＝印刷費用 3（不套用使用者的費用增減；5 個 ⇒ +100、4 個 ⇒ 不加）',
-  PRINTED_COST: '★★★ 第 11 項：借招的所需能量由卡片資料中央查出（呼叫端 fallback 不再是依據）',
+  BORROW_COST: '★★ 第 11 項：無宣告索引的高電壓壓制備援為印刷費用 3（5 個 ⇒ +100、4 個 ⇒ 不加）',
+  PRINTED_COST: '★★★ 第 11 項：無宣告索引的費用備援由卡片資料中央查出',
 };
 const NEW = ['FAN_ONLY_SOURCE', 'FAN_RESOLVERS', 'FAN_OTHER', 'PRINTED_COST'];
 if (missing.length) { console.log('fixture 卡片缺：' + missing.join(',')); process.exit(1); }
