@@ -10169,6 +10169,496 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
     });
     // <<< v187-player-profile
+    // >>> v190-ranked
+    // ═══════════════════════════════════════════════════════════════════════════
+    // ⭐v1.90（v6.692）積分賽：伺服器端設定、賽季、計分（Glicko-2）、結果驗證。
+    //   規格：Claude 專案文件「積分賽-第一期規格」（站長 2026-12-06 定稿）。
+    //   ・總開關預設關閉；關閉時只有 admin 設定的「測試名單」看得到積分賽。
+    //   ・對戰本身走前端運算（同一般對戰）。伺服器只做配對（B 版）、驗證結果、記分，
+    //     對戰中不新增任何請求；結果回報每場最多 2 次（雙方各一次，同一場只計一次）。
+    //   ・資料一律存 Oracle MongoDB（不碰 Firestore 額度）。
+    //   ・放在錦標賽區塊（第一支 /api/tournament 端點）之前 ⇒ 不動錦標賽的 sha 鎖。
+    // ═══════════════════════════════════════════════════════════════════════════
+    const RK_CFG_COLL = 'rankedConfig';
+    const RK_SEASON_COLL = 'rankedSeasons';
+    const RK_PLAYER_COLL = 'rankedPlayers';
+    const RK_MATCH_COLL = 'rankedMatches';
+    const RK_PAIR_COLL = 'rankedPairings';
+    const RK_TZ_OFFSET_MIN = 480;   // 台北 UTC+8（VM 是 UTC）
+    // 頭像外框 id 白名單：直接引用玩家名片區塊的 PROF_VALID_FRAMES（判準只有一份，Rule 38）
+    const RK_FRAME_IDS = [...PROF_VALID_FRAMES];
+    // 站長 2026-12-06 確認的預設值（全部 admin 可調）
+    const RK_DEFAULT_CONFIG = Object.freeze({
+      enabled: false,                 // 總開關（預設關）
+      testers: [],                    // 測試名單 email（總開關關閉時仍看得到）
+      // 開放時段（台北時間）。day：0=日…6=六，指「開始時刻」那天；end <= start 表示跨午夜
+      windows: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '10:00', end: '03:00' }],
+      minCasualGames: 5,              // 資格：一般對戰場數
+      placementGames: 5,              // 定級賽場數
+      tiers: [                        // 階級（門檻＝該階最低分；第一階門檻固定 -Infinity 意義，存 0）
+        { name: '青銅', min: 0, frame: 'steel_gear' },
+        { name: '白銀', min: 1500, frame: 'frost_glacier' },
+        { name: '黃金', min: 1650, frame: 'dragon_crest' },
+        { name: '白金', min: 1800, frame: 'moon_eclipse' },
+        { name: '鑽石', min: 1950, frame: 'rainbow_rare' },
+        { name: '大師', min: 2100, frame: 'flame_flare' },
+      ],
+      dailyScoredCap: 30,             // 每人每日計分上限
+      dayResetHour: 0,                // 「每日」上限的換日時刻（台北，0＝午夜；設 3 則 03:00 換日，跟開放時段結束對齊）
+      pairDailyScoredCap: 3,          // 同組對手每日計分上限
+      seasonResetRatio: 0.5,          // 季末往 1500 拉回的比例（0＝不拉回，1＝全部回到 1500）
+      leaderboardSize: 100,
+      showOppTier: true,              // 對戰中顯示對手階級
+      showOppRating: false,           // 對戰中顯示對手分數
+      matchRange: 100,                // 配對：初始分數差
+      matchRangeStep: 50,             // 每等 15 秒放寬
+      matchRangeMax: 400,
+      blockSameIp: true,              // 同 IP 不配對
+      reportButton: false,            // 「回報問題」按鈕（預設關）
+      keepPrevSeasonFrames: false,    // 新賽季時保留上一季最高階級外框（預設：否，取本賽季最高）
+    });
+    const _rkClampInt = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+    const _rkHHMM = (v, d) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) ? v : d;
+    const _rkEmail = (v) => { const s = typeof v === 'string' ? v.trim().toLowerCase() : ''; return /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(s) ? s : ''; };
+    /** admin 送來的設定一律夾制／白名單化；缺欄位補預設。回傳全新物件（不改輸入）。 */
+    function _rkSanitizeConfig(raw) {
+      const r = raw && typeof raw === 'object' ? raw : {};
+      const D = RK_DEFAULT_CONFIG;
+      const out = {};
+      out.enabled = r.enabled === true;
+      out.testers = Array.isArray(r.testers) ? [...new Set(r.testers.map(_rkEmail).filter(Boolean))].slice(0, 50) : [];
+      const wins = Array.isArray(r.windows) ? r.windows : D.windows;
+      out.windows = wins.slice(0, 14).map((w) => {
+        const days = Array.isArray(w && w.days) ? [...new Set(w.days.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort((x, y) => x - y) : [];
+        return { days, start: _rkHHMM(w && w.start, '10:00'), end: _rkHHMM(w && w.end, '03:00') };
+      }).filter((w) => w.days.length);   // start === end ＝ 從 start 起開放 24 小時
+      out.minCasualGames = _rkClampInt(r.minCasualGames, 0, 1000, D.minCasualGames);
+      out.placementGames = _rkClampInt(r.placementGames, 0, 50, D.placementGames);
+      const tiers = Array.isArray(r.tiers) && r.tiers.length ? r.tiers : D.tiers;
+      out.tiers = tiers.slice(0, 12).map((t, i) => ({
+        name: (typeof (t && t.name) === 'string' && t.name.trim()) ? t.name.trim().slice(0, 12) : ('第' + (i + 1) + '階'),
+        min: i === 0 ? 0 : _rkClampInt(t && t.min, 0, 5000, 1500),
+        frame: RK_FRAME_IDS.includes(t && t.frame) ? t.frame : null,
+      }));
+      // 門檻必須嚴格遞增；不遞增的整份退回預設（避免 admin 打錯造成階級錯亂）
+      for (let i = 1; i < out.tiers.length; i++) if (out.tiers[i].min <= out.tiers[i - 1].min) { out.tiers = D.tiers.map((t) => ({ ...t })); break; }
+      out.dailyScoredCap = _rkClampInt(r.dailyScoredCap, 1, 500, D.dailyScoredCap);
+      out.dayResetHour = _rkClampInt(r.dayResetHour, 0, 23, D.dayResetHour);
+      out.pairDailyScoredCap = _rkClampInt(r.pairDailyScoredCap, 1, 100, D.pairDailyScoredCap);
+      const rr = Number(r.seasonResetRatio);
+      out.seasonResetRatio = Number.isFinite(rr) ? Math.min(1, Math.max(0, rr)) : D.seasonResetRatio;
+      out.leaderboardSize = _rkClampInt(r.leaderboardSize, 10, 500, D.leaderboardSize);
+      out.showOppTier = r.showOppTier === undefined ? D.showOppTier : r.showOppTier === true;
+      out.showOppRating = r.showOppRating === true;
+      out.matchRange = _rkClampInt(r.matchRange, 10, 2000, D.matchRange);
+      out.matchRangeStep = _rkClampInt(r.matchRangeStep, 0, 1000, D.matchRangeStep);
+      out.matchRangeMax = Math.max(out.matchRange, _rkClampInt(r.matchRangeMax, 10, 5000, D.matchRangeMax));
+      out.blockSameIp = r.blockSameIp === undefined ? D.blockSameIp : r.blockSameIp === true;
+      out.reportButton = r.reportButton === true;
+      out.keepPrevSeasonFrames = r.keepPrevSeasonFrames === true;
+      return out;
+    }
+    let _rkCfgCache = null, _rkCfgAt = 0, _rkCfgInFlight = null, _rkCfgGen = 0;
+    /** 設定（30 秒快取＋同時到期的請求合併成一次讀取；讀不到 ⇒ 預設＝關閉）。 */
+    async function _rkGetConfig(force) {
+      const now = Date.now();
+      if (!force && _rkCfgCache && now - _rkCfgAt < 30000) return _rkCfgCache;
+      if (!force && _rkCfgInFlight) return _rkCfgInFlight;
+      // _rkCfgGen：讀取期間 admin 存了新設定 ⇒ 這次讀到的是舊值，不可蓋掉快取
+      const gen = _rkCfgGen;
+      const p = (async () => {
+        let fresh;
+        try {
+          const doc = await db.collection(RK_CFG_COLL).findOne({ _id: 'main' });
+          fresh = _rkSanitizeConfig(doc && doc.config);
+        } catch (e) { fresh = _rkCfgCache || _rkSanitizeConfig(null); }
+        if (gen !== _rkCfgGen) return _rkCfgCache || fresh;
+        _rkCfgCache = fresh; _rkCfgAt = Date.now();
+        return fresh;
+      })();
+      if (!force) _rkCfgInFlight = p;
+      try { return await p; } finally { if (_rkCfgInFlight === p) _rkCfgInFlight = null; }
+    }
+    /** 這個人看不看得到積分賽：總開關開，或在測試名單上。 */
+    function _rkVisibleFor(cfg, email) {
+      if (!cfg) return false;
+      if (cfg.enabled) return true;
+      const em = _rkEmail(email);
+      return !!em && cfg.testers.includes(em);
+    }
+    const _rkMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+    /** 現在（毫秒）是否在開放時段內；回傳 { open, nextOpenAt }（nextOpenAt：7 天內下一次開放的時刻，找不到為 null）。 */
+    function _rkWindowState(cfg, nowMs) {
+      const local = new Date(nowMs + RK_TZ_OFFSET_MIN * 60000);
+      const dow = local.getUTCDay();
+      const minOfDay = local.getUTCHours() * 60 + local.getUTCMinutes();
+      const dayStartMs = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - RK_TZ_OFFSET_MIN * 60000;
+      let open = false, nextOpenAt = null;
+      for (const w of (cfg && cfg.windows) || []) {
+        const s = _rkMin(w.start), e = _rkMin(w.end);
+        const cross = e <= s;
+        // 今天開始的時段
+        if (w.days.includes(dow) && minOfDay >= s && (cross || minOfDay < e)) open = true;
+        // 昨天開始、跨午夜延續到今天的時段
+        if (cross && w.days.includes((dow + 6) % 7) && minOfDay < e) open = true;
+        for (let k = 0; k <= 7; k++) {
+          const d = (dow + k) % 7;
+          if (!w.days.includes(d)) continue;
+          const at = dayStartMs + k * 86400000 + s * 60000;
+          if (at > nowMs && (nextOpenAt === null || at < nextOpenAt)) nextOpenAt = at;
+        }
+      }
+      return { open, nextOpenAt };
+    }
+    /** 分數 ⇒ 階級索引。 */
+    function _rkTierIndex(cfg, rating) {
+      let idx = 0;
+      const tiers = (cfg && cfg.tiers) || RK_DEFAULT_CONFIG.tiers;
+      for (let i = 0; i < tiers.length; i++) if (rating >= tiers[i].min) idx = i;
+      return idx;
+    }
+    // ── Glicko-2（Glickman 2012, http://www.glicko.net/glicko/glicko2.pdf）──
+    //   單場即時更新（每場算一個 rating period）。系統常數 τ=0.5。
+    const RK_G2_SCALE = 173.7178;
+    const RK_G2_TAU = 0.5;
+    const RK_INIT = Object.freeze({ rating: 1500, rd: 350, vol: 0.06 });
+    function _rkGlicko2(me, opp, score) {
+      const mu = (me.rating - 1500) / RK_G2_SCALE, phi = me.rd / RK_G2_SCALE, sigma = me.vol;
+      const muJ = (opp.rating - 1500) / RK_G2_SCALE, phiJ = opp.rd / RK_G2_SCALE;
+      const g = 1 / Math.sqrt(1 + 3 * phiJ * phiJ / (Math.PI * Math.PI));
+      const E = 1 / (1 + Math.exp(-g * (mu - muJ)));
+      const v = 1 / (g * g * E * (1 - E));
+      const delta = v * g * (score - E);
+      // 波動率迭代（Illinois 法）
+      const a = Math.log(sigma * sigma);
+      const f = (x) => {
+        const ex = Math.exp(x);
+        return ex * (delta * delta - phi * phi - v - ex) / (2 * Math.pow(phi * phi + v + ex, 2)) - (x - a) / (RK_G2_TAU * RK_G2_TAU);
+      };
+      let A = a, B;
+      if (delta * delta > phi * phi + v) B = Math.log(delta * delta - phi * phi - v);
+      else { let k = 1; while (f(a - k * RK_G2_TAU) < 0 && k < 100) k++; B = a - k * RK_G2_TAU; }
+      let fA = f(A), fB = f(B), it = 0;
+      while (Math.abs(B - A) > 1e-6 && it++ < 100) {
+        const C = A + (A - B) * fA / (fB - fA), fC = f(C);
+        if (fC * fB <= 0) { A = B; fA = fB; } else fA = fA / 2;
+        B = C; fB = fC;
+      }
+      const sigmaNew = Math.exp(A / 2);
+      const phiStar = Math.sqrt(phi * phi + sigmaNew * sigmaNew);
+      const phiNew = 1 / Math.sqrt(1 / (phiStar * phiStar) + 1 / v);
+      const muNew = mu + phiNew * phiNew * g * (score - E);
+      return {
+        rating: Math.round((muNew * RK_G2_SCALE + 1500) * 100) / 100,
+        rd: Math.round(Math.min(350, Math.max(30, phiNew * RK_G2_SCALE)) * 100) / 100,
+        vol: Math.round(Math.min(0.2, Math.max(0.01, sigmaNew)) * 1e6) / 1e6,
+      };
+    }
+    /** 目前賽季（start <= now < end 且未提早結束）；沒有 ⇒ null。 */
+    async function _rkCurrentSeason(nowMs) {
+      try {
+        return await db.collection(RK_SEASON_COLL).findOne(
+          { startAt: { $lte: nowMs }, endAt: { $gt: nowMs }, endedEarly: { $ne: true } },
+          { sort: { startAt: -1 } });
+      } catch (e) { return null; }
+    }
+    const _rkPlayerId = (seasonId, email) => String(seasonId) + '__' + email;
+    /** 台北日期字串 YYYY-MM-DD（每日上限用；resetHour 點之前算前一天）。 */
+    const _rkDayKey = (ms, resetHour) => new Date(ms + (RK_TZ_OFFSET_MIN - (resetHour || 0) * 60) * 60000).toISOString().slice(0, 10);
+    function _rkNewPlayer(season, email, nowMs) {
+      return { _id: _rkPlayerId(season._id, email), seasonId: season._id, email, rating: RK_INIT.rating, rd: RK_INIT.rd, vol: RK_INIT.vol,
+        games: 0, wins: 0, losses: 0, peakTier: -1, peakRating: null, createdAt: nowMs, lastPlayedAt: null };
+    }
+    /** 本季已解鎖的外框（依本季最高階級；定級完成才算）。keepPrev 開啟時，加上上一季最高階級的外框。 */
+    function _rkUnlockedFrames(cfg, curPlayer, prevPlayer) {
+      const out = new Set();
+      const add = (peak) => { if (Number.isInteger(peak)) for (let i = 0; i <= peak && i < cfg.tiers.length; i++) if (cfg.tiers[i].frame) out.add(cfg.tiers[i].frame); };
+      if (curPlayer) add(curPlayer.peakTier);
+      if (cfg.keepPrevSeasonFrames && prevPlayer) add(prevPlayer.peakTier);
+      return [...out];
+    }
+    /**
+     * 套用一場積分賽結果（冪等：rankedMatches 以配對 id 為 _id，重複回報只會撞 duplicate key）。
+     *   winnerIdx：0＝pairing.a 贏，1＝pairing.b 贏。scoredBlockReason：非空 ⇒ 記錄但不計分。
+     *   回傳 { ok, already, scored, a:{before,after}, b:{...} }。
+     */
+    async function _rkApplyResult(pairing, winnerIdx, meta, cfg, nowMs) {
+      const season = await db.collection(RK_SEASON_COLL).findOne({ _id: pairing.seasonId });
+      if (!season) return { ok: false, error: '找不到賽季' };
+      const day = _rkDayKey(nowMs, cfg.dayResetHour);
+      const emails = [pairing.a.email, pairing.b.email];
+      const pids = emails.map((e) => _rkPlayerId(season._id, e));
+      const docs = await db.collection(RK_PLAYER_COLL).find({ _id: { $in: pids } }).toArray();
+      // 既有資料以新玩家預設為底合併；分數欄位不是有限數（例：之前只有不計分場）一律回到初始值，避免 NaN 擴散
+      const players = pids.map((id, i) => {
+        const base = _rkNewPlayer(season, emails[i], nowMs);
+        const d = docs.find((x) => x._id === id);
+        if (!d) return base;
+        const p = { ...base, ...d };
+        if (![p.rating, p.rd, p.vol].every(Number.isFinite)) { p.rating = RK_INIT.rating; p.rd = RK_INIT.rd; p.vol = RK_INIT.vol; }
+        return p;
+      });
+      // 每日上限（以台北日期計）
+      // 當成 Mongo 欄位名 ⇒ 不可含「.」「$」
+      const pairKey = [...emails].sort().join('|').replace(/%/g, '%25').replace(/\./g, '%2E').replace(/\$/g, '%24');
+      const _rkDayN = (p) => (p.daily && p.daily.day === day ? p.daily.n : 0);
+      const _rkPairN = (p) => (p.daily && p.daily.day === day && p.daily.pairs ? (p.daily.pairs[pairKey] || 0) : 0);
+      let blockReason = meta.blockReason || '';
+      if (!blockReason && (_rkDayN(players[0]) >= cfg.dailyScoredCap || _rkDayN(players[1]) >= cfg.dailyScoredCap)) blockReason = 'daily-cap';
+      if (!blockReason && _rkPairN(players[0]) >= cfg.pairDailyScoredCap) blockReason = 'pair-cap';
+      const scored = !blockReason && meta.reviewHold !== true;
+      const before = players.map((p) => ({ rating: p.rating, rd: p.rd, vol: p.vol, tier: _rkTierIndex(cfg, p.rating) }));
+      let after = before;
+      if (scored) {
+        after = [
+          _rkGlicko2(players[0], players[1], winnerIdx === 0 ? 1 : 0),
+          _rkGlicko2(players[1], players[0], winnerIdx === 1 ? 1 : 0),
+        ].map((x) => ({ ...x, tier: _rkTierIndex(cfg, x.rating) }));
+      }
+      // 先寫比賽紀錄（冪等閘）；撞 duplicate key ⇒ 這場已經處理過
+      const matchDoc = {
+        _id: pairing._id, seasonId: season._id, roomCode: pairing.roomCode, gameId: meta.gameId || null,
+        a: emails[0], b: emails[1], winner: winnerIdx, winReason: meta.winReason || '', finalTurn: meta.finalTurn || null,
+        scored, blockReason: blockReason || null, held: meta.reviewHold === true, applied: false,
+        before, after, reportedBy: meta.reportedBy || null, createdAt: nowMs, voided: false,
+      };
+      try { await db.collection(RK_MATCH_COLL).insertOne(matchDoc); }
+      catch (e) { if (e && e.code === 11000) return { ok: true, already: true }; throw e; }
+      // 更新雙方（場數、勝敗、最高階級只在計分時變動；不計分場只記 lastPlayedAt）
+      const placementDone = (p, gamesAfter) => gamesAfter >= cfg.placementGames;
+      for (let i = 0; i < 2; i++) {
+        const p = players[i];
+        const set = { seasonId: season._id, email: emails[i], lastPlayedAt: nowMs };
+        const inc = {};
+        if (scored) {
+          const gamesAfter = (p.games || 0) + 1;
+          Object.assign(set, { rating: after[i].rating, rd: after[i].rd, vol: after[i].vol });
+          inc.games = 1;
+          inc[i === winnerIdx ? 'wins' : 'losses'] = 1;
+          const sameDay = p.daily && p.daily.day === day;
+          const pairs = sameDay && p.daily.pairs ? { ...p.daily.pairs } : {};
+          pairs[pairKey] = (pairs[pairKey] || 0) + 1;
+          set.daily = { day, n: (sameDay ? p.daily.n : 0) + 1, pairs };
+          if (placementDone(p, gamesAfter)) {
+            const t = after[i].tier;
+            if (!Number.isInteger(p.peakTier) || t > p.peakTier) set.peakTier = t;
+            if (p.peakRating == null || after[i].rating > p.peakRating) set.peakRating = after[i].rating;
+          }
+        }
+        const onInsert = { createdAt: p.createdAt || nowMs };
+        // 不計分場也會建立玩家資料 ⇒ 補上初始分數欄位（計分時這些欄位在 $set，不可重複）
+        if (!scored) Object.assign(onInsert, { rating: RK_INIT.rating, rd: RK_INIT.rd, vol: RK_INIT.vol, games: 0, wins: 0, losses: 0 });
+        if (!('peakTier' in set)) onInsert.peakTier = -1;
+        if (!('peakRating' in set)) onInsert.peakRating = null;
+        const upd = { $set: set, $setOnInsert: onInsert };
+        if (Object.keys(inc).length) upd.$inc = inc;
+        await db.collection(RK_PLAYER_COLL).updateOne({ _id: pids[i] }, upd, { upsert: true });
+      }
+      // applied：雙方分數都寫完才標記；中途失敗的場次留 applied:false 給 admin 工具（D 版）找出來修
+      await db.collection(RK_MATCH_COLL).updateOne({ _id: pairing._id }, { $set: { applied: true } });
+      await db.collection(RK_PAIR_COLL).updateOne({ _id: pairing._id }, { $set: { status: 'done', doneAt: nowMs } });
+      return { ok: true, already: false, scored, blockReason: blockReason || null, before, after };
+    }
+    /**
+     * 驗證房間終局並決定勝方（不信任 client 的勝負欄位，只讀房間）。
+     *   ⇒ { winnerIdx(相對 pairing.a/b), winReason, finalTurn, gameId, blockReason } 或 { error }
+     */
+    function _rkJudgeRoom(pairing, room) {
+      if (!room || room.status !== 'ended') return { error: '對局還沒結束' };
+      const st = room.gameState;
+      if (!st || st.phase !== 'game-over' || (st.winner !== 0 && st.winner !== 1)) return { error: '對局還沒結束' };
+      const seats = Array.isArray(room.seats) ? room.seats : [];
+      const s0 = _rkEmail(seats[0] && seats[0].email), s1 = _rkEmail(seats[1] && seats[1].email);
+      if (!s0 || !s1 || s0 === s1) return { error: '房間座位與配對不符' };
+      // 同 verifyProfileMatchWinner：兩個座位必須是不同的連線身分
+      if (!seats[0].uid || !seats[1].uid || seats[0].uid === seats[1].uid) return { error: '房間座位與配對不符' };
+      const set = new Set([pairing.a.email, pairing.b.email]);
+      if (!set.has(s0) || !set.has(s1)) return { error: '房間座位與配對不符' };
+      // 配對已登記本局的對局 id（B 版開局時寫入）⇒ 房間裡必須是同一局
+      if (pairing.gameId && st.id !== pairing.gameId) return { error: '房間對局與配對不符' };
+      const winnerEmail = st.winner === 0 ? s0 : s1;
+      const winnerIdx = winnerEmail === pairing.a.email ? 0 : 1;
+      const winReason = typeof st.winReason === 'string' ? st.winReason.slice(0, 200) : '';
+      const finalTurn = Number.isInteger(st.turn) ? st.turn : null;
+      // 沿用一般對戰的勝方驗證規則（verifyProfileMatchWinner）：
+      //   還沒進入第 1 回合（雙方都沒完成開局）不計分；第 2 回合以前的「無回應」判負不計分。
+      let blockReason = '';
+      if (finalTurn == null || finalTurn < 1) blockReason = 'not-started';
+      else if (/無回應/.test(winReason) && finalTurn < 2) blockReason = 'early-idle';
+      return { winnerIdx, winReason, finalTurn, gameId: typeof st.id === 'string' ? st.id.slice(0, 80) : null, blockReason };
+    }
+    const _rkReportBuckets = new Map();
+    function _rkRate(key, max, winMs) {
+      const now = Date.now();
+      const arr = (_rkReportBuckets.get(key) || []).filter((t) => now - t < winMs);
+      if (arr.length >= max) { _rkReportBuckets.set(key, arr); return false; }
+      arr.push(now); _rkReportBuckets.set(key, arr);
+      if (_rkReportBuckets.size > 5000) for (const k of _rkReportBuckets.keys()) { _rkReportBuckets.delete(k); if (_rkReportBuckets.size <= 4000) break; }
+      return true;
+    }
+
+    // GET /api/ranked/status：玩家打開積分賽分頁時讀一次（不輪詢）
+    app.get('/api/ranked/status', async (req, res) => {
+      try {
+        const now = Date.now();
+        const cfg = await _rkGetConfig();
+        // 總開關關閉、測試名單也是空的 ⇒ 不必驗身分，直接回不可見
+        if (!cfg.enabled && !cfg.testers.length) return res.json({ rankedApi: 1, visible: false });
+        let email = null;
+        if (/^Bearer\s+/.test(String(req.headers.authorization || ''))) {
+          const id = await tournIdentity(req);
+          if (id && id.verified && id.email) email = _rkEmail(id.email);
+        }
+        const visible = _rkVisibleFor(cfg, email);
+        if (!visible) return res.json({ rankedApi: 1, visible: false });
+        const win = _rkWindowState(cfg, now);
+        const season = await _rkCurrentSeason(now);
+        let me = null, frames = [];
+        if (season && email) {
+          const p = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, email) });
+          if (p) me = { rating: Math.round(p.rating), games: p.games || 0, wins: p.wins || 0, losses: p.losses || 0,
+            placement: (p.games || 0) < cfg.placementGames, tier: (p.games || 0) < cfg.placementGames ? null : _rkTierIndex(cfg, p.rating),
+            peakTier: Number.isInteger(p.peakTier) && p.peakTier >= 0 ? p.peakTier : null };
+          let prev = null;
+          if (cfg.keepPrevSeasonFrames) {
+            const ps = await db.collection(RK_SEASON_COLL).find({ startAt: { $lt: season.startAt } }, { projection: { _id: 1 } }).sort({ startAt: -1 }).limit(1).toArray();
+            if (ps[0]) prev = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(ps[0]._id, email) }, { projection: { peakTier: 1 } });
+          }
+          frames = _rkUnlockedFrames(cfg, p, prev);
+        }
+        res.json({
+          rankedApi: 1, visible: true, enabled: cfg.enabled, open: win.open, nextOpenAt: win.nextOpenAt,
+          windows: cfg.windows,
+          season: season ? { id: season._id, name: season.name, startAt: season.startAt, endAt: season.endAt } : null,
+          tiers: cfg.tiers.map((t) => ({ name: t.name, min: t.min, frame: t.frame })),
+          placementGames: cfg.placementGames, minCasualGames: cfg.minCasualGames,
+          showOppTier: cfg.showOppTier, showOppRating: cfg.showOppRating, reportButton: cfg.reportButton,
+          me, frames,
+        });
+      } catch (e) {
+        console.warn('[ranked] status failed:', e && e.message);
+        res.status(500).json({ rankedApi: 1, error: '讀取積分賽狀態失敗' });
+      }
+    });
+
+    // POST /api/ranked/report：積分賽對局結束時，雙方 client 各送一次（同一場只計一次）
+    app.post('/api/ranked/report', async (req, res) => {
+      try {
+        const id = await tournIdentity(req);
+        if (!id || id.error || !id.verified || !id.email) return res.status(401).json({ rankedApi: 1, error: '請先登入帳號' });
+        const email = _rkEmail(id.email);
+        if (!_rkRate('rep:' + email, 20, 60000)) return res.status(429).json({ rankedApi: 1, error: '回報過於頻繁，請稍後再試' });
+        const code = typeof (req.body && req.body.roomCode) === 'string' ? req.body.roomCode.trim().toUpperCase().slice(0, 12) : '';
+        if (!code) return res.status(400).json({ rankedApi: 1, error: '缺少房號' });
+        const pairing = await db.collection(RK_PAIR_COLL).findOne({ roomCode: code, status: { $in: ['playing', 'done'] } }, { sort: { createdAt: -1 } });
+        if (!pairing) return res.status(404).json({ rankedApi: 1, error: '這不是積分賽的房間' });
+        if (pairing.a.email !== email && pairing.b.email !== email) return res.status(403).json({ rankedApi: 1, error: '這個帳號不是這場積分賽的玩家' });
+        if (pairing.status === 'done') {
+          const m = await db.collection(RK_MATCH_COLL).findOne({ _id: pairing._id });
+          return res.json({ rankedApi: 1, ok: true, already: true, result: m ? _rkResultView(m, email) : null });
+        }
+        const room = await db.collection('rooms').findOne({ _id: code },
+          { projection: { status: 1, 'seats.uid': 1, 'seats.email': 1, 'gameState.id': 1, 'gameState.phase': 1, 'gameState.winner': 1, 'gameState.turn': 1, 'gameState.winReason': 1 } });
+        const j = _rkJudgeRoom(pairing, room);
+        if (j.error) return res.status(409).json({ rankedApi: 1, error: j.error });
+        const cfg = await _rkGetConfig();
+        const r = await _rkApplyResult(pairing, j.winnerIdx, { ...j, reportedBy: email }, cfg, Date.now());
+        if (!r.ok) return res.status(409).json({ rankedApi: 1, error: r.error || '無法計分' });
+        const m = await db.collection(RK_MATCH_COLL).findOne({ _id: pairing._id });
+        res.json({ rankedApi: 1, ok: true, already: !!r.already, result: m ? _rkResultView(m, email) : null });
+      } catch (e) {
+        console.warn('[ranked] report failed:', e && e.message);
+        res.status(500).json({ rankedApi: 1, error: '積分賽結果回報失敗' });
+      }
+    });
+    /** 結算畫面用：以「我」的角度回傳這場的分數變化。 */
+    function _rkResultView(m, email) {
+      const i = m.a === email ? 0 : 1;
+      const b = m.before && m.before[i], a = m.after && m.after[i];
+      return { scored: !!m.scored, voided: !!m.voided, blockReason: m.blockReason || null, won: m.winner === i,
+        before: b ? Math.round(b.rating) : null, after: a ? Math.round(a.rating) : null,
+        tierBefore: b ? b.tier : null, tierAfter: a ? a.tier : null };
+    }
+
+    // ── admin：設定、賽季 ──
+    /** admin 端點驗證（同一區塊的 player-profile admin 端點寫法：tournIdentity＋isTournAdmin；requireFirebaseAdmin 不在這個作用域）。 */
+    async function _rkAdmin(req, res) {
+      const id = await tournIdentity(req);
+      if (!id || id.error || !id.verified) { res.status(401).json({ rankedApi: 1, error: (id && id.error) || '請先登入帳號' }); return null; }
+      if (!isTournAdmin(id)) { res.status(403).json({ rankedApi: 1, error: '只有管理員可以管理積分賽' }); return null; }
+      return id;
+    }
+    app.get('/api/admin/ranked/config', async (req, res) => {
+      try {
+        if (!(await _rkAdmin(req, res))) return;
+        const cfg = await _rkGetConfig(true);
+        res.json({ rankedApi: 1, ok: true, config: cfg, defaults: RK_DEFAULT_CONFIG, frameIds: RK_FRAME_IDS });
+      } catch (e) { res.status(500).json({ rankedApi: 1, error: '讀取積分賽設定失敗' }); }
+    });
+    app.post('/api/admin/ranked/config', async (req, res) => {
+      try {
+        const adm = await _rkAdmin(req, res); if (!adm) return;
+        // 以現有設定為底合併（只送部分欄位不會把其他設定洗回預設），再整份夾制
+        // 直接讀 DB（不走會吞錯誤的快取路徑）：讀失敗就回 500，絕不拿預設值合併後蓋掉既有設定
+        let curDoc;
+        try { curDoc = await db.collection(RK_CFG_COLL).findOne({ _id: 'main' }); }
+        catch (e) { return res.status(500).json({ rankedApi: 1, error: '讀取現有積分賽設定失敗，未儲存' }); }
+        const cur = _rkSanitizeConfig(curDoc && curDoc.config);
+        const patch = req.body && req.body.config && typeof req.body.config === 'object' ? req.body.config : {};
+        const cfg = _rkSanitizeConfig({ ...cur, ...patch });
+        await db.collection(RK_CFG_COLL).updateOne({ _id: 'main' },
+          { $set: { config: cfg, updatedAt: Date.now(), updatedBy: adm.email } }, { upsert: true });
+        _rkCfgGen++; _rkCfgCache = cfg; _rkCfgAt = Date.now();
+        res.json({ rankedApi: 1, ok: true, config: cfg });
+      } catch (e) { res.status(500).json({ rankedApi: 1, error: '儲存積分賽設定失敗' }); }
+    });
+    app.get('/api/admin/ranked/seasons', async (req, res) => {
+      try {
+        if (!(await _rkAdmin(req, res))) return;
+        const list = await db.collection(RK_SEASON_COLL).find({}).sort({ startAt: -1 }).limit(50).toArray();
+        res.json({ rankedApi: 1, ok: true, seasons: list, now: Date.now() });
+      } catch (e) { res.status(500).json({ rankedApi: 1, error: '讀取賽季失敗' }); }
+    });
+    let _rkSeasonBusy = false;
+    app.post('/api/admin/ranked/seasons', async (req, res) => {
+      if (!(await _rkAdmin(req, res))) return;
+      if (_rkSeasonBusy) return res.status(409).json({ rankedApi: 1, error: '另一個賽季操作正在進行，請稍後再試' });
+      _rkSeasonBusy = true;
+      try {
+        const b = req.body && typeof req.body === 'object' ? req.body : {};
+        const now = Date.now();
+        if (b.action === 'create') {
+          const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 40) : '';
+          const startAt = Number(b.startAt), endAt = Number(b.endAt);
+          if (!name) return res.status(400).json({ rankedApi: 1, error: '請填賽季名稱' });
+          if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) return res.status(400).json({ rankedApi: 1, error: '賽季起訖時間不正確' });
+          if (endAt <= now) return res.status(400).json({ rankedApi: 1, error: '結束時間已經過了' });
+          const overlap = await db.collection(RK_SEASON_COLL).findOne({ startAt: { $lt: endAt }, endAt: { $gt: startAt }, endedEarly: { $ne: true } });
+          if (overlap) return res.status(400).json({ rankedApi: 1, error: '和既有賽季「' + overlap.name + '」時間重疊' });
+          const sid = 'rs_' + now.toString(36);
+          await db.collection(RK_SEASON_COLL).insertOne({ _id: sid, name, startAt, endAt, createdAt: now, endedEarly: false, settled: false });
+          return res.json({ rankedApi: 1, ok: true, id: sid });
+        }
+        if (b.action === 'end') {
+          const s = await db.collection(RK_SEASON_COLL).findOne({ _id: String(b.id || '') });
+          if (!s) return res.status(404).json({ rankedApi: 1, error: '找不到賽季' });
+          if (s.endAt <= now || s.endedEarly) return res.status(400).json({ rankedApi: 1, error: '這個賽季已經結束了' });
+          await db.collection(RK_SEASON_COLL).updateOne({ _id: s._id }, { $set: { endedEarly: true, endAt: Math.max(now, s.startAt) } });
+          return res.json({ rankedApi: 1, ok: true });
+        }
+        if (b.action === 'rename') {
+          const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 40) : '';
+          if (!name) return res.status(400).json({ rankedApi: 1, error: '請填賽季名稱' });
+          const r = await db.collection(RK_SEASON_COLL).updateOne({ _id: String(b.id || '') }, { $set: { name } });
+          if (!r.matchedCount) return res.status(404).json({ rankedApi: 1, error: '找不到賽季' });
+          return res.json({ rankedApi: 1, ok: true });
+        }
+        res.status(400).json({ rankedApi: 1, error: '未知的操作' });
+      } catch (e) {
+        res.status(500).json({ rankedApi: 1, error: '賽季操作失敗' });
+      } finally { _rkSeasonBusy = false; }
+    });
+    // <<< v190-ranked
 
     app.get('/api/tournament/state', async (req, res) => {
       try {

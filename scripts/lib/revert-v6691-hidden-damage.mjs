@@ -1,6 +1,7 @@
 // v6.691 歷史守衛的精確還原，逐區塊回到 v6.690。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6692IfPresent } from './revert-v6692-ranked.mjs';
 
 export const V6691_PAIRS = {
  "oracle-admin/admin.html": [
@@ -118,7 +119,8 @@ export const V6691_PAIRS = {
 };
 
 export function revertV6691IfPresent(path, source) {
-  let text = normEol(String(source));
+  // v6.692 起：先退回 v6.691（鏈由新到舊，Rule 54）。
+  let text = revertV6692IfPresent(path, normEol(String(source)));
   const pairs = V6691_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {
