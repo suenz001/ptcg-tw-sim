@@ -21,7 +21,8 @@ export interface RankedStatus {
   tiers?: RankedTier[];
   placementGames?: number;
   minCasualGames?: number;
-  me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null } | null;
+  /** hold：有一場結果等管理員確認（⭐v6.695），確認前不能排隊 */
+  me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null; hold?: boolean } | null;
   frames?: string[];
 }
 export interface RankedResultView {
@@ -101,6 +102,7 @@ const BLOCK_TEXT: Record<string, string> = {
   'game-changed': '不是配對時的那一局',
   'conflict': '結算異常，已交由管理員處理',
   'unbound': '開局沒有完成登記',
+  'admin-reverted': '管理員已撤銷這場結果',   // ⭐v6.695
 };
 /** 結算畫面上的一行字（不含「你」）。 */
 export function rankedResultText(r: RankedResultView | null, tiers: RankedTier[] | null | undefined): string {

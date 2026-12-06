@@ -670,7 +670,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '68094ca70b1a39109206e8af911722af02b83676';   // v6.693（上一版）
+const PREV_SHA = '5ec6babab92ff881343b891d805db6ca8ac15cd9';   // v6.694（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,14 +759,21 @@ const PREV_SHA = '68094ca70b1a39109206e8af911722af02b83676';   // v6.693（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.694 前移：PREV_SHA 從 68094ca7（v6.693）起算。
+  // ⚠⚠ v6.695 前移：PREV_SHA 從 5ec6baba（v6.694）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.694：積分賽 A／B 版獨立審查修正（hidden：入口只在 ?ranked=1）
+  // ⭐v6.695：積分賽 v6.694 複審修正（hidden：入口只在 ?ranked=1）
   'src/lib/ranked/ranked-api.ts',
   'src/lib/version.ts',
-  'src/routes/game/+page.svelte',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.694）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.694 前移：PREV_SHA 從 68094ca7（v6.693）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.694：積分賽 A／B 版獨立審查修正（hidden：入口只在 ?ranked=1）
+//   'src/lib/ranked/ranked-api.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/site-version.txt',
 // ── 上一版（v6.693）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.693 前移：PREV_SHA 從 2410eb7c（v6.692）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -885,20 +892,6 @@ const PREV_ALLOWED = [
 //   'src/lib/game/engine.ts',
 //   'src/lib/version.ts',
 //   'src/routes/game/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.683）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.683 前移：PREV_SHA 從 07a54cb3（v6.682）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.683：撤退特殊能量選擇＋卡包重抓收尾
-//   'src/lib/cards/data-url.ts',
-//   'src/lib/cards/pool.ts',
-//   'src/lib/game/ai.ts',   // 複審 P3-1 AI 自身能量 unitTarget
-//   'src/lib/game/effects/cards/v2760_h_wave3_complex.ts',   // 審查 P2-1 滑燒火焰
-//   'src/lib/game/engine.ts',
-//   'src/lib/version.ts',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',

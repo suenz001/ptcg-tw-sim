@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6694IfPresent } from './lib/revert-v6694-ranked-fixes.mjs';
+import { revertV6695IfPresent } from './lib/revert-v6695-ranked-settle.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = '68094ca7';   // v6.693
@@ -28,7 +29,8 @@ const RAPI = 'src/lib/ranked/ranked-api.ts';
 const HEAD_FAIL = process.argv.includes('--src-base');
 const read = (p) => {
   if (HEAD_FAIL) { const b = readBaseBlob(ROOT, BASE_SHA, p); return b.ok ? normEol(b.out) : ''; }
-  try { return normEol(readFileSync(join(ROOT, p), 'utf8')); } catch { return ''; }
+  // ⭐v6.695（Rule 40）：本守衛驗的是 v6.694 那一版的邏輯 ⇒ 先用還原鏈退回 v6.694（現行行為由 test-v6695 實跑）
+  try { return revertV6695IfPresent(p, normEol(readFileSync(join(ROOT, p), 'utf8'))); } catch { return ''; }
 };
 let SRC = read(SRV), PAGE_SRC = read(PAGE), RAPI_SRC = read(RAPI);
 
