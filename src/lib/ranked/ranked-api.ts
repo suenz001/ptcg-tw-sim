@@ -79,6 +79,12 @@ export async function rankedStatus(): Promise<RankedStatus | null> {
   return r.ok ? (r.data as RankedStatus) : null;
 }
 
+/** ⭐v6.694 積分賽對局「雙方完成開局」時登記一次（伺服器鎖定第一次正式開局的對局 id）。失敗不影響對戰。 */
+export async function rankedBind(roomCode: string): Promise<boolean> {
+  const r = await call('POST', '/api/ranked/bind', { roomCode });
+  return r.ok && !!(r.data && r.data.bound);
+}
+
 /** 積分賽對局結束時回報（同一場伺服器只計一次）。409「對局還沒結束」時由呼叫端稍後重試。 */
 export async function rankedReport(roomCode: string): Promise<{ ok: boolean; status: number; result: RankedResultView | null; error: string }> {
   const r = await call('POST', '/api/ranked/report', { roomCode });
@@ -92,6 +98,9 @@ const BLOCK_TEXT: Record<string, string> = {
   'pair-cap': '今天和這位對手的計分場數已達上限',
   'unverifiable': '平手或無法判定勝負',
   'abandoned': '對局沒有正常結束',
+  'game-changed': '不是配對時的那一局',
+  'conflict': '結算異常，已交由管理員處理',
+  'unbound': '開局沒有完成登記',
 };
 /** 結算畫面上的一行字（不含「你」）。 */
 export function rankedResultText(r: RankedResultView | null, tiers: RankedTier[] | null | undefined): string {

@@ -259,7 +259,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     type Room, type Seat, type ChatMessage,
   } from '$lib/game/room';
   import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, type CasualMatchView, type MatchKind } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
-  import { rankedEntryRequested, rankedStatus, rankedReport, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（只在隱藏網址 ?ranked=1 才發請求）
+  import { rankedEntryRequested, rankedStatus, rankedReport, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（只在隱藏網址 ?ranked=1 才發請求）
   import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
   // ⭐v6.525 回到我之前的房間（中央模組）
   import { myRoomsFromList, mergeMyOldRooms, fetchMyCasualRoom, reclaimCasualSeat, releasableOldRooms, type MyOldRoom } from '$lib/game/casual-reclaim';
@@ -10044,6 +10044,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!rkEntry || rkStatusLoaded || !firebaseUser || isAnonymous) return;
     rkStatusLoaded = true;
     void rankedStatus().then((st) => { rkStatus = st; });
+  });
+  // ⭐v6.694 積分賽房的對局「雙方都完成開局」⇒ 登記一次（伺服器鎖定第一次正式開局的對局，之後換局不計分）
+  let rkBoundFor = '';
+  $effect(() => {
+    const g = game as any;
+    if (!rkRoomCode || roomCode !== rkRoomCode || !g || rkBoundFor === rkRoomCode) return;
+    const sd = g.setupDone;
+    if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || g.phase !== 'playing') return;
+    rkBoundFor = rkRoomCode;
+    const code = rkRoomCode;
+    // 沒登記成功的對局不計分 ⇒ 對戰中每 5 秒重試，最多 10 次（房間狀態可能比本機晚一點寫進伺服器）
+    void (async () => {
+      for (let i = 0; i < 10; i++) {
+        if (await rankedBind(code)) return;
+        if (rkRoomCode !== code || (game as any)?.phase === 'game-over') return;
+        await new Promise((res) => setTimeout(res, 5000));
+      }
+    })();
   });
   // 積分賽房的對局結束 ⇒ 回報一次（伺服器只讀房間判勝負）；房間狀態還沒寫成結束時（409）每 3 秒重試，最多 5 次
   $effect(() => {

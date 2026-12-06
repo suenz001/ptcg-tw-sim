@@ -105,6 +105,7 @@ export async function makePlayer(js, server, clock, me, shared) {
     rankedStatus: async () => { st.calls.push('rankedStatus'); return null; },
     rankedReport: async () => { st.calls.push('rankedReport'); return { ok: false, status: 0, result: null, error: '' }; },
     rankedResultText: () => '',
+    rankedBind: async () => { st.calls.push('rankedBind'); return false; },   // ⭐v6.694 同上（開局登記；一般配對永遠不會呼叫）
   };
   const names = Object.keys(env);
   const body = `

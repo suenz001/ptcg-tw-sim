@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6692IfPresent } from './lib/revert-v6692-ranked.mjs';
+import { revertV6694IfPresent } from './lib/revert-v6694-ranked-fixes.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = '34fafa7c';   // v6.691（本版的上一版）
@@ -30,7 +31,10 @@ const SRV = 'oracle-admin/server_admin_patch.js';
 const TAIL_ANCHOR = "app.get('/api/tournament";
 const HEAD_FAIL = process.argv.includes('--src-base');
 
-let SRC = normEol(readFileSync(join(ROOT, SRV), 'utf8'));
+// ⭐v6.694（Rule 40）：v6.694 依獨立審查重寫了結算（可續做記帳）、開局判斷與首局綁定 ⇒ 本守衛改為驗證「它那一版」的邏輯：
+//   先用還原鏈把 v6.694 的改動精確退回（逐位元，見 scripts/lib/revert-v6694-ranked-fixes.mjs）再實跑；
+//   現行行為（含本守衛各項情境的新語意）由 test-v6694-ranked-fixes.mjs 實跑。
+let SRC = revertV6694IfPresent(SRV, normEol(readFileSync(join(ROOT, SRV), 'utf8')));
 if (HEAD_FAIL) {
   const b = readBaseBlob(ROOT, BASE_SHA, SRV);
   if (!b.ok) { console.log('拿不到 BASE blob，HEAD-FAIL 無法執行'); process.exit(2); }

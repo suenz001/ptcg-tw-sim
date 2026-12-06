@@ -21,6 +21,7 @@ import { build } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6693IfPresent } from './lib/revert-v6693-ranked-queue.mjs';
+import { revertV6694IfPresent } from './lib/revert-v6694-ranked-fixes.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = '2410eb7c';   // v6.692
@@ -32,7 +33,8 @@ const HEAD_FAIL = process.argv.includes('--src-base');
 
 const read = (p) => {
   if (HEAD_FAIL) { const b = readBaseBlob(ROOT, BASE_SHA, p); return b.ok ? normEol(b.out) : ''; }
-  try { return normEol(readFileSync(join(ROOT, p), 'utf8')); } catch { return ''; }
+  // ⭐v6.694（Rule 40）：先把 v6.694 的改動精確退回，驗證「v6.693 那一版」的邏輯；現行行為由 test-v6694 實跑。
+  try { return revertV6694IfPresent(p, normEol(readFileSync(join(ROOT, p), 'utf8'))); } catch { return ''; }
 };
 let SRC = read(SRV);
 let PAGE_SRC = read(PAGE);
