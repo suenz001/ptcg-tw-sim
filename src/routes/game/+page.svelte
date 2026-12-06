@@ -258,7 +258,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     clearUndoRequest as clearUndoRequestApi,
     type Room, type Seat, type ChatMessage,
   } from '$lib/game/room';
-  import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, type CasualMatchView } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
+  import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, type CasualMatchView, type MatchKind } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
+  import { rankedEntryRequested, rankedStatus, rankedReport, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（只在隱藏網址 ?ranked=1 才發請求）
   import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
   // ⭐v6.525 回到我之前的房間（中央模組）
   import { myRoomsFromList, mergeMyOldRooms, fetchMyCasualRoom, reclaimCasualSeat, releasableOldRooms, type MyOldRoom } from '$lib/game/casual-reclaim';
@@ -9612,6 +9613,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     showSettingsModal = false;
     if (!game) return;
     if (mode === 'online') {
+      if (rkRoomCode && roomCode === rkRoomCode) { alert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
       if (!roomCode) return;
       if (!canProposeRestart) return;
       if (!confirm('向對手提議重新開局？\n對方收到後會被詢問是否同意（30 秒回應時間）。')) return;
@@ -9627,6 +9629,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function handleAcceptOppRestart() {
     if (!roomCode) return;
+    if (rkRoomCode && roomCode === rkRoomCode) { respondRestart(roomCode, false).catch(() => { /* noop */ }); alert('積分賽對局不能重新開局，已自動拒絕。'); return; }   // ⭐v6.693
     respondRestart(roomCode, true).catch((e: any) => alert('接受失敗：' + (e?.message ?? e)));
   }
   function handleRejectOppRestart() {
@@ -9648,6 +9651,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     showSettingsModal = false;
     if (!game || !concedeRestartAvailable) return;
     if (mode === 'online') {
+      if (rkRoomCode && roomCode === rkRoomCode) { alert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
       if (!roomCode || !canProposeRestart) return;
       if (!confirm('確定要認輸並提議重新開局嗎？\n\n・這一局會立刻判你落敗、對手獲勝（記入戰績）。\n・同時向對手提議用同一副牌組重新開局（30 秒回應時間）。\n・對手不同意時，這一局仍然維持你認輸。')) return;
       concedeAndProposeRestart(roomCode).catch((e: any) => {
@@ -9683,6 +9687,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     showSettingsModal = false;
     if (!game) return;
     if (mode === 'online') {
+      if (rkRoomCode && roomCode === rkRoomCode) { alert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
       if (!roomCode) return;
       if (!canProposeReturnRoom) return;
       if (!confirm('向對手提議返回房間？\n雙方同意後將回到房間選牌組介面 (30 秒回應時間)。')) return;
@@ -9700,6 +9705,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function handleAcceptOppReturnRoom() {
     if (!roomCode) return;
+    if (rkRoomCode && roomCode === rkRoomCode) { respondReturnToRoom(roomCode, false).catch(() => { /* noop */ }); alert('積分賽對局不能返回房間，已自動拒絕。'); return; }   // ⭐v6.693
     respondReturnToRoom(roomCode, true).catch((e: any) => alert('接受失敗：' + (e?.message ?? e)));
   }
   function handleRejectOppReturnRoom() {
@@ -9903,6 +9909,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // v4.75：傳 allowUndo 旗標決定是否為練習房
       // v5.003：第 4 個參數是 visible — !private 即「公開房 = true」「私密房 = false」
       const _oldRooms = myOldRooms.slice();   // v6.525：建好之後把還沒開打的舊房釋放掉
+      rkRoomCode = '';   // ⭐v6.693 手動開的房不是積分賽房
       roomCode = await createRoom(roomNameInput.trim(), myName.trim(), roomAllowUndoInput, !roomPrivateInput);
       releaseOldLobbyRooms(_oldRooms, roomCode);
       amIHost = true;
@@ -10012,6 +10019,57 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // <<< v6675-automatch-overlay-leave
   // <<< v6648-automatch-direct
   // <<< v6646-automatch-firstpref
+  // >>> v6693-ranked-queue
+  // ⭐v6.693 積分賽 B 版：排隊／配對／建房沿用上面整套自動配對流程，只換伺服器路徑（cmKind = 'ranked'）。
+  //   ⚠ 站長：「沒開啟積分賽前，伺服器的狀況都會跟現在一模一樣」⇒ 入口只在隱藏網址 ?ranked=1 出現，
+  //     沒帶這個參數時 rkEntry 為 false，積分賽的請求一個都不發。
+  let cmKind = $state<MatchKind>('casual');
+  let cmFormKind = $state<MatchKind>('casual');   // 展開的表單是哪一種（一般自動配對／積分賽）
+  function rkTierName(i: number | null | undefined): string { return i != null && rkStatus?.tiers?.[i] ? rkStatus.tiers[i].name : ''; }
+  function rkTimeText(ms: number | null | undefined): string {
+    if (!ms) return '';
+    try { return new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } catch { return ''; }
+  }
+  const rkEntry = rankedEntryRequested(typeof location !== 'undefined' ? location.search : '');
+  let rkStatus = $state<RankedStatus | null>(null);
+  let rkStatusLoaded = false;
+  // 這一間是積分賽房（對局結束時要回報）。存在本分頁的 sessionStorage：重新整理後仍認得（不發請求）
+  const RK_ROOM_KEY = 'ptcg-ranked-room';
+  let rkRoomCode = $state((() => { try { return (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(RK_ROOM_KEY)) || ''; } catch { return ''; } })());
+  $effect(() => { const v = rkRoomCode; try { if (v) sessionStorage.setItem(RK_ROOM_KEY, v); else sessionStorage.removeItem(RK_ROOM_KEY); } catch { /* 私密模式等 */ } });
+  let rkReportedFor = '';                // 已回報過的房號（一場配對只計一局，回報一次）
+  let rkResultText = $state('');
+  let rkResultGameId = $state('');       // 結算結果屬於哪一局（「再來一局」之後不顯示上一局的分數）
+  $effect(() => {
+    if (!rkEntry || rkStatusLoaded || !firebaseUser || isAnonymous) return;
+    rkStatusLoaded = true;
+    void rankedStatus().then((st) => { rkStatus = st; });
+  });
+  // 積分賽房的對局結束 ⇒ 回報一次（伺服器只讀房間判勝負）；房間狀態還沒寫成結束時（409）每 3 秒重試，最多 5 次
+  $effect(() => {
+    const g = game as any;
+    if (!rkRoomCode || roomCode !== rkRoomCode || !g || g.phase !== 'game-over') return;
+    if (rkReportedFor === rkRoomCode) return;
+    rkReportedFor = rkRoomCode;
+    const code = rkRoomCode;
+    rkResultGameId = String(g.id ?? '');
+    rkResultText = '🏆 積分賽：結算中…';
+    void (async () => {
+      for (let i = 0; i < 5; i++) {
+        const r = await rankedReport(code);
+        if (rkRoomCode !== code) return;
+        if (r.ok) {
+          if (r.result?.gameId) rkResultGameId = r.result.gameId;   // 伺服器計的是哪一局就顯示在哪一局
+          rkResultText = rankedResultText(r.result, rkStatus?.tiers) || '🏆 積分賽：已結算';
+          return;
+        }
+        if (r.status !== 409 && r.status !== 0 && r.status < 500) { rkResultText = '🏆 積分賽：' + (r.error || '無法結算這場'); return; }
+        await new Promise((res) => setTimeout(res, 3000));
+      }
+      rkResultText = '🏆 積分賽：暫時無法結算，下次排積分賽時會自動補算';
+    })();
+  });
+  // <<< v6693-ranked-queue
   let cmView = $state<CasualMatchView | null>(null);
   let cmBusy = $state(false);
   let cmError = $state('');
@@ -10033,7 +10091,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   async function cmPollNow(gen: number) {
     if (gen !== cmGen) return;
     const seq = ++cmReqSeq;
-    const r = await casualMatchPoll();
+    const r = await casualMatchPoll(cmKind);
     if (gen !== cmGen) return;
     if (!r.ok) { cmError = r.message; cmSchedule(gen); return; }   // 網路抖一下 ⇒ 下一輪再試
     cmApply(r.view, gen, seq);
@@ -10055,8 +10113,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (v.state === 'join' && v.roomCode && !cmEntering) { void cmGuestJoin(v.roomCode, gen); return; }
     cmSchedule(gen);
   }
-  async function cmStart() {
+  async function cmStart(kind: MatchKind = 'casual') {
     if (cmBusy) return;
+    if (cmActive) return;   // ⭐v6.693 進行中不換種類
+    cmKind = kind;
     cmError = ''; cmNotice = '';
     if (isAnonymous) { cmError = '自動配對限定登入的玩家使用，請先登入'; return; }
     if (!myName.trim()) { cmError = '請輸入玩家名稱'; return; }
@@ -10077,7 +10137,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const gen = ++cmGen;
       cmEntering = false;
       const seq = ++cmReqSeq;
-      const r = await casualMatchJoin(deck.entries, deck.name, myName.trim());
+      const r = await casualMatchJoin(deck.entries, deck.name, myName.trim(), cmKind);
       if (gen !== cmGen) return;
       if (!r.ok) { cmError = r.message; cmView = null; return; }
       cmApply(r.view, gen, seq);
@@ -10091,14 +10151,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (cmHostWaitTimer) { clearTimeout(cmHostWaitTimer); cmHostWaitTimer = null; }   // 審查 P2-4：離開頁面時不留殭屍計時器
     cmHideRoomOverlay();   // 審查 P3-1：結束配對時遮罩一起拿掉（含計時器）
     cmView = null; cmEntering = false;
-    if (wasActive) void casualMatchLeave({ keepalive });
+    if (wasActive) void casualMatchLeave({ keepalive }, cmKind);
   }
   async function cmAnswer(accept: boolean) {
     const v = cmView;
     if (!v || v.state !== 'found' || !v.matchId) return;
     const gen = cmGen;
     const seq = ++cmReqSeq;
-    const r = await casualMatchAccept(v.matchId, accept);
+    const r = await casualMatchAccept(v.matchId, accept, cmKind);
     if (gen !== cmGen) return;
     if (!accept) { cmGen++; cmClearTimer(); cmRestoreTitle(); cmView = null; cmNotice = '已拒絕這次配對'; return; }
     if (!r.ok) { cmError = r.message; cmSchedule(gen); return; }
@@ -10126,10 +10186,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     cmEntering = true;
     try {
       const _oldRooms = myOldRooms.slice();
-      const code = await createRoom(casualMatchRoomName(myName.trim(), v.opponentNick ?? ''), myName.trim(), false, true, { autoMatch: true });
+      const code = await createRoom(casualMatchRoomName(myName.trim(), v.opponentNick ?? '', cmKind), myName.trim(), false, true, { autoMatch: true });
       if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }
       const seq = ++cmReqSeq;
-      const r = await casualMatchReportRoom(v.matchId ?? '', code);
+      const r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind);
       if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }   // 這段時間離開了頁面／大廳 ⇒ 收掉房間
       if (!r.ok || r.view.state !== 'hosting') {
         // 配對在這段時間失效（對手取消、逾時）⇒ 把剛開的房收掉，交給伺服器回的狀態（通常是回到佇列）
@@ -10145,6 +10205,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       cmView = r.view;
       releaseOldLobbyRooms(_oldRooms, code);
       roomCode = code;
+      if (cmKind === 'ranked') { rkRoomCode = code; rkResultText = ''; rkResultGameId = ''; } else rkRoomCode = '';   // ⭐v6.693
       amIHost = true;
       onlineStep = 'room';
       cmShowRoomOverlay(v.opponentNick ?? '');   // ⭐v6.646 直接顯示「正在進入對戰」，不露出房間畫面
@@ -10192,6 +10253,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         // <<< v6687-match-guest-identity
         releaseOldLobbyRooms(_oldRooms, code);   // 審查 P3-7：同手動進房，釋放自己還沒開打的舊房
         roomCode = code;
+        if (cmKind === 'ranked') { rkRoomCode = code; rkResultText = ''; rkResultGameId = ''; } else rkRoomCode = '';   // ⭐v6.693
         amIHost = false;
         onlineStep = 'room';
         cmShowRoomOverlay(cmView?.opponentNick ?? '');   // ⭐v6.646
@@ -13099,14 +13161,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
                   <span class="cm-spin">⚡</span>
                   <span class="cm-text">搜尋對手中… 已等待 {Math.floor((cmView.waitedMs ?? 0) / 1000)} 秒{#if (cmView.waitingCount ?? 0) > 1}（目前 {cmView.waitingCount} 人在配對）{/if}</span>
                 {:else if cmView?.state === 'found'}
-                  <span class="cm-text">找到對手：<b>{cmView.opponentNick}</b>{cmView.accepted ? '，等待對手接受…' : ''}</span>
+                  <span class="cm-text">{cmKind === 'ranked' ? '🏆 積分賽　' : ''}找到對手：<b>{cmView.opponentNick}</b>{#if cmKind === 'ranked' && cmView.opponentRating != null}（{cmView.opponentRating}）{/if}{#if cmKind === 'ranked' && cmView.opponentTier !== undefined}（{cmView.opponentTier === null ? '定級中' : rkTierName(cmView.opponentTier)}）{/if}{cmView.accepted ? '，等待對手接受…' : ''}</span>
                 {:else}
                   <span class="cm-text">配對成功（對手：<b>{cmView?.opponentNick}</b>），正在建立房間…</span>
                 {/if}
                 {#if cmView?.state === 'searching' || cmView?.state === 'found'}<button class="btn-sm cm-cancel" onclick={() => cmStop()}>取消配對</button>{/if}
               </div>
             {:else if !cmOpen}
-              <button class="btn-create-room-cta cm-cta" onclick={() => { cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
+              <button class="btn-create-room-cta cm-cta" onclick={() => { cmFormKind = 'casual'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
                 <span class="cri-icon">⚡</span>
                 <span class="cri-text">
                   <span class="cri-title">自動配對（標準賽）</span>
@@ -13114,10 +13176,21 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 </span>
                 <span class="cri-chevron">▾</span>
               </button>
+              <!-- ⭐v6.693 積分賽（測試中）：只有隱藏網址 ?ranked=1、而且伺服器回「看得到」（總開關開或在測試名單）才出現 -->
+              {#if rkEntry && rkStatus?.visible}
+                <button class="btn-create-room-cta cm-cta rk-cta" onclick={() => { cmFormKind = 'ranked'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
+                  <span class="cri-icon">🏆</span>
+                  <span class="cri-text">
+                    <span class="cri-title">積分賽{rkStatus.enabled ? '' : '（測試中）'}{rkStatus.season ? '｜' + rkStatus.season.name : ''}</span>
+                    <span class="cri-sub">{#if !rkStatus.season}目前沒有進行中的賽季{:else if !rkStatus.open}目前不是開放時段{#if rkStatus.nextOpenAt}，下次開放：{rkTimeText(rkStatus.nextOpenAt)}{/if}{:else if rkStatus.me}本季 {rkStatus.me.rating} 分｜{rkStatus.me.placement ? '定級中' : rkTierName(rkStatus.me.tier)}｜{rkStatus.me.wins} 勝 {rkStatus.me.losses} 敗{:else}依分數配對對手，結果計入本季積分{/if}</span>
+                  </span>
+                  <span class="cri-chevron">▾</span>
+                </button>
+              {/if}
             {:else}
               <div class="create-room-inline">
                 <div class="cri-header">
-                  <h3>⚡ 自動配對（標準賽）</h3>
+                  <h3>{cmFormKind === 'ranked' ? '🏆 積分賽（標準賽）' : '⚡ 自動配對（標準賽）'}</h3>
                   <button class="btn-link cri-collapse" onclick={() => { cmOpen = false; cmError = ''; }} title="收合">▴ 收合</button>
                 </div>
                 {#if isAnonymous}
@@ -13144,7 +13217,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="opponent" checked={cmFirstPref === 'opponent'} onchange={() => { cmFirstPref = 'opponent'; _saveFirstPref('opponent'); }} /><span>🤝 對手決定</span></label>
                   </div>
                   <div class="form-btns">
-                    <button class="btn-primary" onclick={cmStart} disabled={cmBusy || !cmDeckId}>{cmBusy ? '準備中…' : '開始配對'}</button>
+                    <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
                   </div>
                 {/if}
               </div>
@@ -17313,6 +17386,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <h1 class="gameover-title" style="color:#e8d9a0;">Draw</h1>
         <p class="winner-text">本局平手！</p>
         <p class="muted">{game.winReason}</p>
+        {#if rkResultText && rkRoomCode && roomCode === rkRoomCode && (!rkResultGameId || String(game.id ?? '') === rkResultGameId)}<p class="rk-result">{rkResultText}</p>{/if}<!-- ⭐v6.693 積分賽結算 -->
         <div class="lobby-btns export-btns">
           <button class="btn-secondary" onclick={()=>exportLogAs('txt')} title="匯出純文字 log 供復盤">
             📄 匯出 log（.txt）
@@ -17366,6 +17440,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {game.players[game.winner!].name} 獲勝！
         </p>
         <p class="muted">{game.winReason}</p>
+        {#if rkResultText && rkRoomCode && roomCode === rkRoomCode && (!rkResultGameId || String(game.id ?? '') === rkResultGameId)}<p class="rk-result">{rkResultText}</p>{/if}<!-- ⭐v6.693 積分賽結算 -->
         <div class="lobby-btns export-btns">
           <button class="btn-secondary" onclick={()=>exportLogAs('txt')} title="匯出純文字 log 供復盤">
             📄 匯出 log（.txt）
@@ -17387,6 +17462,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           </div>
         {:else if mode === 'online' || roomCode}
           <div class="lobby-btns">
+            {#if !(rkRoomCode && roomCode === rkRoomCode)}<!-- ⭐v6.693 積分賽一場配對只計一局：不提供再來一局 -->
             <button
               class="btn-primary"
               class:rematch-ready={myRematchReady}
@@ -17399,6 +17475,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 🔁 再來一局
               {/if}
             </button>
+            {/if}
             <button class="btn-secondary" onclick={() => { game = null; leaveOnlineGame(); }}>離開房間</button>
           </div>
           {#if oppRematchReady && !myRematchReady}
@@ -18897,6 +18974,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .cm-block .cm-cta{ width:100%; background:linear-gradient(135deg,#2a3f6a 0%,#1c2a4a 100%); border-color:#4a6aa8; }
   .cm-block .cm-cta:hover{ background:linear-gradient(135deg,#34508a 0%,#22345c 100%); }
   .cm-block .cm-cta .cri-title, .cm-block .cm-cta .cri-chevron{ color:#bcd6ff; }
+  .cm-block .rk-cta{ margin-top:8px; }
+  .rk-result{ margin:6px 0 0; font-weight:600; color:#ffd45a; }
   .cm-status{ display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; padding:.7rem .9rem; border:1px solid #4a6aa8; border-radius:10px; background:#16223a; color:#e8eefc; }
   .cm-status .cm-text{ flex:1; min-width:12rem; }
   .cm-spin{ display:inline-block; animation:cm-pulse 1.2s ease-in-out infinite; font-size:1.2rem; }

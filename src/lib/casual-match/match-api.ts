@@ -28,6 +28,11 @@ export interface CasualMatchView {
   waitedMs?: number;
   roomCode?: string;
   notice?: string | null;
+  /** ⭐v6.693 積分賽（/api/ranked-match/*）才有：對手階級索引（定級中為 null）、對手分數（admin 開啟才有） */
+  rankedApi?: 1;
+  opponentTier?: number | null;
+  opponentRating?: number | null;
+  nextOpenAt?: number | null;
 }
 
 export type CasualMatchResult =
@@ -53,7 +58,11 @@ export const CASUAL_MATCH_FETCH_TIMEOUT_MS = 15000;
 /** ⭐v6.676 取登入憑證的上限（毫秒；與 tApi 的 6 秒相同）。 */
 export const CASUAL_MATCH_TOKEN_TIMEOUT_MS = 6000;
 
-async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean } = {}): Promise<CasualMatchResult> {
+/** ⭐v6.693 配對種類：一般自動配對（/api/casual-match/*）或積分賽（/api/ranked-match/*）；兩者回應形狀相同。 */
+export type MatchKind = 'casual' | 'ranked';
+const MATCH_PATH: Record<MatchKind, string> = { casual: '/api/casual-match/', ranked: '/api/ranked-match/' };
+
+async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
   const base = apiBase();
   if (!base) return { ok: false, message: '這個網站沒有連線對戰伺服器', code: 'no-api', status: 0 };
   const u = auth.currentUser;
@@ -77,7 +86,7 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
   let j: Record<string, unknown> | null = null;
   try {
     try {
-      res = await fetch(base + '/api/casual-match/' + path, {
+      res = await fetch(base + MATCH_PATH[kind] + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
         body: JSON.stringify(body),
@@ -101,17 +110,17 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
   return { ok: true, view: j as unknown as CasualMatchView };
 }
 
-export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name: string): Promise<CasualMatchResult> {
-  return post('join', { deckEntries: deckEntries.map((e) => ({ cardId: String(e.cardId), count: Number(e.count) || 0 })), deckName, name });
+export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name: string, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
+  return post('join', { deckEntries: deckEntries.map((e) => ({ cardId: String(e.cardId), count: Number(e.count) || 0 })), deckName, name }, {}, kind);
 }
-export function casualMatchPoll(): Promise<CasualMatchResult> { return post('poll', {}); }
-export function casualMatchAccept(matchId: string, accept: boolean): Promise<CasualMatchResult> { return post('accept', { matchId, accept }); }
-export function casualMatchReportRoom(matchId: string, roomCode: string): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }); }
+export function casualMatchPoll(kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('poll', {}, {}, kind); }
+export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('accept', { matchId, accept }, {}, kind); }
+export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }, {}, kind); }
 /** keepalive：關頁面時也送得出去。 */
-export function casualMatchLeave(opts: { keepalive?: boolean } = {}): Promise<CasualMatchResult> { return post('leave', {}, opts); }
+export function casualMatchLeave(opts: { keepalive?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('leave', {}, opts, kind); }
 
 /** 自動配對開出來的房間名稱（大廳「對戰中」列表與觀戰看得到）。 */
-export function casualMatchRoomName(hostName: string, guestName: string): string {
+export function casualMatchRoomName(hostName: string, guestName: string, kind: MatchKind = 'casual'): string {
   const a = (hostName || '玩家').slice(0, 12), b = (guestName || '玩家').slice(0, 12);
-  return `⚡ 自動配對：${a} vs ${b}`;
+  return kind === 'ranked' ? `🏆 積分賽：${a} vs ${b}` : `⚡ 自動配對：${a} vs ${b}`;
 }

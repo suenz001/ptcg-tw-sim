@@ -98,13 +98,20 @@ export async function makePlayer(js, server, clock, me, shared) {
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
     window: { addEventListener: (ev, f) => { if (ev === 'pagehide') st.pagehide = f; }, removeEventListener: () => {} },
     document: { title: 'PTCG', visibilityState: 'visible', addEventListener: (ev, f) => { st.vis = f; }, removeEventListener: () => {} },
+    // ⭐v6.693（Rule 40，意圖不變）：積分賽 B 版在同一個腳本區塊裡加了 cmKind 與積分賽入口（v6693-ranked-queue），
+    //   它在頁面上讀 ranked-api 的四個函式與 firebaseUser。這裡給「沒帶 ?ranked=1」的替身（入口關閉、不發請求），
+    //   一般自動配對的流程與斷言一個字都不改；積分賽本身由 test-v6693 實跑。
+    rankedEntryRequested: () => false,
+    rankedStatus: async () => { st.calls.push('rankedStatus'); return null; },
+    rankedReport: async () => { st.calls.push('rankedReport'); return { ok: false, status: 0, result: null, error: '' }; },
+    rankedResultText: () => '',
   };
   const names = Object.keys(env);
   const body = `
     let isAnonymous = __anon, myName = __name, myDeckId = '', myOldRooms = [], myUid = null, mode = 'online';
     const allDecks = __decks;
     const __st = __S;
-    let roomData = null, game = null, roomGone = false;
+    let roomData = null, game = null, roomGone = false, firebaseUser = null;
     Object.defineProperty(__st, 'roomCodeLive', { get: () => roomCode });
     let roomCode = '', onlineError = '', amIHost = false, onlineStep = 'join';
     async function handleSetDeck() { if (__st.deckFail) return false; __st.deckSet = myDeckId; return true; }

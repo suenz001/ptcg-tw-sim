@@ -134,7 +134,15 @@ ok('★★[S1] helper 在哨兵內、且在 TAIL_ANCHOR 之前（不進錦標賽
   const _blk185 = _b185 ? CUR.slice(_b185[0], _b185[1]) : '';
   ok('★★[S3-v185] 自動配對區塊恰好一個呼叫，而且在 /api/casual-match/join 裡', !!_b185 && _blk185.split('tournDeckIssue(').length - 1 === 1
     && _blk185.indexOf('tournDeckIssue(') > _blk185.indexOf("app.post('/api/casual-match/join'") && _blk185.indexOf('tournDeckIssue(') < _blk185.indexOf("app.post('/api/casual-match/poll'"));
-  const _CUR_S3 = _b185 ? CUR.slice(0, _b185[0]) + CUR.slice(_b185[1]) : CUR;
+  // ⭐server v1.91（Rule 40，意圖不變）：積分賽排隊（/api/ranked-match/join）同樣只開放標準賽，也呼叫同一支 tournDeckIssue；
+  //   那一處在 v191-ranked-queue 哨兵裡、恰好一次、在 60 張檢查之後（test-v6693 Q1 實跑鎖行為）⇒ 一樣拿掉後再數。
+  const _b191 = (() => { const i = CUR.indexOf('// >>> v191-ranked-queue'), j = CUR.indexOf('// <<< v191-ranked-queue'); return i >= 0 && j > i ? [i, j] : null; })();
+  const _blk191 = _b191 ? CUR.slice(_b191[0], _b191[1]) : '';
+  if (_b191) ok('★★[S3-v191] 積分賽區塊恰好一個呼叫，在 /api/ranked-match/join 的 60 張檢查之後', _blk191.split('tournDeckIssue(').length - 1 === 1
+    && _blk191.indexOf('tournDeckIssue(') > _blk191.indexOf('total !== 60') && _blk191.indexOf('total !== 60') > _blk191.indexOf("app.post('/api/ranked-match/join'")
+    && _blk191.indexOf('tournDeckIssue(') < _blk191.indexOf("app.post('/api/ranked-match/poll'"));
+  let _CUR_S3 = _b185 ? CUR.slice(0, _b185[0]) + CUR.slice(_b185[1]) : CUR;
+  if (_b191) { const i = _CUR_S3.indexOf('// >>> v191-ranked-queue'), j = _CUR_S3.indexOf('// <<< v191-ranked-queue'); _CUR_S3 = _CUR_S3.slice(0, i) + _CUR_S3.slice(j); }
   const calls = _CUR_S3.split('tournDeckIssue(').length - 1;   // 1 個定義＋3 個呼叫
   const inEp = Object.entries(EP).map(([k, h]) => {
     const s = handlerSrc(CUR, h);

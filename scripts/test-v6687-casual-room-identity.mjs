@@ -118,7 +118,8 @@ async function run(src) {
     const guestCode = src.page.slice(src.page.indexOf('  async function cmGuestJoin('), src.page.indexOf('  // 審查 P2-2：離開線上大廳'));
     assert.ok(guestCode.includes('async function cmGuestJoin'));
     let prepared = 0, left = 0;
-    await compile('let cmGen=1,cmEntering,cmError,roomCode,amIHost,onlineStep,myUid=initialUid;\n'
+    // ⭐v6.693（Rule 40，意圖不變）：cmGuestJoin 進房時會依 cmKind 標記／清除積分賽房（rkRoomCode 等），補上一般配對的初值。
+    await compile('let cmGen=1,cmEntering,cmError,roomCode,amIHost,onlineStep,myUid=initialUid,cmKind="casual",rkRoomCode="",rkResultText="",rkResultGameId="";\n'
       + 'const oracleAuth = () => readIdentity(() => { cmGen++; });\n' + guestCode + '\nreturn cmGuestJoin("ROOM", 1);', {
       initialUid, myOldRooms: [], myName: '訪客', cmView: {},
       joinRoom: async () => room('lobby', 'HOST', 'B', null), findMySeatIdx,
