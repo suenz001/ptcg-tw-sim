@@ -20,7 +20,6 @@ export interface RankedStatus {
   season?: { id: string; name: string; startAt: number; endAt: number } | null;
   tiers?: RankedTier[];
   placementGames?: number;
-  minCasualGames?: number;
   /** hold：有一場結果等管理員確認（⭐v6.695），確認前不能排隊 */
   me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null; hold?: boolean } | null;
   frames?: string[];

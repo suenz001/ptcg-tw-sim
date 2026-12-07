@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6695IfPresent } from './lib/revert-v6695-ranked-settle.mjs';
+import { revertV6696IfPresent } from './lib/revert-v6696-ranked-no-casual-min.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = '5ec6baba';   // v6.694
@@ -30,7 +31,8 @@ const RAPI = 'src/lib/ranked/ranked-api.ts';
 const HEAD_FAIL = process.argv.includes('--src-base');
 const read = (p) => {
   if (HEAD_FAIL) { const b = readBaseBlob(ROOT, BASE_SHA, p); return b.ok ? normEol(b.out) : ''; }
-  try { return normEol(readFileSync(join(ROOT, p), 'utf8')); } catch { return ''; }
+  // ⭐v6.696（Rule 40）：本守衛驗的是 v6.695 那一版（含資格門檻 E1）⇒ 先退回 v6.695；v6.696 取消門檻由 test-v6696 實跑
+  try { return revertV6696IfPresent(p, normEol(readFileSync(join(ROOT, p), 'utf8'))); } catch { return ''; }
 };
 let SRC = read(SRV), PAGE_SRC = read(PAGE), RAPI_SRC = read(RAPI);
 

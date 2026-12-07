@@ -1762,10 +1762,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (body.firstPlayerIdx === 0 || body.firstPlayerIdx === 1) doc.firstSeat = body.firstPlayerIdx;
         // <<< v159-first-seat
         // >>> v193-ranked-record-mark
-        // ⭐v1.93 積分賽房的對局標成 ranked（一般對戰資格不算）。判準：房號在記憶體的積分賽房名單上（v190 區塊的 _rkIsRankedRoom，
+        // ⭐v1.93 積分賽房的對局標成 ranked（⭐v1.94 起不再用於資格，留給之後的統計分開積分賽對局）。判準：房號在記憶體的積分賽房名單上（v190 區塊的 _rkIsRankedRoom，
         //   兩段程式在不同的函式作用域 ⇒ 經 app.locals 共用同一支；名單是空的 ⇒ 只多一次 size 檢查，不讀 DB）。
-        //   不採信玩家端旗標（一方偽造會讓對手的一般場數也少算）。重啟後名單還沒載入時寫進來的紀錄，由結算時依對局 id 補標，
-        //   資格查詢另以配對記下的對局 id 排除。一般對局的紀錄一個欄位都不多。
+        //   不採信玩家端旗標（偽造會讓對手的紀錄被誤分類）。重啟後名單還沒載入時寫進來的紀錄，由結算時依對局 id 補標，
+        //   配對上也記著對局 id（gameId／recGameId）。一般對局的紀錄一個欄位都不多。
         const _rkIsR = app.locals && app.locals.ptcgRankedRoom;
         if (doc.mode === 'online' && doc.roomCode && typeof _rkIsR === 'function' && _rkIsR(doc.roomCode)) doc.ranked = true;
         // <<< v193-ranked-record-mark
@@ -10209,7 +10209,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
       testers: [],                    // 測試名單 email（總開關關閉時仍看得到）
       // 開放時段（台北時間）。day：0=日…6=六，指「開始時刻」那天；end <= start 表示跨午夜
       windows: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '10:00', end: '03:00' }],
-      minCasualGames: 5,              // 資格：一般對戰場數
       placementGames: 5,              // 定級賽場數
       tiers: [                        // 階級（門檻＝該階最低分；第一階門檻固定 -Infinity 意義，存 0）
         { name: '青銅', min: 0, frame: 'steel_gear' },
@@ -10248,7 +10247,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const days = Array.isArray(w && w.days) ? [...new Set(w.days.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort((x, y) => x - y) : [];
         return { days, start: _rkHHMM(w && w.start, '10:00'), end: _rkHHMM(w && w.end, '03:00') };
       }).filter((w) => w.days.length);   // start === end ＝ 從 start 起開放 24 小時
-      out.minCasualGames = _rkClampInt(r.minCasualGames, 0, 1000, D.minCasualGames);
       out.placementGames = _rkClampInt(r.placementGames, 0, 50, D.placementGames);
       const tiers = Array.isArray(r.tiers) && r.tiers.length ? r.tiers : D.tiers;
       out.tiers = tiers.slice(0, 12).map((t, i) => ({
@@ -10511,7 +10509,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const RK_MATCH_FINAL = ['scored', 'unscored', 'conflict', 'reverted', 'released'];
     /** 這場兩位玩家的 rankedPlayers _id（新格式取計畫；舊格式由賽季＋email 推）。 */
     const _rkMatchPids = (m) => (Array.isArray(m.plan) ? m.plan.map((x) => x.pid) : [_rkPlayerId(m.seasonId, m.a), _rkPlayerId(m.seasonId, m.b)]);
-    /** ⭐v1.93 對局紀錄標成積分賽（一般對戰資格不算）：以對局 id（matchRecords 的 _id，有索引）標記；紀錄還沒寫進來就不動（由 /api/match-result 依房號標）。 */
+    /** ⭐v1.93 對局紀錄標成積分賽（⭐v1.94 起只供之後的統計用，不用於資格）：以對局 id（matchRecords 的 _id，有索引）標記；紀錄還沒寫進來就不動（由 /api/match-result 依房號標）。 */
     async function _rkMarkRecord(gameId) {
       if (typeof gameId !== 'string' || !gameId) return false;
       const r = await db.collection('matchRecords').updateOne({ _id: gameId }, { $set: { ranked: true } });
@@ -10721,7 +10719,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       // ⭐v1.93 記下作廢當下房間裡的對局 id（recGameId）：沒綁定、作廢的積分賽房對局也不算一般對戰
       const gid = room && room.gameState && typeof room.gameState.id === 'string' ? room.gameState.id.slice(0, 80) : null;
       await db.collection(RK_PAIR_COLL).updateOne({ _id: p._id, status: 'playing' }, { $set: { status: 'void', voidReason: reason, doneAt: nowMs, ...(gid ? { recGameId: gid } : {}) } });
-      if (gid) { try { await _rkMarkRecord(gid); } catch (e) { /* 標記失敗不影響作廢（資格查詢另有 recGameId 排除） */ } }
+      if (gid) { try { await _rkMarkRecord(gid); } catch (e) { /* 標記失敗不影響作廢（配對上另記有 recGameId） */ } }
       _rkRoomsDone(p.roomCode, nowMs);
       return { state: 'void', reason };
     }
@@ -10760,7 +10758,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // ── ⭐v1.93 積分賽房名單（記憶體）──────────────────────────────────────────────
     //   房號 → { pid, roomCreatedAt, doneAt }；_rkBindWatch：還沒鎖定首局的積分賽房號。
     //   用途：①房間 PUT 寫入成功後，伺服器自己讀一次房間鎖定首局（不靠前端晚到的 /api/ranked/bind）；
-    //         ②/api/match-result 把積分賽房的對局紀錄標成 ranked（一般對戰資格不算）；③回報／登記先查名單，不在名單的房號不讀 DB。
+    //         ②/api/match-result 把積分賽房的對局紀錄標成 ranked（供之後的統計分開）；③回報／登記先查名單，不在名單的房號不讀 DB。
     //   ⚠ 名單是空的（所有一般房、沒開過積分賽的每一間房）⇒ 兩處都只多一次 size 檢查，不讀 DB、不排計時器。
     //   名單在配對寫入時加入；重啟後第一次有人用積分賽的回報／登記／排隊時，從 DB 載入一次（rankedPairings 的 status 索引）。
     /** ⭐v1.93 積分賽完全停用（總開關關閉且測試名單空白）：輪詢／接受／回報房號／取消都不讀賽季、不查配對；回報／登記不載入名單。 */
@@ -10925,7 +10923,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           windows: cfg.windows,
           season: season ? { id: season._id, name: season.name, startAt: season.startAt, endAt: season.endAt } : null,
           tiers: cfg.tiers.map((t) => ({ name: t.name, min: t.min, frame: t.frame })),
-          placementGames: cfg.placementGames, minCasualGames: cfg.minCasualGames,
+          placementGames: cfg.placementGames,
           showOppTier: cfg.showOppTier, showOppRating: cfg.showOppRating, reportButton: cfg.reportButton,
           me, frames,
         });
@@ -11122,14 +11120,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // ═══════════════════════════════════════════════════════════════════════════
     // ⭐v1.91（v6.693）積分賽 B 版：排隊、配對、建房。
     //   沿用 v185 休閒自動配對的流程與回應形狀（前端共用同一套建房／進房／自動準備），差別只有：
-    //   ・資格：看得到積分賽（總開關或測試名單）、在開放時段、有進行中的賽季、一般對戰打滿 N 場、沒有被禁賽、
+    //   ・資格：看得到積分賽（總開關或測試名單）、在開放時段、有進行中的賽季、沒有被禁賽（⭐v1.94 起不看一般對戰場數）、
     //     沒有尚未結算的積分賽對局、牌組通過標準賽檢查（同錦標賽報名 tournDeckIssue）。
     //   ・配對：分數差在範圍內（每等 15 秒放寬，有上限）；同 IP 不配（Cloudflare 的真實 IP，只放記憶體，不寫 DB）；
     //     封鎖名單不影響配對（站長 2026-12-06）。
     //   ・房主回報房號時才寫入 rankedPairings（status: 'playing'）＝伺服器記錄的正式配對，結果回報（A 版）只認這筆。
-    //   負擔：佇列只在記憶體；查詢狀態不讀 DB。只有「加入」讀資料（設定、賽季、玩家分數、一般對戰場數、進行中配對），
+    //   負擔：佇列只在記憶體；查詢狀態不讀 DB。只有「加入」讀資料（設定、賽季、玩家分數、進行中配對），
     //   以及「回報房號」讀一次房間、寫一筆配對。rankedPairings 的索引在第一次有人加入積分賽時才建，建好才放行。
-    //   ⭐v1.92：結算一律走 A 區塊的 _rkSettlePairing；資格只算伺服器核實過的真人線上對局（見 _rqCasualGames）。
+    //   ⭐v1.92：結算一律走 A 區塊的 _rkSettlePairing；⭐v1.94 起不再檢查一般對戰場數（站長裁定）。
     // ═══════════════════════════════════════════════════════════════════════════
     const RQ_POLL_STALE_MS = 75000;
     const RQ_ACCEPT_MS = 15000;
@@ -11170,81 +11168,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       return _rqIdxPromise;
     }
-    /**
-     * ⭐v1.92 一般對戰場數：只算「伺服器核實過終局」的真人線上對局。
-     *   核實＝/api/match-result 的 verifyProfileMatchWinner 通過（v6.660 起）：房間 status ended、game-over、
-     *   對局 id 與紀錄 _id 相同（＝以對局 id 去重，雙方回報是同一筆）、兩個座位是不同連線身分、勝方以自己的登入憑證回報、
-     *   第 1 回合以後、第 2 回合前「無回應」不算。紀錄的 p1／p2 email 由伺服器從房間座位補上（不是回報者自填）⇒ 同一場雙方都算到。
-     *   不算：單機／AI（mode 不是 online 或 vsAI）、未核實的統計戰報、積分賽房的對局（以配對綁定的對局 id 排除）。
-     *   ⚠ 只「檢查」索引、不建立：matchRecords 很大，partial 索引由 admin 在離峰時手動建立（/api/admin/ranked/indexes）。
-     *     建立中（buildUUID）、隱藏、形狀不符的都不算；查詢一律用索引名稱 hint，hint 失敗回「尚未就緒」，絕不退回無 hint 查詢。
-     */
-    const RQ_ELIG_IDX = [
-      { name: 'rk_elig_p1', key: { 'p1.email': 1, profileVerifiedWinner: 1 } },
-      { name: 'rk_elig_p2', key: { 'p2.email': 1, profileVerifiedWinner: 1 } },
-    ];
-    const RQ_ELIG_PARTIAL = { profileVerifiedWinner: { $exists: true } };
-    let _rqCasualIdx = { at: 0, ok: false }, _rqCasualIdxInFlight = null;
-    function _rqEligIdxOk(idx) {
-      return RQ_ELIG_IDX.every((want) => (idx || []).some((x) => x && x.name === want.name && !x.hidden && !x.buildUUID
-        && JSON.stringify(x.key) === JSON.stringify(want.key)
-        && x.partialFilterExpression && JSON.stringify(x.partialFilterExpression) === JSON.stringify(RQ_ELIG_PARTIAL)));
-    }
-    async function _rqCasualIndexReady(force) {
-      const now = Date.now();
-      if (!force && now - _rqCasualIdx.at < (_rqCasualIdx.ok ? 3600000 : 10000)) return _rqCasualIdx.ok;
-      if (!force && _rqCasualIdxInFlight) return _rqCasualIdxInFlight;
-      const p = (async () => {
-        let ok = false;
-        try { ok = _rqEligIdxOk(await db.collection('matchRecords').indexes()); } catch (e) { ok = false; }
-        _rqCasualIdx = { at: Date.now(), ok };
-        return ok;
-      })();
-      if (!force) _rqCasualIdxInFlight = p;
-      try { return await p; } finally { if (_rqCasualIdxInFlight === p) _rqCasualIdxInFlight = null; }
-    }
-    async function _rqCasualGames(email, need) {
-      if (need <= 0) return 0;
-      if (!(await _rqCasualIndexReady())) return null;
-      // ⭐v1.93 積分賽房的對局不算：①對局紀錄上的 ranked 標記（寫入時依積分賽房名單標、結算／作廢時依對局 id 補標）；
-      //   ②備援：這個人的積分賽配對記下的對局 id（鎖定的首局 gameId、作廢當下房間的 recGameId）。
-      //   ②走 a.email／b.email 索引、不排序；一個人的配對數有限，上限 1000 筆（超過 ⇒ 只靠①）。
-      const mine = await db.collection(RK_PAIR_COLL).find({ $or: [{ 'a.email': email }, { 'b.email': email }] }, { projection: { gameId: 1, recGameId: 1 } })
-        .limit(1000).toArray();
-      const rankedIds = [...new Set(mine.flatMap((x) => [x.gameId, x.recGameId]).filter((x) => typeof x === 'string' && x))];
-      const base = { ...RQ_ELIG_PARTIAL, mode: 'online', vsAI: { $ne: true }, ranked: { $ne: true }, ...(rankedIds.length ? { _id: { $nin: rankedIds } } : {}) };
-      try {
-        const [n1, n2] = await Promise.all([
-          db.collection('matchRecords').countDocuments({ ...base, 'p1.email': email }, { limit: need, maxTimeMS: 3000, hint: RQ_ELIG_IDX[0].name }),
-          db.collection('matchRecords').countDocuments({ ...base, 'p2.email': email }, { limit: need, maxTimeMS: 3000, hint: RQ_ELIG_IDX[1].name }),
-        ]);
-        return n1 + n2;
-      } catch (e) {
-        // 索引被刪、改名或還在建（hint 失敗）⇒ 清掉快取，回「尚未就緒」；絕不改成不帶 hint 重查
-        _rqCasualIdx.at = 0;
-        return null;
-      }
-    }
-    // admin：查看／建立資格檢查要用的 matchRecords partial 索引（只收已核實的對局，體積很小；建立請在離峰時按）
-    app.get('/api/admin/ranked/indexes', async (req, res) => {
-      try {
-        if (!(await _rkAdmin(req, res))) return;
-        const ready = await _rqCasualIndexReady(true);
-        res.json({ rankedApi: 1, ok: true, ready, building: _rqIdxBuilding });
-      } catch (e) { res.status(500).json({ rankedApi: 1, error: '讀取索引狀態失敗' }); }
-    });
-    let _rqIdxBuilding = false;
-    app.post('/api/admin/ranked/indexes', async (req, res) => {
-      try {
-        if (!(await _rkAdmin(req, res))) return;
-        if (_rqIdxBuilding) return res.status(409).json({ rankedApi: 1, error: '索引正在建立中' });
-        _rqIdxBuilding = true;
-        // 背景建立（不等它完成），兩支都結束才解鎖；完成後 GET 會回 ready
-        Promise.allSettled(RQ_ELIG_IDX.map((x) => db.collection('matchRecords').createIndex(x.key, { name: x.name, partialFilterExpression: RQ_ELIG_PARTIAL }))).then((rs) => { for (const r of rs) if (r.status === 'rejected') console.warn('[ranked] index build failed:', r.reason && r.reason.message); })
-          .finally(() => { _rqIdxBuilding = false; _rqCasualIdx.at = 0; });
-        res.json({ rankedApi: 1, ok: true, started: true });
-      } catch (e) { _rqIdxBuilding = false; res.status(500).json({ rankedApi: 1, error: '建立索引失敗' }); }
-    });
+    // ⭐v1.94 站長裁定（2026-12-07）：取消「先打滿 N 場一般對戰」的資格門檻——只要登入註冊帳號就能參加積分賽。
+    //   積分賽沒有獎勵，只是讓強的玩家互相切磋的參考；門檻要掃 matchRecords（約 51 萬筆）並另建索引，成本不值得。
+    //   ⇒ 不再查 matchRecords、不需要 rk_elig 索引，也移除 admin 建立該索引的端點。
     function _rqRange(cfg, e, now) {
       const steps = cfg.matchRangeStep > 0 ? Math.floor(Math.max(0, now - e.joinedAt) / RQ_RANGE_STEP_MS) : 0;
       return Math.min(cfg.matchRangeMax, cfg.matchRange + steps * cfg.matchRangeStep);
@@ -11413,9 +11339,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (p && p.banned === true) return _rqErr(res, 403, 'ranked-banned', '這個帳號目前不能參加積分賽');
         // ⭐v1.93 有一場結果待管理員處置（衝突）⇒ 處置完成前不能排下一場（避免帶著半套用的分數繼續比）
         if (_rkOnHold(p)) return _rqErr(res, 403, 'ranked-hold', '有一場積分賽結果正在等管理員確認，確認後才能繼續排隊');
-        const played = await _rqCasualGames(me.email, cfg.minCasualGames);
-        if (played === null) return _rqErr(res, 503, 'ranked-not-ready', '積分賽資格檢查尚未就緒（管理員需要先建立索引）');
-        if (played < cfg.minCasualGames) return _rqErr(res, 403, 'ranked-eligibility', '參加積分賽前，需要先完成 ' + cfg.minCasualGames + ' 場一般線上對戰（目前 ' + played + ' 場）');
         // 非同步工作結束後重驗目前狀態（從這裡到入列之間不可再有 await）：
         //   途中按了取消、另一個分頁已經排進去或配到、一般自動配對中、時段或設定已變
         const cfg2 = await _rkGetConfig();

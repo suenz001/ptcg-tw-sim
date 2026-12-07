@@ -1,5 +1,16 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.696＋server v1.94 — 積分賽取消「先打滿 N 場一般對戰」資格門檻（2026-12-07，hidden）
+
+- 基準 `1797d132`（v6.695）。總開關預設關閉、測試名單預設空白；對外 changelog 不寫（hidden）。
+- 站長裁定（2026-12-07）：「只要有註冊的玩家就可以參與積分賽，不用先累積一般對戰」。積分賽沒有獎勵，只是讓強的玩家互相切磋的參考；門檻要掃 matchRecords（約 51 萬筆）並另建 partial 索引，成本不值得。
+- 伺服器：移除 _rqCasualGames、資格索引檢查（rk_elig_p1／p2、_rqCasualIndexReady）、admin GET／POST /api/admin/ranked/indexes；排隊不再查 matchRecords。設定移除 minCasualGames（資料庫裡留著的舊值會被 sanitize 忽略），狀態頁不再回傳。排隊仍要求已驗證 email 的登入帳號（tournIdentity verified）、合法牌組、未禁賽、沒有衝突保留。
+- 保留：v6.695 的積分賽房對局標記（matchRecords.ranked）與結算／作廢時的補標——不再用於資格，但之後的統計（例如套牌勝率）可以據此分開積分賽對局；名單空時只多一次 size 檢查。
+- 玩家端：ranked-api.ts 拿掉 minCasualGames 型別（畫面沒有用到）。
+- 守衛：test-v6696-ranked-no-casual-min（0 場可排、整個排隊流程不讀 matchRecords、舊設定殘值無效、端點移除、未登入正對照、還原、突變；HEAD-FAIL 對 v6.695）。test-v6695 依 Rule 40 先以 revertV6696 退回 v6.695 再驗；revert-v6695 lib 開頭接 revert-v6696。
+- 審查：Opus 獨立審查無 P1／P2；P3×2 一併修（A5 改驗「email 未驗證」並加突變；把標記用途的過時註解改成「之後統計用，不用於資格」）。
+- 開放前剩下：牌組核對（C 版）；積分賽集合的索引建立後，在 VM 跑 explain 確認走索引。資格索引不再需要。正式站 MongoDB 8.2.9 單機（站長實查）。IP 信任邊界依站長裁定不處理。
+
 ## v6.695＋server v1.93 — 積分賽 v6.694 獨立複審（sol 6.2）修正（2026-12-07，hidden）
 
 - 基準 `5ec6baba`（v6.694）。審查來源：sol 6.2 對 v6.694 的獨立複審（P1×3、P2×5、守衛要求）。總開關預設關閉、測試名單預設空白、入口仍只在 ?ranked=1。對外 changelog 不寫（hidden）。
