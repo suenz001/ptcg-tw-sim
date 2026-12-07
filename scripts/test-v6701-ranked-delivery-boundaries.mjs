@@ -121,6 +121,9 @@ const cases = {
     const { x, advance } = queued(src);
     const m = await match(x);
     advance(26000);
+    // Claude 審查：先只讓房客輪詢（掃除）——從未回報的建房在首次期限到時就被掃掉，不靠房主之後的回報
+    await pollGuest(x);
+    assert.equal(m.phase, 'cancelled', '從未回報的建房被延長到驗證上限');
     assert.equal((await room(x, m)).code, 409, '從未回報的建房只有原本的期限');
     assert.equal(m.phase, 'cancelled');
     assert.equal(x.data.rankedPairings?.length ?? 0, 0);
@@ -163,8 +166,26 @@ const cases = {
     await room(x, m);
     advance(4000);
     assert.equal((await room(x, m, 'RK22')).code, 409);
-    assert.equal((await room(x, m)).body.state, 'hosting');
-    assert.deepEqual(x.data.rankedPairings.map((p) => p.roomCode), ['RK12']);
+    // Claude 審查 P3-1：過了首次建房期限又換房號 ⇒ 直接判建房逾時（不讓房主反覆建房、房客空等到 55 秒）；兩個房號都不交付
+    assert.equal(m.phase, 'cancelled', '換房號被拒後配對仍留在建房中');
+    assert.notEqual((await pollGuest(x)).body.state, 'wait-host', '房客還在等房主');
+    assert.equal((await room(x, m)).code, 409);
+    assert.equal(x.data.rankedPairings?.length ?? 0, 0);
+  },
+  async R6b(src) {
+    // Claude 審查 N1：首次建房期限內，暫時失敗後換房號仍可以（正對照）
+    let fail = true;
+    const { x, advance } = queued(src, (c, op, query, point) => {
+      if (fail && c === 'rooms' && op === 'findOne' && point === 'before') { fail = false; throw new Error('暫時無法查房'); }
+    });
+    const m = await match(x);
+    x.data.rooms.push(ROOM({ _id: 'RK22', status: 'lobby' }));
+    advance(10000);
+    assert.equal((await room(x, m)).code, 503);
+    advance(5000);
+    const r = await room(x, m, 'RK22');
+    assert.deepEqual([r.code, r.body.state], [200, 'hosting']);
+    assert.deepEqual(x.data.rankedPairings.map((p) => p.roomCode), ['RK22']);
   },
   async R7(src) {
     // Claude 審查 P3：房間確定不對（找不到）的 409 會清掉原房標記 ⇒ 回到首次建房期限，房客在 25 秒後就回到排隊（不必多等 30 秒寬限）
@@ -176,29 +197,61 @@ const cases = {
     await pollGuest(x);
     assert.equal(m.phase, 'cancelled', '確定失敗後仍延長建房期限');
   },
+  async R7b(src) {
+    // Claude 審查 M3：房間資料不完整（沒有建立時間）的 409 也一樣清掉原房標記
+    const { x, advance } = queued(src);
+    const m = await match(x);
+    x.data.rooms = [ROOM({ status: 'lobby', createdAt: null })];
+    const r = await room(x, m);
+    assert.deepEqual([r.code, r.body.code], [409, 'casual-match-room-check']);
+    advance(26000);
+    await pollGuest(x);
+    assert.equal(m.phase, 'cancelled', '資料不完整的確定失敗後仍延長建房期限');
+  },
   async S3(src) {
     // Claude 審查：舊版（v1.97）寫入、沒有記座位的結算依據 ⇒ 晚到的開局證據不補認，維持不計分
     assert.deepEqual(await settling(src, false, true), { http: 200, scored: false, games: [20, 20] });
   },
   async R8(src) {
-    // Claude 審查：讀賽季的等待期間跨過首次建房期限 ⇒ 不進入驗證、不寫入（不可以拖到 55 秒的驗證上限才擋）
-    const k = gate(); let hold = false;
-    const { x, advance } = queued(src, async (c, op, query, point) => { if (hold && c === 'rankedSeasons' && point === 'before') { hold = false; await k.hold(); } });
+    // Claude 審查：原房（暫時失敗後保留的房號）重送時，讀賽季的等待期間跨過驗證上限 ⇒ 不再讀房間、立刻判逾時
+    const k = gate(); let hold = false, failRoom = true;
+    const { x, advance } = queued(src, async (c, op, query, point) => {
+      if (failRoom && c === 'rooms' && op === 'findOne' && point === 'before') { failRoom = false; throw new Error('暫時無法查房'); }
+      if (hold && c === 'rankedSeasons' && point === 'before') { hold = false; await k.hold(); }
+    });
     for (const n of [1, 2]) await x.callAs(U(n), 'POST /api/ranked-match/join', { deckEntries: DECK }, '192.0.2.' + n);
     const m = [...x.api._rqMatches.values()][0];
-    advance(12000);   // 接受前賽季快取已有 12 秒
+    advance(12000);
     for (const n of [1, 2]) await x.callAs(U(n), 'POST /api/ranked-match/accept', { matchId: m.id, accept: true });
     x.data.rooms = [ROOM({ status: 'lobby' })];
-    advance(24000);   // 建房期限前 1 秒；賽季快取已過期 ⇒ 會讀一次賽季
+    advance(1000);
+    assert.equal((await room(x, m)).code, 503, '前置：暫時失敗、保留原房號');
+    advance(53000);   // 驗證上限前 1 秒；賽季快取已過期 ⇒ 會讀一次賽季
     hold = true;
     const pending = room(x, m);
     await until(k.entered);
-    advance(2000);    // 讀賽季期間跨過首次建房期限
+    advance(2000);    // 讀賽季期間跨過驗證上限
+    const before = x.calls.length;
     k.release();
     const r = await until(pending);
-    assert.deepEqual([r.code, x.data.rankedPairings?.length ?? 0, m.phase], [409, 0, 'cancelled'], '跨過首次建房期限沒有立刻判逾時（房客要等掃除）');
+    assert.deepEqual([r.code, x.data.rankedPairings?.length ?? 0, m.phase], [409, 0, 'cancelled']);
+    assert.ok(!x.calls.slice(before).includes('rooms.findOne'), '過了驗證上限仍讀房間');
   },
   async D1(src) { await disableDuringDelivery(src, 'insertOne'); },
+  async D4b(src) {
+    // Claude 審查 M35b：把房主（不是房客）移出測試名單 ⇒ 一樣不交付、作廢
+    const write = gate();
+    const { x } = queued(src, async (c, op, query, point) => { if (c === 'rankedPairings' && op === 'insertOne' && point === 'after') await write.hold(); });
+    assert.equal((await x.callAs(ADMIN, 'POST /api/admin/ranked/config', { config: { enabled: false, testers: ['p1@x.com', 'p2@x.com'] } })).code, 200);
+    const m = await match(x);
+    const pending = room(x, m);
+    try {
+      await until(write.entered);
+      assert.equal((await x.callAs(ADMIN, 'POST /api/admin/ranked/config', { config: { enabled: false, testers: ['p2@x.com'] } })).code, 200);
+    } finally { write.release(); }
+    const r = await until(pending);
+    assert.deepEqual([r.code, x.data.rankedPairings[0].status], [409, 'void']);
+  },
   async D4(src) {
     // Claude 審查：總開關關閉、只開放測試名單時，寫入期間把其中一人移出名單 ⇒ 不交付、作廢
     const write = gate();
@@ -246,6 +299,9 @@ async function disableDuringDelivery(src, operation) {
   const r = await until(pending);
   assert.deepEqual([r.code, x.data.rankedPairings[0].status], [409, 'void']);
   assert.equal(deliveryWrites, operation === 'insertOne' ? 0 : 1);
+  // Claude 審查 M7／M29：停用取消時雙方都退出配對與佇列（房客不回佇列）
+  assert.ok(!x.api._rqQueue.has('u1') && !x.api._rqQueue.has('u2'), '停用後仍有人在佇列');
+  assert.ok(!x.api._rqByUid.has('u1') && !x.api._rqByUid.has('u2'), '停用後仍綁著配對');
   const before = x.calls.length;
   assert.equal((await pollGuest(x)).body.roomCode, undefined);
   assert.equal(x.calls.length, before, '停用狀態下的後續輪詢仍有資料庫查詢');
@@ -270,11 +326,16 @@ const mutations = [
   ['R3', '從未回報也可以延長建房期限', 'const _rqCreateBy = (m) => m.confirmCode ? _rqConfirmBy(m) : m.deadline;', 'const _rqCreateBy = (m) => _rqConfirmBy(m);'],
   ['R4', '重試期限不設上限', 'm.confirmCode ? _rqConfirmBy(m) : m.deadline', 'm.confirmCode ? Infinity : m.deadline'],
   ['R5', '查無房間時誤當暫時讀取失敗', 'if (_room === undefined) { m.phase', 'if (!_room) { m.phase'],
-  ['R6', '到達首次建房期限後還可換房', 'if (now > m.deadline && m.confirmCode !== code) return _stale(now);', ''],
+  ['R6', '到達首次建房期限後還可換房', '        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }\n', ''],
   ['R7', '確定失敗不清原房標記', "{ if (m.phase === 'verifying') m.phase = 'create'; m.confirmCode = null; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '找不到剛建立的房間'", "{ if (m.phase === 'verifying') m.phase = 'create'; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '找不到剛建立的房間'"],
   ['S3', '舊依據缺座位也補認', "!Array.isArray(vm.seatEmails) ? 'unbound'", "!Array.isArray(vm.seatEmails) ? _rkBoundBlockReason(vm)"],
   ['R8', '驗證前不擋超過首次建房期限', '        if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }\n', ''],
   ['D4', '寫入後只看總開關、不看測試名單', "if (!_rkVisibleFor(cfg, m.a.email) || !_rkVisibleFor(cfg, m.b.email)) {", "if (!cfg.enabled && !cfg.testers.length) {"],
+  ['R6', '過了首次期限換房號不取消配對', "        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }", "        if (now > m.deadline && m.confirmCode !== code) return _stale(now);"],
+  ['R6b', '期限內也只接受原房號', "        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }", "        if (m.confirmCode && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }"],
+  ['R7b', '資料不完整的確定失敗不清原房標記', "{ if (m.phase === 'verifying') m.phase = 'create'; m.confirmCode = null; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '房間資料不完整", "{ if (m.phase === 'verifying') m.phase = 'create'; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '房間資料不完整"],
+  ['D4b', '寫入後只檢查房客', "if (!_rkVisibleFor(cfg, m.a.email) || !_rkVisibleFor(cfg, m.b.email)) {", "if (!_rkVisibleFor(cfg, m.b.email)) {"],
+  ['D1', '停用取消時房客回佇列', "        for (const player of [m.a, m.b]) _rqDropUser(player.uid, '積分賽目前沒有開放', now);", "        _rqDropUser(m.a.uid, '積分賽目前沒有開放', now); _rqRequeue(m.b, '對手開房失敗，繼續配對', now);"],
   ['D1', '建房寫入後跳過停用檢查', '_rqCheckDelivery(m, _rkCfgCache || cfgR, Date.now());', ''],
   ['D2', '交付標記寫入後跳過停用檢查', '_rqCheckDelivery(m, _rkCfgCache || cfgR, now);', ''],
   ['D3', '停用後拒絕已交付的成功重送', 'if (_rqReplayLive(m.doneAt, now)) return res.json', 'if (_rqReplayLive(m.doneAt, now) && !_rkDisabled(_rkCfgCache)) return res.json'],

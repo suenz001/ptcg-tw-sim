@@ -24,7 +24,6 @@ import { transformSync } from 'esbuild';
 import { readBaseBlob, hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6700IfPresent } from './lib/revert-v6700-ranked-review3.mjs';
-import { revertV6701IfPresent } from './lib/revert-v6701-ranked-delivery-boundaries.mjs';
 import { tick, loadRanked, DECK, NOW, U, ADMIN, P, base, ROOM, PAIRING } from './lib/ranked-harness-v6698.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -42,7 +41,6 @@ const read = (p) => {
 // Rule 40（v6.701，Claude 審查）：本守衛的行為測試與突變一律跑「現行」伺服器（不先還原成 v6.700，否則 95 條都不再守正式程式）；
 //   只有受 v6.701 合法改動影響的 V8b（時間點）與兩個突變錨點跟著調整。
 let SRC = read(SRV), PAGE_SRC = read(PAGE), MAPI_SRC = read(MAPI), RAPI_SRC = read(RAPI);
-void revertV6701IfPresent;
 
 let pass = 0, fail = 0, na = 0;
 const TESTS = {};

@@ -761,7 +761,8 @@ const PREV_SHA = '713430e4bc490ea62cae51780c386454f2c94f70';   // v6.700（上�
 const PREV_ALLOWED = [
   // ⚠⚠ v6.701 前移：PREV_SHA 從 713430e4（v6.700）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.701：積分賽伺服器修正及隱藏版版本標記。
+  // ⭐v6.701：積分賽伺服器修正及隱藏版版本標記；審查補上「座位與開局時不同」的不計分文字（積分賽結果畫面，入口只在 ?ranked=1）。
+  'src/lib/ranked/ranked-api.ts',
   'src/lib/version.ts',
   'static/site-version.txt',
 ];

@@ -103,6 +103,7 @@ const BLOCK_TEXT: Record<string, string> = {
   'conflict': '結算異常，已交由管理員處理',
   'unbound': '開局沒有完成登記',
   'admin-reverted': '管理員已撤銷這場結果',   // ⭐v6.695
+  'seat-changed': '座位與開局時不同',   // ⭐v6.701
 };
 /** 結算畫面上的一行字（不含「你」）。 */
 export function rankedResultText(r: RankedResultView | null, tiers: RankedTier[] | null | undefined): string {

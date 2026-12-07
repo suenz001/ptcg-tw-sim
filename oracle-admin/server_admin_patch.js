@@ -11887,7 +11887,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
           return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '積分賽目前沒有開放', code: 'casual-match-stale' });
         }
         if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }
-        if (now > m.deadline && m.confirmCode !== code) return _stale(now);
+        // （審查 P3-1）過了首次建房期限又換了房號（重新整理、換裝置）⇒ 原本的建房流程已不在，直接判建房逾時（房客回佇列，不再空等到 55 秒）
+        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }
         // 同一場只處理一次回報（同帳號兩個分頁同時送）：先標記，失敗再還原
         m.confirmCode = code;
         m.phase = 'verifying';

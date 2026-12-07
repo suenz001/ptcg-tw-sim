@@ -39,7 +39,7 @@ export const V6701_PAIRS = {
    "          _rqCancel(m, now);\n        } else if (m.phase === 'create' && now > m.deadline) {\n          _rqCreateTimeout(m, now);\n"
   ],
   [
-   "        }\n        if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }\n        if (now > m.deadline && m.confirmCode !== code) return _stale(now);\n        // 同一場只處理一次回報（同帳號兩個分頁同時送）：先標記，失敗再還原\n",
+   "        }\n        if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }\n        // （審查 P3-1）過了首次建房期限又換了房號（重新整理、換裝置）⇒ 原本的建房流程已不在，直接判建房逾時（房客回佇列，不再空等到 55 秒）\n        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }\n        // 同一場只處理一次回報（同帳號兩個分頁同時送）：先標記，失敗再還原\n",
    "        }\n        // 同一場只處理一次回報（同帳號兩個分頁同時送）：先標記，失敗再還原\n"
   ],
   [
@@ -65,6 +65,12 @@ export const V6701_PAIRS = {
   [
    "        }\n        _rqCheckDelivery(m, _rkCfgCache || cfgR, now);\n        if (m.phase !== 'verifying') {\n",
    "        }\n        if (m.phase === 'verifying' && now > _rqConfirmBy(m)) _rqCreateTimeout(m, now);\n        if (m.phase !== 'verifying') {\n"
+  ]
+ ],
+ "src/lib/ranked/ranked-api.ts": [
+  [
+   "  'admin-reverted': '管理員已撤銷這場結果',   // ⭐v6.695\n  'seat-changed': '座位與開局時不同',   // ⭐v6.701\n};\n",
+   "  'admin-reverted': '管理員已撤銷這場結果',   // ⭐v6.695\n};\n"
   ]
  ],
  "src/lib/version.ts": [
