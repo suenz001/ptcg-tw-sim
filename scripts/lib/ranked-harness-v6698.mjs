@@ -68,7 +68,8 @@ export function makeDb(seed = {}, opt = {}) {
         return { matchedCount: 1 };
       },
       async countDocuments(f, o) { calls.push(name + '.countDocuments'); return 0; },
-      createIndex(k, o) { calls.push(name + '.createIndex'); return Promise.resolve(o && o.name); },
+      // ⭐v6.699 opt.indexGate：可暫停的建索引替身（驗證依賴查詢真的等到索引建好才發）
+      createIndex(k, o) { calls.push(name + '.createIndex'); return opt.indexGate ? opt.indexGate.then(() => o && o.name) : Promise.resolve(o && o.name); },
     };
   };
   for (const [k, v] of Object.entries(seed)) data[k] = structuredClone(v);
@@ -109,7 +110,7 @@ export function loadRanked(src, seed = {}, opt = {}) {
   const fb = src.indexOf('\n', src.indexOf('    const PROF_VALID_FRAMES = new Set('));
   const PROF_VALID_FRAMES = new Function(src.slice(fa, fb) + '\nreturn PROF_VALID_FRAMES;')();
   const names = ['_rqTryPair', '_rqQueue', '_rqMatches', '_rqSweep', '_rkApplyResult', '_rkSettlePairing', '_rqByUid', '_rkResumeMatch',
-    '_rkResolveConflict', '_rkRooms', '_rkBindWatch', '_rkRoomsPut', '_rqRoomDone', '_cmQueue', '_cmByUid'];
+    '_rkResolveConflict', '_rkRooms', '_rkBindWatch', '_rkRoomsPut', '_rqRoomDone', '_cmQueue', '_cmByUid', '_rkLockFirstGame', '_rkVoidPending', '_rqFlushVoids'];
   const expose = '\nreturn {' + names.map((n) => n + ': typeof ' + n + " === 'undefined' ? undefined : " + n).join(', ')
     + ', __setPairAt: (t) => { try { _rqPairAt = t; } catch (e) {} }, __pairAt: () => { try { return _rqPairAt; } catch (e) { return null; } }'
     + ', __seasonReset: () => { _rkSeasonCache.at = 0; }, __cfgAge: () => { _rkCfgAt = 0; } };';

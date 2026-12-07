@@ -91,7 +91,8 @@ await T('A2 一方已接受終局（settling）後、另一方看到房間已清
 await T('A2b 另一方讀到 playing 後停住、期間這一方接受了終局；之後它看到房間已清掉 ⇒ 作廢條件不成立，改照依據計分', async () => {
   const kb = gate(), ka = gate(); let onceB = true, onceA = true;
   const x = setup({}, { async fault(n, op, f, p, u) {
-    if (onceB && n === 'rankedPairings' && op === 'findOne' && p === 'after' && f && f.roomCode) { onceB = false; kb.hit(); await kb.g; }
+    // ⭐v6.699（Rule 40）回報改用配對 id 讀配對 ⇒ 停點改成「回報讀配對」（依房號或依 id 都算），意圖不變
+    if (onceB && n === 'rankedPairings' && op === 'findOne' && p === 'after' && f && (f.roomCode || f._id === 'pr1')) { onceB = false; kb.hit(); await kb.g; }
     if (onceA && n === 'rankedPairings' && op === 'updateOne' && p === 'after' && u && u.$set && u.$set.status === 'settling') { onceA = false; ka.hit(); await ka.g; }
   } });
   const b = report(x, 2); await reach(kb.at, '另一方讀配對');
@@ -687,10 +688,11 @@ if (!HEAD_FAIL) {
       } finally { SRC = ORIG; PAGE_SRC = ORIG_PAGE; }
     });
   };
-  await mutate('接受終局改成不看條件', 'SRV', "const c = await db.collection(RK_PAIR_COLL).updateOne({ _id: p._id, status: 'playing' }, { $set: { status: 'settling', verdict } });",
+  // ⭐v6.699（Rule 40）下列錨點跟著 v6.699 的寫法移動（加了首局條件、回傳 Promise、pid 收尾等），突變的意圖不變
+  await mutate('接受終局改成不看條件', 'SRV', "const c = await db.collection(RK_PAIR_COLL).updateOne({ _id: p._id, status: 'playing', gameId: p.gameId || null }, { $set: { status: 'settling', verdict } });",
     "const c = await db.collection(RK_PAIR_COLL).updateOne({ _id: p._id }, { $set: { status: 'settling', verdict } });", 'A1');
   await mutate('作廢不看條件是否成立', 'SRV', "      if (!r || !r.matchedCount) return null;\n      if (gid) { try { await _rkMarkRecord(gid);", "      if (gid) { try { await _rkMarkRecord(gid);", 'A2b');
-  await mutate('終局依據不持久化', 'SRV', "const c = await db.collection(RK_PAIR_COLL).updateOne({ _id: p._id, status: 'playing' }, { $set: { status: 'settling', verdict } });",
+  await mutate('終局依據不持久化', 'SRV', "const c = await db.collection(RK_PAIR_COLL).updateOne({ _id: p._id, status: 'playing', gameId: p.gameId || null }, { $set: { status: 'settling', verdict } });",
     "const c = { matchedCount: 1 };", 'A3');
   await mutate('重啟不載入記帳中的配對', 'SRV', "const live = await db.collection(RK_PAIR_COLL).find({ status: { $in: RK_PAIR_LIVE } }, proj)", "const live = await db.collection(RK_PAIR_COLL).find({ status: 'playing' }, proj)", 'A4');
   await mutate('排隊不補算記帳中的配對（a 邊）', 'SRV', "{ 'a.email': me.email, status: { $in: [...RK_PAIR_LIVE, 'conflict'] } }", "{ 'a.email': me.email, status: { $in: ['playing', 'conflict'] } }", 'A6');
@@ -701,25 +703,25 @@ if (!HEAD_FAIL) {
     "const fs = await db.collection(RK_MATCH_COLL).updateOne({ _id: m._id }, { $set: { status: finalStatus, settledAt: nowMs } });", 'A7');
   await mutate('戰報房間查詢不取建立時間', 'SRV', "status: 1, ...((typeof _rkCand !== 'undefined' && _rkCand) ? { createdAt: 1 } : {}),", "status: 1,", 'W2');
   await mutate('一般戰報也多取建立時間', 'SRV', "status: 1, ...((typeof _rkCand !== 'undefined' && _rkCand) ? { createdAt: 1 } : {}),", "status: 1, createdAt: 1,", 'W4');
-  await mutate('掛勾只認對戰中', 'SRV', "if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || (g.phase !== 'playing' && g.phase !== 'game-over')) return;",
-    "if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || g.phase !== 'playing') return;", 'G1b');
-  await mutate('逾時取消不作廢結果不明的寫入', 'SRV', "          if (m.hostUid === me.uid && m.phase === 'cancelled') await _rqVoidIfCommitted(m, now);\n", "", 'R4b');
+  await mutate('掛勾只認對戰中', 'SRV', "if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || (g.phase !== 'playing' && g.phase !== 'game-over')) return Promise.resolve();",
+    "if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || g.phase !== 'playing') return Promise.resolve();", 'G1b');
+  await mutate('逾時取消不作廢結果不明的寫入', 'SRV', "          if (m.hostUid === me.uid && m.phase === 'cancelled' && _rkVoidPending.size) await _rqFlushVoids(now);\n", "", 'R4b');
   await mutate('不核對是不是同一筆', 'SRV', "          if (!_rqSamePairing(got, pairing)) {", "          if (false) {", 'R7');
-  await mutate('另一間房的分支不移出名單', 'SRV', "            _rkRoomsDone(code, m.doneAt);   // 這次回報的房號不是正式配對的房間 ⇒ 移出積分賽房名單\n", "", 'R7');
+  await mutate('另一間房的分支不移出名單', 'SRV', "            _rkRoomsDone(code, m.doneAt, pairing._id);   // 這次回報的房號不是正式配對的房間 ⇒ 移出積分賽房名單\n", "", 'R7');
   await mutate('衝突改回無條件寫入', 'SRV', "const r = await db.collection(RK_MATCH_COLL).updateOne({ _id: m._id, status: { $nin: RK_MATCH_FINAL } }, { $set: { status: 'conflict', conflictAt: nowMs, conflictSide: side } });",
     "const r = await db.collection(RK_MATCH_COLL).updateOne({ _id: m._id }, { $set: { status: 'conflict', conflictAt: nowMs, conflictSide: side } });", 'B1');
   await mutate('排隊不補齊已處置的保留', 'SRV', "            if (hm && RK_MATCH_FINAL.includes(hm.status) && hm.status !== 'conflict') await _rkSealMatch(hm, Date.now());", "", 'B2');
   await mutate('補齊時連其他場保留一起清', 'SRV', "          const p2 = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) }, { projection: { holds: 1 } });",
     "          await db.collection(RK_PLAYER_COLL).updateOne({ _id: _rkPlayerId(season._id, me.email) }, { $set: { holds: [] } });\n          const p2 = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) }, { projection: { holds: 1 } });", 'B3');
   await mutate('補上一律走增量', 'SRV', "if (!done && want && Array.isArray(m.plan) && pl.set && curVer ===", "if (false && !done && want && Array.isArray(m.plan) && pl.set && curVer ===", 'C1');
-  await mutate('掛勾改回事後讀房間', 'SRV', "      const ev = _rkStartEvidence([e.a, e.b], d);\n      if (ev.error) return;",
-    "      const _rr = await db.collection('rooms').findOne({ _id: code });\n      const ev = _rkStartEvidence([e.a, e.b], _rr);\n      if (ev.error) return;", 'G1');
-  await mutate('掛勾不比房間實例', 'SRV', "        if (ca !== e.roomCreatedAt) { if (ca != null) _rkBindWatch.delete(code); return; }", "", 'G4');
+  await mutate('掛勾改回事後讀房間', 'SRV', "        await _rkLockFirstGame(e.pid, e.roomCreatedAt, ev, Date.now(), 'server');",
+    "        const _rr = await db.collection('rooms').findOne({ _id: code });\n        const _ev2 = _rkStartEvidence([e.a, e.b], _rr);\n        if (_ev2.error) return;\n        await _rkLockFirstGame(e.pid, e.roomCreatedAt, _ev2, Date.now(), 'server');", 'G1');
+  await mutate('掛勾不比房間實例', 'SRV', "        if (ca !== e.roomCreatedAt) { if (ca != null) _rkWatchDrop(code, e.pid); return; }", "", 'G4');
   await mutate('掛勾不認成功寫入', 'SRV', "res.on('finish', () => { if (res.statusCode >= 200 && res.statusCode < 300) _rkAfterRoomPut(code, req.body).catch(() => {}); });",
     "res.on('finish', () => { _rkAfterRoomPut(code, req.body).catch(() => {}); });", 'G3');
   await mutate('登記只認對戰中', 'SRV', "(st.phase === 'playing' || st.phase === 'game-over');\n      if (!started", "st.phase === 'playing';\n      if (!started", 'G8');
   await mutate('寫入失敗不確認', 'SRV', "          if (!got) { m.commitUnknown = false; throw e; }", "          throw e;", 'R1');
-  await mutate('重送不冪等', 'SRV', "        if (m && m.phase === 'done' && m.hostUid === me.uid && m.roomCode === code) return res.json(_rqView(me.uid, await _rkGetConfig(), now));\n", "", 'R2');
+  await mutate('重送不冪等', 'SRV', "        if (m && m.phase === 'done' && m.hostUid === me.uid && m.roomCode === code) return res.json(_rqHostingView(mid, code));\n", "", 'R2');
   await mutate('不記建房完成', 'SRV', "        _rqRoomDone.set(m.id, { hostUid: m.hostUid, roomCode: code, at: now });\n", "", 'R3');
   await mutate('取消不作廢結果不明的寫入', 'SRV', "          try { await _rqVoidIfCommitted(m, now); } catch (e) { /* 作廢失敗：之後的結算會因房間不在而作廢 */ }\n", "", 'R4');
   await mutate('處理中回失效', 'SRV', "        if (m.hostUid === me.uid && m.phase === 'verifying') return res.status(503)", "        if (false) return res.status(503)", 'R5');
@@ -733,7 +735,7 @@ if (!HEAD_FAIL) {
     "        const _ctx = { cfg, season: _se ? _rkSeasonLive(_se, Date.now()) : _se };\n        now = Date.now();\n        const cfgR", 'M2');
   await mutate('不看 Email 驗證', 'SRV', "      if (id.emailVerified !== true) { _rqErr(res, 403, 'ranked-email',", "      if (false) { _rqErr(res, 403, 'ranked-email',", 'E1');
   await mutate('tournIdentity 把缺席當成已驗證', 'SRV', "emailVerified: dec.email_verified === true }", "emailVerified: dec.email_verified !== false }", 'E2');
-  await mutate('戰報不比房間實例', 'SRV', "      return !!room && room.createdAt != null && e.roomCreatedAt != null && room.createdAt === e.roomCreatedAt;", "      return true;", 'W1');
+  await mutate('戰報不比房間實例', 'SRV', "        if (room && room.createdAt != null && e.roomCreatedAt != null && room.createdAt === e.roomCreatedAt) return true;", "        return true;", 'W1');
   await mutate('戰報不認首局 id', 'SRV', "      if (e.gameId && typeof gameId === 'string' && gameId === e.gameId) return true;\n", "", 'W3');
   await mutate('戰報採信玩家端旗標', 'SRV', "if (_rkCand && typeof _rkRec === 'function' && _rkRec(doc.roomCode, _rkRoomSeen, body.matchId)) write.$set",
     "if ((body.ranked === true || _rkCand) && typeof _rkRec === 'function' && (body.ranked === true || _rkRec(doc.roomCode, _rkRoomSeen, body.matchId))) write.$set", 'W4');

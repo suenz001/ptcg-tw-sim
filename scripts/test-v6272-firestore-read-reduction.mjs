@@ -670,7 +670,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'cae53f09cf94cc935fdf822b84cbad83d49ae1a6';   // v6.697（上一版）
+const PREV_SHA = 'af7d4c955c86ab760988e75ef48074ac04faa901';   // v6.698（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,13 +759,20 @@ const PREV_SHA = 'cae53f09cf94cc935fdf822b84cbad83d49ae1a6';   // v6.697（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.698 前移：PREV_SHA 從 cae53f09（v6.697）起算。
+  // ⚠⚠ v6.699 前移：PREV_SHA 從 af7d4c95（v6.698）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.698：積分賽 v6.695／v6.696 獨立複審修正（hidden：入口只在 ?ranked=1）
+  // ⭐v6.699：積分賽 v6.698 獨立複審修正（hidden：入口只在 ?ranked=1）
   'src/lib/version.ts',
   'src/routes/game/+page.svelte',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.698）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.698 前移：PREV_SHA 從 cae53f09（v6.697）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.698：積分賽 v6.695／v6.696 獨立複審修正（hidden：入口只在 ?ranked=1）
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/site-version.txt',
 // ── 上一版（v6.697）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.697 前移：PREV_SHA 從 053a9eea（v6.696）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -858,20 +865,6 @@ const PREV_ALLOWED = [
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.688：手機直式牌桌的附加道具縮圖
 //   'src/lib/version.ts',
-//   'src/routes/game/MobilePortraitBattle.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.687）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.687 前移：PREV_SHA 從 5c409c2e（v6.686）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.687：休閒房的配對身分一致性與安全離開
-//   'src/lib/game/oracle-client.ts',
-//   'src/lib/game/room-oracle.ts',
-//   'src/lib/game/room.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
 //   'src/routes/game/MobilePortraitBattle.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',

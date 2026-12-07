@@ -10205,6 +10205,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function cmReportUncertain(r: { ok: false; code: string; status: number }): boolean {
     return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;
   }
+  /** ⭐v6.699 結果不確定時的重送次數上限（前 10 次每 3 秒、之後每 10 秒 ⇒ 約 9 分鐘，比伺服器記得已完成建房的 10 分鐘短）。 */
+  const CM_RANKED_REPORT_TRIES = 61;
+  const CM_RANKED_CONFIRMING = '網路不穩，正在確認配對房間…';
   // <<< v6698-ranked-room-pending
   async function cmHostCreate(v: CasualMatchView, gen: number) {
     cmEntering = true;
@@ -10217,14 +10220,17 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // >>> v6698-ranked-room-pending
       // ⭐v6.698 積分賽：回報結果「不確定」（網路斷、逾時、伺服器 5xx／確認中）時，伺服器可能其實已經寫入正式配對
       //   ⇒ 不可以先收掉房間；保留這間房、用同一個房號重送，直到伺服器給出確定的答案（成功或明確失敗）才決定。
-      //   重送有上限（約 36 秒，超過伺服器的建房期限）；仍不確定才當成失敗收房（伺服器端那筆配對會因房間不在而作廢）。
-      for (let _k = 0; cmKind === 'ranked' && !r.ok && cmReportUncertain(r) && _k < 12; _k++) {
+      //   ⭐v6.699 伺服器在建房期限過後一定會給確定答案（成功、或配對已失效），所以重送到拿到確定答案為止：
+      //   前 10 次每 3 秒、之後每 10 秒，最多約 9 分鐘（伺服器記得已完成建房 10 分鐘）。玩家按離開（世代號變了）就停。
+      for (let _k = 0; cmKind === 'ranked' && !r.ok && cmReportUncertain(r) && _k < CM_RANKED_REPORT_TRIES; _k++) {
         if (gen !== cmGen) break;
-        await new Promise((res) => setTimeout(res, 3000));
+        if (_k === 0) cmError = CM_RANKED_CONFIRMING;
+        await new Promise((res) => setTimeout(res, _k < 10 ? 3000 : 10000));
         if (gen !== cmGen) break;
         seq = ++cmReqSeq;
         r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind);
       }
+      if (cmError === CM_RANKED_CONFIRMING && (r.ok || gen !== cmGen)) cmError = '';   // ⭐v6.699 確認成功或玩家已離開 ⇒ 拿掉「正在確認」的提示
       // <<< v6698-ranked-room-pending
       if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }   // 這段時間離開了頁面／大廳 ⇒ 收掉房間
       if (!r.ok || r.view.state !== 'hosting') {
