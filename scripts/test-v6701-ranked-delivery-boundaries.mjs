@@ -168,6 +168,12 @@ const cases = {
     assert.equal((await room(x, m, 'RK22')).code, 409);
     // Claude 審查 P3-1：過了首次建房期限又換房號 ⇒ 直接判建房逾時（不讓房主反覆建房、房客空等到 55 秒）；兩個房號都不交付
     assert.equal(m.phase, 'cancelled', '換房號被拒後配對仍留在建房中');
+    // Claude 複審 P1b：必須走「建房逾時」整套（房主退出佇列、房客回佇列並收到提示），不可只取消配對
+    const guestN = m.hostUid === 'u1' ? 2 : 1;
+    assert.ok(!x.api._rqQueue.has(m.hostUid) && !x.api._rqByUid.has(m.hostUid), '房主仍在佇列（只取消、沒判建房逾時）');
+    const gp = await x.callAs(U(guestN), 'POST /api/ranked-match/poll', {});
+    assert.equal(gp.body.state, 'searching', '房客沒有回到配對佇列');
+    assert.equal(gp.body.notice, '對手開房失敗，繼續配對', '房客沒收到對手開房失敗的提示');
     assert.notEqual((await pollGuest(x)).body.state, 'wait-host', '房客還在等房主');
     assert.equal((await room(x, m)).code, 409);
     assert.equal(x.data.rankedPairings?.length ?? 0, 0);
@@ -332,6 +338,7 @@ const mutations = [
   ['R8', '驗證前不擋超過首次建房期限', '        if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }\n', ''],
   ['D4', '寫入後只看總開關、不看測試名單', "if (!_rkVisibleFor(cfg, m.a.email) || !_rkVisibleFor(cfg, m.b.email)) {", "if (!cfg.enabled && !cfg.testers.length) {"],
   ['R6', '過了首次期限換房號不取消配對', "        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }", "        if (now > m.deadline && m.confirmCode !== code) return _stale(now);"],
+  ['R6', '換房號逾時只取消、不走建房逾時（複審 P1b）', "        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }", "        if (now > m.deadline && m.confirmCode !== code) { _rqCancel(m, now); return _stale(now); }"],
   ['R6b', '期限內也只接受原房號', "        if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }", "        if (m.confirmCode && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }"],
   ['R7b', '資料不完整的確定失敗不清原房標記', "{ if (m.phase === 'verifying') m.phase = 'create'; m.confirmCode = null; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '房間資料不完整", "{ if (m.phase === 'verifying') m.phase = 'create'; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '房間資料不完整"],
   ['D4b', '寫入後只檢查房客', "if (!_rkVisibleFor(cfg, m.a.email) || !_rkVisibleFor(cfg, m.b.email)) {", "if (!_rkVisibleFor(cfg, m.b.email)) {"],
