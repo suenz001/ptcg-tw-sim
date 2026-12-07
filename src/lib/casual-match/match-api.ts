@@ -62,7 +62,10 @@ export const CASUAL_MATCH_TOKEN_TIMEOUT_MS = 6000;
 export type MatchKind = 'casual' | 'ranked';
 const MATCH_PATH: Record<MatchKind, string> = { casual: '/api/casual-match/', ranked: '/api/ranked-match/' };
 
-async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
+async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean; timeoutMs?: number } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
+  // ⭐v6.700 呼叫端可以給更短的上限（積分賽建房確認：請求不可超過剩下的確認期限）；沒給 ⇒ 與原本相同
+  const _t0 = Date.now();
+  const _lim = (ms: number) => (typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? Math.max(1, Math.min(ms, opts.timeoutMs - (Date.now() - _t0))) : ms);
   const base = apiBase();
   if (!base) return { ok: false, message: '這個網站沒有連線對戰伺服器', code: 'no-api', status: 0 };
   const u = auth.currentUser;
@@ -73,7 +76,7 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
   const TOKEN_TIMEOUT = '__token_timeout__';
   try {
     let t: ReturnType<typeof setTimeout> | undefined;
-    token = await Promise.race([u.getIdToken(), new Promise<string>((res) => { t = setTimeout(() => res(TOKEN_TIMEOUT), CASUAL_MATCH_TOKEN_TIMEOUT_MS); })]).finally(() => { if (t) clearTimeout(t); });
+    token = await Promise.race([u.getIdToken(), new Promise<string>((res) => { t = setTimeout(() => res(TOKEN_TIMEOUT), _lim(CASUAL_MATCH_TOKEN_TIMEOUT_MS)); })]).finally(() => { if (t) clearTimeout(t); });
   } catch { token = ''; }
   if (token === TOKEN_TIMEOUT) return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
   if (!token) return { ok: false, message: '登入狀態失效，請重新登入', code: 'casual-match-auth', status: 0 };
@@ -82,7 +85,7 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
   //   「開始配對」會一直停在「準備中…」不能按。給 CASUAL_MATCH_FETCH_TIMEOUT_MS，逾時當成網路不穩。
   //   （keepalive 的離開通知不加：頁面關掉時本來就不等它回來）
   const ctl = !opts.keepalive && typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctl ? setTimeout(() => ctl.abort(), CASUAL_MATCH_FETCH_TIMEOUT_MS) : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), _lim(CASUAL_MATCH_FETCH_TIMEOUT_MS)) : null;   // ⭐v6.700 扣掉取憑證已花的時間
   let j: Record<string, unknown> | null = null;
   try {
     try {
@@ -115,7 +118,7 @@ export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name
 }
 export function casualMatchPoll(kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('poll', {}, {}, kind); }
 export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('accept', { matchId, accept }, {}, kind); }
-export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }, {}, kind); }
+export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs?: number): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }, timeoutMs ? { timeoutMs } : {}, kind); }
 /** keepalive：關頁面時也送得出去。 */
 export function casualMatchLeave(opts: { keepalive?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('leave', {}, opts, kind); }
 

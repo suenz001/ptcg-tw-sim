@@ -86,8 +86,9 @@ export async function rankedBind(roomCode: string): Promise<boolean> {
 }
 
 /** 積分賽對局結束時回報（同一場伺服器只計一次）。409「對局還沒結束」時由呼叫端稍後重試。 */
-export async function rankedReport(roomCode: string): Promise<{ ok: boolean; status: number; result: RankedResultView | null; error: string }> {
-  const r = await call('POST', '/api/ranked/report', { roomCode });
+export async function rankedReport(roomCode: string, gameId = ''): Promise<{ ok: boolean; status: number; result: RankedResultView | null; error: string }> {
+  // ⭐v6.700 附上這一局的對局 id：同一個玩家連續配到同一個房號、舊局的回報晚到時，伺服器用它找回原配對（舊伺服器會忽略這個欄位）
+  const r = await call('POST', '/api/ranked/report', gameId ? { roomCode, gameId } : { roomCode });
   return { ok: r.ok, status: r.status, result: (r.data && r.data.result) || null, error: (r.data && r.data.error) || '' };
 }
 

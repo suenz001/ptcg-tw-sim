@@ -9984,7 +9984,17 @@ function _setupSelfPending(g: any, seat: number): string | null {
     cmRoomOverlay = { opp, at: cmRoomOverlay?.at ?? Date.now(), inRoom };   // ⭐v6.675（審查 P3-4）遮罩已開著（進房時換新物件）⇒ 秒數不重新起算   // ⭐v6.648 inRoom＝已經進了房（之後離開房間就拿掉）；false＝雙方剛接受、還在建房／等房號
     if (cmOverlayTimer) clearTimeout(cmOverlayTimer);
     // 60 秒還沒開局（例如對方自動準備失敗）⇒ 拿掉遮罩、露出房間畫面讓玩家自己處理
-    cmOverlayTimer = setTimeout(() => { cmOverlayTimer = null; if (cmRoomOverlay) { cmRoomOverlay = null; cmOverlayTimeout(); } }, 60000);   // 審查 P2-1：已有錯誤訊息就不覆寫（保留真正的原因）
+    cmOverlayTimer = setTimeout(cmOverlayFire, 60000);   // 審查 P2-1：已有錯誤訊息就不覆寫（保留真正的原因）
+  }
+  function cmOverlayFire() {
+    cmOverlayTimer = null;
+    if (!cmRoomOverlay) return;
+    // >>> v6698-ranked-room-pending
+    // ⭐v6.700 積分賽建房還在確認期限內（同一個世代）⇒ 保留原房與遮罩，延到確認期限再判斷；一般配對照舊 60 秒
+    const _hold = cmRankedConfirm && cmRankedConfirm.gen === cmGen ? cmRankedConfirm.by - Date.now() : 0;
+    if (_hold > 0) { cmOverlayTimer = setTimeout(cmOverlayFire, _hold); return; }
+    // <<< v6698-ranked-room-pending
+    cmRoomOverlay = null; cmOverlayTimeout();
   }
   // ⭐v6.648（審查 P3-2）：逾時訊息依玩家當下在哪裡給（房間等待中／房間已開打／還沒進房）；還沒進房 ⇒ 直接結束配對（否則下一次輪詢會把遮罩又蓋回去）
   function cmOverlayTimeout() {
@@ -10074,7 +10084,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     rkResultText = '🏆 積分賽：結算中…';
     void (async () => {
       for (let i = 0; i < 5; i++) {
-        const r = await rankedReport(code);
+        const r = await rankedReport(code, String(g.id ?? ''));   // ⭐v6.700 附上這一局的對局 id（同房號新舊兩場時伺服器找得回原配對）
         if (rkRoomCode !== code) return;
         if (r.ok) {
           if (r.result?.gameId) rkResultGameId = r.result.gameId;   // 伺服器計的是哪一局就顯示在哪一局
@@ -10205,9 +10215,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function cmReportUncertain(r: { ok: false; code: string; status: number }): boolean {
     return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;
   }
-  /** ⭐v6.699 結果不確定時的重送次數上限（前 10 次每 3 秒、之後每 10 秒 ⇒ 約 9 分鐘，比伺服器記得已完成建房的 10 分鐘短）。 */
-  const CM_RANKED_REPORT_TRIES = 61;
+  /** ⭐v6.700 結果不確定時的確認期限：從第一次送出起算的「絕對時間」9 分鐘（比伺服器記得已完成建房的 10 分鐘短）。
+   *  遮罩、每一次請求（含請求本身的耗時）、重送間隔都以同一個期限為準；v6.699 只算重送間隔，請求很慢時會超過伺服器的記憶。 */
+  const CM_RANKED_CONFIRM_MS = 9 * 60 * 1000;
   const CM_RANKED_CONFIRMING = '網路不穩，正在確認配對房間…';
+  /** ⭐v6.700 目前這一輪積分賽建房確認（世代號＋絕對期限）：遮罩 60 秒到了但還在期限內 ⇒ 保留原房與遮罩。離開／換流程（世代號變了）就不算。 */
+  let cmRankedConfirm: { gen: number; by: number } | null = null;
   // <<< v6698-ranked-room-pending
   async function cmHostCreate(v: CasualMatchView, gen: number) {
     cmEntering = true;
@@ -10216,19 +10229,35 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const code = await createRoom(casualMatchRoomName(myName.trim(), v.opponentNick ?? '', cmKind), myName.trim(), false, true, { autoMatch: true });
       if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }
       let seq = ++cmReqSeq;
+      // >>> v6698-ranked-room-pending
+      const _sentAt = Date.now();   // ⭐v6.700 確認期限從第一次送出起算（含這一次請求的耗時）
+      // <<< v6698-ranked-room-pending
       let r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind);
       // >>> v6698-ranked-room-pending
       // ⭐v6.698 積分賽：回報結果「不確定」（網路斷、逾時、伺服器 5xx／確認中）時，伺服器可能其實已經寫入正式配對
       //   ⇒ 不可以先收掉房間；保留這間房、用同一個房號重送，直到伺服器給出確定的答案（成功或明確失敗）才決定。
-      //   ⭐v6.699 伺服器在建房期限過後一定會給確定答案（成功、或配對已失效），所以重送到拿到確定答案為止：
-      //   前 10 次每 3 秒、之後每 10 秒，最多約 9 分鐘（伺服器記得已完成建房 10 分鐘）。玩家按離開（世代號變了）就停。
-      for (let _k = 0; cmKind === 'ranked' && !r.ok && cmReportUncertain(r) && _k < CM_RANKED_REPORT_TRIES; _k++) {
-        if (gen !== cmGen) break;
-        if (_k === 0) cmError = CM_RANKED_CONFIRMING;
-        await new Promise((res) => setTimeout(res, _k < 10 ? 3000 : 10000));
-        if (gen !== cmGen) break;
-        seq = ++cmReqSeq;
-        r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind);
+      //   ⭐v6.700 以同一個絕對期限為準（CM_RANKED_CONFIRM_MS，從第一次送出起算）：重送間隔與每一次請求的上限都不超過剩下的時間；
+      //   期限內遮罩不因 60 秒保險絲收房。玩家按離開、離頁或換流程（世代號變了）⇒ 不再送舊請求，晚到的回應也不碰新房。
+      if (cmKind === 'ranked' && !r.ok && cmReportUncertain(r) && gen === cmGen) {
+        const _by = _sentAt + CM_RANKED_CONFIRM_MS;
+        cmRankedConfirm = { gen, by: _by };
+        cmError = CM_RANKED_CONFIRMING;
+        for (let _k = 0; !r.ok && cmReportUncertain(r); _k++) {
+          if (gen !== cmGen || Date.now() >= _by) break;
+          await new Promise((res) => setTimeout(res, Math.max(0, Math.min(_k < 10 ? 3000 : 10000, _by - Date.now()))));
+          if (gen !== cmGen || Date.now() >= _by) break;   // 等待期間離開或到期 ⇒ 不再送
+          seq = ++cmReqSeq;
+          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, _by - Date.now());
+        }
+        if (cmRankedConfirm && cmRankedConfirm.gen === gen) cmRankedConfirm = null;
+        if (gen === cmGen && !r.ok && cmReportUncertain(r)) {
+          // 到期仍無法確認 ⇒ 結束這次配對（收掉原房；伺服器那一筆若沒交付，之後排隊結算時會作廢）
+          leaveRoom(code).catch(() => { /* noop */ });
+          cmEntering = false;
+          cmStop(false, true);
+          cmError = '無法確認配對房間，請重新開始積分賽配對';
+          return;
+        }
       }
       if (cmError === CM_RANKED_CONFIRMING && (r.ok || gen !== cmGen)) cmError = '';   // ⭐v6.699 確認成功或玩家已離開 ⇒ 拿掉「正在確認」的提示
       // <<< v6698-ranked-room-pending

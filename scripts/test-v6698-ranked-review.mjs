@@ -400,7 +400,8 @@ await T('R4b 寫入結果不明後建房逾時（伺服器自己取消）⇒ 房
 await T('R7 資料庫裡同一個配對 id 是另一間房的寫入 ⇒ 不當成成功：作廢那一筆、這次的房號移出名單、對手回到排隊', async () => {
   const x = L(base());
   const m = await arrange(x);
-  x.data.rankedPairings = [{ ...PAIRING({ _id: m.id, roomCode: 'OLD1', roomCreatedAt: 99, gameId: null, seatEmails: null }) }];
+  // Rule 40（v6.700）：同一個配對 id 只會是本行程（同版）先前那次建房寫入的 ⇒ 帶 dlv:0（未交付）；v6.700 起作廢只認未交付的那一筆
+  x.data.rankedPairings = [{ ...PAIRING({ _id: m.id, roomCode: 'OLD1', roomCreatedAt: 99, gameId: null, seatEmails: null, dlv: 0 }) }];
   const r = await x.callAs(U(1), 'POST /api/ranked-match/room', { matchId: m.id, roomCode: 'RK12' });
   assert.equal(r.code, 409);
   assert.equal(m.phase, 'cancelled');
@@ -430,9 +431,12 @@ await T('R6 前端：結果不確定（網路／5xx／確認中）時保留房�
   assert.equal(f({ ok: false, code: 'casual-match-stale', status: 409 }), false);
   assert.equal(f({ ok: false, code: 'casual-match-room-check', status: 409 }), false);
   const h = PAGE_SRC.slice(PAGE_SRC.indexOf('async function cmHostCreate('), PAGE_SRC.indexOf('async function cmGuestJoin('));
-  const loop = h.slice(h.indexOf('for (let _k = 0;'), h.indexOf('// <<< v6698-ranked-room-pending'));
-  assert.ok(/cmKind === 'ranked' && !r\.ok && cmReportUncertain\(r\)/.test(loop), '重送條件不對（只限積分賽、結果不確定）');
-  assert.ok(/r = await casualMatchReportRoom\(v\.matchId \?\? '', code, cmKind\)/.test(loop), '重送沒有用同一個房號');
+  // Rule 40（v6.700）：重送條件改寫在迴圈前的 if（同一判準：只限積分賽、結果不確定），迴圈只到確認期限為止；每次重送帶剩下的期限當請求上限
+  const _gi = h.indexOf("if (cmKind === 'ranked' && !r.ok && cmReportUncertain(r)");
+  assert.ok(_gi > 0, '重送條件不對（只限積分賽、結果不確定）');
+  const loop = h.slice(h.indexOf('for (let _k = 0;'), h.indexOf('if (cmRankedConfirm && cmRankedConfirm.gen === gen)'));
+  assert.ok(_gi < h.indexOf('for (let _k = 0;') && /!r\.ok && cmReportUncertain\(r\)/.test(loop), '重送條件不對（只限積分賽、結果不確定）');
+  assert.ok(/r = await casualMatchReportRoom\(v\.matchId \?\? '', code, cmKind, _by - Date\.now\(\)\)/.test(loop), '重送沒有用同一個房號');
   assert.ok(!/leaveRoom\(/.test(loop), '重送迴圈裡收掉了房間');
   assert.ok(h.indexOf('for (let _k = 0;') < h.indexOf("if (!r.ok || r.view.state !== 'hosting')"), '收房判斷在重送之前');
 });
@@ -705,7 +709,7 @@ if (!HEAD_FAIL) {
   await mutate('一般戰報也多取建立時間', 'SRV', "status: 1, ...((typeof _rkCand !== 'undefined' && _rkCand) ? { createdAt: 1 } : {}),", "status: 1, createdAt: 1,", 'W4');
   await mutate('掛勾只認對戰中', 'SRV', "if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || (g.phase !== 'playing' && g.phase !== 'game-over')) return Promise.resolve();",
     "if (!Array.isArray(sd) || sd[0] !== true || sd[1] !== true || g.phase !== 'playing') return Promise.resolve();", 'G1b');
-  await mutate('逾時取消不作廢結果不明的寫入', 'SRV', "          if (m.hostUid === me.uid && m.phase === 'cancelled' && _rkVoidPending.size) await _rqFlushVoids(now);\n", "", 'R4b');
+  await mutate('逾時取消不作廢結果不明的寫入', 'SRV', "          if (m.hostUid === me.uid && m.phase === 'cancelled' && m.commitUnknown) { try { await _rqVoidIfCommitted(m, now, await _rkGetConfig()); } catch (e) { /* 雙方下次排隊結算時會作廢 */ } }\n", "", 'R4b');
   await mutate('不核對是不是同一筆', 'SRV', "          if (!_rqSamePairing(got, pairing)) {", "          if (false) {", 'R7');
   await mutate('另一間房的分支不移出名單', 'SRV', "            _rkRoomsDone(code, m.doneAt, pairing._id);   // 這次回報的房號不是正式配對的房間 ⇒ 移出積分賽房名單\n", "", 'R7');
   await mutate('衝突改回無條件寫入', 'SRV', "const r = await db.collection(RK_MATCH_COLL).updateOne({ _id: m._id, status: { $nin: RK_MATCH_FINAL } }, { $set: { status: 'conflict', conflictAt: nowMs, conflictSide: side } });",
@@ -714,17 +718,17 @@ if (!HEAD_FAIL) {
   await mutate('補齊時連其他場保留一起清', 'SRV', "          const p2 = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) }, { projection: { holds: 1 } });",
     "          await db.collection(RK_PLAYER_COLL).updateOne({ _id: _rkPlayerId(season._id, me.email) }, { $set: { holds: [] } });\n          const p2 = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) }, { projection: { holds: 1 } });", 'B3');
   await mutate('補上一律走增量', 'SRV', "if (!done && want && Array.isArray(m.plan) && pl.set && curVer ===", "if (false && !done && want && Array.isArray(m.plan) && pl.set && curVer ===", 'C1');
-  await mutate('掛勾改回事後讀房間', 'SRV', "        await _rkLockFirstGame(e.pid, e.roomCreatedAt, ev, Date.now(), 'server');",
-    "        const _rr = await db.collection('rooms').findOne({ _id: code });\n        const _ev2 = _rkStartEvidence([e.a, e.b], _rr);\n        if (_ev2.error) return;\n        await _rkLockFirstGame(e.pid, e.roomCreatedAt, _ev2, Date.now(), 'server');", 'G1');
-  await mutate('掛勾不比房間實例', 'SRV', "        if (ca !== e.roomCreatedAt) { if (ca != null) _rkWatchDrop(code, e.pid); return; }", "", 'G4');
+  await mutate('掛勾改回事後讀房間', 'SRV', "        const gid = await _rkLockFirstGame(e.pid, e.roomCreatedAt, it.ev, Date.now(), by || it.by);",
+    "        const _rr = await db.collection('rooms').findOne({ _id: it.code });\n        const _ev2 = _rkStartEvidence([e.a, e.b], _rr);\n        if (_ev2.error) { e.pend.shift(); return null; }\n        const gid = await _rkLockFirstGame(e.pid, e.roomCreatedAt, _ev2, Date.now(), by || it.by);", 'G1');
+  await mutate('掛勾不比房間實例', 'SRV', "        if (it.ca !== e.roomCreatedAt) {", "        if (false) {", 'G4');
   await mutate('掛勾不認成功寫入', 'SRV', "res.on('finish', () => { if (res.statusCode >= 200 && res.statusCode < 300) _rkAfterRoomPut(code, req.body).catch(() => {}); });",
     "res.on('finish', () => { _rkAfterRoomPut(code, req.body).catch(() => {}); });", 'G3');
   await mutate('登記只認對戰中', 'SRV', "(st.phase === 'playing' || st.phase === 'game-over');\n      if (!started", "st.phase === 'playing';\n      if (!started", 'G8');
   await mutate('寫入失敗不確認', 'SRV', "          if (!got) { m.commitUnknown = false; throw e; }", "          throw e;", 'R1');
-  await mutate('重送不冪等', 'SRV', "        if (m && m.phase === 'done' && m.hostUid === me.uid && m.roomCode === code) return res.json(_rqHostingView(mid, code));\n", "", 'R2');
+  await mutate('重送不冪等', 'SRV', "          if (_rqReplayLive(m.doneAt, now)) return res.json(_rqHostingView(mid, code));\n", "", 'R2');
   await mutate('不記建房完成', 'SRV', "        _rqRoomDone.set(m.id, { hostUid: m.hostUid, roomCode: code, at: now });\n", "", 'R3');
-  await mutate('取消不作廢結果不明的寫入', 'SRV', "          try { await _rqVoidIfCommitted(m, now); } catch (e) { /* 作廢失敗：之後的結算會因房間不在而作廢 */ }\n", "", 'R4');
-  await mutate('處理中回失效', 'SRV', "        if (m.hostUid === me.uid && m.phase === 'verifying') return res.status(503)", "        if (false) return res.status(503)", 'R5');
+  await mutate('取消不作廢結果不明的寫入', 'SRV', "          try { await _rqVoidIfCommitted(m, now, cfg); } catch (e) { /* 雙方下次排隊結算時會作廢 */ }\n          return res.json(", "          return res.json(", 'R4');
+  await mutate('處理中回失效', 'SRV', "          return res.status(503).json({ ...(await _rqViewAuto(me.uid, now)), error: '房間確認中，請稍候', code: 'ranked-pending' });", "          return _stale(now);", 'R5');
   await mutate('前端 409 也重送', 'PAGE', "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;", "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 400;", 'R6');
   await mutate('等待後判準忽略代次', 'SRV', "        if (cg === _rkCfgGen && sg === _rkSeasonGen) return { cfg, season: se ? _rkSeasonLive(se, Date.now()) : se };",
     "        return { cfg, season: se ? _rkSeasonLive(se, Date.now()) : se };", 'S1');

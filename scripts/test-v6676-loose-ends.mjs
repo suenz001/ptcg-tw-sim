@@ -133,8 +133,10 @@ async function runAll(srcRoot, pageRaw) {
   const ma = stripCommentsBlankChecked(normEol(readFileSync(join(srcRoot, 'src/lib/casual-match/match-api.ts'), 'utf8')), 'ts');
   r.B = { ms: /export const CASUAL_MATCH_FETCH_TIMEOUT_MS = 15000;/.test(ma),
     tms: /export const CASUAL_MATCH_TOKEN_TIMEOUT_MS = 6000;/.test(ma),
-    useMs: /setTimeout\(\(\) => ctl\.abort\(\), CASUAL_MATCH_FETCH_TIMEOUT_MS\)/.test(ma),
-    useTms: /setTimeout\(\(\) => res\(TOKEN_TIMEOUT\), CASUAL_MATCH_TOKEN_TIMEOUT_MS\)/.test(ma),
+    // Rule 40（v6.700）：常數改經 _lim() 套用（呼叫端給更短的 timeoutMs 時取較短者）；沒給 timeoutMs 時 _lim 原值返回 ⇒ 仍是這兩個常數
+    useMs: /setTimeout\(\(\) => ctl\.abort\(\), (?:CASUAL_MATCH_FETCH_TIMEOUT_MS|_lim\(CASUAL_MATCH_FETCH_TIMEOUT_MS\))\)/.test(ma)
+      && (!/_lim\(/.test(ma) || /const _lim = \(ms: number\) => \(typeof opts\.timeoutMs === 'number' && opts\.timeoutMs > 0 \? [^:]+ : ms\);/.test(ma)),
+    useTms: /setTimeout\(\(\) => res\(TOKEN_TIMEOUT\), (?:CASUAL_MATCH_TOKEN_TIMEOUT_MS|_lim\(CASUAL_MATCH_TOKEN_TIMEOUT_MS\))\)/.test(ma),
     ctl: /const ctl = !opts\.keepalive && typeof AbortController !== 'undefined' \? new AbortController\(\) : null;/.test(ma),
     sig: /\.\.\.\(ctl \? \{ signal: ctl\.signal \} : \{\}\)/.test(ma),
     clear: /\} finally \{ if \(timer\) clearTimeout\(timer\); \}/.test(ma) };

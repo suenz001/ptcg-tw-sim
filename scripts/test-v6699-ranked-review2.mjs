@@ -135,6 +135,7 @@ await T('F6 前端登記的鎖定在途（讀房間時停住）時回報 ⇒ 回
   for (let i = 0; i < 30; i++) await tick();
   k.open(); const bres = await b; const res = await r;
   assert.equal(bres.code, 200, '前置：登記成功 ' + JSON.stringify(bres.body));
+  assert.ok(res.body && res.body.result, '回報沒有拿到結果（v6.700 補：先斷言有結果）：' + res.code + ' ' + JSON.stringify(res.body));
   assert.equal(res.body.result.blockReason, null, '登記途中被判成 ' + res.body.result.blockReason);
   assert.deepEqual(games(x), [21, 21]);
 });
@@ -308,24 +309,29 @@ await T('K1 寫入成功但回應與確認都失敗、接著停用 ⇒ 房主重
   assert.equal((await room()).code, 500);
   assert.equal(x.data.rankedPairings[0].status, 'playing', '前置：寫入其實成功');
   await setCfg(x, false);
+  // Rule 40（v6.700，sol 6.2 複審）：停用時建房端點零 DB ⇒ 停用中不作廢；那一筆是未交付（dlv:0），重新啟用後雙方的排隊結算時作廢
+  const c0 = x.calls.length;
   assert.equal((await room()).code, 409);
-  assert.equal(x.data.rankedPairings[0].status, 'void', '停用取消後資料庫那一筆仍是 playing');
+  assert.deepEqual(x.calls.slice(c0), [], '停用時建房端點讀寫了 DB');
   await setCfg(x, true);
   const j = await join(x, 2);
   assert.equal(j.body.state, 'searching', '對手被擋住：' + JSON.stringify(j.body));
+  assert.equal(x.data.rankedPairings[0].status, 'void', '重新啟用後那一筆仍是 playing');
 });
 await T('K2 結果不明後建房逾時（伺服器自己取消）、房主沒再重送 ⇒ 對手排隊時照作廢待辦處理，可以排', async () => {
   const x = L(base(), unknownCommit());
   const m = await arrange(x);
   assert.equal((await x.callAs(U(1), 'POST /api/ranked-match/room', { matchId: m.id, roomCode: 'RK12' })).code, 500);
   m.deadline = Date.now() - 1; x.api._rqSweep(Date.now());
-  // 對手被放回排隊後照常輪詢 ⇒ 待辦在這時候就處理掉（不必等任何人回報或重送）
+  // Rule 40（v6.700，sol 6.2 複審）：輪詢不做任何作廢待辦（不替別場讀寫 DB）；對手照常回到搜尋，那一筆在雙方自己的排隊結算時作廢
+  const c0 = x.calls.length;
   const p = await x.callAs(U(2), 'POST /api/ranked-match/poll', {});
   assert.equal(p.body.state, 'searching');
-  assert.equal(x.data.rankedPairings[0].status, 'void', '逾時取消後那一筆仍是 playing');
+  assert.ok(!x.calls.slice(c0).some((c) => c.startsWith('rankedPairings.')), '輪詢讀寫了配對：' + x.calls.slice(c0).join(','));
   // 房主之後再排隊也不會被擋
   const j = await join(x, 1);
   assert.ok(['searching', 'found'].includes(j.body.state), '房主被擋住：' + JSON.stringify(j.body));
+  assert.equal(x.data.rankedPairings[0].status, 'void', '逾時取消後那一筆仍是 playing');
 });
 await T('K2b 同上但沒有人輪詢、房主直接再排隊 ⇒ 結算照作廢待辦處理那一筆，不擋人', async () => {
   const x = L(base(), unknownCommit());
@@ -366,17 +372,14 @@ await T('K7 作廢待辦處理時那一筆還在寫入中（讀不到）⇒ 不�
   await join(x, 2);
   assert.equal(x.data.rankedPairings[0].status, 'void', '待辦在寫入途中被移出，那一筆永遠是 playing');
 });
-await T('K8 作廢待辦已有一份在跑時又加進新的 id ⇒ 等它跑完後再跑一輪，這次呼叫就處理到新的 id', async () => {
-  const k = gate(); let once = true;
-  const x = L(base({ rankedPairings: [PAIRING({ _id: 'A' }), PAIRING({ _id: 'B', roomCode: 'RK13' })] }), { async fault(n, op, f, p) { if (once && n === 'rankedPairings' && op === 'findOne' && p === 'before' && f && f._id === 'A') { once = false; k.hit(); await k.g; } } });
-  x.api._rkVoidPending.add('A');
-  const first = x.api._rqFlushVoids(NOW);
-  await reach(k.at, '第一輪處理 A');
-  x.api._rkVoidPending.add('B');
-  const second = x.api._rqFlushVoids(NOW);
-  k.open(); await first; await second;
-  assert.equal(x.data.rankedPairings[1].status, 'void', '新加的 B 沒有在這次呼叫處理到');
+await T('K8 同一個人有兩筆未交付的配對（不同房號）⇒ 一次排隊就把兩筆都作廢（不必等下一次請求）', async () => {
+  // Rule 40（v6.700）：v1.96 的記憶體作廢待辦（_rqFlushVoids 補跑一輪）已移除；意圖改由持久化的 dlv:0 與排隊結算達成
+  const x = L(base({ rankedPairings: [PAIRING({ _id: 'A', gameId: null, seatEmails: null, dlv: 0 }), PAIRING({ _id: 'B', roomCode: 'RK13', gameId: null, seatEmails: null, dlv: 0 })] }));
+  x.seedRooms();
+  const j = await join(x, 1);
   assert.equal(x.data.rankedPairings[0].status, 'void');
+  assert.equal(x.data.rankedPairings[1].status, 'void', '第二筆沒有在這次排隊處理到');
+  assert.equal(j.body.state, 'searching', JSON.stringify(j.body));
 });
 await T('K4 正對照：已交付（建房成功）而開打的局，房主取消排隊或停用都不作廢', async () => {
   const x = L(base());
@@ -472,15 +475,17 @@ function getFn(s, n) {
 }
 function hostHarness(src, kind, replies, fallback, onReport) {
   const names = src.includes('function cmReportUncertain(') ? ['cmHostCreate', 'cmReportUncertain'] : ['cmHostCreate'];
-  const triesLine = (src.match(/\n {2}const CM_RANKED_REPORT_TRIES = \d+;/) || [''])[0] + (src.match(/\n {2}const CM_RANKED_CONFIRMING = '[^']*';/) || [''])[0];
+  const triesLine = (src.match(/\n {2}const CM_RANKED_REPORT_TRIES = \d+;/) || [''])[0] + (src.match(/\n {2}const CM_RANKED_CONFIRM_MS = [\d *]+;/) || [''])[0]
+    + (src.match(/\n {2}const CM_RANKED_CONFIRMING = '[^']*';/) || [''])[0];   // Rule 40（v6.700）：次數上限改成絕對期限 CM_RANKED_CONFIRM_MS
   const code = transformSync(triesLine + '\n' + names.map((n) => getFn(src, n)).join('\n') + '\nreturnApi({ cmHostCreate, bump: () => { cmGen++; }, err: () => cmError });', { loader: 'ts' }).code;
-  const init = "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='',cmHostWaitTimer=null,roomData=null,onlineError='';\n"
+  const init = "let __now=1000000;const Date={now:()=>__now};let cmRankedConfirm=null;\n"   // Rule 40（v6.700）：假時鐘（等待會推進時間）
+    + "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='',cmHostWaitTimer=null,roomData=null,onlineError='';\n"
     + "const events=[],rec=(k)=>(...a)=>{events.push([k,...a]);return Promise.resolve();};\n"
     + "const createRoom=(...a)=>{events.push(['createRoom']);return Promise.resolve('RK12');};\n"
     + "const casualMatchRoomName=(a,b)=>a+' vs '+b;\n"
     + "const casualMatchReportRoom=async (id,c,k)=>{events.push(['reportRoom',c]); if (options.onReport) options.onReport(events.filter((e)=>e[0]==='reportRoom').length, api); return options.replies.length ? options.replies.shift() : options.fallback;};\n"
     + "const leaveRoom=rec('leaveRoom'),cmStop=rec('cmStop'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),cmShowRoomOverlay=rec('overlay'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180;\n"
-    + "const setTimeout=(f,t)=>{events.push(['delay',t]); if (t!==45000) f(); return 1;};\n"
+    + "const setTimeout=(f,t)=>{events.push(['delay',t]); if (t!==45000) { __now+=t; f(); } return 1;};\n"
     + "let api; const returnApi=(a)=>{api=a; result.api=a; result.events=events;};\n";
   const result = {};
   new Function('options', 'result', init + code)({ kind, replies: replies.slice(), fallback, onReport }, result);
@@ -580,13 +585,16 @@ if (!HEAD_FAIL) {
       } finally { SRC = ORIG; PAGE_SRC = ORIG_PAGE; }
     });
   };
-  await mutate('結算不等在途的鎖定', 'SRV', "        if (le && le.lockP && le.lockP !== waited) { waited = le.lockP; await le.lockP; p = await db.collection(RK_PAIR_COLL).findOne({ _id: p._id }); continue; }\n", "", 'F1');
+  // Rule 40（v6.700）：掛勾在途的鎖定改由「結算直接用手上的開局證據鎖定」處理（不必等在途工作）⇒ F1 的突變改成拿掉這一步；
+  //   「等前端登記在途的鎖定」另以 F6 守住
+  await mutate('結算不用手上的開局證據', 'SRV', "      if (e.pend && e.pend.length) { await _rkUsePend(e, 'server-retry'); return { waited }; }\n", "", 'F1');
+  await mutate('結算不等前端登記在途的鎖定', 'SRV', "      if (e.lockP && e.lockP !== waited) { const w = e.lockP; await w; return { waited: w }; }\n", "", 'F6');
   await mutate('前端登記不掛在途鎖定', 'SRV', "        if (_be && !_be.lockP) { const _gp = new Promise((r) => { _release = r; }); _be.lockP = _gp;", "        if (false) { const _gp = new Promise((r) => { _release = r; }); _be.lockP = _gp;", 'F6');
   await mutate('鎖定不補 unbound 依據', 'SRV', "      if (cur && cur.status === 'settling' && !cur.gameId && cur.applying !== true && vm", "      if (false && cur && cur.status === 'settling' && !cur.gameId && cur.applying !== true && vm", 'F7');
   await mutate('記帳前不重讀依據', 'SRV', "            p = await db.collection(RK_PAIR_COLL).findOne({ _id: p._id });\n            continue;\n          }\n          const v = p.verdict;", "            p = { ...p, applying: true };\n            continue;\n          }\n          const v = p.verdict;", 'F7');
-  await mutate('鎖定失敗不留證據', 'SRV', "      })().catch((err) => { e.lockFail = ev; console.warn", "      })().catch((err) => { console.warn", 'F8');
-  await mutate('結算不用留下的證據重鎖', 'SRV', "        if (le && le.lockFail) {", "        if (false) {", 'F8');
-  await mutate('在途鎖定不清掉', 'SRV', "      return job.then(() => { if (e.lockP === job) e.lockP = null; });", "      return job;", 'F9');
+  await mutate('鎖定失敗不留證據', 'SRV', "      const job = _rkUsePend(e, 'server').catch((err) => { console.warn", "      const job = _rkUsePend(e, 'server').catch((err) => { if (e.pend) e.pend.length = 0; console.warn", 'F8');
+  await mutate('結算不用留下的證據重鎖', 'SRV', "      if (e.pend && e.pend.length) { await _rkUsePend(e, 'server-retry'); return { waited }; }\n", "", 'F8');
+  await mutate('在途鎖定不清掉', 'SRV', "      return job.then(() => { if (e.drainP === job) e.drainP = null; });", "      return job;", 'F9');
   await mutate('回報只看目前那一筆', 'SRV', "      for (let e = _rkRooms.get(code); e; e = e.prev) if (e.a === email || e.b === email) return e;", "      { const e = _rkRooms.get(code); if (e && (e.a === email || e.b === email)) return e; }", 'N5');
   await mutate('戰報不逐筆驗期限', 'SRV', "        if (!_rkEntryLive(e, t)) continue;\n        if (e.gameId", "        if (e.gameId", 'N6');
   await mutate('名單只留 2 筆', 'SRV', "        let n = 0; for (let x = e; x; x = x.prev) if (++n >= 3) { x.prev = null; break; }", "        let n = 0; for (let x = e; x; x = x.prev) if (++n >= 2) { x.prev = null; break; }", 'N7');
@@ -594,25 +602,26 @@ if (!HEAD_FAIL) {
     "      if (cur && cur.status === 'settling' && !cur.gameId && vm", 'F10', "        await db.collection(RK_PAIR_COLL).updateOne({ _id: pid, status: 'settling', gameId: null, applying: { $ne: true }, ", "        await db.collection(RK_PAIR_COLL).updateOne({ _id: pid, status: 'settling', gameId: null, ");
   await mutate('改寫不核對局號（兩層都拿掉）', 'SRV', " && vm.blockReason === 'unbound' && vm.gameId === ev.gameId) {", " && vm.blockReason === 'unbound') {", 'F11', "'verdict.meta.blockReason': 'unbound', 'verdict.meta.gameId': ev.gameId },", "'verdict.meta.blockReason': 'unbound' },");
   await mutate('改寫後一律計分', 'SRV', "'verdict.meta.blockReason': _rkBoundBlockReason(vm) } });", "'verdict.meta.blockReason': '' } });", 'F12');
-  await mutate('重鎖失敗吞掉', 'SRV', "          await _rkLockFirstGame(p._id, p.roomCreatedAt, ev, nowMs, 'server-retry');", "          try { await _rkLockFirstGame(p._id, p.roomCreatedAt, ev, nowMs, 'server-retry'); } catch (e) { /* 吞掉 */ }", 'F13');
-  await mutate('判定後不回去等新鎖定', 'SRV', "          else if (!p.gameId && le && le.lockP && le.lockP !== waited) continue;   // ⭐v1.96 判定途中有新的鎖定開始 ⇒ 先回去等它\n", "", 'F14');
-  await mutate('待辦不補跑一輪', 'SRV', "      if (_rqFlushP) { await _rqFlushP; if (!_rkVoidPending.size) return; if (_rqFlushP) return _rqFlushP; }", "      if (_rqFlushP) return _rqFlushP;", 'K8');
-  await mutate('待辦讀不到就刪（不看寫入在途）', 'SRV', "              if (mm && mm.inserting) continue;\n", "", 'K7');
+  await mutate('重鎖失敗吞掉', 'SRV', "      if (e.pend && e.pend.length) { await _rkUsePend(e, 'server-retry'); return { waited }; }", "      if (e.pend && e.pend.length) { try { await _rkUsePend(e, 'server-retry'); } catch (er) { e.pend.length = 0; } return { waited }; }", 'F13');
+  await mutate('判定後不回去等新鎖定', 'SRV', "          else if (!p.gameId && le && ((le.lockP && le.lockP !== waited) || (le.pend && le.pend.length))) continue;   // ⭐v1.96 判定途中有新的鎖定或開局證據 ⇒ 先回去處理\n", "", 'F14');
+  await mutate('排隊只處理第一筆未交付的配對', 'SRV', "        for (const ap of act) {\n          const bo = _rqSettleBackoff.get(ap._id);", "        for (const ap of act.slice(0, 1)) {\n          const bo = _rqSettleBackoff.get(ap._id);", 'K8');
+  await mutate('結算不作廢未交付的配對', 'SRV', "        if ((p.dlv === 0 && !_rqDeliveryAlive(p._id)) || (p.dlv === 1 && _rqNeverDelivered(p._id))) {", "        if (false) {", 'K7');
   await mutate('接受終局不核對首局', 'SRV', "updateOne({ _id: p._id, status: 'playing', gameId: p.gameId || null }, { $set: { status: 'settling', verdict } });",
     "updateOne({ _id: p._id, status: 'playing' }, { $set: { status: 'settling', verdict } });", 'F2');
-  await mutate('掛勾不登記在途鎖定', 'SRV', "      e.lockP = job;\n", "", 'F3');
+  await mutate('掛勾不登記開局證據', 'SRV', "      if (e.pend.length < 4 && !e.pend.some((x) => x.ev.gameId === ev.gameId && x.ca === ca)) e.pend.push({ ev, ca, code, by: 'server' });\n", "", 'F3');
   await mutate('收尾不核對配對 id', 'SRV', "      if (e && e === cur) _rkBindWatch.delete(code);", "      _rkBindWatch.delete(code);", 'N1');
-  await mutate('作廢收尾不核對配對 id', 'SRV', "      _rkRoomsDone(p.roomCode, nowMs, p._id);\n      _rkVoidPending.delete(p._id);", "      { const _e = _rkRooms.get(p.roomCode); if (_e) _e.doneAt = nowMs; _rkBindWatch.delete(p.roomCode); }\n      _rkVoidPending.delete(p._id);", 'N2');
+  await mutate('作廢收尾不核對配對 id', 'SRV', "      _rkRoomsDone(p.roomCode, nowMs, p._id);\n      { const _ve", "      { const _e = _rkRooms.get(p.roomCode); if (_e) _e.doneAt = nowMs; _rkBindWatch.delete(p.roomCode); }\n      { const _ve", 'N2');
   await mutate('鎖定回呼不核對配對 id', 'SRV', "    function _rkWatchDrop(code, pid) {\n      const cur = _rkRooms.get(code);\n      if (cur && cur.pid === pid) _rkBindWatch.delete(code);",
     "    function _rkWatchDrop(code, pid) {\n      const cur = _rkRooms.get(code);\n      _rkBindWatch.delete(code);", 'N3');
   await mutate('戰報只看目前那一筆', 'SRV', "      for (let e = _rkRooms.get(code); e; e = e.prev) {\n        if (!_rkEntryLive(e, t)) continue;",
     "      for (let e = _rkRooms.get(code); e; e = null) {\n        if (!_rkEntryLive(e, t)) continue;", 'N4');
-  await mutate('取消不記作廢待辦', 'SRV', "      if (m.commitUnknown) { _rkVoidPending.add(m.id); m.commitUnknown = false; }\n    }\n    /** ⭐v1.96 處理作廢待辦", "    }\n    /** ⭐v1.96 處理作廢待辦", 'K1');
-  await mutate('結算不處理作廢待辦', 'SRV', "        if (_rkVoidPending.has(p._id)) {", "        if (false) {", 'K2b');
-  await mutate('作廢失敗就丟掉待辦', 'SRV', "        } catch (e) { /* 留在待辦，下一次積分賽請求再試 */ }", "        } catch (e) { _rkVoidPending.delete(id); }", 'K3');
-  await mutate('已完成的重送依目前的配對索引回應', 'SRV', "        if (m && m.phase === 'done' && m.hostUid === me.uid && m.roomCode === code) return res.json(_rqHostingView(mid, code));",
-    "        if (m && m.phase === 'done' && m.hostUid === me.uid && m.roomCode === code) return res.json(_rqView(me.uid, await _rkGetConfig(), now));", 'K5');
-  await mutate('完成記憶不驗期限', 'SRV', "          if (d && now - d.at > RQ_ROOM_DONE_KEEP_MS) _rqRoomDone.delete(mid);\n          else if (d", "          if (d", 'K6');
+  await mutate('建房寫入不帶未交付標記', 'SRV', "status: 'playing', createdAt: now, gameId: null, seatEmails: null, dlv: 0,", "status: 'playing', createdAt: now, gameId: null, seatEmails: null,", 'K1');
+  await mutate('結算不處理未交付的配對', 'SRV', "        if ((p.dlv === 0 && !_rqDeliveryAlive(p._id)) || (p.dlv === 1 && _rqNeverDelivered(p._id))) {", "        if (false) {", 'K2b');
+  // 審查（v6.700）：K3 原本與 K1 同一個突變 ⇒ 改成 K3 專屬：取消時作廢失敗後，結算只在記憶體已沒有那場配對時才補作廢（記憶體仍有取消紀錄 ⇒ 不再試）
+  await mutate('作廢失敗就不再處理', 'SRV', "        if ((p.dlv === 0 && !_rqDeliveryAlive(p._id)) || (p.dlv === 1 && _rqNeverDelivered(p._id))) {", "        if (p.dlv === 0 && !_rqMatches.has(p._id)) {", 'K3');
+  await mutate('已完成的重送依目前的配對索引回應', 'SRV', "          if (_rqReplayLive(m.doneAt, now)) return res.json(_rqHostingView(mid, code));",
+    "          if (_rqReplayLive(m.doneAt, now)) return res.json(_rqView(me.uid, await _rkGetConfig(), now));", 'K5');
+  await mutate('完成記憶不驗期限', 'SRV', "          if (d && !_rqReplayLive(d.at, now)) _rqRoomDone.delete(mid);\n          else if (d", "          if (d", 'K6');
   await mutate('排隊先讀賽季再建索引', 'SRV', "        if (!(await _rqEnsureIndexes())) return _rqErr(res, 503, 'ranked-not-ready', '積分賽尚未就緒，請稍後再試');\n        const _sg = _rkSeasonGen, _cg = _cg0;",
     "        const _sg = _rkSeasonGen, _cg = _cg0;", 'J1');
   await mutate('狀態頁建索引不 await', 'SRV', "        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });\n        const season = await _rkSeasonCached(now);",
@@ -620,16 +629,16 @@ if (!HEAD_FAIL) {
   await mutate('狀態頁跳過賽季查詢', 'SRV', "        const season = await _rkSeasonCached(now);   // ⭐v1.93 走快取（30 秒＋合併），不再每次讀 DB", "        const season = null;", 'J2');
   await mutate('回報改回依房號查', 'SRV', "        const pairing = _re ? await db.collection(RK_PAIR_COLL).findOne({ _id: _re.pid })", "        const pairing = false ? null", 'J3');
   await mutate('admin 衝突清單不等索引', 'SRV', "        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽索引尚未就緒，請稍後再試' });   // ⭐v1.96 走 rankedMatches.status 索引\n", "", 'J4');
-  await mutate('前端重送上限改 0', 'PAGE', "  const CM_RANKED_REPORT_TRIES = 61;", "  const CM_RANKED_REPORT_TRIES = 0;", 'U1');
-  await mutate('前端重送上限改回 12', 'PAGE', "  const CM_RANKED_REPORT_TRIES = 61;", "  const CM_RANKED_REPORT_TRIES = 12;", 'U3');
-  await mutate('前端重送超過伺服器記憶', 'PAGE', "  const CM_RANKED_REPORT_TRIES = 61;", "  const CM_RANKED_REPORT_TRIES = 67;", 'U4');
+  await mutate('前端確認期限改 0', 'PAGE', "  const CM_RANKED_CONFIRM_MS = 9 * 60 * 1000;", "  const CM_RANKED_CONFIRM_MS = 0;", 'U1');
+  await mutate('前端確認期限改回約 36 秒', 'PAGE', "  const CM_RANKED_CONFIRM_MS = 9 * 60 * 1000;", "  const CM_RANKED_CONFIRM_MS = 36 * 1000;", 'U3');
+  await mutate('前端確認期限超過伺服器記憶', 'PAGE', "  const CM_RANKED_CONFIRM_MS = 9 * 60 * 1000;", "  const CM_RANKED_CONFIRM_MS = 11 * 60 * 1000;", 'U4');
   await mutate('前端成功後不清提示', 'PAGE', "      if (cmError === CM_RANKED_CONFIRMING && (r.ok || gen !== cmGen)) cmError = '';", "", 'U1');
   await mutate('前端離開後不清提示', 'PAGE', "(r.ok || gen !== cmGen)) cmError = '';", "r.ok) cmError = '';", 'U5');
-  await mutate('前端換房號重送', 'PAGE', "        seq = ++cmReqSeq;\n        r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind);", "        seq = ++cmReqSeq;\n        r = await casualMatchReportRoom(v.matchId ?? '', code + 'X', cmKind);", 'U1');
+  await mutate('前端換房號重送', 'PAGE', "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, _by - Date.now());", "          r = await casualMatchReportRoom(v.matchId ?? '', code + 'X', cmKind, _by - Date.now());", 'U1');
   await mutate('前端 409 也重送', 'PAGE', "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;", "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 400;", 'U2');
-  await mutate('前端離開後還繼續重送', 'PAGE', "        if (gen !== cmGen) break;\n        if (_k === 0) cmError = CM_RANKED_CONFIRMING;\n        await new Promise((res) => setTimeout(res, _k < 10 ? 3000 : 10000));\n        if (gen !== cmGen) break;\n",
-    "        if (_k === 0) cmError = CM_RANKED_CONFIRMING;\n        await new Promise((res) => setTimeout(res, _k < 10 ? 3000 : 10000));\n", 'U5');
-  await mutate('輪詢不處理作廢待辦', 'SRV', "        if (_rkVoidPending.size) await _rqFlushVoids(Date.now());\n        const now = Date.now();\n        // ⭐v1.95 這個人不在排隊", "        const now = Date.now();\n        // ⭐v1.95 這個人不在排隊", 'K2');
+  await mutate('前端離開後還繼續重送', 'PAGE', "          if (gen !== cmGen || Date.now() >= _by) break;\n          await new Promise",
+    "          if (Date.now() >= _by) break;\n          await new Promise", 'U5', "          if (gen !== cmGen || Date.now() >= _by) break;   // 等待期間離開或到期 ⇒ 不再送\n", "          if (Date.now() >= _by) break;\n");
+  await mutate('輪詢替別場配對讀 DB', 'SRV', "        // ⭐v1.97 輪詢不做任何作廢待辦（v1.96 會替別場配對讀寫 DB）；結果不明的配對由雙方自己的排隊／回報結算處理\n        const now = Date.now();", "        const now = Date.now();\n        await db.collection(RK_PAIR_COLL).findOne({ status: 'playing' });", 'K2');
 }
 
 console.log('\n' + pass + ' PASS / ' + fail + ' FAIL' + (na ? ' / ' + na + ' N/A' : '') + (HEAD_FAIL ? '（HEAD-FAIL 模式；紅的：' + FAILED.join(' ') + '）' : ''));
