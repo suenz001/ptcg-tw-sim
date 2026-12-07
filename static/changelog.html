@@ -1,4 +1,8 @@
 <details open>
+        <summary><span class="ver-badge">v6.697</span> <b>修正：在對手回合被放到場上的寶可夢（例如配樂之笛、花舞鳥「歡迎舞」），到自己的回合可以正常進化</b><br>依官方判例：剛放置於場上的寶可夢只有「放上場的那個回合」不能進化。</summary>
+        <div class="log-body"><ul><li>對手用配樂之笛、歡迎舞等效果放到自己場上的【基礎】寶可夢，下一個自己的回合就可以進化（原本要再多等一回合）。</li><li>「這個回合從備戰區換到戰鬥場」等只算當回合的狀態，也改成在那個回合結束時清除，不會被帶進下一個回合。</li><li>雙方最初的回合仍然不能進化，規則不變。</li></ul></div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.691</span> <b>修正隱藏牌傷害預估與借用招式的增傷判定</b><br>嘩啦嘩啦恐慌等招式在翻牌前顯示傷害未定。烏賊王的技能操控依原招式費用判定增傷。</summary>
         <div class="log-body">小霞的暴鯉龍、蟲蟲恐慌等招式在結算後才顯示確切傷害。烏賊王附有燃火能量，使用技能操控借用極限鑽時，依官方判例造成 330 點傷害。其他同類招式的增傷與追加傷害亦已校正。</div>
       </details>
@@ -42,9 +46,8 @@
         <summary><span class="ver-badge">v6.681</span> <b>新卡資料不完整時正確重抓；復盤沒存成功會照實提示</b><br>網路不穩時新卡的資料會自動補齊；線上對戰結束後的復盤要真的存好才顯示「已存」。</summary>
         <div class="log-body">・網路不穩時，瀏覽器可能先拿舊的卡片資料頂著；舊資料裡沒有對手的新卡時，現在會等一下自動重抓，不再白白多下載其他卡包。<br>・線上對戰結束時，復盤要真的存進這台裝置才會顯示「已自動存」；沒存成（例如瀏覽器儲存空間不足）會照實提示，請按「下載復盤檔」留存。<br>・匯入復盤檔加上大小上限，太大的檔案會直接擋下，不會讓畫面卡住。</div>
       </details>
-      <details>
+      <details data-ver="v6.680">
         <summary><span class="ver-badge">v6.680</span> <b>對戰動作出錯時顯示診斷碼</b><br>對戰中出現「這個動作發生錯誤」時，訊息下方會多一行診斷碼，截圖回報就能看出原因。</summary>
-        <div class="log-body">・對戰中出現「這個動作發生錯誤，已略過」，或對手的卡顯示空白、HP 0/0 時，訊息下方會多一行「診斷碼」（缺哪張卡、卡片資料的載入狀態、網站版本）。遇到時請連同診斷碼一起截圖回報。<br>・修正：對手剛換上新卡時如果卡片資料下載失敗，原本要等對手下一個動作才會再下載，輪到自己出招時那張卡會一直空白、按招式出錯；現在會自己再下載一次。<br>・診斷碼只顯示在自己的畫面上，不會傳到伺服器。</div>
       </details>
       <details data-ver="v6.679">
         <summary><span class="ver-badge">v6.679</span> <b>對手用了網頁還不認得的新卡時，提示更新網站</b><br>對戰中如果對手的卡顯示空白、HP 0/0（網頁的卡片資料比對手舊），畫面上方會出現「🔄 更新網站」提示。</summary>
@@ -111,9 +114,6 @@
       </details>
       <details data-ver="v6.657">
         <summary><span class="ver-badge">v6.657</span> <b>未登入組牌改為瀏覽器本機保存，登入後自動同步至雲端</b><br>未登入訪客的牌組與常用卡牌僅保存於此瀏覽器，登入帳號或升級會員後自動合併並保留本機編輯。</summary>
-      </details>
-      <details data-ver="v6.656">
-        <summary><span class="ver-badge">v6.656</span> <b>卡牌篩選新增稀有度與特性，改善排列</b><br>查卡與組牌可篩選稀有卡、有無特性，費用改為簡潔數字。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →

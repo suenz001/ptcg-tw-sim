@@ -2345,7 +2345,7 @@ function emptyPlayer(name: string): PlayerState {
   };
 }
 
-/** 清除 CardInstance 上的回合旗標（於擁有者 END_TURN 執行） */
+/** 清除 CardInstance 上的回合旗標（⭐v6.697 起：每個回合結束時雙方都清，見 v6697-clear-both-sides-turn-flags） */
 function clearTurnFlags(c: CardInstance): CardInstance {
   if (!c.justPlaced && !c.evolvedThisTurn && !c.movedToActiveThisTurn && !c.playedFromHand && !c.healedThisTurn && !c.promoteAbilityAsked) return c;
   const n = { ...c };
@@ -8772,6 +8772,26 @@ if (!isAbilityHolderEffective(state, defender.active, defenderCard, dIdx, ab.nam
 
     currentPlayer.active = currentPlayer.active ? clearTurnFlags(currentPlayer.active) : null;
     currentPlayer.bench = currentPlayer.bench.map(clearTurnFlags);
+    // >>> v6697-clear-both-sides-turn-flags
+    // ⭐v6.697 站長回報＋官方判例（配樂之笛）：「在後攻玩家的最初回合使用配樂之笛…選擇其中的呱呱泡蛙放置於備戰區。
+    //   下個回合，對手可以直接從手牌使出呱頭蛙…完成進化嗎？」A：可以（A-05：剛放置於場上的寶可夢「在該回合」無法進化；
+    //   呱呱泡蛙是在上個回合就放置於場上）。PTCG_RULES.md L251／L255。
+    //   舊碼只清「結束回合那一方」的回合旗標 ⇒ 對手在這個回合放到我方場上的寶可夢（配樂之笛、歡迎舞、引誘出來、舌引、
+    //   瞄準獵物、邀請眨眼…）旗標一路留到我方回合結束，我方回合不能進化；在這個回合被換上戰鬥場的旗標也會帶進下一個回合。
+    //   ⇒ 回合旗標是「這一個回合」的事：回合結束時雙方一起清（唯一一份：clearTurnFlags）。
+    //   唯一例外：先攻方最初回合結束時，後攻方寶可夢的 justPlaced 保留——後攻方最初回合不能進化，
+    //   靠的就是對戰準備時放置的 justPlaced（L251）；先攻方最初回合放到後攻方場上的也一樣在後攻方最初回合不能進化。
+    const _oppTurnFlagIdx = (1 - aIdx) as 0 | 1;
+    const _keepOppJustPlaced = state.turn === 1 && aIdx === state.firstPlayerIdx;
+    {
+      const _clearOpp = (c: CardInstance): CardInstance => {
+        const n = clearTurnFlags(c);
+        return _keepOppJustPlaced && c.justPlaced && !n.justPlaced ? { ...n, justPlaced: true } : n;
+      };
+      const _op = players[_oppTurnFlagIdx];
+      players[_oppTurnFlagIdx] = { ..._op, active: _op.active ? _clearOpp(_op.active) : null, bench: _op.bench.map(_clearOpp) };
+    }
+    // <<< v6697-clear-both-sides-turn-flags
     // 清除特性使用旗標
     const clearAbilityFlag = (c: CardInstance): CardInstance => {
       if (!c.abilityUsedThisTurn) return c;
