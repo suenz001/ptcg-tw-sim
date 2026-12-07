@@ -195,11 +195,13 @@ await T('F11 晚到的開局證據是別局（g2）⇒ 不改寫依據', async (
   assert.equal(x.data.rankedPairings[0].verdict.meta.blockReason, 'unbound');
 });
 await T('F12 改寫依據時照同一判準：第 2 回合以前的無回應判負 ⇒ early-idle（不計分）；正常結束 ⇒ 空白（計分）', async () => {
-  const x = setup({ rankedPairings: [SETTLING({ winReason: '對手無回應', finalTurn: 1 })] });
+  // Rule 40（v6.701）：補齊本來就符合開局的終局座位；仍驗證提前無回應與正常結束的差異。
+  const seatEmails = EV().seatEmails;
+  const x = setup({ rankedPairings: [SETTLING({ seatEmails, winReason: '對手無回應', finalTurn: 1 })] });
   await lockFn(x)('pr1', 111, EV(), NOW, 'server');
   assert.equal(x.data.rankedPairings[0].gameId, 'g1');
   assert.equal(x.data.rankedPairings[0].verdict.meta.blockReason, 'early-idle');
-  const y = setup({ rankedPairings: [SETTLING()] });
+  const y = setup({ rankedPairings: [SETTLING({ seatEmails })] });
   await lockFn(y)('pr1', 111, EV(), NOW, 'server');
   assert.equal(y.data.rankedPairings[0].verdict.meta.blockReason, '');
 });
@@ -322,7 +324,8 @@ await T('K2 結果不明後建房逾時（伺服器自己取消）、房主沒�
   const x = L(base(), unknownCommit());
   const m = await arrange(x);
   assert.equal((await x.callAs(U(1), 'POST /api/ranked-match/room', { matchId: m.id, roomCode: 'RK12' })).code, 500);
-  m.deadline = Date.now() - 1; x.api._rqSweep(Date.now());
+  // Rule 40（v6.701）：跨過原房確認寬限再驗證輪詢零配對讀寫與自行作廢。
+  x.api._rqSweep(m.deadline + 30_001);
   // Rule 40（v6.700，sol 6.2 複審）：輪詢不做任何作廢待辦（不替別場讀寫 DB）；對手照常回到搜尋，那一筆在雙方自己的排隊結算時作廢
   const c0 = x.calls.length;
   const p = await x.callAs(U(2), 'POST /api/ranked-match/poll', {});
@@ -337,7 +340,8 @@ await T('K2b 同上但沒有人輪詢、房主直接再排隊 ⇒ 結算照作�
   const x = L(base(), unknownCommit());
   const m = await arrange(x);
   assert.equal((await x.callAs(U(1), 'POST /api/ranked-match/room', { matchId: m.id, roomCode: 'RK12' })).code, 500);
-  m.deadline = Date.now() - 1; x.api._rqSweep(Date.now());
+  // Rule 40（v6.701）：讓已開始驗證的原房也跨過既有寬限。
+  x.api._rqSweep(m.deadline + 30_001);
   const j = await join(x, 1);
   assert.ok(['searching', 'found'].includes(j.body.state), '房主被擋住：' + JSON.stringify(j.body));
   assert.equal(x.data.rankedPairings[0].status, 'void');
@@ -601,7 +605,8 @@ if (!HEAD_FAIL) {
   await mutate('改寫不看是否已記帳（兩層都拿掉）', 'SRV', "      if (cur && cur.status === 'settling' && !cur.gameId && cur.applying !== true && vm",
     "      if (cur && cur.status === 'settling' && !cur.gameId && vm", 'F10', "        await db.collection(RK_PAIR_COLL).updateOne({ _id: pid, status: 'settling', gameId: null, applying: { $ne: true }, ", "        await db.collection(RK_PAIR_COLL).updateOne({ _id: pid, status: 'settling', gameId: null, ");
   await mutate('改寫不核對局號（兩層都拿掉）', 'SRV', " && vm.blockReason === 'unbound' && vm.gameId === ev.gameId) {", " && vm.blockReason === 'unbound') {", 'F11', "'verdict.meta.blockReason': 'unbound', 'verdict.meta.gameId': ev.gameId },", "'verdict.meta.blockReason': 'unbound' },");
-  await mutate('改寫後一律計分', 'SRV', "'verdict.meta.blockReason': _rkBoundBlockReason(vm) } });", "'verdict.meta.blockReason': '' } });", 'F12');
+  // Rule 40（v6.701）：定位到實際寫入的判準，仍用相同 F12 行為斷言抓住誤計分。
+  await mutate('改寫後一律計分', 'SRV', "'verdict.meta.blockReason': blockReason } });", "'verdict.meta.blockReason': '' } });", 'F12');
   await mutate('重鎖失敗吞掉', 'SRV', "      if (e.pend && e.pend.length) { await _rkUsePend(e, 'server-retry'); return { waited }; }", "      if (e.pend && e.pend.length) { try { await _rkUsePend(e, 'server-retry'); } catch (er) { e.pend.length = 0; } return { waited }; }", 'F13');
   await mutate('判定後不回去等新鎖定', 'SRV', "          else if (!p.gameId && le && ((le.lockP && le.lockP !== waited) || (le.pend && le.pend.length))) continue;   // ⭐v1.96 判定途中有新的鎖定或開局證據 ⇒ 先回去處理\n", "", 'F14');
   await mutate('排隊只處理第一筆未交付的配對', 'SRV', "        for (const ap of act) {\n          const bo = _rqSettleBackoff.get(ap._id);", "        for (const ap of act.slice(0, 1)) {\n          const bo = _rqSettleBackoff.get(ap._id);", 'K8');

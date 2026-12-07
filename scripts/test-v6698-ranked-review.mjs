@@ -392,7 +392,8 @@ await T('R4b 寫入結果不明後建房逾時（伺服器自己取消）⇒ 房
   } });
   const m = await arrange(x);
   assert.equal((await x.callAs(U(1), 'POST /api/ranked-match/room', { matchId: m.id, roomCode: 'RK12' })).code, 500);
-  m.deadline = Date.now() - 1; x.api._rqSweep(Date.now());
+  // Rule 40（v6.701）：等原房的確認寬限也結束，守的仍是逾時後作廢未知寫入。
+  x.api._rqSweep(m.deadline + 30_001);
   assert.equal(m.phase, 'cancelled');
   assert.equal((await x.callAs(U(1), 'POST /api/ranked-match/room', { matchId: m.id, roomCode: 'RK12' })).code, 409);
   assert.equal(x.data.rankedPairings[0].status, 'void', '逾時取消後那一筆仍是 playing');

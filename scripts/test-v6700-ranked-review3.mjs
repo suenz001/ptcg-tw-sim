@@ -24,6 +24,7 @@ import { transformSync } from 'esbuild';
 import { readBaseBlob, hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6700IfPresent } from './lib/revert-v6700-ranked-review3.mjs';
+import { revertV6701IfPresent } from './lib/revert-v6701-ranked-delivery-boundaries.mjs';
 import { tick, loadRanked, DECK, NOW, U, ADMIN, P, base, ROOM, PAIRING } from './lib/ranked-harness-v6698.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -38,7 +39,8 @@ const read = (p) => {
   if (HEAD_FAIL) { const b = readBaseBlob(ROOT, BASE_SHA, p); return b.ok ? normEol(b.out) : ''; }
   try { return normEol(readFileSync(pjoin(ROOT, p), 'utf8')); } catch { return ''; }
 };
-let SRC = read(SRV), PAGE_SRC = read(PAGE), MAPI_SRC = read(MAPI), RAPI_SRC = read(RAPI);
+// Rule 40（v6.701）：原版的建房截止與補認以 v6.700 驗證；v6.701 守衛另跑修改後的行為。
+let SRC = revertV6701IfPresent(SRV, read(SRV)), PAGE_SRC = read(PAGE), MAPI_SRC = read(MAPI), RAPI_SRC = read(RAPI);
 
 let pass = 0, fail = 0, na = 0;
 const TESTS = {};

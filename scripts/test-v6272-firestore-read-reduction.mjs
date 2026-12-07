@@ -670,7 +670,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '5e04b41365b1f82c91b6d8264beada669d2ad1ce';   // v6.699（上一版）
+const PREV_SHA = '713430e4bc490ea62cae51780c386454f2c94f70';   // v6.700（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,15 +759,21 @@ const PREV_SHA = '5e04b41365b1f82c91b6d8264beada669d2ad1ce';   // v6.699（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.700 前移：PREV_SHA 從 5e04b413（v6.699）起算。
+  // ⚠⚠ v6.701 前移：PREV_SHA 從 713430e4（v6.700）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.700：積分賽 v6.699 獨立複審修正（hidden：入口只在 ?ranked=1）
-  'src/lib/casual-match/match-api.ts',
-  'src/lib/ranked/ranked-api.ts',
+  // ⭐v6.701：積分賽伺服器修正及隱藏版版本標記。
   'src/lib/version.ts',
-  'src/routes/game/+page.svelte',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.700）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.700 前移：PREV_SHA 從 5e04b413（v6.699）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.700：積分賽 v6.699 獨立複審修正（hidden：入口只在 ?ranked=1）
+//   'src/lib/casual-match/match-api.ts',
+//   'src/lib/ranked/ranked-api.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/site-version.txt',
 // ── 上一版（v6.699）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.699 前移：PREV_SHA 從 af7d4c95（v6.698）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -850,21 +856,6 @@ const PREV_ALLOWED = [
 // ⭐v6.690：三張寶可夢道具接回既有的附加與可用性登記
 //   'src/lib/game/effects/cards/tools.ts',
 //   'src/lib/version.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.689）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.689 前移：PREV_SHA 從 e27ae878（v6.688）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.689：連續招式依特性區分來源，修正宣告、候選及 AI
-//   'src/lib/cards/state-card-ids.ts',
-//   'src/lib/game/ai.ts',
-//   'src/lib/game/engine.ts',
-//   'src/lib/game/festival.ts',
-//   'src/lib/game/types.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',
