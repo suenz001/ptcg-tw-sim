@@ -42,7 +42,7 @@ import {
   clearActiveEffects,
   healResolver, rejectAbilityUse,
   healOneOwnPokemonPending } from '../_shared';   // ⭐v6.348 治癒類中央出口
-import { flipCoinsWithLog, applyStatusToOppActive, energyProvidesType } from '../../effects'; // v5.702 host-aware 草能量述詞
+import { flipCoinsWithLog, applyStatusToOppActive, energyProvidesType, fieldPokemonHasType } from '../../effects'; // v5.702 host-aware 草能量述詞
 import type { Card } from '$lib/cards/types';
 import { isMegaExCard } from '../../selection-filter'; // v6.210：Mega ex 判定收斂中央述詞（leaf，Check O 安全）
 
@@ -54,15 +54,16 @@ export type _v2995Sentinel = PlayerState | GameState | Card | CardInstance;
 //   超級進化ex = name.startsWith('超級') && (subtype === 'ex' || name.endsWith('ex'))
 // ══════════════════════════════════════════════════════════════════════════════
 function hasMegaExOfType(
-  player: PlayerState,
+  state: GameState, idx: 0 | 1,
   pool: Map<string, Card>,
   type: 'Grass'|'Fire'|'Water'|'Lightning'|'Psychic'|'Fighting'|'Darkness'|'Metal',
 ): boolean {
+  const player = state.players[idx];
   const all: CardInstance[] = [...(player.active ? [player.active] : []), ...player.bench];
   return all.some(c => {
     const card = pool.get(c.cardId);
     if (!card) return false;
-    return isMegaExCard(card) && card.pokemonType === type;
+    return isMegaExCard(card) && fieldPokemonHasType(state, idx, c, pool, type);   // ⭐v6.702 場上有效屬性
   });
 }
 
@@ -123,7 +124,7 @@ regA('寶包繭', 0, (st, idx, pool, _cardInst) => {
 // gate：場上有【草】超級進化ex（engine button gate 同步檢查）+ 每回合 1 次
 regAByName('樂天河童', '激動治癒', (st, idx, pool, _cardInst) => {
   const p = st.players[idx];
-  if (!hasMegaExOfType(p, pool, 'Grass')) {
+  if (!hasMegaExOfType(st, idx, pool, 'Grass')) {
     return rejectAbilityUse(st, '激動治癒：場上沒有【草】屬性的超級進化【ex】', idx);
   }
   // ⭐v6.348 收斂到中央出口（前提檢查留在上面，治癒本體共用）

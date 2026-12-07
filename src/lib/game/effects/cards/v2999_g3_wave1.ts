@@ -40,6 +40,7 @@
 
 import type { CardInstance, GameState, PlayerState } from '../../types';
 import { damageCounterCount } from '../_shared'; // ⭐v6.399 指示物個數：全站唯一一份判準
+import { effectivePokemonTypesShared } from '../_shared'; // ⭐v6.702 場上有效屬性（注入中央述詞）
 import { isAbilityHolderEffective } from './v3001_g3_wave3';
 // >>> v6375-as-of-declaration-import
 // ⭐v6.375 站長裁定 A-1／A-3：field-wide 減傷的「宣告當時」判準一律走中央述詞
@@ -173,10 +174,12 @@ export function curlWallReduce(
   defenderIdx: 0 | 1 | undefined,
   victimCard: Card | null | undefined,
   pool: Map<string, Card> | undefined,
+  /** ⭐v6.702 受傷者的場上實體：「【無】屬性」走場上有效屬性（化石／同步之軀）。缺席時退回印刷屬性。 */
+  victimInst?: CardInstance | null,
 ): number {
   if (!state || defenderIdx == null || !victimCard || !pool) return 0;
   // 受惠 gate：受傷者必須是【無】基礎寶可夢
-  const isColorless = victimCard.pokemonType === 'Colorless';
+  const isColorless = effectivePokemonTypesShared(state, defenderIdx, victimInst, victimCard, pool).includes('Colorless');
   const isBasic = !victimCard.evolvesFrom && victimCard.stage !== 'Stage1' && victimCard.stage !== 'Stage2';
   if (!isColorless || !isBasic) return 0;
   const me = state.players[defenderIdx];
@@ -424,7 +427,9 @@ export function registerV2999G3W1Passives(): void {
   });
 
   // 裙兒小姐｜大晴天 — 自方【草】/【火】寶可夢 +20
-  PASSIVE_ATTACK_BONUS.set('大晴天', (att) => {
-    return (att.pokemonType === 'Grass' || att.pokemonType === 'Fire') ? 20 : 0;
+  //   ⭐v6.702「自方【草】/【火】寶可夢」＝攻擊方場上有效屬性；多屬性也只 +20 一次
+  PASSIVE_ATTACK_BONUS.set('大晴天', (att, _d, _s, _a, _p, _h, atkTypes) => {
+    const t = atkTypes ?? (att.pokemonType ? [att.pokemonType] : []);
+    return (t.includes('Grass') || t.includes('Fire')) ? 20 : 0;
   });
 }

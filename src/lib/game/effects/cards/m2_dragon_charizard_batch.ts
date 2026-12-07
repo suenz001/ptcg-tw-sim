@@ -9,6 +9,7 @@
  * - 超級噴火駝ex｜炙燒
  * - 火恐龍 SVQL｜大字爆炎（user explicitly requested this G-reg card）
  */
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { tryPromptPromoteActive } from '../_shared';
 import { applyHandAttachReactions } from './v3000_g3_wave2';
 import { fireOnHandEnergyAttached } from '../_shared'; // v5.662 從手牌附能→對手反應(侵蝕詛咒/麻痺門牙)
@@ -50,7 +51,7 @@ function selfField(p: PlayerState): CardInstance[] {
 function hasOwnFireMegaEx(st: GameState, idx: 0 | 1, pool: Map<string, Card>): boolean {
   return selfField(st.players[idx]).some(inst => {
     const c = pool.get(inst.cardId);
-    return isMegaExCard(c) && c?.pokemonType === 'Fire';
+    return isMegaExCard(c) && fieldPokemonHasType(st, idx, inst, pool, 'Fire');   // ⭐v6.702
   });
 }
 
@@ -140,7 +141,8 @@ regA('花舞鳥ex', 0, (st, idx, pool) => {
   if (!hasOwnFireMegaEx(st, idx, pool)) return rejectAbilityUse(st, '激動渦輪：場上沒有【火】屬性的超級進化寶可夢ex', idx);
   const energies = p.hand.filter(c => isBasicEnergyOf(pool.get(c.cardId), 'Fire', '【火】'));
   if (energies.length === 0) return rejectAbilityUse(st, '激動渦輪：手牌沒有基本【火】能量', idx);
-  const targets = p.bench.filter(b => pool.get(b.cardId)?.pokemonType === 'Fire');
+  // ⭐v6.702 判例 §17.44.F：備戰的狠辣椒ex（雙重屬性）可以接受 ⇒ 場上有效屬性
+  const targets = p.bench.filter(b => fieldPokemonHasType(st, idx, b, pool, 'Fire'));
   if (targets.length === 0) return rejectAbilityUse(st, '激動渦輪：備戰區沒有【火】寶可夢', idx);
   return withPending(addLog(st, '激動渦輪：選 1 張手牌基本【火】能量', idx), {
     type: 'hand-discard', actorIdx: idx, sourcePlayerIdx: idx,
@@ -178,7 +180,7 @@ regR('exciting-turbo-commit', (st, idx, iids, params, pool) => {
   if (!energy || !target) return st;
   const eCard = pool.get(energy.cardId);
   const tCard = pool.get(target.cardId);
-  if (!isBasicEnergyOf(eCard, 'Fire', '【火】') || tCard?.pokemonType !== 'Fire') return st;
+  if (!isBasicEnergyOf(eCard, 'Fire', '【火】') || !tCard || !fieldPokemonHasType(st, idx, target, pool, 'Fire')) return st;   // ⭐v6.702
   const s = addLog(st, `激動渦輪：將基本【火】能量附於 ${tCard.name}`, idx);
   const attached = updatePlayer(s, idx, pl => ({
     ...pl,

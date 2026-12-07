@@ -10,6 +10,7 @@
  * 群組 G  主動特性       — 彩粉蝶（大飛翅）、烈箭鷹（穹天狩獵）、莉佳的霸王花ex（動人香氣）
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { bigWingUsable } from '../../usable-gates'; // ⭐v6.528
 import type { CardInstance, GameState } from '../../types';
 import type { Card } from '$lib/cards/types';   // ⭐v6.385b totalEnergyCount 的 pool 型別
@@ -311,7 +312,7 @@ regPost('咚咚鼠|擺尾發電', (state, aIdx, pool) => {
   const lightningPokes = [
     ...(p.active ? [p.active] : []),
     ...p.bench,
-  ].filter(inst => pool.get(inst.cardId)?.pokemonType === 'Lightning');
+  ].filter(inst => fieldPokemonHasType(state, aIdx, inst, pool, 'Lightning'));   // ⭐v6.702
 
   if (lightningPokes.length === 0) {
     return addLog(state, '擺尾發電：場上無【雷】寶可夢可附加', aIdx);

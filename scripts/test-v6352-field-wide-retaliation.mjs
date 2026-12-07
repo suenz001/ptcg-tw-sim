@@ -388,13 +388,19 @@ console.log('\n【C】中央性（Rule 38）—— 同一個判準只能有一�
       spec.face.includes(`放置${spec.counters}個傷害指示物`), String(spec.counters));
   }
   // C2c：activeQualifies 真的是卡面主詞（直接餵卡物件）
+  //   Rule 40（v6.702）：activeQualifies 改收場上脈絡（屬性條件走中央有效屬性，多重屬性特性）。
+  //   原意「主詞判準正確」不變 ⇒ 把卡放在一個最小盤面的戰鬥場、沒有備戰（有效屬性＝印刷屬性）再問。
+  const _qctx = (card) => { const inst = { iid: 'q-' + card.id, cardId: String(card.id), damage: 0, energyAttached: [], extraTools: [] };
+    const mk = (a) => ({ name: 'x', active: a, bench: [], hand: [], deck: [], discard: [], prizes: [] });
+    return { state: { players: [mk(inst), mk(null)], log: [] }, ownerIdx: 0, inst, pool }; };
+  const _q = (spec, card) => spec.activeQualifies(card, _qctx(card));
   const gSpec = (FIELD_WIDE_RETALIATION || []).find((s) => s.ability === '怨恨旋渦');
   const fSpec = (FIELD_WIDE_RETALIATION || []).find((s) => s.ability === '群聚反擊');
   chk('C2c ⭐怨恨旋渦 activeQualifies：【惡】✓／【無】✗',
-    !!gSpec && gSpec.activeQualifies(DARKP) === true && gSpec.activeQualifies(PLAIN) === false);
+    !!gSpec && _q(gSpec, DARKP) === true && _q(gSpec, PLAIN) === false);
   chk('C2d ⭐群聚反擊 activeQualifies：弱丁魚 ✓／弱丁魚ex ✓／其他 ✗',
-    !!fSpec && fSpec.activeQualifies(FEEB) === true && fSpec.activeQualifies(FEEBEX) === true
-    && fSpec.activeQualifies(PLAIN) === false && fSpec.activeQualifies(DARKP) === false);
+    !!fSpec && _q(fSpec, FEEB) === true && _q(fSpec, FEEBEX) === true
+    && _q(fSpec, PLAIN) === false && _q(fSpec, DARKP) === false);
 
   // C3：三處掃描都改成呼叫同一支 helper
   const CALL = 'fireFieldWideRetaliation(';

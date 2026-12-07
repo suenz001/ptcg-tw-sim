@@ -20,6 +20,7 @@
  *   - 雜 (1 張)
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
 import type { PlayerState } from '../../types'; // v6.020：補 type-only import(TS2304 scanner)
 import { regPre, regPost, regR, addLog, addPrivateLog, updatePlayer, withPending, shuffle,
@@ -652,7 +653,7 @@ regPost('赤面龍|龍之猛暴', (state, aIdx, pool) => {
   });
   if (fireBasics.length === 0) return addLog(state, '龍之猛暴：棄牌區無基本火能量', aIdx);
   // v5.848：卡面「附於自己的【龍】寶可夢」→ 多隻龍時玩家選(原簡化只附戰鬥場)。基本火能量互換,取第一張(合法)。
-  const dragons = [...(p.active ? [p.active] : []), ...p.bench].filter(c => pool.get(c.cardId)?.pokemonType === 'Dragon');
+  const dragons = [...(p.active ? [p.active] : []), ...p.bench].filter(c => fieldPokemonHasType(state, aIdx, c, pool, 'Dragon'));   // ⭐v6.702
   if (dragons.length === 0) return addLog(state, '龍之猛暴：場上無【龍】寶可夢，能量不附加', aIdx);
   const energy = fireBasics[0];
   if (dragons.length === 1) {

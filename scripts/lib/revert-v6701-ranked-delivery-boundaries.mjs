@@ -1,6 +1,7 @@
 // v6701 歷史守衛的精確還原，逐區塊回到 v6700（工具產生：比對 BASE blob 與本版，當場驗證可逐位元還原）。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6702IfPresent } from './revert-v6702-multitype-field.mjs';   // ⭐v6.702（Rule 40）：鏈頭先還原 v6.702（多重屬性場上屬性收斂）
 
 export const V6701_PAIRS = {
  "oracle-admin/admin.html": [
@@ -88,7 +89,7 @@ export const V6701_PAIRS = {
 };
 
 export function revertV6701IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6702IfPresent(path, normEol(String(source)));
   const pairs = V6701_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

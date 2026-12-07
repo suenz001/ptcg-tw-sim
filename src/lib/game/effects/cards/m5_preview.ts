@@ -45,6 +45,7 @@
  *   - 不動 engine.ts / types.ts — 純用既有 helper
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { attackEnergySurplus } from '../../engine';   // ⭐v6.530「比所需能量多 N 個」唯一判準
 import { recruitNamedToBenchPost } from '../../effects'; // v6.069 收斂：牌庫指名放備戰
 import { setSelfDamageBonusPendingPost } from '../../effects';   // ⭐v6.414 下回合加傷／覆寫的唯一寫入點
@@ -1329,7 +1330,7 @@ regG('暗黑鈴', (st, _idx, pool) => {
   for (const side of [0, 1] as const) {
     const act = st.players[side].active;
     if (!act) continue;
-    if (pool.get(act.cardId)?.pokemonType === 'Darkness') continue;   // 卡面排除【惡】
+    if (fieldPokemonHasType(st, side, act, pool, 'Darkness')) continue;   // 卡面排除【惡】（⭐v6.702 場上有效屬性）
     if (act.status === 'confused' || act.secondaryStatus === 'confused'
       || act.tertiaryStatus === 'confused') continue;                 // 已經混亂＝不會有變化
     return true;
@@ -1344,7 +1345,7 @@ reg('暗黑鈴', (st, idx, pool) => {
     const card = pool.get(player.active.cardId);
     const name = card?.name ?? '?';
     // 卡面排除條件：惡屬性寶可夢
-    if (card?.pokemonType === 'Darkness') {
+    if (fieldPokemonHasType(s, side, player.active, pool, 'Darkness')) {   // ⭐v6.702
       s = addLog(s, `暗黑鈴：${name} 是【惡】屬性寶可夢，免疫【混亂】效果`, idx);
       continue;
     }

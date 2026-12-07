@@ -17,8 +17,9 @@
  * 共 30 張 I 標寶可夢招式 effect 實裝
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { applyHandAttachReactions } from './v3000_g3_wave2';   // ⭐v6.540 從手牌附能反應的唯一入口
-import type { CardInstance, PlayerState } from '../../types';
+import type { CardInstance, GameState, PlayerState } from '../../types';
 import type { Card } from '$lib/cards/types';
 import { isRulePokemon } from '../../engine';
 import { isPokemonExCard } from '../../selection-filter';   // ⭐v6.403 中央述詞直接取自 leaf
@@ -43,14 +44,15 @@ import { canApplyEffectToTarget } from '../../defense'; // v5.797 cantRetreat �
 // ══════════════════════════════════════════════════════════════════════════════
 function defConditionPre(
   base: number, bonus: number,
-  predicate: (defCard: { name: string; subtype?: string; stage?: string; pokemonType?: string } | undefined) => boolean,
+  predicate: (defCard: { name: string; subtype?: string; stage?: string; pokemonType?: string } | undefined,
+    ctx: { state: GameState; dIdx: 0 | 1; def: CardInstance | null; pool: Map<string, Card> }) => boolean,
   conditionDesc: string, label: string,
 ): AttackPreFn {
   return (state, aIdx, pool) => {
     const dIdx = (1 - aIdx) as 0 | 1;
     const def = state.players[dIdx].active;
     const defCard = def ? pool.get(def.cardId) : undefined;
-    const cond = predicate(defCard);
+    const cond = predicate(defCard, { state, dIdx, def, pool });
     const dmg = cond ? base + bonus : base;
     const s = addLog(state, `${label}：對手戰鬥場 ${cond ? `${conditionDesc} → +${bonus}` : `不符 ${conditionDesc}`} = ${dmg}`, aIdx);
     return { state: s, damage: dmg };
@@ -178,7 +180,8 @@ regPre('雷吉洛克ex|巨型岩石', defConditionPre(140, 140,
 // C. 對手戰鬥場屬性條件 +N (1 張)
 // ══════════════════════════════════════════════════════════════════════════════
 regPre('風速狗|懲治獠牙', defConditionPre(100, 100,
-  (c) => c?.pokemonType === 'Darkness',
+  // ⭐v6.702「若對手的戰鬥寶可夢為【惡】寶可夢」＝場上有效屬性（進階手冊 D-07 舉例即此招）
+  (_c, x) => fieldPokemonHasType(x.state, x.dIdx, x.def, x.pool, 'Darkness'),
   '【惡】寶可夢', '懲治獠牙',
 ));
 

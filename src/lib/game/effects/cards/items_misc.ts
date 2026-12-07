@@ -272,7 +272,7 @@ regG('龍之秘藥', (st, idx, pool) => {
   const a = st.players[idx].active;
   if (!a) return false;
   // 只能對戰鬥場的【龍】寶可夢使用，且必須有傷害（PDF §II-C-06）
-  return a.damage > 0 && pool.get(a.cardId)?.pokemonType === 'Dragon';
+  return a.damage > 0 && hasEffectivePokemonType(st, idx, a, pool.get(a.cardId), pool, 'Dragon');   // ⭐v6.702
 });
 reg('龍之秘藥', (st, idx, pool) => {
   const a = st.players[idx].active;
@@ -311,7 +311,7 @@ regR('heal-120-dragon-only', (st, idx, iids, params, pool) => {
   const iid = iids[0];
   const player = st.players[idx];
   const target = player.active?.iid === iid ? player.active : player.bench.find(c => c.iid === iid);
-  if (!target || pool.get(target.cardId)?.pokemonType !== 'Dragon') {
+  if (!target || !hasEffectivePokemonType(st, idx, target, pool.get(target.cardId), pool, 'Dragon')) {   // ⭐v6.702
     return addLog(st, '龍之秘藥：選擇的不是【龍】寶可夢，效果失敗', idx);
   }
   return healResolver(st, idx, iids, params, pool);

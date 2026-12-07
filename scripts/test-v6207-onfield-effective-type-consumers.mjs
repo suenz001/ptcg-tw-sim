@@ -732,8 +732,7 @@ T('8a. strip 自我驗證（三個正對照 ＋ 一個「字串內容必須保�
 //   任何新增/刪改都會紅，逼人回來重新判讀（純 regex 分不出牌庫端 vs 場上端，這是唯一誠實的做法）。
 const FROZEN_PRINTED_READS = {
   'src/lib/game/effects/cards/items_misc.ts': [
-    "return a.damage > 0 && pool.get(a.cardId)?.pokemonType === 'Dragon';",       // 龍之秘藥 gate（【龍】家族延後，見 changelog ①）
-    "if (!target || pool.get(target.cardId)?.pokemonType !== 'Dragon') {",        // 龍之秘藥 resolver（同上，兩端一起延後）
+    // ⭐ v6.702：龍之秘藥 gate／resolver 兩條已改走中央 hasEffectivePokemonType ⇒ 從凍結清單刪除（清單過期，不是新技術債）。
     "return card?.supertype === 'Pokemon' && card.pokemonType === 'Water';",      // 牌庫/棄牌區搜尋條件 ⇒ 印刷屬性才對
     "return card?.supertype === 'Pokemon' && card.pokemonType === 'Water';",
     "if (card.supertype === 'Pokemon' && card.pokemonType === 'Water') return true;",
@@ -772,11 +771,12 @@ T('8b.〔凍結清單〕本輪碰過的 9 個檔，剩下的印刷屬性讀取�
   // 下限：清單不得整個空掉（掃描器壞了會長這樣）。
   //   ⭐ v6.402：由 10 調為 8 —— 本版把 energy_cards.ts 的兩條技術債真的清掉了，
    //   清單縮短是成果不是故障；判準（逐字相等）一個字都沒放寬。
-  assert.ok(Object.values(FROZEN_PRINTED_READS).flat().length>=8,'凍結清單只剩 '+
+  //   ⭐ v6.702（Rule 40）：再由 8 調為 6 —— 龍之秘藥兩條收斂掉（同上理由），逐字相等判準不變。
+  assert.ok(Object.values(FROZEN_PRINTED_READS).flat().length>=6,'凍結清單只剩 '+
     Object.values(FROZEN_PRINTED_READS).flat().length+' 條 —— 掃描器壞了？');
   // 正對照：readsOf 真的抓得到（拿一個已知一定有**多條**的檔驗；
   //   ⭐ v6.402 從 energy_cards.ts 換成 items_misc.ts —— 前者現在只剩 1 條）
-  assert.ok(readsOf('src/lib/game/effects/cards/items_misc.ts').length>=5,'readsOf 抓不到東西');
+  assert.ok(readsOf('src/lib/game/effects/cards/items_misc.ts').length>=3,'readsOf 抓不到東西');   // v6.702：5→3（龍之秘藥兩條收斂）
 });
 T('8c. 每個改過的檔都真的 import 了中央述詞（漏 import＝runtime 炸彈，tsc -p 可能假綠）',()=>{
   const NEED={'src/lib/game/effects/cards/v168_supporters.ts':'hasEffectivePokemonType',

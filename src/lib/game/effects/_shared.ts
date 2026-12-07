@@ -2220,9 +2220,10 @@ export function applyBenchPlaceSideEffects(
     const card = pool.get(c.cardId);
     if (!card) return c;
     // ⭐⭐⭐ v6.250 卡面逐字：「將【基礎】寶可夢（【惡】寶可夢除外）放置於備戰區時」
-    //   —— 兩個條件缺一不可。【基礎】走場上視角中央述詞（含化石），【惡】看印刷屬性。
+    //   —— 兩個條件缺一不可。【基礎】走場上視角中央述詞（含化石）。
+    //   ⭐v6.702【惡】也改走場上有效屬性（放置當下已在備戰區：同步之軀等多重屬性特性要算進去）。
     if (!isBasicPokemonOnField(c, card)) return c;
-    if (card.pokemonType === 'Darkness') return c;
+    if (effectivePokemonTypesShared(state, idx, c, card, pool).includes('Darkness')) return c;
     affected.push(card.name);
     return { ...c, damage: c.damage + 20 };
   });

@@ -4,6 +4,7 @@
 // ⚠「以任意方式附於…」一律走中央 startEnergyChain（逐張選目標分散），
 //    禁「選 1 隻塞全部」（v5.858 教訓）。
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { regAByName, regR, addLog, updatePlayer, withPending, deckWithCardsToBottom, rejectAbilityUse, splitGroupedPick } from '../_shared';
 import { startEnergyChain } from './v158_energy_chain'; // v6.081 「以任意方式附加」中央 chain
 
@@ -99,7 +100,7 @@ regAByName('杖尾鱗甲龍', '鱗片律動', (st, idx, pool) => {
     .filter(c => { const cc = pool.get(c.cardId); return cc?.supertype === 'Energy' && cc.subtype === 'Basic'; })
     .map(c => c.iid);
   const dragons = [...(p.active ? [p.active] : []), ...p.bench]
-    .filter(c => pool.get(c.cardId)?.pokemonType === 'Dragon');
+    .filter(c => fieldPokemonHasType(st, idx, c, pool, 'Dragon'));   // ⭐v6.702
   if (dragons.length === 0) return rejectAbilityUse(st, '鱗片律動：場上沒有【龍】寶可夢', idx);
   return withPending(
     addLog(st, `鱗片律動：查看牌庫上方 ${top6.length} 張，選任意數量基本能量附於自己的【龍】寶可夢`, idx), {

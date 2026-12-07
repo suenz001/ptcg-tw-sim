@@ -420,6 +420,10 @@ console.log('── K) 批2 使用招式的寶可夢已離場 → 不發動、�
       active: { iid: 'nx', cardId: st.players[0].active.cardId, damage: 0, energyAttached: [en(LIGHT, 'nx1')] },
       bench: [{ iid: 'nb', cardId: st.players[0].active.cardId, damage: 0, energyAttached: [en(LIGHT, 'nb1')] }],
       hand: _hand }, st.players[1]] };
+  // ⭐v6.702（Rule 40）：伏特替換改成只能換上【雷】寶可夢，do-switch 的 picker 宣告了 params.validIids（手術前的備戰 ab1）；
+  //   中央消毒閘會把不在清單內的 'nb' 濾掉 ⇒ 手術把備戰整批換掉時，候選清單也要跟著換成同一批（nb 同為鍬農炮蟲＝【雷】）。
+  //   原意（使用招式的寶可夢離場 ⇒ 扇子不發動）不變。
+  if (st.pendingSelection?.params?.validIids) st = { ...st, pendingSelection: { ...st.pendingSelection, params: { ...st.pendingSelection.params, validIids: ['nb'] } } };
   st = mod.applyAction(st, { type: 'RESOLVE_SELECTION', selectedIids: ['nb'], token: st.pendingSelection?.token }, pool);
   eq(st.pendingSelection?.effectKey ?? null, null,
      'K2 ⭐ 使用招式的寶可夢已離場 → 扇子不發動（不得退回打現在的戰鬥寶可夢）');

@@ -65,6 +65,7 @@ import {
   countEffectiveAbilityOnSide,
 } from './v3001_g3_wave3';
 import { isBasicEnergyOfType } from '../../selection-filter'; // v6.210：基本能量屬性判定收斂中央述詞（leaf，Check O 安全）
+import { effectivePokemonTypesShared } from '../_shared'; // ⭐v6.702 場上有效屬性
 
 // 導出 sentinel 防止 unused import warnings（與 v2999 同模式）
 export type _v3000G3W2Sentinel = GameState | Card | CardInstance;
@@ -187,10 +188,14 @@ export function canRelicanthDiverCatchTrigger(
   defenderIdx: 0 | 1 | undefined,
   defenderCard: Card | null | undefined,
   pool: Map<string, Card> | undefined,
+  /** ⭐v6.702 昏厥那隻的實體：「【水】寶可夢」走場上有效屬性。
+   *   已離場時：中央 hasEffectiveAbilityByInst 不檢查實體是否還在場上（找不到位置視為備戰），
+   *   所以照樣以「昏厥當下最後的有效屬性」判定（審查 v6.702 P3-3 實測）。 */
+  koInst?: CardInstance | null,
 ): boolean {
   if (!state || defenderIdx == null || !defenderCard || !pool) return false;
   // defender 必須是【水】寶可夢
-  if (defenderCard.pokemonType !== 'Water') return false;
+  if (!effectivePokemonTypesShared(state, defenderIdx, koInst, defenderCard, pool).includes('Water')) return false;
   return hasAbilityOnSide(state, defenderIdx, pool, '潛者捕捉');
 }
 

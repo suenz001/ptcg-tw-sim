@@ -441,7 +441,8 @@ export function getEffectiveWeaknessType(
   pool: Map<string, Card>,
 ): { type: string | undefined; disabled: boolean } {
   let t = defenderCard?.weakness?.type;
-  if (defenderCard?.pokemonType === 'Dragon' && hasFairyZoneField(state, actorIdx, pool)) t = 'Psychic';
+  if (hasEffectivePokemonType(state, (1 - actorIdx) as 0 | 1, defenderActive, defenderCard, pool, 'Dragon')   // ⭐v6.702
+      && hasFairyZoneField(state, actorIdx, pool)) t = 'Psychic';
   // ⚠ types.ts 把這個欄位宣告成 string（來源是 weaknessOverrideTypeNextTurn，engine 8203 搬過來的）。
   //   它裝的就是屬性名，這裡就地斷言即可 —— 改 types.ts 會牽動 engine 的兩個賦值點，不值得。
   if (defenderActive?.weaknessOverrideTypeThisTurn) t = defenderActive.weaknessOverrideTypeThisTurn as typeof t;
@@ -606,14 +607,10 @@ export function getEffectivePokemonTypes(
 
 /**
  * v6.206：「這隻場上寶可夢此刻**是不是**【type】屬性」。
- * ⚠ **本版只接了三個消費點**（土台龜ex｜森林行進、增強【草】能量、逆境保險）——
- *   全站還有約 70 處「場上寶可夢屬性比對」仍直讀 `pokemonType`，清單在
- *   docs/changelog-internal.md 的 v6.206 ⑦ 段。**別以為這個維度已經掃完了。**
- *   目前就有行為差異的（比對到三張雙屬性卡會多出來的那幾種屬性）：
- *   【超】v168_supporters.ts / items_misc.ts / engine.ts 神秘花園；
- *   【草】engine.ts forestBypassBase；
- *   【鬥】six_decks.ts 岩石武裝 / effects.ts 力之鹽・硬岩【鬥】能量 / engine.ts damageBoostFighting；
- *   以及屬性條件型防禦道具（effects.ts / engine.ts 的 defense.types / holderTypes）。
+ * ⭐v6.702：全站「場上寶可夢屬性」判定已收斂到這組中央述詞（fieldPokemonHasType／getEffectivePokemonTypes），
+ *   每一處 `.pokemonType` 讀取的用途登記在 scripts/test-v6702-multitype-field-consumers.mjs 的分類表；
+ *   新增場上屬性判定一律呼叫中央述詞，直讀印刷屬性會讓該守衛的 S 組翻紅。
+ *   （v6.206 原註解列的待辦已在 v6.207～v6.702 處理完。）
  */
 export function hasEffectivePokemonType(
   state: GameState | undefined,
@@ -1334,7 +1331,9 @@ export function koDefenderSidePrizeModifiers(args: {
       log: `🏔️ 傳說的山頂（競技場）：${koName} 是【無】寶可夢，受到對手的寶可夢招式的傷害而昏厥 → ${takerName} 獲得的獎賞卡 -1 張` });
   }
   // ④ 影藏（超級耿鬼ex 的特性）—【惡】寶可夢被寶可夢【ex】的招式傷害 KO；持有者須處於有效狀態（§17.42.B）
-  if (isPokemonExCard(atkCard ?? undefined) && koCard.pokemonType === 'Darkness') {
+  // ⭐v6.702 被 KO 者是不是【惡】＝場上有效屬性，輸入與傳說的山頂同一組（typeInst／boardState）
+  if (isPokemonExCard(atkCard ?? undefined)
+      && getEffectivePokemonTypes(boardState, defenderIdx, args.typeInst === undefined ? koInst : args.typeInst, koCard, pool).includes('Darkness')) {
     // 是否生效一律問中央 hasEffectiveKageHide（§17.42.B 持有者有效狀態）；持有者卡名只用於敘述
     if (hasEffectiveKageHide(boardState, defenderIdx, pool)) {
       const _p = boardState.players[defenderIdx];
@@ -1578,7 +1577,7 @@ function _applyBenchAbilityReduce(
   //   先前 bench 路徑漏這兩個玩家層級旗標 → 備戰寶可夢被打沒減傷(玩家回報)。
   {
     const _defP = state.players[defenderIdx];
-    if (dmg > 0 && _defP.metalShieldThisTurn && victimCard.pokemonType === 'Metal') {
+    if (dmg > 0 && _defP.metalShieldThisTurn && hasEffectivePokemonType(state, defenderIdx, victim, victimCard, pool, 'Metal')) {   // ⭐v6.702
       const _amt = 30 * (_defP.metalShieldThisTurn ?? 0);
       const _b = dmg; dmg = Math.max(0, dmg - _amt);
       if (_b > dmg) logs.push(`鐵之防禦強化 -${_b - dmg}`);
@@ -1638,7 +1637,8 @@ function _applyBenchAbilityReduce(
       // v5.294: 依攻擊者屬性條件減傷 (厚脂肪等)
       const atkFn = PASSIVE_DAMAGE_REDUCE_BY_ATTACKER.get(ab.name);
       if (atkFn) {
-        const r = atkFn(victim, victimCard, attackerCard);
+        const r = atkFn(victim, victimCard, attackerCard,
+          getAttackerEffectiveTypes(state, attackerIdx, attackerActive, attackerCard, pool));   // ⭐v6.702 攻擊方場上有效屬性
         if (r > 0) {
           const before = dmg;
           dmg = Math.max(0, dmg - r);
@@ -1688,7 +1688,7 @@ function _applyBenchAbilityReduce(
   }
   // === field-wide: 爆炸頭水牛|捲牆 (≥2 隻爆炸頭水牛[依卡名] + 【無】基礎) — v5.614 共用 curlWallReduce ===
   if (dmg > 0) {
-    const _cw = curlWallReduce(state, defenderIdx, victimCard, pool);
+    const _cw = curlWallReduce(state, defenderIdx, victimCard, pool, victim);
     if (_cw > 0) {
       const before = dmg;
       dmg = Math.max(0, dmg - _cw);
@@ -1725,7 +1725,7 @@ function _applyBenchAbilityReduce(
   // === stadium: 全金屬實驗室 (-30 對【鋼】) ===
   if (dmg > 0) {
     const sd = state.activeStadium ? pool.get(state.activeStadium.cardId) : null;
-    if (sd?.name === '全金屬實驗室' && victimCard.pokemonType === 'Metal') {
+    if (sd?.name === '全金屬實驗室' && hasEffectivePokemonType(state, defenderIdx, victim, victimCard, pool, 'Metal')) {   // ⭐v6.702
       const before = dmg;
       dmg = Math.max(0, dmg - 30);
       if (before > dmg) logs.push(`全金屬實驗室 -${before - dmg}`);
@@ -2199,7 +2199,7 @@ regR('snipe-120', (st, actorIdx, selectedIids, _params, pool) => {
 regPre('勾魂眼|動怒爪', (state, aIdx, pool) => {
   const hasStage2Dark = state.players[aIdx].bench.some(c => {
     const card = pool.get(c.cardId);
-    if (card?.pokemonType !== 'Darkness') return false;
+    if (!card || !fieldPokemonHasType(state, aIdx, c, pool, 'Darkness')) return false;   // ⭐v6.702 場上有效屬性
     // Stage 2 判斷：evolvesFrom 存在且該 Stage1 也有 evolvesFrom（含 ex 類型的 Stage2）
     // ⭐v6.213 改走中央 per-pool 索引（$lib/game/stage2-index）。判準逐字不變，
     //   只是不再對整個卡池（4935 張）線性掃描。
@@ -2640,7 +2640,7 @@ regA('桃歹郎ex', 0, (st, idx, pool) => {
   const p = st.players[idx];
   const validBench = p.bench.filter(c => {
     const card = pool.get(c.cardId);
-    return card?.pokemonType === 'Darkness' && card?.name !== '桃歹郎ex';
+    return fieldPokemonHasType(st, idx, c, pool, 'Darkness') && card?.name !== '桃歹郎ex';   // ⭐v6.702
   });
   if (validBench.length === 0) {
     return rejectAbilityUse(st, '支配鎖鏈：備戰區沒有可切換的惡寶可夢', idx);
@@ -2769,10 +2769,11 @@ regR('heal-full', healResolver);
 // 希特隆的機智 — 全體【雷】寶可夢回 60 HP（支援者）
 regG('希特隆的機智', (st, idx, pool) => {
   const all = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench];
-  return all.some(c => pool.get(c.cardId)?.pokemonType === 'Lightning' && c.damage > 0);
+  return all.some(c => fieldPokemonHasType(st, idx, c, pool, 'Lightning') && c.damage > 0);   // ⭐v6.702
 });
 reg('希特隆的機智', (st, idx, pool) => {
-  const isLightning = (c: CardInstance) => pool.get(c.cardId)?.pokemonType === 'Lightning';
+  // ⭐v6.702 用恢復前的 st 判屬性（同一批實體、同一位置）
+  const isLightning = (c: CardInstance) => fieldPokemonHasType(st, idx, c, pool, 'Lightning');
   return updatePlayer(addLog(st, '希特隆的機智：全體【雷】寶可夢各恢復 60 HP', idx), idx, p => ({
     ...p,
     active: p.active && isLightning(p.active) ? { ...p.active, damage: Math.max(0, p.active.damage - 60) } : p.active,
@@ -3923,8 +3924,7 @@ regPost('托戈德瑪爾|麻麻時機', (state, aIdx) => {
 // 闇黑酋雷姆ex|冰河期 — 對手為龍屬時麻痺
 regPost('闇黑酋雷姆ex|冰河期', (state, aIdx, pool) => {
   const dIdx = (1 - aIdx) as 0 | 1;
-  const defCard = state.players[dIdx].active ? pool.get(state.players[dIdx].active!.cardId) : null;
-  if (defCard?.pokemonType !== 'Dragon') return state;
+  if (!fieldPokemonHasType(state, dIdx, state.players[dIdx].active, pool, 'Dragon')) return state;   // ⭐v6.702
   return statusPost('paralyzed')(state, aIdx, pool);
 });
 
@@ -4947,6 +4947,9 @@ export const PASSIVE_ATTACK_BONUS = new Map<string, (
   //   collectPassiveAttackBonuses 一律傳入；未列入 PASSIVE_ATTACK_SELF_SUBJECT 的
   //   全場型條目可以忽略。
   holderInst?: CardInstance,
+  // ⭐v6.702：攻擊方此刻的場上有效屬性（多重屬性特性），由 collectPassiveAttackBonuses 一律傳入。
+  //   卡面「自己的【X】寶可夢使用的招式」型條目一律讀它，不可讀 attackerCard.pokemonType。
+  attackerTypes?: string[],
 ) => number>([
   // 竹蘭的羅絲雷朵｜輝煌聲援 — 只要這隻在場上，自己「竹蘭的」寶可夢招式傷害 +30
   ['輝煌聲援', (att) => att.name.includes('竹蘭的') ? 30 : 0],
@@ -4974,7 +4977,8 @@ export const PASSIVE_ATTACK_BONUS = new Map<string, (
   // v2.267 wave 1：被動攻擊加成 ───────────────────────────────────────
   // 鹽石巨靈｜力之鹽 — 「只要這隻寶可夢在場上，自己的【鬥】寶可夢使用的招式，
   //   對對手的戰鬥寶可夢造成的傷害『+30』點。」(MC Stage2 180HP)
-  ['力之鹽', (att) => att.pokemonType === 'Fighting' ? 30 : 0],
+  //   ⭐v6.702「自己的【鬥】寶可夢」＝攻擊方場上有效屬性（第 7 參數由中央 collectPassiveAttackBonuses 傳入）
+  ['力之鹽', (att, _d, _s, _a, _p, _h, atkTypes) => (atkTypes ?? (att.pokemonType ? [att.pokemonType] : [])).includes('Fighting') ? 30 : 0],
   // 君主蛇ex｜皇家聲援 — 「只要這隻寶可夢在場上，自己的寶可夢使用的招式，
   //   對對手的戰鬥寶可夢造成的傷害『+20』點。」(SV11B Stage2 320HP)
   //   無條件 +20（君主蛇ex 自己也算）。多隻場上會疊加，但 PTCG 場上不會
@@ -5024,7 +5028,7 @@ export const PASSIVE_ATTACK_BONUS = new Map<string, (
     for (const inst of all) {
       const c = pool.get(inst.cardId);
       if (!c) continue;
-      if (isMegaExCard(c) && c.pokemonType === 'Darkness') {
+      if (isMegaExCard(c) && fieldPokemonHasType(state, aIdx, inst, pool, 'Darkness')) {   // ⭐v6.702
         return 120;
       }
     }
@@ -5123,6 +5127,8 @@ export function collectPassiveAttackBonuses(
   const sdCard = state.activeStadium ? pool.get(state.activeStadium.cardId) : undefined;
   const watchtowerBlocks = !!sdCard && ROCKET_WATCHTOWER_STADIUMS.has(sdCard.name);
   const processedNoStack = new Set<string>();
+  // ⭐v6.702 攻擊方場上有效屬性只算一次，傳給每個條目
+  const attackerTypes = getAttackerEffectiveTypes(state, aIdx, attackerInst, attackerCard, pool);
   for (const inst of attAll) {
     const c = pool.get(inst.cardId);
     if (!c?.abilities) continue;
@@ -5137,7 +5143,7 @@ export function collectPassiveAttackBonuses(
       if (!isAbilityHolderEffective(state, inst, c, aIdx, ab.name, loc, pool)) continue;
       // ④ 卡面明文「不重複」
       if (PASSIVE_ATTACK_NO_STACK.has(ab.name) && processedNoStack.has(ab.name)) continue;
-      const bonus = fn(attackerCard, defenderCard, state, aIdx, pool, inst);
+      const bonus = fn(attackerCard, defenderCard, state, aIdx, pool, inst, attackerTypes);
       if (bonus > 0) {
         if (PASSIVE_ATTACK_NO_STACK.has(ab.name)) processedNoStack.add(ab.name);
         out.push({ name: ab.name, bonus });
@@ -5652,7 +5658,7 @@ export interface FieldWideRetaliationSpec {
   /** 放在攻擊方身上的傷害指示物個數（1 個 ＝ 10 點）。 */
   counters: number;
   /** 卡面的「〈X〉」：自己**戰鬥場**那一隻要符合什麼條件才觸發。 */
-  activeQualifies: (activeCard: Card) => boolean;
+  activeQualifies: (activeCard: Card, ctx: { state: GameState; ownerIdx: 0 | 1; inst: CardInstance; pool: Map<string, Card> }) => boolean;
   /** 卡面逐字（守衛 scripts/test-v6352-field-wide-retaliation.mjs C2 會拿它跟 static/cards 對拍）。 */
   face: string;
 }
@@ -5662,7 +5668,8 @@ export const FIELD_WIDE_RETALIATION: readonly FieldWideRetaliationSpec[] = [
   {
     ability: '怨恨旋渦',
     counters: 1,
-    activeQualifies: (c) => c.pokemonType === 'Darkness',
+    // ⭐v6.702「自己戰鬥場的【惡】寶可夢」＝場上有效屬性
+    activeQualifies: (c, x) => hasEffectivePokemonType(x.state, x.ownerIdx, x.inst, c, x.pool, 'Darkness'),
     face: '只要這隻寶可夢在場上，自己戰鬥場的【惡】寶可夢受到對手的寶可夢招式的傷害時，在使用招式的寶可夢身上放置1個傷害指示物。',
   },
   // ⭐v6.352 弱丁魚｜群聚反擊（M6a 19928，Basic 30HP【水】）
@@ -5712,7 +5719,7 @@ function makeFieldWideRetaliationFn(spec: FieldWideRetaliationSpec): Retaliation
     const def = defSnapshot ?? state.players[dIdx].active;
     if (!def) return state;
     const defCard = pool.get(def.cardId);
-    if (!defCard || !spec.activeQualifies(defCard)) return state;
+    if (!defCard || !spec.activeQualifies(defCard, { state, ownerIdx: dIdx, inst: def, pool })) return state;
     return placeFieldWideRetaliationCounters(state, dIdx, pool, spec);
   };
 }
@@ -5782,7 +5789,7 @@ export function fireFieldWideRetaliation(
     .filter((h) => declarationHolderStillCounts(state, dIdx, [h.iid]));
   let s = state;
   for (const spec of FIELD_WIDE_RETALIATION) {
-    if (!spec.activeQualifies(daCard)) continue;
+    if (!spec.activeQualifies(daCard, { state, ownerIdx: dIdx, inst: da, pool })) continue;
     const holderIids = new Set<string>();
     for (const benchInst of s.players[dIdx].bench) {
       const bc = pool.get(benchInst.cardId);
@@ -6032,7 +6039,7 @@ export function blockedRetaliationNames(
   }
   if (mode !== 'ko') {
     for (const sp of FIELD_WIDE_RETALIATION) {
-      if (!sp.activeQualifies(defCard)) continue;
+      if (!sp.activeQualifies(defCard, { state, ownerIdx: dIdx, inst: defInst, pool })) continue;
       if (state.players[dIdx].bench.some((b) => {
         const bc = pool.get(b.cardId);
         return !!bc?.abilities?.some((ab) => ab.name === sp.ability)
@@ -8027,7 +8034,7 @@ regPre('烈箭鷹|氣旋競爭', (state, aIdx, pool) => {
 // 若自己備戰區有【鋼】寶可夢 → +80
 function selfBenchHasTypePre(base: number, bonus: number, ptype: EnergyType, label: string): AttackPreFn {
   return (state, aIdx, pool) => {
-    const has = state.players[aIdx].bench.some(b => pool.get(b.cardId)?.pokemonType === ptype);
+    const has = state.players[aIdx].bench.some(b => fieldPokemonHasType(state, aIdx, b, pool, ptype));   // ⭐v6.702
     if (has) {
       return { state: addLog(state, `${label}：備戰區有【${ptype}】→ +${bonus}`, aIdx), damage: base + bonus };
     }
@@ -8041,7 +8048,7 @@ regPre('龍頭地鼠|鑽粉碎', selfBenchHasTypePre(60, 80, 'Metal', '鑽粉碎
 regPre('電擊魔獸|漏電關節', (state, aIdx, pool) => {
   const dIdx = (1 - aIdx) as 0 | 1;
   const d = state.players[dIdx];
-  const has = [d.active, ...d.bench].some(c => c && pool.get(c.cardId)?.pokemonType === 'Water');
+  const has = [d.active, ...d.bench].some(c => c && fieldPokemonHasType(state, dIdx, c, pool, 'Water'));   // ⭐v6.702
   if (has) {
     return { state: addLog(state, '漏電關節：對手場上有【水】→ +120', aIdx), damage: 160 };
   }
@@ -9401,7 +9408,10 @@ export function fireDefenderOnKO(
     //   （另一條 canRelicanthDiverCatchTrigger＝場上還有別隻獵斑魚，早就走 hasAbilityOnSide 有閘。）
     const _dcSelfDiver = (_dcCard?.abilities?.some(a => a.name === '潛者捕捉') ?? false)
       && isAbilityHolderEffective(s0, koInst, _dcCard, dIdx, '潛者捕捉', isActive ? 'active' : 'bench', pool);
-    if (_dcCard?.pokemonType === 'Water' && (_dcSelfDiver || canRelicanthDiverCatchTrigger(s0, dIdx, _dcCard, pool))) {
+    // ⭐v6.702【水】寶可夢＝中央有效屬性。此時已離場：中央特性判定不檢查實體在不在場上（找不到位置視為備戰），
+    //   所以仍以昏厥當下的有效屬性判定（審查 P3-3 實測；同步之軀讀的是自己備戰區，離場不影響）。
+    if (getEffectivePokemonTypes(s0, dIdx, koInst, _dcCard, pool).includes('Water')
+        && (_dcSelfDiver || canRelicanthDiverCatchTrigger(s0, dIdx, _dcCard, pool, koInst))) {
       const _dcIds = new Set(koInst.energyAttached.filter(e => isBasicWaterEnergy(e.cardId, pool)).map(e => e.iid));
       if (_dcIds.size > 0) {
         const _owner = s0.players[dIdx];
@@ -9807,7 +9817,7 @@ export function applyAttackerActiveDamageBonuses(
     formula.push({ sign: '+', value: bonus, label: name });
   }
   // ── 力量蛋白飲（本回合自己【鬥】寶可夢對對手戰鬥位 +30，累加）─────────────
-  if (aCard.pokemonType === 'Fighting' && attacker.damageBoostFightingThisTurn) {
+  if (attacker.damageBoostFightingThisTurn && fieldPokemonHasType(state, aIdx, attacker.active, pool, 'Fighting')) {   // ⭐v6.702
     const b = attacker.damageBoostFightingThisTurn; d += b;
     s = addLog(s, `「力量蛋白飲」啟動：${aCard.name} 招式傷害 +${b}`, aIdx);
     formula.push({ sign: '+', value: b, label: '力量蛋白飲' });
@@ -12465,11 +12475,20 @@ regPost('雙首暴龍|踩落', millOppDeckTopPost(2, '踩落'));
 
 // ── Session 38ab (v1.78) H 標第 23 波：deck/discard search to hand + self-swap ──
 // 共同 helper：攻擊後自己切換（備戰選 1 → 與出場互換）
-export function selfSwapPost(label: string): AttackPostFn {
-  return (state, aIdx, _pool) => {
+export function selfSwapPost(label: string, benchType?: EnergyType): AttackPostFn {
+  // ⭐v6.702（審查 P2-1）：卡面「與備戰區的【X】寶可夢互換」（鍬農炮蟲｜伏特替換）⇒ benchType 限定候選；
+  //   屬性一律走場上有效屬性（fieldPokemonHasType）。候選以 params.validIids 宣告：UI（fieldPickerBaseCandidates）、
+  //   AI 與引擎的中央消毒閘 sanitizeSelectedIids 都以它為準 ⇒ 送不在清單內的 iid 會被濾掉。
+  return (state, aIdx, pool) => {
     const player = state.players[aIdx];
     if (!player.active || player.bench.length === 0) {
       return addLog(state, `${label}：備戰區沒有寶可夢，無法切換`, aIdx);
+    }
+    const validIids = benchType
+      ? player.bench.filter(b => fieldPokemonHasType(state, aIdx, b, pool, benchType)).map(b => b.iid)
+      : undefined;
+    if (validIids && validIids.length === 0) {
+      return addLog(state, `${label}：備戰區沒有【${ENERGY_LABEL[benchType!]}】寶可夢，無法互換`, aIdx);
     }
     const s = addLog(state, `${label}：選擇換入的備戰寶可夢`, aIdx);
     return withPending(s, {
@@ -12477,6 +12496,7 @@ export function selfSwapPost(label: string): AttackPostFn {
       actorIdx: aIdx, sourcePlayerIdx: aIdx,
       minCount: 1, maxCount: 1,
       effectKey: 'do-switch',
+      ...(validIids ? { params: { validIids } } : {}),
     });
   };
 }
@@ -12517,7 +12537,7 @@ regPost('沙漠蜻蜓ex|風暴返', (state, aIdx, pool, action) => {
 });
 
 regPre('鍬農炮蟲|伏特替換', (state, _aIdx, _pool) => ({ state, damage: 90 }));
-regPost('鍬農炮蟲|伏特替換', selfSwapPost('伏特替換'));
+regPost('鍬農炮蟲|伏特替換', selfSwapPost('伏特替換', 'Lightning'));   // ⭐v6.702 卡面「與備戰區的【雷】寶可夢互換」
 
 // ── 牌庫選基本能量到手牌（1張 — 小火馬 svhk） ──────────────────────────────
 regPre('小火馬|蓄能量', (state, _aIdx, _pool) => ({ state, damage: 0 }));
@@ -16152,10 +16172,7 @@ function overvoltAttackPost(label: string): AttackPostFn {
     });
     if (cand.length === 0) return addLog(s, `${label}：棄牌區無基本能量`, aIdx);
     // (3) 場上是否還有雷寶可夢
-    const hasLightning = [s.players[aIdx].active, ...s.players[aIdx].bench].some(c => {
-      if (!c) return false;
-      return pool.get(c.cardId)?.pokemonType === 'Lightning';
-    });
+    const hasLightning = [s.players[aIdx].active, ...s.players[aIdx].bench].some(c => !!c && fieldPokemonHasType(s, aIdx, c, pool, 'Lightning'));   // ⭐v6.702
     if (!hasLightning) return addLog(s, `${label}：場上無【雷】寶可夢，無法附加`, aIdx);
     // (4) pending discard-search
     const realMax = Math.min(3, cand.length);
@@ -16216,10 +16233,7 @@ regA('三合一磁怪', 0, (st, aIdx, pool, cardInst) => {
   });
   if (cand.length === 0) return addLog(s, `${label}：棄牌區無基本能量`, aIdx);
   // (3) 場上是否還有雷寶可夢（self KO 後）
-  const hasLightning = [s.players[aIdx].active, ...s.players[aIdx].bench].some(c => {
-    if (!c) return false;
-    return pool.get(c.cardId)?.pokemonType === 'Lightning';
-  });
+  const hasLightning = [s.players[aIdx].active, ...s.players[aIdx].bench].some(c => !!c && fieldPokemonHasType(s, aIdx, c, pool, 'Lightning'));   // ⭐v6.702
   if (!hasLightning) return addLog(s, `${label}：場上無【雷】寶可夢，無法附加`, aIdx);
   // (4) pending discard-search
   const realMax = Math.min(3, cand.length);
@@ -18522,13 +18536,15 @@ export const PASSIVE_DAMAGE_REDUCE_COND = new Map<string, (
  */
 export const PASSIVE_DAMAGE_REDUCE_BY_ATTACKER = new Map<string, (
   inst: CardInstance, card: Card, attackerCard: Card | undefined,
+  /** ⭐v6.702 攻擊方此刻的場上有效屬性（呼叫端用 getAttackerEffectiveTypes 算好傳入）。 */
+  attackerTypes: string[],
 ) => number>([
   // 白海獅(M2) | 厚脂肪 — 對手【火】或【水】寶可夢招式 -30
   // JSON: 「這隻寶可夢受到對手的【火】或者【水】寶可夢招式的傷害『-30』點。」
-  ['厚脂肪', (_inst, _card, atk) => {
+  //   ⭐v6.702「【火】或者【水】寶可夢」＝攻擊方場上有效屬性；多屬性也只算一次（-30 不疊）
+  ['厚脂肪', (_inst, _card, atk, atkTypes) => {
     if (!atk || atk.supertype !== 'Pokemon') return 0;
-    const t = atk.pokemonType;
-    return (t === 'Fire' || t === 'Water') ? 30 : 0;
+    return (atkTypes.includes('Fire') || atkTypes.includes('Water')) ? 30 : 0;
   }],
 ]);
 
@@ -19312,8 +19328,8 @@ regR('precious-cart-bench', (state, aIdx, selectedIids, _params, pool) => {
 
 // ── 比克提尼｜勝利聲援（被動）────────────────────────────────────────────────
 // 自己火屬性進化寶可夢使用招式對對手戰鬥場 +10。透過 PASSIVE_ATTACK_BONUS。
-PASSIVE_ATTACK_BONUS.set('勝利聲援', (att) => {
-  if (att.pokemonType !== 'Fire') return 0;
+PASSIVE_ATTACK_BONUS.set('勝利聲援', (att, _d, _s, _a, _p, _h, atkTypes) => {
+  if (!(atkTypes ?? (att.pokemonType ? [att.pokemonType] : [])).includes('Fire')) return 0;   // ⭐v6.702
   if (!att.evolvesFrom) return 0; // 進化寶可夢必有 evolvesFrom
   return 10;
 });
@@ -20487,7 +20503,7 @@ export function promptPlayAbilities(
         if (!hasMetalEInDiscard) continue;
         // 場上鋼寶可夢是公開資訊 → 保留此檢查
         const field = [...(state.players[aIdx].active ? [state.players[aIdx].active] : []), ...state.players[aIdx].bench];
-        const hasMetalPoke = field.some(c => pool.get(c!.cardId)?.pokemonType === 'Metal');
+        const hasMetalPoke = field.some(c => fieldPokemonHasType(state, aIdx, c, pool, 'Metal'));   // ⭐v6.702
         if (!hasMetalPoke) continue;
       }
       // v5.588 增長繭（甲殼繭）：備戰已滿無法放置 → 不提示（牌庫是否有目標屬隱藏資訊，不查）

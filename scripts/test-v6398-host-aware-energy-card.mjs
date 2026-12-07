@@ -337,8 +337,8 @@ const C1_ALLOW = [
     why: 'AI 估值啟發式（估「這隻身上的鬥能量夠不夠打」）；同上，不是卡面判準。' },
   { file: 'src/lib/game/ai.ts', needle: 'const countOn = (inst: CardInstance',
     why: 'AI 估值啟發式（估「這隻身上火／超／惡各幾個」來決定 AI 把手牌能量附給誰）；不是卡面判準，估少了只會讓 AI 的附能選擇略差，不影響對戰結果。' },
-  { file: 'src/lib/game/effects/cards/v2660_i_wave16_misc9.ts', needle: '龍之猛暴',
-    why: '偵測器的已知誤報：這個視窗裡命中的 pokemonType === \'Dragon\' 判的是**寶可夢**的屬性（場上有沒有【龍】寶可夢），不是能量的屬性；龍之猛暴附的是從棄牌區撿回的基本【火】能量，整段不涉及「附加能量的屬性篩選」。' },
+  // ⭐v6.702：龍之猛暴那一條（偵測器誤報：判的是寶可夢屬性）已改走中央 fieldPokemonHasType，
+  //   視窗裡不再有 pokemonType 字面 ⇒ 依 C1「死條目請刪掉」的要求移除。
 ];
 
 function scanNaive() {

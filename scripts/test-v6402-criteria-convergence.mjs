@@ -420,6 +420,8 @@ const ENERGY = strip(src('src/lib/game/effects/cards/energy_cards.ts'), 'energy_
 const DEFENSE = strip(src('src/lib/game/defense.ts'), 'defense.ts');
 const SELFILTER = strip(src('src/lib/game/selection-filter.ts'), 'selection-filter.ts');
 const count = (h, n) => h.split(n).length - 1;
+// ⭐v6.702：D7 的下限＝v6.702 收斂後剝註解計數（engine／effects／defense）。之後只准增加。
+const V6702_MIN = { eng: 21, eff: 17, def: 3 };
 
 T('D0 ★ 剝註解真的有作用（不然下面每一條否定斷言都可能被註解餵成假訊號）', () => {
   // ⚠ stripCommentsBlankChecked 是「把註解換成等長空白」⇒ **長度不變**才是正常的；
@@ -532,18 +534,22 @@ T('D7 ⭐⭐ 六處都真的改走中央 fieldPokemonHasType（否定斷言配�
   //   仍然是同一支 fieldPokemonHasType ⇒ 六處的**總數沒有少**，只是從 engine 搬到了 effects。
   //   ⚠ 所以下限改成看**兩檔合計**（搬家不該讓守衛紅），而 D6 的「engine 不得留印刷屬性寫法」
   //     那一條完全不動 —— 真正的意圖（不得自己讀 pokemonType）由它把關。
+  // ⭐v6.702（Rule 40）：本版把全站場上屬性判定收斂到同一支述詞 ⇒ 三檔的呼叫數都變多。
+  //   原意「這幾處走中央、少一處就要紅」不變 ⇒ 下限改成 v6.702 的現況（V6702_MIN），D7b 照舊驗「少一處必紅」；
+  //   defense.ts 由「恰好 1」改成「≥ V6702_MIN.def」（多出的兩處是塗層攻擊的皇冠蛋白石【無】除外），
+  //   暗影【惡】能量那一處由 D6 的否定斷言（不得留 targetCard?.pokemonType === 'Darkness'）把關。
   const eng = count(ENGINE, 'fieldPokemonHasType(');
   const eff = count(EFFECTS, 'fieldPokemonHasType(');
-  assert.ok(eng + eff >= 7, `engine+effects 合計只有 ${eng}+${eff} 處走中央（預期 ≥7）`);
+  assert.ok(eng + eff >= V6702_MIN.eng + V6702_MIN.eff, `engine+effects 合計只有 ${eng}+${eff} 處走中央（預期 ≥${V6702_MIN.eng + V6702_MIN.eff}）`);
   assert.ok(eng >= 3, 'engine 只有 ' + eng + ' 處走中央（預期 ≥3）');
   assert.ok(eff >= 3, 'effects 只有 ' + eff + ' 處（含定義）');
-  assert.strictEqual(count(DEFENSE, 'fieldPokemonHasType('), 1, 'defense.ts 的暗影【惡】能量沒有走中央');
+  assert.ok(count(DEFENSE, 'fieldPokemonHasType(') >= V6702_MIN.def, 'defense.ts 走中央的地方變少了（暗影【惡】能量／塗層攻擊）');
 });
 T('D7b ⭐⭐ 反安慰劑：D7 的合計下限抓得到「真的少一處」', () => {
   // ⚠ 餵一個「effects 少掉一處」的樣本 —— 下限若寫得太鬆（例如 ≥5）這一條會綠
   const eng = count(ENGINE, 'fieldPokemonHasType(');
   const effMinus1 = count(EFFECTS.replace('fieldPokemonHasType(', '__mut__('), 'fieldPokemonHasType(');
-  assert.ok(eng + effMinus1 < 7, `拿掉一處之後合計仍然 ${eng}+${effMinus1} ≥ 7 ⇒ D7 的下限太鬆`);
+  assert.ok(eng + effMinus1 < V6702_MIN.eng + V6702_MIN.eff, `拿掉一處之後合計仍然 ${eng}+${effMinus1} ≥ ${V6702_MIN.eng + V6702_MIN.eff} ⇒ D7 的下限太鬆`);
 });
 T('D8 ⭐ 每個改過的檔都真的 import 了中央述詞（漏 import ＝ runtime 炸彈）', () => {
   assert.ok(/import[\s\S]{0,4000}fieldPokemonHasType[\s\S]{0,4000}from '\.\/effects'/.test(src('src/lib/game/defense.ts')),

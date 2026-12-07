@@ -13,6 +13,7 @@
  *   - 雜 (1 張)
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { isRocketTeamPokemonCard } from '../_shared';   // ⭐v6.546「火箭隊的寶可夢」唯一判準
 import { regPre, regPost, regR, addLog, updatePlayer, withPending, shuffle, canEvolveOnto, canDeckEvolveOnto, ATTACK_PRE_DISCARD_CHOICE } from '../_shared';
 import { getAllAttachedTools } from '../_shared'; // v5.835 道具數含多重轉接
@@ -413,8 +414,7 @@ function evilAwakeningPickBase(
   const validIids = fieldPokemon
     .filter(c => {
       if (c.iid === prevBaseIid) return false;
-      const card = pool.get(c.cardId);
-      return card?.pokemonType === 'Darkness';
+      return fieldPokemonHasType(s, aIdx, c, pool, 'Darkness');   // ⭐v6.702
     })
     .map(c => c.iid);
   if (validIids.length === 0) {

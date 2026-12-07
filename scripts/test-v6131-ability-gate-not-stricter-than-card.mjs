@@ -89,6 +89,7 @@ ok(gates.size >= 60, `只掃到 ${gates.size} 條 per-card gate（預期 ≥60�
 //   （同型教訓：v6.130 守衛被註解裡的「<audio autoplay>」騙、v6.112 被舊寫法註解騙）
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
+const GATE_TYPE_CALL = /\b(?:fieldPokemonHasType|hasEffectivePokemonType)\([^;]*?'([A-Z][a-z]+)'\s*\)/g;
 console.log('① gate 裡出現的屬性限制，卡面必須也有（gate 不得比卡面嚴）');
 let checked = 0;
 for (const [name, raw] of gates) {
@@ -97,6 +98,9 @@ for (const [name, raw] of gates) {
   const body = strip(raw);
   const inGate = new Set();
   for (const m of body.matchAll(/pokemonType\s*===\s*'([A-Za-z]+)'/g)) { const z = ZH[m[1]]; if (z) inGate.add(z); }
+  // Rule 40（v6.702）：場上屬性判定改走中央 fieldPokemonHasType／hasEffectivePokemonType（多重屬性特性）
+  //   ⇒ 屬性字面移到中央述詞的最後一個參數；原意「gate 裡的屬性限制卡面必須也有」不變，掃描器跟著認新寫法。
+  for (const m of body.matchAll(GATE_TYPE_CALL)) { const z = ZH[m[1]]; if (z) inGate.add(z); }
   for (const m of body.matchAll(/【([草火水雷超鬥格惡鋼妖龍無])】/g)) inGate.add(m[1]);
   if (inGate.size === 0) continue;
   checked++;
@@ -197,6 +201,10 @@ console.log('③ 掃描器自我驗證（防安慰劑）');
   const got = new Set();
   for (const m of strip(bad).matchAll(/pokemonType\s*===\s*'([A-Za-z]+)'/g)) got.add(ZH[m[1]]);
   ok(got.has('雷'), '正對照：判準必須抓得到 pokemonType === \'Lightning\'');
+  // Rule 40（v6.702）正對照：中央述詞寫法也要抓得到
+  const bad2 = `if (!field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Lightning'))) return;`;
+  const got2 = new Set(); for (const m of strip(bad2).matchAll(GATE_TYPE_CALL)) got2.add(ZH[m[1]]);
+  ok(got2.has('雷'), '正對照：判準必須抓得到 fieldPokemonHasType(…, \'Lightning\')');
   ok(strip("  // pokemonType === 'Lightning'\nreal").includes('Lightning') === false,
     '正對照：strip 必須剝掉 // 註解（否則說明文字會造成整片假 FAIL）');
   // 抽取器對複合條件的正對照（第一版就是敗在這）

@@ -2,6 +2,7 @@
  * v2.63 I 標 Wave 13 — 雜項第六批（35 張）
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
 import type { CardInstance, PlayerState } from '../../types';
 import { damageCounterCount } from '../_shared'; // ⭐v6.399 指示物個數：全站唯一一份判準
@@ -400,8 +401,7 @@ regPre('龐岩怪|復仇加農炮', (state, aIdx, pool) => {
   const player = state.players[aIdx];
   let counters = 0;
   for (const b of player.bench) {
-    const card = pool.get(b.cardId);
-    if (card?.pokemonType === 'Fighting') {
+    if (fieldPokemonHasType(state, aIdx, b, pool, 'Fighting')) {   // ⭐v6.702
       counters += damageCounterCount(b);
     }
   }
@@ -549,7 +549,7 @@ regPre('頭巾混混|無賴攻擊', (state, aIdx, pool) => {
   const all: CardInstance[] = [...(player.active ? [player.active] : []), ...player.bench];
   let darkCount = 0;
   for (const pk of all) {
-    if (pool.get(pk.cardId)?.pokemonType === 'Darkness') darkCount++;
+    if (fieldPokemonHasType(state, aIdx, pk, pool, 'Darkness')) darkCount++;   // ⭐v6.702
   }
   const rda = flipCoinsWithLog(state, darkCount, '無賴攻擊', aIdx);
   const heads = rda.heads;

@@ -326,7 +326,7 @@ export function canApplyEffectToTarget(
       // 塗層攻擊/閃光射線 — 【基礎】寶可夢招式傷害（皇冠蛋白石【無】除外）
       if (target.immuneToBasicAttackThisTurn) {
         const _stagePT = _atkCardPT.stage ?? _atkCardPT.subtype;
-        const _clessPT = target.basicImmuneColorlessExcept && _atkCardPT.pokemonType === 'Colorless';
+        const _clessPT = target.basicImmuneColorlessExcept && fieldPokemonHasType(state, actorIdx, _atkInstPT, pool, 'Colorless');   // ⭐v6.702 攻擊方場上有效屬性
         if (_stagePT === 'Basic' && !_clessPT) {
           return { blocked: true, reason: '塗層攻擊免疫【基礎】寶可夢招式傷害' };
         }
@@ -564,7 +564,8 @@ export function resolveActiveAttackGuard(
   if (defender.immuneToBasicAttackThisTurn) {
     const stage = attackerCard.stage ?? attackerCard.subtype;
     // v5.338：皇冠蛋白石「【無】寶可夢除外」— companion 在時，【無】屬攻擊者放行
-    const colorlessExcept = defender.basicImmuneColorlessExcept && attackerCard.pokemonType === 'Colorless';
+    const colorlessExcept = defender.basicImmuneColorlessExcept
+      && fieldPokemonHasType(state, actorIdx, state.players[actorIdx].active, pool, 'Colorless');   // ⭐v6.702 攻擊方場上有效屬性
     if (stage === 'Basic' && !colorlessExcept) {
       return { blocked: true, reason: '塗層攻擊免疫【基礎】寶可夢招式傷害' };
     }

@@ -9,6 +9,7 @@
  *     蓋諾賽克特｜ACE消弭（canPlayTrainer gate）
  *   - 特殊能量（engine canAffordAttack inline）：稜鏡能量 / 新衝天能量
  */
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { applyStatusToActive } from '../../effects';   // ⭐v6.529 中毒寫入走中央（三槽／變體）
 import { tryPromptPromoteActive, damageCounterCount } from '../_shared';
 import { deckWithCardsToBottom } from '../_shared'; // v6.124 「放回牌庫下方」中央管線 // v5.785 指示物個數中央
@@ -414,7 +415,7 @@ regA('龜足巨鎧', 0, (st, idx, pool) => {
   const p = st.players[idx];
   const allMy = [...(p.active ? [p.active] : []), ...p.bench];
   // v5.184：詛咒根擋手牌附能 — filter 受詛咒根影響的【鬥】寶可夢
-  const fightPokes = allMy.filter(c => pool.get(c.cardId)?.pokemonType === 'Fighting' && !c.cantAttachEnergyThisTurn);
+  const fightPokes = allMy.filter(c => fieldPokemonHasType(st, idx, c, pool, 'Fighting') && !c.cantAttachEnergyThisTurn);   // ⭐v6.702
   if (fightPokes.length === 0) return rejectAbilityUse(st, '岩石武裝：場上無可附能的【鬥】寶可夢', idx);
   st = addLog(st, '岩石武裝：選擇 1 隻【鬥】寶可夢，從手牌附 1 張基本【鬥】能量', idx);
   return withPending(st, {
@@ -441,7 +442,7 @@ regR('rock-armor-attach', (state, aIdx, selectedPokeIids, _params, pool) => {
   // v5.184：詛咒根擋手牌附能 — 與 gate 同一份條件（resolver 自驗，禁只信 client 送的 iid）
   const allMy = [...(p.active ? [p.active] : []), ...p.bench];
   const allowed = allMy
-    .filter(c => pool.get(c.cardId)?.pokemonType === 'Fighting' && !c.cantAttachEnergyThisTurn)
+    .filter(c => fieldPokemonHasType(state, aIdx, c, pool, 'Fighting') && !c.cantAttachEnergyThisTurn)   // ⭐v6.702
     .map(c => c.iid);
   const r = attachEnergyFromZoneToOwnPokemon(
     state, aIdx, 'hand', energy.iid, selectedPokeIids[0], pool, '岩石武裝',
@@ -460,8 +461,7 @@ regR('rock-armor-attach', (state, aIdx, selectedPokeIids, _params, pool) => {
 regA('顫弦蠑螈', 0, (st, idx, pool) => {
   if (st.players[idx].deck.length === 0) return rejectAbilityUse(st, '惡棍衝天：牌庫為空', idx);
   const hasDarkBench = st.players[idx].bench.some(b => {
-    const card = pool.get(b.cardId);
-    return card?.pokemonType === 'Darkness';
+    return fieldPokemonHasType(st, idx, b, pool, 'Darkness');   // ⭐v6.702
   });
   if (!hasDarkBench) return addLog(st, '惡棍衝天：備戰無【惡】寶可夢', idx);
   // v2.324: 即使不確定有無惡能量也要讓玩家搜尋（可檢視牌庫 + 重洗）— PTCG 隱藏資訊規則
@@ -480,7 +480,7 @@ regR('rascal-skyward-pick', (state, aIdx, selectedIids, _params, pool) => {
     let s = updatePlayer(state, aIdx, pl => ({ ...pl, deck: shuffle([...pl.deck]) }));
     return addLog(s, '惡棍衝天：未選擇能量（重洗牌庫）', aIdx);
   }
-  const darkBenchIids = p.bench.filter(b => pool.get(b.cardId)?.pokemonType === 'Darkness').map(b => b.iid);
+  const darkBenchIids = p.bench.filter(b => fieldPokemonHasType(state, aIdx, b, pool, 'Darkness')).map(b => b.iid);   // ⭐v6.702
   return withPending(state, {
     type: 'heal-target',
     actorIdx: aIdx, sourcePlayerIdx: aIdx,
@@ -500,7 +500,7 @@ regR('rascal-skyward-pick', (state, aIdx, selectedIids, _params, pool) => {
 regR('rascal-skyward-attach', (state, aIdx, selectedPokeIids, params, pool) => {
   const energyIids = (params?.energyIids as string[]) ?? [];
   const p = state.players[aIdx];
-  const allowed = p.bench.filter(b => pool.get(b.cardId)?.pokemonType === 'Darkness').map(b => b.iid);
+  const allowed = p.bench.filter(b => fieldPokemonHasType(state, aIdx, b, pool, 'Darkness')).map(b => b.iid);   // ⭐v6.702
   const r = attachEnergyFromZoneToOwnPokemon(
     state, aIdx, 'deck', energyIids[0], selectedPokeIids[0], pool, '惡棍衝天',
     { allowedTargetIids: allowed, extraDamage: 20 },
@@ -689,14 +689,14 @@ regR('n-pp-attach', (state, aIdx, selectedPokeIids, params, pool) => {
 regG('阿杏的秘招', (st, idx, pool) => {
   if (st.players[idx].deck.length === 0) return false;
   const allMy = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench];
-  return allMy.some(pk => pool.get(pk.cardId)?.pokemonType === 'Darkness');
+  return allMy.some(pk => fieldPokemonHasType(st, idx, pk, pool, 'Darkness'));   // ⭐v6.702
 });
 reg('阿杏的秘招', (st, idx, pool) => {
   // v4.4995：set flag — 叉字蝠 SV6a 怨影使者 gate 用（卡面條件：本回合手牌使出了阿杏的秘招）
   st = updatePlayer(st, idx, p => ({ ...p, akyoSecretPlayedThisTurn: true }));
   const p = st.players[idx];
   const allMy = [...(p.active ? [p.active] : []), ...p.bench];
-  const darkPokeIids = allMy.filter(c => pool.get(c.cardId)?.pokemonType === 'Darkness').map(c => c.iid);
+  const darkPokeIids = allMy.filter(c => fieldPokemonHasType(st, idx, c, pool, 'Darkness')).map(c => c.iid);   // ⭐v6.702
   const maxPoke = Math.min(2, darkPokeIids.length);
   st = addLog(st, `阿杏的秘招：選 1~${maxPoke} 隻【惡】寶可夢，之後從牌庫搜對應張數基本【惡】能量附上`, idx);
   return withPending(st, {

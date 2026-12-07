@@ -8,6 +8,7 @@
  * 新 engine infra 時會在註解寫明、先 deferred（不再簡化，per feedback_effect_implementation_sop）。
  */
 
+import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import type { CardInstance, PlayerState, GameState } from '../../types';
 import type { Card } from '$lib/cards/types';
 import {
@@ -186,7 +187,7 @@ regG('吉普索', (st, idx, pool) => {
     return isBasicEnergyOfType(card, 'Metal');
   });
   const hasMetalPoke = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench]
-    .some(c => pool.get(c.cardId)?.pokemonType === 'Metal');
+    .some(c => fieldPokemonHasType(st, idx, c, pool, 'Metal'));   // ⭐v6.702
   return hasMetalEnergy && hasMetalPoke;
 });
 reg('吉普索', (st, idx, pool) => {
@@ -208,7 +209,7 @@ regR('gypso-pick-energies', (st, idx, energyIids, _params, pool) => {
   }
   // 找自己場上所有鋼寶可夢
   const metalPokes = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench]
-    .filter(c => pool.get(c.cardId)?.pokemonType === 'Metal');
+    .filter(c => fieldPokemonHasType(st, idx, c, pool, 'Metal'));   // ⭐v6.702
   if (metalPokes.length === 0) {
     return addLog(st, '吉普索：場上無【鋼】寶可夢，能量留在棄牌區', idx);
   }
@@ -243,7 +244,7 @@ regR('gypso-attach-commit', (st, idx, iids, params, pool) => {
   const target = p.active?.iid === targetIid ? p.active : p.bench.find(c => c.iid === targetIid);
   if (!target) return st;
   const tCard = pool.get(target.cardId);
-  if (tCard?.pokemonType !== 'Metal') {
+  if (!tCard || !fieldPokemonHasType(st, idx, target, pool, 'Metal')) {   // ⭐v6.702
     return addLog(st, '吉普索：目標非【鋼】寶可夢，取消附加', idx);
   }
   const energies = p.discard.filter(c => energyIids.includes(c.iid));
@@ -456,7 +457,7 @@ regA('鋁鋼橋龍ex', 0, (st, idx, pool, cardInst) => {
   });
   if (cand.length === 0) return addLog(st, '合金建造：棄牌區無基本【鋼】能量', idx);
   const metalPokes = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench]
-    .filter(c => pool.get(c.cardId)?.pokemonType === 'Metal');
+    .filter(c => fieldPokemonHasType(st, idx, c, pool, 'Metal'));   // ⭐v6.702
   if (metalPokes.length === 0) return addLog(st, '合金建造：場上無【鋼】寶可夢', idx);
   const maxPick = Math.min(2, cand.length);
   const s = addLog(st, `合金建造：從棄牌選 0-${maxPick} 張基本【鋼】能量`, idx);
@@ -469,7 +470,7 @@ regA('鋁鋼橋龍ex', 0, (st, idx, pool, cardInst) => {
 regR('alloy-forge-pick', (st, idx, energyIids, _params, pool) => {
   if (energyIids.length === 0) return addLog(st, '合金建造：未選擇能量', idx);
   const metalPokes = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench]
-    .filter(c => pool.get(c.cardId)?.pokemonType === 'Metal');
+    .filter(c => fieldPokemonHasType(st, idx, c, pool, 'Metal'));   // ⭐v6.702
   if (metalPokes.length === 0) return addLog(st, '合金建造：場上無【鋼】寶可夢，能量留在棄牌區', idx);
   if (metalPokes.length === 1) {
     // 只有 1 隻鋼寶可夢 → 全部附加（無分配選擇可言）

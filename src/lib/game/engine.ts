@@ -3326,7 +3326,7 @@ function diverCatchHeldEnergy(
   state: GameState, ownerIdx: 0 | 1, koInst: CardInstance,
   koCard: Card | null | undefined, pool: Map<string, Card>,
 ): CardInstance[] {
-  if (!canRelicanthDiverCatchTrigger(state, ownerIdx, koCard, pool)) return [];
+  if (!canRelicanthDiverCatchTrigger(state, ownerIdx, koCard, pool, koInst)) return [];
   return koInst.energyAttached.filter(e => isBasicWaterEnergy(e.cardId, pool));
 }
 
@@ -3532,7 +3532,7 @@ function resolveAttackActiveKo(
   //   注意：只攔基本水能量，特殊能量仍走棄牌堆。
   let waterEnergyToHand: CardInstance[] = [];
   let nonWaterEnergyAttached: CardInstance[] = updatedActive.energyAttached;
-  if (canRelicanthDiverCatchTrigger(newState, dIdx, defenderCard, pool)) {
+  if (canRelicanthDiverCatchTrigger(newState, dIdx, defenderCard, pool, defenderState.active)) {
     waterEnergyToHand = updatedActive.energyAttached.filter(e => isBasicWaterEnergy(e.cardId, pool));
     nonWaterEnergyAttached = updatedActive.energyAttached.filter(e => !isBasicWaterEnergy(e.cardId, pool));
   }
@@ -4596,7 +4596,7 @@ function runPokemonCheckup(state: GameState, pool: Map<string, Card>, selected?:
         const other = (1 - tIdx) as 0 | 1;
         const opp = poisonBoard.players[other].active;
         const jungle = poisonBoard.activeStadium && pool.get(poisonBoard.activeStadium.cardId)?.name === '危險密林'
-          && pool.get(inst.cardId)?.pokemonType !== 'Darkness' ? 20 : 0;
+          && !fieldPokemonHasType(poisonBoard, tIdx, inst, pool, 'Darkness') ? 20 : 0;   // ⭐v6.702 場上有效屬性
         return (inst.poisonDamagePerCheckup ?? 10) + jungle
           + (opp && effective(poisonBoard, other, opp, 'active', '劇毒支配') ? 50 : 0);
       });
@@ -6147,13 +6147,13 @@ function handlePlaying(
     // v2.172 衝浪海灘（I）— 雙方每回合 1 次：戰鬥場【水】↔備戰【水】互換
     if (stadiumCard.name === '衝浪海灘') {
       const player = newState.players[aIdx];
-      const activeCard = player.active ? pool.get(player.active.cardId) : null;
-      if (!player.active || activeCard?.pokemonType !== 'Water') {
+      // ⭐v6.702 衝浪海灘：戰鬥場／備戰都是場上寶可夢 ⇒ 有效屬性（多重屬性特性）
+      if (!player.active || !fieldPokemonHasType(newState, aIdx, player.active, pool, 'Water')) {
         const revert: [boolean, boolean] = [used[0], used[1]];
         return addLog({ ...state, stadiumUsedThisTurn: revert }, '衝浪海灘：戰鬥場不是【水】寶可夢', aIdx);
       }
       const waterBenchIids = player.bench
-        .filter(c => pool.get(c.cardId)?.pokemonType === 'Water')
+        .filter(c => fieldPokemonHasType(newState, aIdx, c, pool, 'Water'))
         .map(c => c.iid);
       if (waterBenchIids.length === 0) {
         const revert: [boolean, boolean] = [used[0], used[1]];
@@ -7233,7 +7233,7 @@ function handlePlaying(
         && defender.active.immuneToBasicAttackThisTurn
         && (attackerCard.stage ?? attackerCard.subtype) === 'Basic'
         // v5.338：皇冠蛋白石「【無】寶可夢除外」— companion 在時，【無】屬攻擊者不擋
-        && !(defender.active.basicImmuneColorlessExcept && attackerCard.pokemonType === 'Colorless')) {
+        && !(defender.active.basicImmuneColorlessExcept && fieldPokemonHasType(workingState, aIdx, attacker.active, pool, 'Colorless'))) {   // ⭐v6.702
       workingState = addLog(workingState,
         `${defenderCard.name} 因塗層攻擊效果，不受【基礎】寶可夢招式傷害`, dIdx);
       baseDamage = 0;
@@ -9682,7 +9682,7 @@ export function applyDefenderReductionsBlockA(
     // defender 是【鋼】 + 防守方有 metalShieldThisTurn → 傷害 -30
     if (baseDamage > 0
         && defender.metalShieldThisTurn
-        && defenderCard.pokemonType === 'Metal') {
+        && fieldPokemonHasType(state, dIdx, defender.active, pool, 'Metal')) {   // ⭐v6.702
       const mShieldCnt = defender.metalShieldThisTurn ?? 0; // v5.766：每張鐵之防禦強化 -30 累加
       const mShieldAmt = 30 * mShieldCnt;
       const reduced = Math.max(0, baseDamage - mShieldAmt);
@@ -9755,7 +9755,10 @@ export function applyDefenderReductionsBlockA(
         // ⭐v6.527（Fable 審查 P2-1）：只替「本迴圈真的會減傷」的特性問攻擊方免疫並寫 log；
         //   垃圾洩氣（field-wide，下方另一段）、威嚇之顎（上方化石手刻段）各自在自己那段問，
         //   不在這裡多寫一行（否則沒附道具也寫「無效」、有道具寫兩次）。
-        if (!PASSIVE_DAMAGE_REDUCE.has(ab.name) && !PASSIVE_DAMAGE_REDUCE_COND.has(ab.name)) continue;
+        // ⭐v6.702（審查追查發現）：v6.527 這一行漏了 PASSIVE_DAMAGE_REDUCE_BY_ATTACKER ⇒ 戰鬥場的白海獅｜厚脂肪
+        //   從 v6.527 起完全不減傷（備戰管線 effects.ts 沒有這個 continue，所以備戰正常）。
+        if (!PASSIVE_DAMAGE_REDUCE.has(ab.name) && !PASSIVE_DAMAGE_REDUCE_COND.has(ab.name)
+            && !PASSIVE_DAMAGE_REDUCE_BY_ATTACKER.has(ab.name)) continue;
         if (attackerImmunePassiveReduceLog(workingState, dIdx, ab.name, attacker.active, pool, (s) => { workingState = s; })) continue;
         const reduce = PASSIVE_DAMAGE_REDUCE.get(ab.name);
         if (reduce) {
@@ -9776,7 +9779,8 @@ export function applyDefenderReductionsBlockA(
         // v5.294 依攻擊者屬性條件減傷 (白海獅 厚脂肪 等)
         const atkFn = PASSIVE_DAMAGE_REDUCE_BY_ATTACKER.get(ab.name);
         if (atkFn && defender.active) {
-          const reduceN = atkFn(defender.active, defenderCard, attackerCard);
+          const reduceN = atkFn(defender.active, defenderCard, attackerCard,
+            getAttackerEffectiveTypes(state, aIdx, attacker.active, attackerCard, pool));   // ⭐v6.702 攻擊方場上有效屬性
           if (reduceN > 0) {
             const before = baseDamage;
             baseDamage = Math.max(0, baseDamage - reduceN);
@@ -9837,7 +9841,7 @@ export function applyDefenderReductionsBlockA(
       //   卡面：「雙方的【鋼】寶可夢，受到對手的寶可夢招式的傷害「-30」點。」
       //   條件：場上 stadium === '全金屬實驗室' + defender 的 pokemonType === 'Metal'
       const stadiumNameMetal = state.activeStadium ? pool.get(state.activeStadium.cardId)?.name : null;
-      if (stadiumNameMetal === '全金屬實驗室' && defenderCard.pokemonType === 'Metal') {
+      if (stadiumNameMetal === '全金屬實驗室' && fieldPokemonHasType(state, dIdx, defender.active, pool, 'Metal')) {   // ⭐v6.702
         const before = baseDamage;
         baseDamage = Math.max(0, baseDamage - 30);
         workingState = addLog(workingState,
@@ -9860,7 +9864,7 @@ export function applyDefenderReductionsBlockA(
     // v5.614 爆炸頭水牛｜捲牆 — 收斂到共用 curlWallReduce（依卡名計數≥2，與 effects 備戰版同源；
     //   修「含 SV8 無捲牆版時計數不足、戰鬥位漏減傷」。監視塔消除已內含於 helper）。
     if (!skipDefEffects && baseDamage > 0) {
-      const _cw = curlWallReduce(workingState, dIdx, defenderCard, pool);
+      const _cw = curlWallReduce(workingState, dIdx, defenderCard, pool, defender.active);
       if (_cw > 0) {
         const before = baseDamage;
         baseDamage = Math.max(0, baseDamage - _cw);
@@ -11200,10 +11204,7 @@ const HAND_ACTIVATE_GATES: Record<string, (s: GameState, idx: 0 | 1, pool: Map<s
     //   超級進化 ex 的判準與 engine 既有的獎賞計算（3 張）一致：卡名以「超級」開頭且以「ex」結尾。
     const me = s.players[idx];
     const field = [...(me.active ? [me.active] : []), ...me.bench];
-    return field.some(inst => {
-      const c = pool.get(inst.cardId);
-      return isMegaExCard(c) && c?.pokemonType === 'Colorless';
-    });
+    return field.some(inst => isMegaExCard(pool.get(inst.cardId)) && fieldPokemonHasType(s, idx, inst, pool, 'Colorless'));   // ⭐v6.702
   },
   // >>> v6672-hand-ability-shiver
   // ⭐v6.672 M7 超音波幼蟲｜震顫翅：「若手牌有這張卡，則在自己的回合時可使用1次，若使用，則將這張卡丟棄。
@@ -12263,7 +12264,7 @@ export function getUsableAbilities(
         });
         if (!hasMetalEInDiscard) return;
         const field = [...(player.active ? [player.active] : []), ...player.bench];
-        const hasMetalPoke = field.some(c => pool.get(c.cardId)?.pokemonType === 'Metal');
+        const hasMetalPoke = field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Metal'));   // ⭐v6.702
         if (!hasMetalPoke) return;
       }
       // v2.126 螺釘地鼠｜狂挖 — 只有「從手牌將這張卡放置於備戰區的那個回合」可用
@@ -12381,13 +12382,13 @@ export function getUsableAbilities(
         });
         if (!hasFightEInHand) return;
         const field = [...(player.active ? [player.active] : []), ...player.bench];
-        const hasFightPoke = field.some(c => pool.get(c.cardId)?.pokemonType === 'Fighting');
+        const hasFightPoke = field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Fighting'));   // ⭐v6.702
         if (!hasFightPoke) return;
       }
       // v2.117 惡棍衝天（顫弦蠑螈）：備戰需有【惡】寶可夢。
       //   v2.324：移除牌庫惡能量 gate（隱藏資訊規則）
       if (ab.name === '惡棍衝天') {
-        const hasDarkBench = player.bench.some(b => pool.get(b.cardId)?.pokemonType === 'Darkness');
+        const hasDarkBench = player.bench.some(b => fieldPokemonHasType(state, undefined, b, pool, 'Darkness'));   // ⭐v6.702
         if (!hasDarkBench) return;
         // v6.132 站長裁定：牌庫 0 時不能使用（同頸傘發電；只判張數不看內容）。
         if (player.deck.length === 0) return;
@@ -12425,17 +12426,14 @@ export function getUsableAbilities(
       // v2.340 花舞鳥ex｜激動渦輪：場上有【火】超級進化ex + 手牌火能 + 備戰火寶可夢。
       if (ab.name === '激動渦輪') {
         const field = [...(player.active ? [player.active] : []), ...player.bench];
-        const hasFireMegaEx = field.some(c => {
-          const cc = pool.get(c.cardId);
-          return isMegaExCard(cc) && cc?.pokemonType === 'Fire';
-        });
+        const hasFireMegaEx = field.some(c => isMegaExCard(pool.get(c.cardId)) && fieldPokemonHasType(state, undefined, c, pool, 'Fire'));   // ⭐v6.702
         if (!hasFireMegaEx) return;
         const hasFireEnergy = player.hand.some(c => {
           const cc = pool.get(c.cardId);
           return isBasicEnergyOfType(cc, 'Fire');
         });
         if (!hasFireEnergy) return;
-        const hasFireBench = player.bench.some(c => pool.get(c.cardId)?.pokemonType === 'Fire');
+        const hasFireBench = player.bench.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Fire'));   // ⭐v6.702
         if (!hasFireBench) return;
       }
       // 可達鴨｜濕氣：自身 KO 類特性被消除（不列入可用清單）
@@ -12478,7 +12476,7 @@ export function getUsableAbilities(
       if (ab.name === '支配鎖鏈') {
         const validBench = player.bench.filter(c => {
           const cc = pool.get(c.cardId);
-          return cc?.pokemonType === 'Darkness' && cc?.name !== '桃歹郎ex';
+          return fieldPokemonHasType(state, undefined, c, pool, 'Darkness') && cc?.name !== '桃歹郎ex';   // ⭐v6.702
         });
         if (validBench.length === 0) return;
       }
@@ -12510,7 +12508,7 @@ export function getUsableAbilities(
         //     照官方應該要能附給自己。要修得動 regA 的 KO/附加順序，已列 todo 待站長裁定，
         //     本版**不動**（寧可保留既有偏差，也不引入與官方相反的新行為）。
         const field = [...(player.active ? [player.active] : []), ...player.bench];
-        if (!field.some(c => pool.get(c.cardId)?.pokemonType === 'Lightning')) return;
+        if (!field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Lightning'))) return;   // ⭐v6.702
       }
       // ⭐ v6.127 幸福蛋ex｜幸福切換：場上要有「附了基本能量的寶可夢」+「另一隻可接收的寶可夢」。
       //   卡面：「在自己的回合時可使用1次。選擇1個自己的場上寶可夢身上附加的基本能量，
@@ -12581,10 +12579,8 @@ export function getUsableAbilities(
       //   v2.324：移除牌庫超/鋼能量 gate（隱藏資訊規則）
       if (ab.name === 'X啟動') {
         const field = [...(player.active ? [player.active] : []), ...player.bench];
-        const hasPsyOrMetalPoke = field.some(c => {
-          const t = pool.get(c.cardId)?.pokemonType;
-          return t === 'Psychic' || t === 'Metal';
-        });
+        const hasPsyOrMetalPoke = field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Psychic')
+          || fieldPokemonHasType(state, undefined, c, pool, 'Metal'));   // ⭐v6.702
         if (!hasPsyOrMetalPoke) return;
       }
       // v2.229 多龍奇｜偵查指令：牌庫不空
@@ -12677,10 +12673,7 @@ export function getUsableAbilities(
       // 樂天河童｜激動治癒：自方場上需有【草】超級進化ex
       if (ab.name === '激動治癒') {
         const allFs = [...(player.active ? [player.active] : []), ...player.bench];
-        const hasGrassMega = allFs.some(c => {
-          const cc = pool.get(c.cardId);
-          return isMegaExCard(cc) && cc?.pokemonType === 'Grass';
-        });
+        const hasGrassMega = allFs.some(c => isMegaExCard(pool.get(c.cardId)) && fieldPokemonHasType(state, undefined, c, pool, 'Grass'));   // ⭐v6.702
         if (!hasGrassMega) return;
       }
       // 大劍鬼｜激流旋渦：自方備戰需有 1 隻可互換（對手互換部分不增設 gate）
@@ -12842,7 +12835,7 @@ export function getUsableAbilities(
       if (ab.name === '鱗片律動') {
         if (player.deck.length === 0) return;
         const field = [...(player.active ? [player.active] : []), ...player.bench];
-        if (!field.some(c => pool.get(c.cardId)?.pokemonType === 'Dragon')) return;
+        if (!field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Dragon'))) return;   // ⭐v6.702
       }
       // 銀伴戰獸｜拍檔呼喚 — 卡面「若自己的手牌為0張，則在自己的回合時可使用1次。
       //   從自己的牌庫選擇1張支援者…」（手牌張數＝自己已知；牌庫張數＝公開）
