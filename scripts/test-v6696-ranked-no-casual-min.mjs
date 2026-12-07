@@ -118,7 +118,7 @@ function load(seed) {
 const NOW = Date.now();
 const SEASON = { _id: 's1', name: '第一季', startAt: NOW - 86400000, endAt: NOW + 86400000 * 30, endedEarly: false };
 const CFG = (extra = {}) => ({ _id: 'main', config: { enabled: true, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '00:00' }], ...extra } });
-const U = (n) => ({ uid: 'u' + n, email: 'p' + n + '@x.com', verified: true });
+const U = (n) => ({ uid: 'u' + n, email: 'p' + n + '@x.com', verified: true, emailVerified: true });   // ⭐v6.698（Rule 40）積分賽要求 Email 已驗證
 const DECK = [{ cardId: '1', count: 60 }];
 
 console.log('\n【A】取消一般對戰場數門檻' + (HEAD_FAIL ? '（HEAD-FAIL：BASE v6.695）' : ''));
@@ -185,8 +185,9 @@ if (!HEAD_FAIL) {
       assert.ok(caught, '突變體「' + name + '」沒有被抓到');
     });
   };
-  await mutate('加回場數門檻', 'SRC', "        const cfg2 = await _rkGetConfig();\n        const now2 = Date.now();\n        if ((_rqLeaveEpoch.get(me.uid) || 0) !== _ep)",
-    "        if ((await db.collection('matchRecords').countDocuments({ 'p1.email': me.email })) < 5) return _rqErr(res, 403, 'ranked-eligibility', 'x');\n        const cfg2 = await _rkGetConfig();\n        const now2 = Date.now();\n        if ((_rqLeaveEpoch.get(me.uid) || 0) !== _ep)", 'A1');
+  // ⭐v6.698（Rule 40）入列前的重驗改用 _rkCtxAfterWait ⇒ 錨點跟著移到新位置（意圖不變：在入列前塞回場數查詢必須被 A1 抓到）
+  await mutate('加回場數門檻', 'SRC', "        const cfg2 = _ctx.cfg;\n        const now2 = Date.now();\n        if ((_rqLeaveEpoch.get(me.uid) || 0) !== _ep)",
+    "        if ((await db.collection('matchRecords').countDocuments({ 'p1.email': me.email })) < 5) return _rqErr(res, 403, 'ranked-eligibility', 'x');\n        const cfg2 = _ctx.cfg;\n        const now2 = Date.now();\n        if ((_rqLeaveEpoch.get(me.uid) || 0) !== _ep)", 'A1');
   await mutate('狀態頁又帶場數', 'SRC', '          placementGames: cfg.placementGames,', '          placementGames: cfg.placementGames, minCasualGames: 5,', 'A3');
   await mutate('不看 email 驗證', 'SRC', "if (!id || id.error || !id.verified || !id.email) { _rqErr(res,", "if (!id || id.error || !id.email) { _rqErr(res,", 'A5');
   await mutate('玩家端型別留著', 'RAPI_SRC', '  placementGames?: number;\n', '  placementGames?: number;\n  minCasualGames?: number;\n', 'A3');

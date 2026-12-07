@@ -160,7 +160,7 @@ function load(seed = {}, opt = {}) {
   const api = fn(app, db, tId, (id) => !!id && id.email === 'admin@x.com', (...a) => { timers.push(a); return 0; }, (...a) => { timers.push(a); return 0; },
     PROF_VALID_FRAMES, deckIssue, cmQueue, new Map());
   const callAs = async (u, key, body = {}, ip = '1.1.1.1', extraReq = {}) => {
-    who = u ? { uid: u.uid, email: u.email, verified: true } : { error: '需要登入', code: 401 };
+    who = u ? { uid: u.uid, email: u.email, verified: true, emailVerified: true } : { error: '需要登入', code: 401 };   // ⭐v6.698（Rule 40）積分賽要求 Email 已驗證；這裡測的是其他行為
     const res = { code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } };
     const headers = ip ? { authorization: 'Bearer x', 'cf-connecting-ip': ip } : { authorization: 'Bearer x' };
     await routes[key]({ body, headers, ...extraReq }, res);
