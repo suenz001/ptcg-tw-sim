@@ -39,8 +39,10 @@ const read = (p) => {
   if (HEAD_FAIL) { const b = readBaseBlob(ROOT, BASE_SHA, p); return b.ok ? normEol(b.out) : ''; }
   try { return normEol(readFileSync(pjoin(ROOT, p), 'utf8')); } catch { return ''; }
 };
-// Rule 40（v6.701）：原版的建房截止與補認以 v6.700 驗證；v6.701 守衛另跑修改後的行為。
-let SRC = revertV6701IfPresent(SRV, read(SRV)), PAGE_SRC = read(PAGE), MAPI_SRC = read(MAPI), RAPI_SRC = read(RAPI);
+// Rule 40（v6.701，Claude 審查）：本守衛的行為測試與突變一律跑「現行」伺服器（不先還原成 v6.700，否則 95 條都不再守正式程式）；
+//   只有受 v6.701 合法改動影響的 V8b（時間點）與兩個突變錨點跟著調整。
+let SRC = read(SRV), PAGE_SRC = read(PAGE), MAPI_SRC = read(MAPI), RAPI_SRC = read(RAPI);
+void revertV6701IfPresent;
 
 let pass = 0, fail = 0, na = 0;
 const TESTS = {};
@@ -290,7 +292,8 @@ await T('V8b 同上但由建房逾時取消（沒有人呼叫取消）⇒ 雙方
   const x = L(base(), { with185: true, Date: c.Date, fault(n, op, f, p, u) { if (lost && n === 'rankedPairings' && op === 'updateOne' && p === 'after' && u && u.$set && u.$set.dlv === 1) { lost = false; throw new Error('ack lost'); } } });
   const m = await arrange(x);
   assert.equal((await room(x, m)).code, 500);
-  c.now += 30000; await poll(x, 2);
+  // Rule 40（v6.701）：原房已開始驗證 ⇒ 建房期限延到驗證寬限結束（建房期限＋30 秒）；跨過它才是建房逾時
+  c.now = m.deadline + 30001; await poll(x, 2);
   assert.equal(m.phase, 'cancelled', '前置：建房逾時');
   const j = await join(x, 1);
   assert.ok(['searching', 'found'].includes(j.body.state), '被擋住：' + JSON.stringify(j.body));
@@ -738,7 +741,8 @@ if (!HEAD_FAIL) {
   await mutate('新的證據插在前面（審查 M10）', 'SRV', "e.pend.push({ ev, ca, code, by: 'server' });", "e.pend.unshift({ ev, ca, code, by: 'server' });", 'P9');
   await mutate('不標已交付就交付', 'SRV', "        const delivered = await _rqMarkDelivered(pairing._id, Date.now());", "        const delivered = true;", 'V4');
   await mutate('交付前不核對是否已被作廢', 'SRV', "      return !!got && got.status === 'playing' && got.dlv === 1;", "      return true;", 'V6');
-  await mutate('交付寫入期間取消仍交付', 'SRV', "        if (m.phase === 'verifying' && now > _rqConfirmBy(m)) _rqCreateTimeout(m, now);\n        if (m.phase !== 'verifying') {\n          // 標記期間被取消",
+  // Rule 40（v6.701）：交付寫入後的重驗收成 _rqCheckDelivery ⇒ 錨點跟著移動
+  await mutate('交付寫入期間取消仍交付', 'SRV', "        _rqCheckDelivery(m, _rkCfgCache || cfgR, now);\n        if (m.phase !== 'verifying') {\n          // 標記期間被取消",
     "        if (false) {\n          // 標記期間被取消", 'V7');
   // P2-2
   await mutate('輪詢替別場配對讀 DB', 'SRV', "        // ⭐v1.97 輪詢不做任何作廢待辦（v1.96 會替別場配對讀寫 DB）；結果不明的配對由雙方自己的排隊／回報結算處理\n        const now = Date.now();",
@@ -755,8 +759,8 @@ if (!HEAD_FAIL) {
   await mutate('驗證中的重送不驗期限', 'SRV', "          if (now > _rqConfirmBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }\n", "", 'E3');
   await mutate('等待後不重驗期限（讀房間後）', 'SRV', "        if (now > _rqConfirmBy(m)) { _rqCreateTimeout(m, now); return res.status(409).json({ ..._rqView(me.uid, cfgR, now), error: '這場配對已經失效', code: 'casual-match-stale' }); }\n", "", 'E3',
     "          if (now > _rqConfirmBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }\n", "");
-  await mutate('寫入後不重驗期限', 'SRV', "        if (m.phase === 'verifying' && Date.now() > _rqConfirmBy(m)) _rqCreateTimeout(m, Date.now());\n", "", 'E4',
-    "        if (m.phase === 'verifying' && now > _rqConfirmBy(m)) _rqCreateTimeout(m, now);\n", "");
+  await mutate('寫入後不重驗期限', 'SRV', "        _rqCheckDelivery(m, _rkCfgCache || cfgR, Date.now());\n", "", 'E4',
+    "        _rqCheckDelivery(m, _rkCfgCache || cfgR, now);\n", "");
   // P2-5
   await mutate('依對局 id 只比首局（審查 M11）', 'SRV', "(e.gameId === gameId || e.endGameId === gameId)) return e;", "e.gameId === gameId) return e;", 'R5');
   await mutate('依對局 id 只比結算局號（審查 M11b）', 'SRV', "(e.gameId === gameId || e.endGameId === gameId)) return e;", "e.endGameId === gameId) return e;", 'R6');

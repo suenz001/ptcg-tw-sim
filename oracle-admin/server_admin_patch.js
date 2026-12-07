@@ -11501,6 +11501,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     /** ⭐v1.97 建房流程的絕對期限（建房、驗證中的重送、等待後提交共用同一個）：配對進入建房時的期限＋驗證寬限。 */
     const _rqConfirmBy = (m) => m.deadline + RQ_VERIFY_GRACE_MS;
     // v1.98：已開始驗證的原房可在既有寬限內重送，即使前次請求暫時失敗，退回了 create。
+    //   （審查 P3）房間確定不對（找不到、資料不完整）的 409 會清掉 confirmCode ⇒ 回到首次建房的 25 秒，房客不必多等寬限。
     const _rqCreateBy = (m) => m.confirmCode ? _rqConfirmBy(m) : m.deadline;
     /** 寫入可能已完成。停用或移出測試名單時只取消尚未交付的配對，由呼叫端收尾該筆資料。 */
     function _rqCheckDelivery(m, cfg, now) {
@@ -11917,9 +11918,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
           }
         }
         if (_room === undefined) { m.phase = 'create'; return res.status(503).json({ ..._rqView(me.uid, cfgR, now), error: '房間確認中，請稍候', code: 'ranked-pending' }); }
-        if (!_room || _room.status !== 'lobby' || _s0 !== me.email) { if (m.phase === 'verifying') m.phase = 'create'; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '找不到剛建立的房間', code: 'casual-match-room-check' }); }
+        if (!_room || _room.status !== 'lobby' || _s0 !== me.email) { if (m.phase === 'verifying') m.phase = 'create'; m.confirmCode = null; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '找不到剛建立的房間', code: 'casual-match-room-check' }); }
         // ⭐v1.93 房間實例資料不足（沒有建立時間）⇒ 安全拒絕：之後無法分辨房號重用，不能當成積分賽房
-        if (_room.createdAt == null) { if (m.phase === 'verifying') m.phase = 'create'; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '房間資料不完整，請重新建房', code: 'casual-match-room-check' }); }
+        if (_room.createdAt == null) { if (m.phase === 'verifying') m.phase = 'create'; m.confirmCode = null; return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '房間資料不完整，請重新建房', code: 'casual-match-room-check' }); }
         // 正式配對寫入 DB（結果回報只認這一筆）；同 IP 只記一個布林，IP 本身不存
         const sameIp = !!(m.a.ip && m.a.ip !== 'unknown' && m.a.ip === m.b.ip);
         // ⭐v1.92 房間實例＝房號＋建立時間（房號可能被重用）；首局 id 與座位 email 在雙方完成開局時鎖定
