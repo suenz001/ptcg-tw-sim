@@ -139,6 +139,8 @@ const cases = {
     const out = spread(applyAction, targets);
     assert.equal(out.players[1].bench.length, 0);
     assert.ok(!out.players[1].discard.some(c => c.iid === water.iid), '同步昏厥仍可讓變隱龍的基本水進入回手確認');
+    // Claude 審查 P3-5：只驗「不在棄牌區」太弱（突變版的基本水直接消失也會綠）⇒ 必須真的開出潛者捕捉的回手確認
+    assert.equal(out.pendingSelection?.effectKey, 'diver-catch-confirm', '同批昏厥的變隱龍必須觸發潛者捕捉的回手確認');
   },
   K4({ applyAction }) {
     for (const reverse of [false, true]) {
@@ -160,6 +162,9 @@ const cases = {
     const k = low(kecleon, 40, { energyAttached: [boost] });
     const out = spread(applyAction, [low(grassMon, 20), k]);
     assert.match(logText(out), /廣域爆破：對 變隱龍 造成 50 傷害/);
+    // 站長裁定（2026-12-08）：屬性來源同批先昏厥、受益者因最大 HP 下降而昏厥 ⇒ 屬系統昏厥（不是招式昏厥）
+    assert.match(logText(out), /系統昏厥檢查：[^\n]*變隱龍\uE102? 昏厥/, '變隱龍必須走系統昏厥檢查');
+    assert.doesNotMatch(logText(out), /廣域爆破：變隱龍 昏厥/, '不可算成廣域爆破造成的昏厥');
     assert.equal(out.players[1].bench.length, 0);
   },
   K7({ applyAction }) {

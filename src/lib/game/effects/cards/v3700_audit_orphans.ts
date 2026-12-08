@@ -140,7 +140,7 @@ const SELF_HIT_V370: Array<[string, number, number]> = [
 // ⚠ v6.333 同 v2750：第 2 欄只是 fallback，實際讀出招那一張印刷的卡面（同名不同印刷數字會不同）。
 for (const [key, dmg, selfDmg] of SELF_HIT_V370) {
   const atkName = key.split('|')[1];
-  regPre(key, (s, aIdx, pool) => ({ state: s, damage: faceAttackDamage(s, aIdx, pool, atkName, dmg) }));
+  regPre(key, (s, aIdx, pool, _action, sourceAttack) => ({ state: s, damage: faceAttackDamage(s, aIdx, pool, atkName, dmg, sourceAttack) }));   // ⭐v6.703 借招讀被借的卡面
   regPost(key, selfHitPost(selfDmg));
 }
 

@@ -421,7 +421,7 @@ const DEFENSE = strip(src('src/lib/game/defense.ts'), 'defense.ts');
 const SELFILTER = strip(src('src/lib/game/selection-filter.ts'), 'selection-filter.ts');
 const count = (h, n) => h.split(n).length - 1;
 // ⭐v6.702：D7 的下限＝v6.702 收斂後剝註解計數（engine／effects／defense）。之後只准增加。
-const V6702_MIN = { eng: 21, eff: 17, def: 3 };
+const V6702_MIN = { eng: 21, eff: 18, def: 3 };   // Rule 40（v6.703 審查 P3-4）：effects 17→18（sol 版新增的呼叫），合計下限保持「少一處必紅」
 // Rule 40（v6.703）：新增一處呼叫不應補掉舊效果遺失的判準。
 // 保留 D7 的總量下限，再逐一守 v6.402 的實際入口（伏特增傷依 v6.408 已共用）。
 const TYPE_CALLS = [
@@ -566,6 +566,11 @@ T('D7b ⭐⭐ 反安慰劑：逐一移除具名入口皆被 D7 抓到', () => {
     assert.notEqual(without, typeSources[file], label + ' 突變應命中真程式碼');
     assert.deepEqual(missingTypeCalls({ ...typeSources, [file]: without }), [label]);
   }
+});
+T('D7c ⭐⭐ 反安慰劑（v6.702 原 D7b，審查 P3-4 恢復）：合計下限抓得到「未具名入口少一處」', () => {
+  const eng = count(ENGINE, 'fieldPokemonHasType(');
+  const effMinus1 = count(EFFECTS.replace('fieldPokemonHasType(', '__mut__('), 'fieldPokemonHasType(');
+  assert.ok(eng + effMinus1 < V6702_MIN.eng + V6702_MIN.eff, `拿掉一處之後合計仍然 ${eng}+${effMinus1} ≥ ${V6702_MIN.eng + V6702_MIN.eff} ⇒ D7 的下限太鬆`);
 });
 T('D8 ⭐ 每個改過的檔都真的 import 了中央述詞（漏 import ＝ runtime 炸彈）', () => {
   assert.ok(/import[\s\S]{0,4000}fieldPokemonHasType[\s\S]{0,4000}from '\.\/effects'/.test(src('src/lib/game/defense.ts')),

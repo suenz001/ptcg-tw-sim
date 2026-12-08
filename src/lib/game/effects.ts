@@ -5423,9 +5423,16 @@ export function resolveMultiTargetDamageGuard(
     kind?: DamageKind;
     /** 透傳給 canApplyEffectToTarget（對戰圓形等「放置指示物」專屬判定）。 */
     counterPlacement?: boolean;
+    /**
+     * ⭐v6.703（站長裁定 2026-12-08：同一招同時打多隻／同時放多個指示物 ⇒ 屬性、HP、免疫都看出招當下）：
+     *   第 1～3 層（中立中心／條件式免疫／中央閘）改用這份「同批起始場面」判定；
+     *   第 4 層擲幣會消耗亂數 ⇒ 仍在當下狀態 `state` 上擲。沒給時與原本相同。
+     */
+    evalBoard?: GameState;
   },
 ): { state: GameState; blocked: boolean; reason: string } {
   let s = state;
+  const ev = opts.evalBoard ?? state;
   const kind: DamageKind = opts.kind ?? 'attack-damage';
   const isDamage = kind === 'attack-damage';
   const attackerInst = s.players[actorIdx].active;
@@ -5433,7 +5440,7 @@ export function resolveMultiTargetDamageGuard(
 
   if (isDamage) {
     // 1. 中立中心競技場
-    if (wouldNeutralCenterBlock(s, pool, attackerCard, targetCard)) {
+    if (wouldNeutralCenterBlock(ev, pool, attackerCard, targetCard)) {
       return { state: s, blocked: true, reason: '中立中心競技場 效果' };
     }
     // 2. 條件式完全免疫特性（礎石之勢／神秘之盾／神秘石居／神秘守護／璀璨鱗片／尾甲 …）
@@ -5444,12 +5451,12 @@ export function resolveMultiTargetDamageGuard(
     //    ⚠ 備戰側 resolveBenchGuard 早在 v5.367 就含這層，**戰鬥位側從來沒有**——
     //      漏的就是這裡（v6.164 玩家回報：酋雷姆｜三重冰霜 打得到戰鬥場的
     //      厄鬼椪 礎石面具ex，而它的特性「礎石之勢」寫明不受擁有特性的寶可夢招式傷害）。
-    const pi = passiveImmunityDamageBlock(s, actorIdx, target, targetCard, pool);
+    const pi = passiveImmunityDamageBlock(ev, actorIdx, target, targetCard, pool);
     if (pi.blocked) return { state: s, blocked: true, reason: pi.reason };
   }
 
   // 3. 中央閘：備戰守衛 ＋ active 的 per-turn 免疫旗標（閃光屏障就在這一層）
-  const gate = canApplyEffectToTarget(s, actorIdx, target, targetCard, kind, pool, {
+  const gate = canApplyEffectToTarget(ev, actorIdx, target, targetCard, kind, pool, {
     isBench: opts.isBench,
     counterPlacement: opts.counterPlacement,
   });
@@ -10041,6 +10048,8 @@ export function koTargetAfterAttackDamage(
   // v5.934 無限之影中央收斂：受【對手】招式【傷害】KO(kind==='attack-damage' && dIdx!==actorIdx) → 本體+進化鏈回手;放指示物(attack-effect)/自傷不觸發
   const _isk = resolveInfiniteShadowKo(targetNow, pool, kind === 'attack-damage' && dIdx !== actorIdx && !_calmGroundBlocks(st, dIdx, pool), st, dIdx, isActive ? 'active' : 'bench');
   const ko: CardInstance[] = _isk.toDiscard;
+  // v6.703（Claude 審查 P3-6）：沒有同批快照時用 st（本隻 KO 移除前、已套傷害的盤面）；舊版用的是出招前的 s0。
+  // 單一目標時兩者在屬性／特性判定上等價（同一隻、其餘場面未變）；多目標一律由呼叫端傳 damageGroupBoard（站長裁定：同時判定）。
   const damageBoard = opts.damageGroupBoard ?? st;
   const _ko = koPrizesAdjusted(st, targetNow, targetCard, actorIdx, dIdx, pool, kind === 'attack-damage', opts.damageGroupBoard);
   st = _ko.state;
@@ -10184,6 +10193,7 @@ export function dealAttackDamageToTarget(
   } else {
     const _g = resolveMultiTargetDamageGuard(st, actorIdx, target, targetCard, pool, {
       isBench: !isActive, counterPlacement: true, kind,
+      evalBoard: opts?.damageGroupBoard,   // ⭐v6.703 同批傷害／同批指示物：免疫看出招當下的場面
     });
     st = _g.state;   // ⚠ 擲幣會消耗亂數 ⇒ 必須把 state 接回來
     guard = { blocked: _g.blocked, reason: _g.reason };
@@ -11378,13 +11388,13 @@ export function registerSelfDiscardMultiply(
       legacyFixedDiscard: LEGACY_FIXED_ENERGY_DISCARDS.some(legacyKey => legacyKey === key) || undefined,
     });
   }
-  regPre(key, (state, aIdx, pool, action) => {
+  regPre(key, (state, aIdx, pool, action, sourceAttack) => {   // ⭐v6.703 sourceAttack：借招讀被借的卡面
     const player = state.players[aIdx];
     // ⭐⭐⭐v6.393（站長裁示）：ATTACK_PRE 的 key 沒有印刷維度 ⇒ 傷害一律讀**出招那張卡自己的卡面**，
     //   參數 baseDamage 降級成 fallback（借招／卡面不是純數字／讀不到卡時才用）。
     //   前科見 _shared.ts 的 faceAttackDamage 檔頭：皮卡丘ex｜打雷 SVM 220 vs M6a 200。
     //   ⚠ 只有「純數字」卡面會覆蓋 ⇒ per>0 的倍率型招式（baseDamage=0）完全不受影響。
-    const faceBase = faceAttackDamage(state, aIdx, pool, label, baseDamage);
+    const faceBase = faceAttackDamage(state, aIdx, pool, label, baseDamage, sourceAttack);
     if (!player.active) return { state, damage: baseDamage };
     const all = player.active.energyAttached;
     // ⭐v6.349 收斂：與 picker 端（+page.svelte getDiscardableEnergies）**共用同一支述詞**。

@@ -1028,7 +1028,7 @@ const SELF_HIT: Array<[string, number, number]> = [
 ];
 for (const [key, dmg, selfDmg] of SELF_HIT) {
   const atkName = key.split('|')[1];
-  regPre(key, (s, aIdx, pool) => ({ state: s, damage: faceAttackDamage(s, aIdx, pool, atkName, dmg) }));
+  regPre(key, (s, aIdx, pool, _action, sourceAttack) => ({ state: s, damage: faceAttackDamage(s, aIdx, pool, atkName, dmg, sourceAttack) }));   // ⭐v6.703 借招讀被借的卡面
   regPost(key, selfHitPost(selfDmg, atkName));
 }
 
@@ -2415,8 +2415,10 @@ regR('h-wave2-distribute-damage', (state, aIdx, iids, params, pool) => {
   // ⭐v6.672：damage-distribute 的 payload 不經中央消毒（VALID_IIDS_GATE_EXEMPT）⇒ resolver 自己夾到卡面個數，
   //   並只認對手場上的寶可夢（送多、送自己的 iid 都不會多放）。
   const _oppIids = new Set([state.players[(1 - aIdx) as 0 | 1].active?.iid, ...state.players[(1 - aIdx) as 0 | 1].bench.map(b => b.iid)].filter(Boolean) as string[]);
+  // ⭐v6.703（站長裁定：同時放多個指示物 ⇒ 免疫與 HP 都看放置前的場面，比照幻影奇襲）
+  const damageGroupBoard = state;
   for (const iid of iids.filter(i => _oppIids.has(i)).slice(0, totalCounters)) {
-    s = dealAttackDamageToTarget(s, aIdx, iid, 10, pool, { kind: 'attack-effect', label });
+    s = dealAttackDamageToTarget(s, aIdx, iid, 10, pool, { kind: 'attack-effect', label, damageGroupBoard });
     if (s.phase === 'game-over') return s;
   }
   return s;
@@ -2568,8 +2570,10 @@ regR('h-wave2-place-3-counters', (state, aIdx, iids, _params, pool) => {
   // v5.961 放指示物走中央 dealAttackDamageToTarget(kind='attack-effect'):免疫gate(化隱/球形盾牌等)+
   //   KO 結算 + 標記效果KO(_faintByEffect→復仇家族 bucket 不誤觸發)。原 inline updatePlayer 漏 KO 結算。
   let s = state;
+  // ⭐v6.703（站長裁定：同時放多個指示物 ⇒ 免疫與 HP 都看放置前的場面，比照幻影奇襲）
+  const damageGroupBoard = state;
   for (const iid of iids) {
-    s = dealAttackDamageToTarget(s, aIdx, iid, 30, pool, { kind: 'attack-effect', label: '惡作劇之手' });
+    s = dealAttackDamageToTarget(s, aIdx, iid, 30, pool, { kind: 'attack-effect', label: '惡作劇之手', damageGroupBoard });
     if (s.phase === 'game-over') return s;
   }
   return s;

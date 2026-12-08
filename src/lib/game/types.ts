@@ -1375,6 +1375,14 @@ export interface GameState {
    */
   pendingCopyAttackKeys?: string[];
   /**
+   * ⭐v6.703（審查 P2-2）：與 pendingCopyAttackKeys 一一對齊的「被借招式的原卡號＋招式索引」。
+   *   同名同招、不同印刷卡面不同（皮卡丘ex｜十萬伏特 M6a 要丟光能量、MC 不用）⇒ 借來的 POST 要讀被借的那一張。
+   *   ⚠ 單次 applyAction 內的暫時欄位（PRE push、POST shift），陣列裡是物件（Firestore 允許）。
+   */
+  pendingCopyAttackSources?: { cardId: string; attackIndex: number }[];
+  /** ⭐v6.703：POST 轉接呼叫被借招式的 POST 期間，標記「此刻在執行哪一張印刷的哪一招」（faceAttackEffect 讀它）。呼叫結束即清除。 */
+  _activeCopySource?: { cardId: string; attackIndex: number };
+  /**
    * v2.124：END_TURN 中途若有 self-KO（中毒/灼傷/雪妖女冰冷之帳），剩餘 checkup
    * 與 finalize（清旗標 + 切換玩家）需要等被 KO 方補完戰鬥位後才繼續。
    * 此欄位記錄「正在結束回合的玩家 idx」；SEND_NEW_ACTIVE handler 偵測到此值

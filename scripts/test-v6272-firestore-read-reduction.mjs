@@ -771,7 +771,9 @@ const PREV_ALLOWED = [
   'src/lib/game/effects/cards/v2349_j_mark_batch.ts',
   'src/lib/game/effects/cards/v2650_i_wave15_misc8.ts',
   'src/lib/game/effects/cards/v2680_i_wave18_copy_attacks.ts',
+  'src/lib/game/effects/cards/v2750_h_wave2_full.ts',   // Claude 審查 P2-1／P2-2（同批放指示物、借招讀被借卡面）
   'src/lib/game/effects/cards/v2760_h_wave3_complex.ts',
+  'src/lib/game/effects/cards/v3700_audit_orphans.ts',   // Claude 審查 P2-2
   'src/lib/game/engine.ts',
   'src/lib/game/types.ts',
   'src/lib/version.ts',

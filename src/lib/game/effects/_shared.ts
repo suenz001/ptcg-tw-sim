@@ -188,13 +188,22 @@ export function copyAttackPostDispatch(
   //     例如「皮可西｜揮指」借到「火箭隊的貓老大ex｜高傲指令」時，
   //     卡面要求的「將翻到正面的卡放回牌庫並重洗」永遠不會執行。
   const keys = state.pendingCopyAttackKeys ?? [];
-  if (keys.length === 0) return { ...state, pendingCopyAttackKeys: undefined };
+  if (keys.length === 0) return { ...state, pendingCopyAttackKeys: undefined, pendingCopyAttackSources: undefined };
   const [key, ...rest] = keys;
+  // ⭐v6.703（審查 P2-2）：來源與 key 一一對齊，一起 shift
+  const [src, ...restSrc] = state.pendingCopyAttackSources ?? [];
   const copiedPost = ATTACK_POST.get(key);
   // 這一層沒有註冊 POST ⇒ 鏈就到此為止（剩下的層級沒有回放路徑，整條清掉）
-  if (!copiedPost) return { ...state, pendingCopyAttackKeys: undefined };
-  const s: GameState = { ...state, pendingCopyAttackKeys: rest.length > 0 ? rest : undefined };
-  return copiedPost(s, aIdx, pool, action);
+  if (!copiedPost) return { ...state, pendingCopyAttackKeys: undefined, pendingCopyAttackSources: undefined };
+  const s: GameState = {
+    ...state,
+    pendingCopyAttackKeys: rest.length > 0 ? rest : undefined,
+    pendingCopyAttackSources: restSrc.length > 0 ? restSrc : undefined,
+    _activeCopySource: src,
+  };
+  const out = copiedPost(s, aIdx, pool, action);
+  // 執行完這一層就清掉標記（巢狀借招的內層自己設、自己清）
+  return out._activeCopySource === undefined ? out : { ...out, _activeCopySource: undefined };
 }
 
 /**
@@ -231,6 +240,8 @@ export function dispatchCopiedAttack(
   const s: GameState = {
     ...state,
     pendingCopyAttackKeys: [...(state.pendingCopyAttackKeys ?? []), copiedKey],
+    // ⭐v6.703（審查 P2-2）：記下被借的是哪一張印刷的哪一招，POST 轉接時用
+    pendingCopyAttackSources: [...(state.pendingCopyAttackSources ?? []), { cardId: String(candidate.ownerCardId), attackIndex: candidate.attackIndex }],
   };
   const next = withCopyAttackChain(action, restChain);
   const copiedPre = ATTACK_PRE.get(copiedKey);
@@ -3174,11 +3185,12 @@ export function faceAttackDamage(
   pool: Map<string, Card>,
   attackName: string,
   fallback: number,
+  /** ⭐v6.703（審查 P2-2）：PRE 的第 5 參數（這一次實際使用的招式卡面；借招時是被借的那一張）。名稱相符就優先用它。 */
+  sourceAttack?: Attack,
 ): number {
   const inst = state.players[aIdx]?.active;
-  if (!inst) return fallback;
-  const card = pool.get(String(inst.cardId));
-  const atk = card?.attacks?.find((a) => a?.name === attackName);
+  const card = inst ? pool.get(String(inst.cardId)) : undefined;
+  const atk = sourceAttack?.name === attackName ? sourceAttack : card?.attacks?.find((a) => a?.name === attackName);
   const raw = String(atk?.damage ?? '').trim();
   // 只接受「純數字」——「120+」「30×」「20-」這類條件式傷害本來就該由各自的 regPre 算。
   if (!/^\d+$/.test(raw)) return fallback;
@@ -3205,6 +3217,12 @@ export function faceAttackEffect(
   pool: Map<string, Card>,
   attackName: string,
 ): string | null {
+  // ⭐v6.703（審查 P2-2）：借來的 POST 執行中 ⇒ 讀被借的那一張印刷（copyAttackPostDispatch 設的 _activeCopySource）
+  const src = state._activeCopySource;
+  if (src) {
+    const srcAtk = pool.get(String(src.cardId))?.attacks?.[src.attackIndex];
+    if (srcAtk?.name === attackName) return String(srcAtk.effect ?? '');
+  }
   const inst = state.players[aIdx]?.active;
   if (!inst) return null;
   const card = pool.get(String(inst.cardId));

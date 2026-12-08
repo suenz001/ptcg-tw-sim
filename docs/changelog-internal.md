@@ -8,6 +8,13 @@
 - v6.702 屬性分類守衛統一路徑分隔符，逐條核對已確認的能量欄位位置與次數，實際變更場上讀取證明變數名 ec 無法繞過。歷史銅鏡怪直接呼叫守衛補上卡面參數（Rule 40）。
 - Rule 40：v6.402 舊守衛逐一核對具名屬性判準，額外的判準不會掩蓋缺漏。v6.697 歷史突變以參數陣列執行，保留測試的歷史來源及判準。
 - 本版由 GPT sol 6.2 獨立複核及修正，候選分支交 Opus 5.5 審查。
+- Claude（Opus 5.5）審查候選分支 v6703-sol（e35f8f1d）後補修。站長裁定（2026-12-08）：①同批結算中，屬性來源先昏厥、受益者因最大 HP 下降而昏厥 ⇒ 不算招式昏厥，屬系統昏厥（只拿基本獎賞，不套古舊能量等 KO 修正、不消耗一次性旗標）；②同一招式命中多隻時，屬性／減傷／HP／不受影響的判定一律「同時：都看出招當下」；③一次放置多個傷害指示物比照②；④由 Claude 直接修。
+  - P1-1（候選版的行為，依裁定①確認正確）：廣域爆破／飛來橫禍同批打昏狠辣椒ex 與附古舊能量的變隱龍 ⇒ 變隱龍走系統昏厥檢查（v6.702 會套古舊能量 -1）。以守衛 R1／R2 釘住，R3 釘「兩隻各自附古舊能量時只有第一隻 -1」。
+  - P2-1 惡作劇之手、詛咒水滴（v2750 分配／放置指示物）逐隻放置時，免疫判定讀的是前一隻已被移除的場面 ⇒ 放置順序會改變結果。修法：兩處傳 damageGroupBoard；中央 resolveMultiTargetDamageGuard 新增 evalBoard（中立中心、被動免疫、canApplyEffectToTarget 讀同批盤面；擲幣防護仍讀當前狀態），dealAttackDamageToTarget 一律轉傳。
+  - P2-2 借招只把被借的卡面送進 ATTACK_PRE 主路徑，固定傷害族（v2750 h-wave2、v3700 SELF_HIT_V370）、選能量丟棄族（registerSelfDiscardMultiply）與借來的 ATTACK_POST（faceAttackEffect）仍讀借用者自己的卡 ⇒ 揮指借 220 版打雷只打 200、借十萬伏特（丟光能量版）不丟能量。修法：三族 PRE 轉傳 sourceAttack 給 faceAttackDamage；dispatchCopiedAttack 另存 pendingCopyAttackSources，copyAttackPostDispatch 執行借來的 POST 時設 _activeCopySource、結束即清除，faceAttackEffect 先讀它。
+  - P3：test-v6402 D7 下限 eff 17→18（sol 新增的呼叫），並恢復 v6.702 原本的「少一處必紅」合計下限（D7c；sol 版只剩具名清單）；sol 的 K3 只驗基本水不在棄牌區（突變版的水直接消失也綠）⇒ 改驗確實開出潛者捕捉的回手確認；K6 依裁定①補「走系統昏厥檢查、不算廣域爆破昏厥」；koTargetAfterAttackDamage 補註解（無同批快照時用 st 而非舊版 s0 的理由）；對外更新紀錄內文原本是程式清單字面（['…', '…']）直接顯示在首頁 ⇒ 改成正常文字，守衛 S1 防再犯。
+  - 守衛 test-v6703-review-fixes（9 項）：R1～R8 行為端（每條有正對照；R7／R8 卡池目前沒有傷害不同的同名印刷，用合成印刷證明有轉傳，否則突變等價存活）、S1。HEAD-FAIL 對 e35f8f1d：R4～R8、S1 紅，R1～R3 綠；對 750970fd：R1、R2、R4～R8 紅，R3、S1 綠。真程式突變 9 個全部紅在預期條目。
+  - 積分賽：server_admin_patch.js、src/lib/ranked、src/lib/casual-match 與 v6.702 逐位元相同；admin.html 只有 SITE_VERSION_HINT。總開關關閉時伺服器行為不變。
 
 ## v6.702 — 多重屬性寶可夢：場上屬性條件一律走中央有效屬性（2026-12-08）
 
