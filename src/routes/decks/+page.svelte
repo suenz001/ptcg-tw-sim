@@ -66,7 +66,6 @@
     markAnonLocalDelete,
     markMemberLocalEdit,
     markMemberCloudDeleteResult,
-    markFavoritesLocalChange,
     planMemberDeckSync,
     finalizeOwnershipAfterSync,
     planFavoritesMigration,
@@ -79,7 +78,7 @@
   import DecksSyncBanner from '$lib/decks/DecksSyncBanner.svelte';
   // v6.267 套牌戰績：`/api/deck-stats` 的唯一出口（快取／防連點／哨兵判定都在裡面）
   import { fetchDeckStats, deckStatsHidden, deckStatsTournamentReady, type DeckStats } from '$lib/decks/deck-stats';
-  import { loadFavorites, saveFavoritesChecked } from '$lib/decks/favorites';
+  import { loadFavorites, readLocalFavoriteSnapshot, saveFavoritesChecked, saveLocalFavoriteSnapshot, type LocalFavoriteSnapshot } from '$lib/decks/favorites';
   import { saveFavoritesToCloud, loadFavoritesFromCloud } from '$lib/decks/favoritesCloud';
   import { VERSION } from '$lib/version';
   import GoogleAuthButton from '$lib/auth/GoogleAuthButton.svelte';
@@ -315,17 +314,59 @@
   let favorites = $state<Set<string>>(loadFavorites());
   let favoritesOnly = $state<boolean>(false);  // filter chip toggle
   function isFavorite(cardId: string): boolean { return favorites.has(cardId); }
-  function toggleFavorite(cardId: string): void {
-    const next = new Set(favorites);
-    if (next.has(cardId)) next.delete(cardId);
-    else next.add(cardId);
-    favorites = next;  // Svelte 5: 重新賦值觸發 reactivity
-    const rFav = saveFavoritesChecked(next);
-    recordLocalSaveResult(rFav, 'favs');
-    if (rFav.ok) {
-      recordLocalSaveResult(markFavoritesLocalChange(!isMemberUser(firebaseUser), firebaseUser?.uid ?? null), 'owner');
-    }
+  // >>> v6704-favorite-write-reduction
+  let favoriteLocalEdit: { epoch: number; changes: Map<string, boolean> } | null = null;
+
+  function currentFavoriteLocalEdit() {
+    return favoriteLocalEdit?.epoch === _authSessionEpoch ? favoriteLocalEdit : null;
   }
+
+  function canEditLocalFavorites(uid: string): boolean {
+    const owner = readFavOwner();
+    return (!owner || owner === 'anon' || owner === uid)
+      && !isCrossAccountOwnership(firebaseUser?.uid ?? '', readDeckOwnership(),
+        hasDeckOwnershipRecord(), readLocalDecksRevUid());
+  }
+
+  function persistFavoriteLocalEdit(): boolean {
+    const edit = currentFavoriteLocalEdit();
+    if (!edit) return true;
+    const owner = isMemberUser(firebaseUser) ? firebaseUser.uid : 'anon';
+    if (!canEditLocalFavorites(owner)) {
+      // 另一個帳號已接手本機資料，不可將舊分頁的收藏改掛到新帳號。
+      return recordLocalSaveResult({ ok: false, error: '收藏歸屬已變更，請重新同步帳號' }, 'favs');
+    }
+    const snapshot = readLocalFavoriteSnapshot();
+    for (const [id, selected] of edit.changes) {
+      if (selected) snapshot.values.add(id);
+      else snapshot.values.delete(id);
+    }
+    favorites = snapshot.values;
+    const knownOwner = readFavOwner();
+    // 既有匿名收藏先保留待合併身分，登入時才與會員的雲端清單合併。
+    snapshot.pendingOwner = knownOwner === 'anon' || (!knownOwner && readDeckOwnership().kind !== 'member')
+      ? 'anon' : owner;
+    if (!recordLocalSaveResult(saveLocalFavoriteSnapshot(snapshot), 'favs')) return false;
+    favoriteLocalEdit = null;
+    return true;
+  }
+
+  function toggleFavorite(cardId: string): void {
+    if ((firebaseUser?.uid ?? null) !== (auth.currentUser?.uid ?? null)) return;
+    const owner = isMemberUser(firebaseUser) ? firebaseUser.uid : 'anon';
+    if (!canEditLocalFavorites(owner)) {
+      syncStatus = 'error'; syncError = '收藏歸屬已變更，請重新同步帳號。'; return;
+    }
+    const changes = currentFavoriteLocalEdit()?.changes ?? new Map<string, boolean>();
+    changes.set(cardId, !(changes.get(cardId) ?? loadFavorites().has(cardId)));
+    favoriteLocalEdit = { epoch: _authSessionEpoch, changes };
+    persistFavoriteLocalEdit();
+  }
+
+  function favoriteSnapshotMatches(a: LocalFavoriteSnapshot, b: LocalFavoriteSnapshot): boolean {
+    return a.pendingOwner === b.pendingOwner && a.readRetryUid === b.readRetryUid && favoritesEqual(a.values, b.values);
+  }
+  // <<< v6704-favorite-write-reduction
   // v5.330：常用卡牌雲端存/讀已合併進「牌組存檔/讀取」按鈕（saveAllDecksToCloud /
   //   loadAllDecksFromCloud），不再有獨立的常用存/讀函式與按鈕。
 
@@ -862,7 +903,9 @@
   async function saveAllDecksToCloudNow() {
     // 每次編輯已即時寫本機；只在先前失敗時重試記憶體內容，避免舊分頁把別頁新資料寫回舊版。
     const deckSaved = !_localSaveErrSlots.decks || recordLocalSaveResult(saveDecksChecked(decks), 'decks');
-    const favSaved = !_localSaveErrSlots.favs || recordLocalSaveResult(saveFavoritesChecked(favorites), 'favs');
+    // >>> v6704-favorite-write-reduction
+    const favSaved = persistFavoriteLocalEdit();
+    // <<< v6704-favorite-write-reduction
     if (!deckSaved || !favSaved) {
       alert(localSaveError || '本機儲存失敗'); return;
     }
@@ -871,13 +914,14 @@
       alert('已保存於此瀏覽器本機；登入或建立帳號後可同步跨裝置使用。'); return;
     }
     const uid = firebaseUser.uid, epoch = _authSessionEpoch;
-    const before = cloneDecks(loadDecks()), favBefore = new Set(loadFavorites());
+    const before = cloneDecks(loadDecks()), favBefore = readLocalFavoriteSnapshot();
     const ownBefore = readDeckOwnership();
     if (ownBefore.kind !== 'member' || ownBefore.memberUid !== uid) {
       syncStatus = 'error'; syncError = '請先重試帳號同步，再保存修改。'; return;
     }
     const ids = new Set([...dirtyDeckIds, ...ownBefore.pendingUpsertIds]);
     const targets = before.filter((d) => ids.has(d.id));
+    const favoriteOwnerBefore = readFavOwner();
     syncStatus = 'syncing'; syncError = null;
     const uploaded: Deck[] = [], deleted: string[] = [], failedUploads: string[] = [], failedDeletes: string[] = [];
     for (const id of ownBefore.pendingDeleteIds) {
@@ -891,9 +935,17 @@
       catch { failedUploads.push(d.id); }
     }
     if (!isOpAlive(uid, epoch)) return;
-    let favOk = true;
-    try { await withTimeout(saveFavoritesToCloud(uid, favBefore)); }
-    catch { favOk = false; }
+    // >>> v6704-favorite-write-reduction
+    let favoritesUploaded = false;
+    if ((favBefore.pendingOwner === uid || (ownBefore.pendingFavorites && !favBefore.pendingOwner))
+      && favoriteOwnerBefore === uid && readFavOwner() === uid && canEditLocalFavorites(uid)
+      && !currentFavoriteLocalEdit() && favoriteSnapshotMatches(favBefore, readLocalFavoriteSnapshot())) {
+      try {
+        await withTimeout(saveFavoritesToCloud(uid, favBefore.values));
+        favoritesUploaded = true;
+      } catch { /* 保留待同步標記，下次存檔重試 */ }
+    }
+    // <<< v6704-favorite-write-reduction
     if (!isOpAlive(uid, epoch)) return;
     if (uploaded.length || deleted.length) await bumpCloudDecksRev(uid);
     if (!isOpAlive(uid, epoch)) return;
@@ -902,14 +954,30 @@
     const committed = reconcileDeckSync({ uid, before, current: loadDecks(), planned: before,
       currentOwnership: currentOwn, cloudIds: ownBefore.knownCloudIds,
       uploaded, deleted, failedUploads, failedDeletes });
-    committed.ownership.pendingFavorites = !favOk || !favoritesEqual(favBefore, loadFavorites());
+    // >>> v6704-favorite-write-reduction
+    const latestFavorites = readLocalFavoriteSnapshot();
+    if (favoritesUploaded && !currentFavoriteLocalEdit() && readFavOwner() === uid
+      && favoriteSnapshotMatches(favBefore, latestFavorites)) {
+      const ownerSave = writeFavOwner(uid);
+      if (recordLocalSaveResult(ownerSave, 'owner')
+        && recordLocalSaveResult(saveFavoritesChecked(favBefore.values), 'favs')) {
+        committed.ownership.pendingFavorites = false;
+      }
+    }
     recordLocalSaveResult(writeDeckOwnership(committed.ownership), 'owner');
+    // <<< v6704-favorite-write-reduction
     dirtyDeckIds = new Set(committed.ownership.pendingUpsertIds);
-    const pending = dirtyDeckIds.size + committed.ownership.pendingDeleteIds.length
-      + Number(committed.ownership.pendingFavorites);
-    syncStatus = pending || localSaveError ? 'error' : 'synced';
-    syncError = pending ? '仍有未同步的修改，已保留於本機，請再存檔或重試。' : null;
-    alert(pending ? syncError! : '已將本次修改存檔至雲端。');
+    const remainingFavorites = readLocalFavoriteSnapshot();
+    const pending = dirtyDeckIds.size || committed.ownership.pendingDeleteIds.length
+      || committed.ownership.pendingFavorites || !!remainingFavorites.pendingOwner || !!currentFavoriteLocalEdit();
+    const needsFavoriteReload = remainingFavorites.readRetryUid === uid;
+    syncStatus = pending || needsFavoriteReload || localSaveError ? 'error' : 'synced';
+    syncError = pending ? '仍有未同步的修改，已保留於本機，請再存檔或重試。'
+      : needsFavoriteReload ? '收藏尚未從雲端讀取，請使用讀取功能重試。' : null;
+    // >>> v6704-favorite-write-reduction
+    if (syncError || localSaveError) alert(syncError || localSaveError);
+    else alert(uploaded.length || deleted.length || favoritesUploaded ? '已將本次修改存檔至雲端。' : '沒有需要存檔的變更。');
+    // <<< v6704-favorite-write-reduction
   }
 
   /** Force reload all decks from Firebase (discard local changes). */
@@ -944,7 +1012,6 @@
       // P1-2：偵測到跨帳號切換時，發起任何雲端請求前立即清洗 localStorage 與記憶體中前帳號的快取與常用清單，
       // 確保即使後續讀取雲端失敗且玩家離線編輯，重試時也絕不會把前會員資料誤傳給新帳號。
       let local = cloneDecks(loadDecks());
-      let favBefore = new Set(loadFavorites());
       let ownership = rawOwnership;
       let hasOwnerRec = rawHasOwnerRec;
       let isoSaveRes: { ok: true } | { ok: false; error: string } = { ok: true };
@@ -965,7 +1032,14 @@
         recordLocalSaveResult(isoSaveRes, 'all');
       }
 
-      favBefore = new Set(loadFavorites()); // 隔離完成後才取收藏快照，不能帶入前會員內容
+      // >>> v6704-favorite-write-reduction
+      // 先修復同帳號尚未寫入的收藏，重讀時才能包含這次本機編輯。
+      if (currentFavoriteLocalEdit()) {
+        if (!persistFavoriteLocalEdit()) { syncStatus = 'error'; syncError = localSaveError; return; }
+        ownership = readDeckOwnership();
+      }
+      // <<< v6704-favorite-write-reduction
+      const favBefore = readLocalFavoriteSnapshot(); // 隔離完成後才取收藏快照，不能帶入前會員內容
       syncStatus = 'syncing';
       syncError = null;
 
@@ -978,6 +1052,8 @@
           && ownership.pendingUpsertIds.length === 0
           && ownership.pendingDeleteIds.length === 0
           && !ownership.pendingFavorites
+          && !favBefore.pendingOwner
+          && favBefore.readRetryUid !== uid
           && dirtyDeckIds.size === 0
           && local.length > 0;
 
@@ -988,7 +1064,9 @@
             decks = sortDecks(loadDecks());
             activeId = (activeId && decks.some((d) => d.id === activeId)) ? activeId : (decks[0]?.id ?? null);
             const current = readDeckOwnership();
-            const pending = dirtyDeckIds.size || current.pendingUpsertIds.length || current.pendingDeleteIds.length || current.pendingFavorites;
+            const latestFavorites = readLocalFavoriteSnapshot();
+            const pending = dirtyDeckIds.size || current.pendingUpsertIds.length || current.pendingDeleteIds.length
+              || current.pendingFavorites || latestFavorites.pendingOwner || latestFavorites.readRetryUid === uid || localSaveError;
             syncStatus = pending ? 'error' : 'synced';
             syncError = pending ? '有新的修改尚未同步，請存檔。' : null;
             return;
@@ -1041,44 +1119,63 @@
         }
         if (!authCurrent()) return;
 
-        // 常用卡牌遷移（僅在跨帳號、首次升級或本機有待同步常用卡時讀取／補差上傳）
+        // 常用卡牌遷移與雲端重讀。讀取重試與確實修改過的收藏分開記錄。
         let favOk = true;
         let pendingFavoritesRemaining = !!ownership.pendingFavorites;
         let rFavSave: { ok: true } | { ok: false; error: string } = { ok: true };
         let rFavOwn: { ok: true } | { ok: false; error: string } = { ok: true };
+        const favBeforeRead = readLocalFavoriteSnapshot();
         const needFavSync =
           opts.forceCloudRead
           || ownership.kind !== 'member'
           || ownership.memberUid !== uid
           || !!ownership.pendingFavorites
+          || !!favBefore.pendingOwner
+          || favBefore.readRetryUid === uid
           || isCrossAccount
           || plan.isCrossAccount;
+        const favoriteOwnerBeforeRead = readFavOwner();
+        const favoriteReadIsCurrent = () => !currentFavoriteLocalEdit()
+          && readFavOwner() === favoriteOwnerBeforeRead
+          && canEditLocalFavorites(uid)
+          && favoriteSnapshotMatches(favBeforeRead, readLocalFavoriteSnapshot());
         if (needFavSync) {
           try {
             const cloudFav = await withTimeout(loadFavoritesFromCloud(uid));
             if (!authCurrent()) return;
-            const favPlan = planFavoritesMigration({
-              uid,
-              localFavorites: favBefore,
-              cloudFavorites: cloudFav,
-              favOwner: readFavOwner(),
-              isCrossAccount: isCrossAccount || plan.isCrossAccount,
-              replaceOwned: !!ownership.pendingFavorites,
-            });
-            if (favPlan.needsCloudUpload) {
-              await withTimeout(saveFavoritesToCloud(uid, favPlan.merged));
-              if (!authCurrent()) return;
+            if (favoriteReadIsCurrent()) {
+              const favPlan = planFavoritesMigration({
+                uid,
+                localFavorites: favBeforeRead.values,
+                cloudFavorites: cloudFav,
+                favOwner: favoriteOwnerBeforeRead,
+                isCrossAccount: isCrossAccount || plan.isCrossAccount,
+                replaceOwned: favBeforeRead.pendingOwner === uid || !!ownership.pendingFavorites,
+              });
+              if (favPlan.needsCloudUpload) {
+                await withTimeout(saveFavoritesToCloud(uid, favPlan.merged));
+                if (!authCurrent()) return;
+              }
+              if (favoriteReadIsCurrent()) {
+                rFavOwn = writeFavOwner(uid);
+                if (rFavOwn.ok) rFavSave = saveFavoritesChecked(favPlan.merged);
+                if (rFavOwn.ok && rFavSave.ok) {
+                  favorites = favPlan.merged;
+                  pendingFavoritesRemaining = false;
+                } else {
+                  // 牌組仍可完成同步，收藏須等下一次讀取後再確認落地。
+                  const retrySave = saveLocalFavoriteSnapshot({ ...favBeforeRead, readRetryUid: uid });
+                  rFavSave = combineLocalSaveResults(rFavSave, retrySave);
+                }
+              }
             }
-            if (favoritesEqual(favBefore, loadFavorites())) {
-              favorites = favPlan.merged;
-              rFavSave = saveFavoritesChecked(favPlan.merged);
-              if (rFavSave.ok) rFavOwn = writeFavOwner(uid);
-              pendingFavoritesRemaining = false;
-            } else { favorites = loadFavorites(); pendingFavoritesRemaining = true; }
           } catch {
             if (!authCurrent()) return;
             favOk = false;
-            pendingFavoritesRemaining = true;
+            const currentFavorites = readLocalFavoriteSnapshot();
+            if (readFavOwner() === favoriteOwnerBeforeRead) {
+              rFavSave = saveLocalFavoriteSnapshot({ ...currentFavorites, readRetryUid: uid });
+            }
           }
         }
 
@@ -1097,16 +1194,19 @@
         }
         decks = committed.decks;
         activeId = (activeId && decks.some((d) => d.id === activeId)) ? activeId : (decks[0]?.id ?? null);
-        if (!needFavSync && (currentOwn.pendingFavorites || !favoritesEqual(favBefore, loadFavorites()))) pendingFavoritesRemaining = true;
+        const pendingLocalFavorites = !!currentFavoriteLocalEdit();
+        if (!needFavSync) pendingFavoritesRemaining = !!currentOwn.pendingFavorites;
         committed.ownership.pendingFavorites = pendingFavoritesRemaining;
         const rOwnSave = writeDeckOwnership(committed.ownership);
-        recordLocalSaveResult(isoSaveRes, 'all');
+        if (!pendingLocalFavorites) recordLocalSaveResult(isoSaveRes, 'all');
         recordLocalSaveResult(rDecksSave, 'decks');
-        recordLocalSaveResult(rFavSave, 'favs');
-        recordLocalSaveResult(combineLocalSaveResults(rFavOwn, rOwnSave), 'owner');
+        if (!pendingLocalFavorites) recordLocalSaveResult(rFavSave, 'favs');
+        const ownerSave = combineLocalSaveResults(rFavOwn, rOwnSave);
+        if (!pendingLocalFavorites || !ownerSave.ok) recordLocalSaveResult(ownerSave, 'owner');
         dirtyDeckIds = new Set(committed.ownership.pendingUpsertIds);
-        const pending = dirtyDeckIds.size || committed.ownership.pendingDeleteIds.length
-          || pendingFavoritesRemaining || !favOk || localSaveError;
+        const latestFavorites = readLocalFavoriteSnapshot();
+        const pending = dirtyDeckIds.size || committed.ownership.pendingDeleteIds.length || pendingLocalFavorites
+          || pendingFavoritesRemaining || latestFavorites.pendingOwner || latestFavorites.readRetryUid === uid || !favOk || localSaveError;
         syncStatus = pending ? 'error' : 'synced';
         syncError = pending ? '仍有未同步的修改，已保留於本機，請再存檔或重試。' : null;
       } catch (e) {
@@ -1250,7 +1350,7 @@
     //   表示玩家編輯後沒按存檔；觸發瀏覽器原生「未儲存變更，確定離開？」prompt。
     //   localStorage 已 sync 寫過 → 重整不丟，僅警告 cloud 同步缺失。
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirtyDeckIds.size > 0 || localSaveError !== null) {
+      if (dirtyDeckIds.size > 0 || localSaveError !== null || currentFavoriteLocalEdit()) {
         e.preventDefault();
         e.returnValue = '';  // 瀏覽器顯示原生 prompt
         return '';

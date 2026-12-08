@@ -17,6 +17,7 @@ import { build } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6658IfPresent, V6658_PAIRS } from './lib/revert-v6658-sync-safety.mjs';
+import { revertV6704IfPresent } from './lib/revert-v6704-favorite-writes.mjs';
 import { pwLaunch } from './lib/pw.mjs';
 import { revertV6657IfPresent, V6657_PAIRS } from './lib/revert-v6657-anon-decks-local.mjs';
 
@@ -57,7 +58,9 @@ try {
     }
   });
 
-  const dkSrc = read('src/routes/decks/+page.svelte');
+  // Rule 40：保留 v6.658 同步狀態機的測試，現行收藏格式另由 v6.704 守衛實跑。
+  const dkPath = 'src/routes/decks/+page.svelte';
+  const dkSrc = revertV6704IfPresent(dkPath, read(dkPath));
   const gpSrc = read('src/routes/game/+page.svelte');
   const dpSrc = read('src/routes/deck-posts/+page.svelte');
   const abSrc = read('src/lib/ui/AccountBar.svelte');

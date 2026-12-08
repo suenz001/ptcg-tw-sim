@@ -2,6 +2,7 @@
 // 對外 changelog 三檔由 test-v6264 依 BASE_SHA 獨立還原。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6704IfPresent } from './revert-v6704-favorite-writes.mjs';
 
 export const V6703_PAIRS = {
  "oracle-admin/admin.html": [
@@ -407,7 +408,7 @@ export const V6703_PAIRS = {
 };
 
 export function revertV6703IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6704IfPresent(path, normEol(String(source)));
   const pairs = V6703_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

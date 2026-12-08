@@ -7,7 +7,7 @@
  */
 import type { Deck } from './types';
 import { loadDecks, saveDecksChecked, sortDecks, type LocalSaveResult } from './storage';
-import { saveFavoritesChecked } from './favorites';
+import { readLocalFavoriteSnapshot, saveFavoritesChecked } from './favorites';
 
 export const DECKS_OWNER_LS_KEY = 'ptcg-tw-sim:decks-owner-v1';
 export const FAVS_OWNER_LS_KEY = 'ptcg-tw-sim:favs-owner-v1';
@@ -24,7 +24,7 @@ export function readLocalRecovery(): { sourceUid: string | null; decks: Deck[]; 
 /** 先可靠保留副本再隔離；備份讀寫失敗時不得繼續清除。 */
 function preserveLocalRecovery(sourceUid: string | null, decks: Deck[], memberOnly: boolean): LocalSaveResult {
   try {
-    const favorites = JSON.parse(localStorage.getItem('ptcg-tw-sim:favorites') || '[]');
+    const favorites = JSON.parse(localStorage.getItem('ptcg-tw-sim:favorites') || '[]').filter((id: unknown) => typeof id === 'string');
     if (decks.length === 0 && favorites.length === 0) return { ok: true };
     const archive = readLocalRecovery();
     const item = { sourceUid, decks, favorites, memberOnly };
@@ -129,6 +129,8 @@ export function writeDeckOwnership(next: LocalDeckOwnership): LocalSaveResult {
 export function readFavOwner(): string | null {
   if (typeof localStorage === 'undefined') return null;
   try {
+    const pendingOwner = readLocalFavoriteSnapshot().pendingOwner;
+    if (pendingOwner) return pendingOwner;
     const v = localStorage.getItem(FAVS_OWNER_LS_KEY);
     return typeof v === 'string' && v ? v : null;
   } catch {
