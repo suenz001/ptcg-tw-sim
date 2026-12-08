@@ -16,6 +16,7 @@
   - 第一輪守衛 test-v6703-review-fixes（9 項）：R1～R8 行為端（每條有正對照；R7／R8 卡池目前沒有傷害不同的同名印刷，用合成印刷證明有轉傳，否則突變等價存活）、S1。HEAD-FAIL 對 e35f8f1d：R4～R8、S1 紅，R1～R3 綠；對 750970fd：R1、R2、R4～R8 紅，R3、S1 綠。真程式突變 9 個全部紅在預期條目。
   - Opus 複審（無 P1）：P2-A 奧利瓦ex｜油之機關槍（mega_decks.ts olive-oil-distribute）逐隻打卻沒傳同批盤面 ⇒ 分配順序會改變昏厥種類與古舊能量（v6.702 起就有），補 damageGroupBoard，守衛 R9（兩種順序結果相同）。P3：dealAttackDamageToOppTargets 的同批盤面不再限 attack-damage（放指示物比照裁定③；目前呼叫端都是 attack-damage，等價）；copyAttackPostDispatch 結束時把 _activeCopySource 還原成進來前的值（巢狀借招外層不會被清掉），守衛 R10 驗借招結束不殘留；R4 補正對照（沒附硬岩能量 ⇒ 真的被放 30、利歐路昏厥）。已知限制：借來的 POST 若開了選擇視窗，之後的 resolver 讀不到 _activeCopySource（目前唯一讀它的十萬伏特沒有選擇視窗）；擲幣防護層的特性有效判定仍讀當前狀態（未找到實例）。複審自做 10 個突變，3 個等價（中立中心只看攻守與場地、兩處招式名稱比對屬防禦性），其餘已由 R4 正對照、R10 補殺。
   - 守衛最終 11 項（R1～R10、S1），真程式突變 12 個全部紅在預期條目。HEAD-FAIL 對 11852a30（第一輪補修）：R9 紅；對 750970fd：R1、R2、R4～R10 紅，R3、S1 綠。
+  - Rule 40：test-v6393 A2 只認 `faceAttackDamage(state, aIdx, pool, label, baseDamage)` 字面 ⇒ 允許恰好多一個 `sourceAttack` 參數，補 A2b 反安慰劑（任意第六參數必紅）；借招讀被借卡面由 R7 行為端守。
   - 積分賽：server_admin_patch.js、src/lib/ranked、src/lib/casual-match 與 v6.702 逐位元相同；admin.html 只有 SITE_VERSION_HINT。總開關關閉時伺服器行為不變。
 
 ## v6.702 — 多重屬性寶可夢：場上屬性條件一律走中央有效屬性（2026-12-08）

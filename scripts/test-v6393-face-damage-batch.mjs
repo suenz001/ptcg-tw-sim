@@ -78,8 +78,12 @@ console.log('\n【A】靜態契約');
 chk('A1 ⭐⭐ regPre 的傷害用的是 faceBase（讀卡面），不是寫死的 baseDamage',
   EFF.includes('const dmg = faceBase + per * discarded.length;')
   && !EFF.includes('const dmg = baseDamage + per * discarded.length;'));
-chk('A2 ⭐ faceBase 真的來自 faceAttackDamage(state, aIdx, pool, label, baseDamage)',
-  /const faceBase = faceAttackDamage\(state, aIdx, pool, label, baseDamage\);/.test(EFF));
+// Rule 40（v6.703 Claude 審查 P2-2）：借招時多傳被借的招式 sourceAttack（恰好這一個參數，不放寬成任意運算式）；
+//   原意「faceBase 讀卡面、label／baseDamage 不變」不變。借招讀被借卡面由 test-v6703-review-fixes R7 行為端守。
+chk('A2 ⭐ faceBase 真的來自 faceAttackDamage(state, aIdx, pool, label, baseDamage[, sourceAttack])',
+  /const faceBase = faceAttackDamage\(state, aIdx, pool, label, baseDamage(?:, sourceAttack)?\);/.test(EFF));
+chk('A2b ★ 反安慰劑：A2 的判準不收任意第六參數',
+  !/const faceBase = faceAttackDamage\(state, aIdx, pool, label, baseDamage(?:, sourceAttack)?\);/.test('const faceBase = faceAttackDamage(state, aIdx, pool, label, baseDamage, 999);'));
 chk('A3 ⭐ faceAttackDamage 有被 import 進 effects.ts',
   /import \{[^}]*faceAttackDamage[^}]*\} from '\.\/effects\/_shared';/.test(EFF));
 
