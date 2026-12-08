@@ -202,8 +202,9 @@ export function copyAttackPostDispatch(
     _activeCopySource: src,
   };
   const out = copiedPost(s, aIdx, pool, action);
-  // 執行完這一層就清掉標記（巢狀借招的內層自己設、自己清）
-  return out._activeCopySource === undefined ? out : { ...out, _activeCopySource: undefined };
+  // 執行完這一層就還原成進來之前的標記（巢狀借招：內層結束後外層仍讀得到自己的來源；最外層還原成 undefined）
+  // ⚠ 借來的 POST 若開了選擇視窗，之後的 resolver 讀不到這個標記（目前 faceAttackEffect 唯一的呼叫端十萬伏特沒有選擇視窗）
+  return out._activeCopySource === state._activeCopySource ? out : { ...out, _activeCopySource: state._activeCopySource };
 }
 
 /**

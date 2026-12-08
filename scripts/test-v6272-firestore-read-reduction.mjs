@@ -766,6 +766,7 @@ const PREV_ALLOWED = [
   'src/lib/game/effects/_shared.ts',
   'src/lib/game/effects/cards/m5_preview.ts',
   'src/lib/game/effects/cards/m7_wave2.ts',
+  'src/lib/game/effects/cards/mega_decks.ts',   // Claude 複審 P2-A（油之機關槍同批判定）
   'src/lib/game/effects/cards/six_decks.ts',
   'src/lib/game/effects/cards/slowking_lucario_deck.ts',
   'src/lib/game/effects/cards/v2349_j_mark_batch.ts',

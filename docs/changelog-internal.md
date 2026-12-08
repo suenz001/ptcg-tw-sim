@@ -13,7 +13,9 @@
   - P2-1 惡作劇之手、詛咒水滴（v2750 分配／放置指示物）逐隻放置時，免疫判定讀的是前一隻已被移除的場面 ⇒ 放置順序會改變結果。修法：兩處傳 damageGroupBoard；中央 resolveMultiTargetDamageGuard 新增 evalBoard（中立中心、被動免疫、canApplyEffectToTarget 讀同批盤面；擲幣防護仍讀當前狀態），dealAttackDamageToTarget 一律轉傳。
   - P2-2 借招只把被借的卡面送進 ATTACK_PRE 主路徑，固定傷害族（v2750 h-wave2、v3700 SELF_HIT_V370）、選能量丟棄族（registerSelfDiscardMultiply）與借來的 ATTACK_POST（faceAttackEffect）仍讀借用者自己的卡 ⇒ 揮指借 220 版打雷只打 200、借十萬伏特（丟光能量版）不丟能量。修法：三族 PRE 轉傳 sourceAttack 給 faceAttackDamage；dispatchCopiedAttack 另存 pendingCopyAttackSources，copyAttackPostDispatch 執行借來的 POST 時設 _activeCopySource、結束即清除，faceAttackEffect 先讀它。
   - P3：test-v6402 D7 下限 eff 17→18（sol 新增的呼叫），並恢復 v6.702 原本的「少一處必紅」合計下限（D7c；sol 版只剩具名清單）；sol 的 K3 只驗基本水不在棄牌區（突變版的水直接消失也綠）⇒ 改驗確實開出潛者捕捉的回手確認；K6 依裁定①補「走系統昏厥檢查、不算廣域爆破昏厥」；koTargetAfterAttackDamage 補註解（無同批快照時用 st 而非舊版 s0 的理由）；對外更新紀錄內文原本是程式清單字面（['…', '…']）直接顯示在首頁 ⇒ 改成正常文字，守衛 S1 防再犯。
-  - 守衛 test-v6703-review-fixes（9 項）：R1～R8 行為端（每條有正對照；R7／R8 卡池目前沒有傷害不同的同名印刷，用合成印刷證明有轉傳，否則突變等價存活）、S1。HEAD-FAIL 對 e35f8f1d：R4～R8、S1 紅，R1～R3 綠；對 750970fd：R1、R2、R4～R8 紅，R3、S1 綠。真程式突變 9 個全部紅在預期條目。
+  - 第一輪守衛 test-v6703-review-fixes（9 項）：R1～R8 行為端（每條有正對照；R7／R8 卡池目前沒有傷害不同的同名印刷，用合成印刷證明有轉傳，否則突變等價存活）、S1。HEAD-FAIL 對 e35f8f1d：R4～R8、S1 紅，R1～R3 綠；對 750970fd：R1、R2、R4～R8 紅，R3、S1 綠。真程式突變 9 個全部紅在預期條目。
+  - Opus 複審（無 P1）：P2-A 奧利瓦ex｜油之機關槍（mega_decks.ts olive-oil-distribute）逐隻打卻沒傳同批盤面 ⇒ 分配順序會改變昏厥種類與古舊能量（v6.702 起就有），補 damageGroupBoard，守衛 R9（兩種順序結果相同）。P3：dealAttackDamageToOppTargets 的同批盤面不再限 attack-damage（放指示物比照裁定③；目前呼叫端都是 attack-damage，等價）；copyAttackPostDispatch 結束時把 _activeCopySource 還原成進來前的值（巢狀借招外層不會被清掉），守衛 R10 驗借招結束不殘留；R4 補正對照（沒附硬岩能量 ⇒ 真的被放 30、利歐路昏厥）。已知限制：借來的 POST 若開了選擇視窗，之後的 resolver 讀不到 _activeCopySource（目前唯一讀它的十萬伏特沒有選擇視窗）；擲幣防護層的特性有效判定仍讀當前狀態（未找到實例）。複審自做 10 個突變，3 個等價（中立中心只看攻守與場地、兩處招式名稱比對屬防禦性），其餘已由 R4 正對照、R10 補殺。
+  - 守衛最終 11 項（R1～R10、S1），真程式突變 12 個全部紅在預期條目。HEAD-FAIL 對 11852a30（第一輪補修）：R9 紅；對 750970fd：R1、R2、R4～R10 紅，R3、S1 綠。
   - 積分賽：server_admin_patch.js、src/lib/ranked、src/lib/casual-match 與 v6.702 逐位元相同；admin.html 只有 SITE_VERSION_HINT。總開關關閉時伺服器行為不變。
 
 ## v6.702 — 多重屬性寶可夢：場上屬性條件一律走中央有效屬性（2026-12-08）

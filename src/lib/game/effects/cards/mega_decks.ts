@@ -608,9 +608,11 @@ regR('olive-oil-distribute', (st, actorIdx, selectedIids, params, pool) => {
   //   ⇒ 只有 `noWeakness`；卡面**沒有**「不計算受傷寶可夢身上附加的效果」⇒ 不傳 skipDefEffects。
   // ⚠ 「一隻可選擇 2 次以上」⇒ 同一隻的次數先 aggregate（上方 counts），一次算完再打
   //   （與舊版「per-target 一次套用加成」的語意相同）。
+  // ⭐v6.703（Claude 複審 P2-A，站長裁定②）：同一批分配的傷害以出招當下的場面同時判定，不受結算先後影響
+  const damageGroupBoard = s;
   for (const [iid, count] of counts) {
     s = dealAttackDamageToTarget(s, actorIdx, iid, counterDamage * count, pool,
-      { kind: 'attack-damage', label, noWeakness: true });
+      { kind: 'attack-damage', label, noWeakness: true, damageGroupBoard });
     if (s.phase === 'game-over') return s;
   }
   // <<< v6413-olive-oil-central-loop

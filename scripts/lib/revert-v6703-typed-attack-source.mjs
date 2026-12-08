@@ -92,7 +92,7 @@ export const V6703_PAIRS = {
    "    const _dcSelfDiver = (_dcCard?.abilities?.some(a => a.name === '潛者捕捉') ?? false)\n      && isAbilityHolderEffective(s0, koInst, _dcCard, dIdx, '潛者捕捉', isActive ? 'active' : 'bench', pool);\n    // ⭐v6.702【水】寶可夢＝中央有效屬性。此時已離場：中央特性判定不檢查實體在不在場上（找不到位置視為備戰），\n    //   所以仍以昏厥當下的有效屬性判定（審查 P3-3 實測；同步之軀讀的是自己備戰區，離場不影響）。\n    if (getEffectivePokemonTypes(s0, dIdx, koInst, _dcCard, pool).includes('Water')\n        && (_dcSelfDiver || canRelicanthDiverCatchTrigger(s0, dIdx, _dcCard, pool, koInst))) {\n      const _dcIds = new Set(koInst.energyAttached.filter(e => isBasicWaterEnergy(e.cardId, pool)).map(e => e.iid));\n"
   ],
   [
-   "  if (s.phase === 'game-over') return s;\n  // 同一招同時造成的傷害共用場面。逐隻結算時，先昏厥者仍是這批傷害的屬性來源。\n  const damageGroupBoard = iids.length > 1 && (opts?.kind ?? 'attack-damage') === 'attack-damage' ? state : undefined;\n  for (const iid of iids) {\n",
+   "  if (s.phase === 'game-over') return s;\n  // 同一招同時造成的傷害共用場面。逐隻結算時，先昏厥者仍是這批傷害的屬性來源。\n  // ⭐v6.703（Claude 複審 P3）：放指示物（attack-effect）也比照同時判定（站長裁定③）\n  const damageGroupBoard = iids.length > 1 ? state : undefined;\n  for (const iid of iids) {\n",
    "  if (s.phase === 'game-over') return s;\n  for (const iid of iids) {\n"
   ],
   [
@@ -206,7 +206,7 @@ export const V6703_PAIRS = {
    "  const [key, ...rest] = keys;\n  const copiedPost = ATTACK_POST.get(key);\n"
   ],
   [
-   "  // 這一層沒有註冊 POST ⇒ 鏈就到此為止（剩下的層級沒有回放路徑，整條清掉）\n  if (!copiedPost) return { ...state, pendingCopyAttackKeys: undefined, pendingCopyAttackSources: undefined };\n  const s: GameState = {\n    ...state,\n    pendingCopyAttackKeys: rest.length > 0 ? rest : undefined,\n    pendingCopyAttackSources: restSrc.length > 0 ? restSrc : undefined,\n    _activeCopySource: src,\n  };\n  const out = copiedPost(s, aIdx, pool, action);\n  // 執行完這一層就清掉標記（巢狀借招的內層自己設、自己清）\n  return out._activeCopySource === undefined ? out : { ...out, _activeCopySource: undefined };\n}\n",
+   "  // 這一層沒有註冊 POST ⇒ 鏈就到此為止（剩下的層級沒有回放路徑，整條清掉）\n  if (!copiedPost) return { ...state, pendingCopyAttackKeys: undefined, pendingCopyAttackSources: undefined };\n  const s: GameState = {\n    ...state,\n    pendingCopyAttackKeys: rest.length > 0 ? rest : undefined,\n    pendingCopyAttackSources: restSrc.length > 0 ? restSrc : undefined,\n    _activeCopySource: src,\n  };\n  const out = copiedPost(s, aIdx, pool, action);\n  // 執行完這一層就還原成進來之前的標記（巢狀借招：內層結束後外層仍讀得到自己的來源；最外層還原成 undefined）\n  // ⚠ 借來的 POST 若開了選擇視窗，之後的 resolver 讀不到這個標記（目前 faceAttackEffect 唯一的呼叫端十萬伏特沒有選擇視窗）\n  return out._activeCopySource === state._activeCopySource ? out : { ...out, _activeCopySource: state._activeCopySource };\n}\n",
    "  // 這一層沒有註冊 POST ⇒ 鏈就到此為止（剩下的層級沒有回放路徑，整條清掉）\n  if (!copiedPost) return { ...state, pendingCopyAttackKeys: undefined };\n  const s: GameState = { ...state, pendingCopyAttackKeys: rest.length > 0 ? rest : undefined };\n  return copiedPost(s, aIdx, pool, action);\n}\n"
   ],
   [
@@ -272,6 +272,16 @@ export const V6703_PAIRS = {
   [
    "  const s = addLog(state, `技能操控：使用 ${pick.candidate.ownerName} 的「${pick.candidate.attackName}」（${pick.byPlayer ? '玩家選擇' : '自動挑印刷最高'}）`, aIdx);\n  return dispatchCopiedAttack(s, aIdx, pool, pick.candidate, action, pick.restChain);\n});\n",
    "  const s = addLog(state, `技能操控：使用 ${pick.candidate.ownerName} 的「${pick.candidate.attackName}」（${pick.byPlayer ? '玩家選擇' : '自動挑印刷最高'}）`, aIdx);\n  return dispatchCopiedAttack(s, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);\n});\n"
+  ]
+ ],
+ "src/lib/game/effects/cards/mega_decks.ts": [
+  [
+   "  //   （與舊版「per-target 一次套用加成」的語意相同）。\n  // ⭐v6.703（Claude 複審 P2-A，站長裁定②）：同一批分配的傷害以出招當下的場面同時判定，不受結算先後影響\n  const damageGroupBoard = s;\n  for (const [iid, count] of counts) {\n",
+   "  //   （與舊版「per-target 一次套用加成」的語意相同）。\n  for (const [iid, count] of counts) {\n"
+  ],
+  [
+   "    s = dealAttackDamageToTarget(s, actorIdx, iid, counterDamage * count, pool,\n      { kind: 'attack-damage', label, noWeakness: true, damageGroupBoard });\n    if (s.phase === 'game-over') return s;\n",
+   "    s = dealAttackDamageToTarget(s, actorIdx, iid, counterDamage * count, pool,\n      { kind: 'attack-damage', label, noWeakness: true });\n    if (s.phase === 'game-over') return s;\n"
   ]
  ],
  "src/lib/game/effects/cards/six_decks.ts": [

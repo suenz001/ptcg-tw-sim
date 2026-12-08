@@ -9648,7 +9648,8 @@ export function dealAttackDamageToOppTargets(
   let s = state;
   if (s.phase === 'game-over') return s;
   // 同一招同時造成的傷害共用場面。逐隻結算時，先昏厥者仍是這批傷害的屬性來源。
-  const damageGroupBoard = iids.length > 1 && (opts?.kind ?? 'attack-damage') === 'attack-damage' ? state : undefined;
+  // ⭐v6.703（Claude 複審 P3）：放指示物（attack-effect）也比照同時判定（站長裁定③）
+  const damageGroupBoard = iids.length > 1 ? state : undefined;
   for (const iid of iids) {
     s = dealAttackDamageToTarget(s, aIdx, iid, amount, pool, { kind: 'attack-damage', ...opts, label, damageGroupBoard });
     // >>> v6536-multi-target-lift

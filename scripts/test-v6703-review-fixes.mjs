@@ -14,6 +14,8 @@
 //   R5 借招讀被借的卡面：皮卡丘ex｜打雷 M6a 200／SVM 220（審查 P2-2，PRE）
 //   R6 借招讀被借的卡面：皮卡丘ex｜十萬伏特 M6a 丟光能量、無效果版不丟（審查 P2-2，POST）
 //   R7 借招讀被借的卡面：「選能量丟棄」族（registerSelfDiscardMultiply）的 PRE，用合成印刷證明（審查 P2-2）
+//   R9 油之機關槍分配順序不影響結果（Claude 複審 P2-A，裁定①②）
+//   R10 借來的 POST 結束後不留 _activeCopySource（複審 P3-5 N1）
 //   R8 同上：v3700 自傷族（SELF_HIT_V370）的 PRE（目前卡池這兩族都沒有傷害不同的同名印刷，不用合成印刷的話「不轉傳」的突變會等價存活）
 //
 // HEAD-FAIL：node scripts/test-v6703-review-fixes.mjs --src-base <sha>（逐條列紅綠，不整支 throw；Rule 41）
@@ -124,6 +126,13 @@ T('R4 裁定②：惡作劇之手／詛咒水滴放置順序不影響免疫判�
     out.push(`${name}${reverse ? '反' : '正'}=${s.players[1].bench.find((b) => b.iid === k.iid)?.damage}`);
   }
   assert.deepEqual(out, ['惡作劇之手正=0', '惡作劇之手反=0', '詛咒水滴正=0', '詛咒水滴反=0'], out.join(' '));
+  // 正對照（複審 P3-5 N7：四個都是 0，「完全沒放」也會綠）：同一隻變隱龍沒附硬岩能量 ⇒ 真的被放上指示物
+  const a = inst(mimik, { energyAttached: [inst(E('超')), inst(E('超'))] });
+  const k = inst(kecleon), p = low(riolu, 10);
+  let s = applyAction(battle(a, inst(dragon), [p, k], null), { type: 'ATTACK', attackIndex: atkIdx(mimik, '惡作劇之手') }, cards);
+  s = applyAction(s, { type: 'RESOLVE_SELECTION', selectedIids: [p.iid, k.iid] }, cards);
+  assert.equal(s.players[1].bench.find((b) => b.iid === k.iid)?.damage, 30, '正對照：沒附硬岩能量應被放 30');
+  assert.ok(!s.players[1].bench.some((b) => b.iid === p.iid), '正對照：利歐路應昏厥');
 });
 const pikaWith = (atkName, pred) => [...cards.values()].filter((c) => c.name === '皮卡丘ex' && c.attacks?.some((a) => a.name === atkName && pred(a)));
 const borrow = (pika, atkName) => {
@@ -191,6 +200,28 @@ T('S1 對外更新紀錄的內文不可以是程式的清單字面（sol 版把 
   const bad = bodies.filter((b) => /^\[\s*['"]/.test(b));
   assert.deepEqual(bad.map((b) => b.slice(0, 30)), []);
   assert.ok(/^\[\s*['"]/.test("['a', 'b']"), '正對照');
+});
+T('R9 裁定①②：奧利瓦ex｜油之機關槍分配順序不影響結果（狠辣椒ex 先或變隱龍先，變隱龍都走系統昏厥、古舊能量不生效）', () => {
+  const olive = want('奧利瓦ex', (c) => c.attacks?.some((a) => a.name === '油之機關槍'));
+  const out = [];
+  for (const kFirst of [false, true]) {
+    const a = inst(olive, { energyAttached: Array.from({ length: 4 }, () => inst(E('草'))) });
+    const ch = low(chili, 20), k = low(kecleon, 40, { energyAttached: [inst(boost), inst(ancient)] });
+    let s = applyAction(battle(a, inst(blank), [ch, k], null), { type: 'ATTACK', attackIndex: atkIdx(olive, '油之機關槍') }, cards);
+    assert.ok(s.pendingSelection, '油之機關槍沒開分配視窗');
+    const sel = kFirst ? [k, k, ch, ch, ch, ch] : [ch, ch, ch, ch, k, k];
+    s = applyAction(s, { type: 'RESOLVE_SELECTION', selectedIids: sel.map((x) => x.iid) }, cards);
+    const sys = /系統昏厥檢查：[^\n]*變隱龍/.test(logText(s));
+    out.push(`${kFirst ? '龍先' : '椒先'}:剩獎${s.players[0].prizes.length},系統昏厥${sys},古舊${/古舊能量/.test(logText(s))},備戰${s.players[1].bench.length}`);
+  }
+  assert.deepEqual(out, ['椒先:剩獎3,系統昏厥true,古舊false,備戰0', '龍先:剩獎3,系統昏厥true,古舊false,備戰0'], out.join(' ｜ '));
+});
+T('R10 借來的 POST 結束後不留 _activeCopySource（否則之後真皮卡丘ex 出十萬伏特會讀到舊的被借卡面）', () => {
+  const pDis = pikaWith('十萬伏特', (a) => /能量卡全部丟棄/.test(a.effect ?? ''))[0];
+  const { out } = borrow(pDis, '十萬伏特');
+  assert.equal(out.players[0].active?.energyAttached?.length, 0, '前置：借到丟光能量的版本（POST 真的跑過）');
+  assert.equal(out._activeCopySource, undefined, '借招結束仍殘留 ' + JSON.stringify(out._activeCopySource));
+  assert.equal(out.pendingCopyAttackSources, undefined, '借招結束仍殘留 pendingCopyAttackSources');
 });
 
 const fails = results.filter((r) => !r[1]);
