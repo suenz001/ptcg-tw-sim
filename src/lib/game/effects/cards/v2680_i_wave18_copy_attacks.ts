@@ -57,7 +57,7 @@ regPre('索羅亞克|欺詐', (state, aIdx, pool, action) => {
   const copiedKey = `${pick.candidate.ownerName}|${pick.candidate.attackName}`;
   const pickMode = pick.byPlayer ? '玩家選擇' : '自動挑印刷最高';
   const sLog = addLog(state, `欺詐：${pickMode}「${copiedKey}」`, aIdx);
-  return dispatchCopiedAttack(sLog, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);
+  return dispatchCopiedAttack(sLog, aIdx, pool, pick.candidate, action, pick.restChain);
 });
 regPost('索羅亞克|欺詐', copyAttackPost);
 
@@ -80,7 +80,7 @@ regPre('阿響的樹才怪|試著模仿', (state, aIdx, pool, action) => {
   const copiedKey = `${pick.candidate.ownerName}|${pick.candidate.attackName}`;
   const pickMode = pick.byPlayer ? '玩家選擇' : '自動挑印刷最高';
   const sLog = addLog(rs, `試著模仿：${pickMode}「${copiedKey}」`, aIdx);
-  return dispatchCopiedAttack(sLog, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);
+  return dispatchCopiedAttack(sLog, aIdx, pool, pick.candidate, action, pick.restChain);
 });
 regPost('阿響的樹才怪|試著模仿', copyAttackPost);
 
@@ -187,7 +187,7 @@ regPre('火箭隊的貓老大ex|高傲指令', (state, aIdx, pool, action) => {
   const sShuffled = addLog(
     updatePlayer(s, dIdx, p => ({ ...p, deck: shuffle(p.deck) })),
     '高傲指令：對手牌庫重洗', aIdx);
-  return dispatchCopiedAttack(sShuffled, aIdx, pool, copiedKey, picked.damage, dispatchAction, pick.restChain);
+  return dispatchCopiedAttack(sShuffled, aIdx, pool, pick.candidate, dispatchAction, pick.restChain);
 });
 regPost('火箭隊的貓老大ex|高傲指令', (state, aIdx, pool, action) => {
   // v5.063：若希望 binary-yes-no guard

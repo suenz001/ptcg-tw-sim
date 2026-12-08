@@ -670,7 +670,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'b8ee5a971fe68b0915484bac435932e02cf53b4f';   // v6.701（上一版）
+const PREV_SHA = '750970fd1405a03270587bf115a676f1bca3c63e';   // v6.702（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,33 +759,54 @@ const PREV_SHA = 'b8ee5a971fe68b0915484bac435932e02cf53b4f';   // v6.701（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.702 前移：PREV_SHA 從 b8ee5a97（v6.701）起算。
+  // ⚠⚠ v6.703 前移：PREV_SHA 從 750970fd（v6.702）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.702：多重屬性：場上寶可夢的屬性條件一律走中央有效屬性
-  'src/lib/game/defense.ts',
+  // ⭐v6.703：借招來源、同批傷害屬性與更新紀錄
   'src/lib/game/effects.ts',
   'src/lib/game/effects/_shared.ts',
-  'src/lib/game/effects/cards/items_misc.ts',
-  'src/lib/game/effects/cards/m2_dragon_charizard_batch.ts',
   'src/lib/game/effects/cards/m5_preview.ts',
-  'src/lib/game/effects/cards/m6_wave14.ts',
-  'src/lib/game/effects/cards/mega_decks.ts',
+  'src/lib/game/effects/cards/m7_wave2.ts',
   'src/lib/game/effects/cards/six_decks.ts',
-  'src/lib/game/effects/cards/v2354_j_mark_batch.ts',
-  'src/lib/game/effects/cards/v2590_i_wave9_misc3.ts',
-  'src/lib/game/effects/cards/v2630_i_wave13_misc6.ts',
+  'src/lib/game/effects/cards/slowking_lucario_deck.ts',
+  'src/lib/game/effects/cards/v2349_j_mark_batch.ts',
   'src/lib/game/effects/cards/v2650_i_wave15_misc8.ts',
-  'src/lib/game/effects/cards/v2660_i_wave16_misc9.ts',
-  'src/lib/game/effects/cards/v2995_g4_wave1.ts',
-  'src/lib/game/effects/cards/v2999_g3_wave1.ts',
-  'src/lib/game/effects/cards/v3000_g3_wave2.ts',
+  'src/lib/game/effects/cards/v2680_i_wave18_copy_attacks.ts',
+  'src/lib/game/effects/cards/v2760_h_wave3_complex.ts',
   'src/lib/game/engine.ts',
+  'src/lib/game/types.ts',
   'src/lib/version.ts',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.702）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.702 前移：PREV_SHA 從 b8ee5a97（v6.701）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.702：多重屬性：場上寶可夢的屬性條件一律走中央有效屬性
+//   'src/lib/game/defense.ts',
+//   'src/lib/game/effects.ts',
+//   'src/lib/game/effects/_shared.ts',
+//   'src/lib/game/effects/cards/items_misc.ts',
+//   'src/lib/game/effects/cards/m2_dragon_charizard_batch.ts',
+//   'src/lib/game/effects/cards/m5_preview.ts',
+//   'src/lib/game/effects/cards/m6_wave14.ts',
+//   'src/lib/game/effects/cards/mega_decks.ts',
+//   'src/lib/game/effects/cards/six_decks.ts',
+//   'src/lib/game/effects/cards/v2354_j_mark_batch.ts',
+//   'src/lib/game/effects/cards/v2590_i_wave9_misc3.ts',
+//   'src/lib/game/effects/cards/v2630_i_wave13_misc6.ts',
+//   'src/lib/game/effects/cards/v2650_i_wave15_misc8.ts',
+//   'src/lib/game/effects/cards/v2660_i_wave16_misc9.ts',
+//   'src/lib/game/effects/cards/v2995_g4_wave1.ts',
+//   'src/lib/game/effects/cards/v2999_g3_wave1.ts',
+//   'src/lib/game/effects/cards/v3000_g3_wave2.ts',
+//   'src/lib/game/engine.ts',
+//   'src/lib/version.ts',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.701）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.701 前移：PREV_SHA 從 713430e4（v6.700）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -862,21 +883,6 @@ const PREV_ALLOWED = [
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.692：積分賽 A 版（hidden，只動伺服器補丁與版本號）
 //   'src/lib/version.ts',
-//   'static/site-version.txt',
-// ── 上一版（v6.691）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.691 前移：PREV_SHA 從 7008de61（v6.690）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.691：集中處理預估招式的隱藏牌面與借招候選
-//   'src/lib/game/damage-estimate.ts',
-//   'src/lib/game/engine.ts',
-//   'src/lib/game/effects/cards/m5_preview.ts',
-//   'src/lib/game/effects/cards/v155_attacks.ts',
-//   'src/lib/game/effects/cards/v2560_i_wave6_complex.ts',
-//   'src/lib/game/effects/cards/v2600_i_wave10_conditional.ts',
-//   'src/lib/version.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }

@@ -2,7 +2,7 @@
 // 對外 changelog 三個 html 不列入：首頁 changelog 的輪替／還原由 test-v6264 自己的 BASE_SHA 機制處理，
 // 列進來會在 v6610 的鏈中與較早版本的 changelog 還原交錯（實測紅）。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6703IfPresent } from './revert-v6703-typed-attack-source.mjs';
 
 export const V6702_PAIRS = {
  "oracle-admin/admin.html": [
@@ -518,7 +518,7 @@ export const V6702_PAIRS = {
 };
 
 export function revertV6702IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6703IfPresent(path, source);
   const pairs = V6702_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

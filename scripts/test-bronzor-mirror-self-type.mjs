@@ -29,7 +29,8 @@ function dmgVS(attackerCid, defCid) {
   const s = createGame({ name: 'P1', entries: [{ cardId: attackerCid, count: 1 }] }, { name: 'P2', entries: [{ cardId: defCid, count: 1 }] }, pool);
   const st = { ...s, phase: 'playing', turnPhase: 'main', activePlayerIndex: 0,
     players: [{ ...s.players[0], active: inst(attackerCid) }, { ...s.players[1], active: inst(defCid) }] };
-  return ATTACK_PRE.get('銅鏡怪|鏡面攻擊')(st, 0, pool).damage;
+  // Rule 40（v6.703）：直接呼叫 PRE 時傳入同一版本的原始招式，保留兩種印刷版的傷害斷言。
+  return ATTACK_PRE.get('銅鏡怪|鏡面攻擊')(st, 0, pool, undefined, pool.get(attackerCid).attacks[0]).damage;
 }
 
 let pass = 0, fail = 0;

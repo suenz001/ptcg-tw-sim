@@ -22,7 +22,7 @@ import { openDeckViewReshuffle } from '../_shared';
 import type { AttackPostFn, AttackPreFn } from '../_shared';
 import type { GameState, CardInstance } from '../../types';
 import type { Card } from '$lib/cards/types';
-import { coinStatusPost, flipCoinsWithLog, statusPost, selfHitPost, snipeOneOppBenchPost, dealAttackDamageToTarget, koTargetByAttackEffect, countEnergyTypeHostAware, resolveOptInPayment } from '../../effects'; // v5.992 若希望 opt-in 中央管線
+import { coinStatusPost, flipCoinsWithLog, statusPost, selfHitPost, snipeOneOppBenchPost, dealAttackDamageToTarget, dealAttackDamageToOppTargets, koTargetByAttackEffect, countEnergyTypeHostAware, resolveOptInPayment } from '../../effects'; // v5.992 若希望 opt-in 中央管線
 import { setSelfDamageOverridePendingPost } from '../../effects';   // ⭐v6.414 下回合加傷／覆寫的唯一寫入點
 import { registerDirectEvolveAwaken } from '../../effects'; // v6.078 「覺醒」型直接進化中央 helper
 import { defHasCountersBonusPre } from '../../effects'; // ⭐v6.388a 收斂：對手身上有指示物則加傷（中央）
@@ -738,13 +738,8 @@ regPost('酋雷姆ex|雪爆發', (state, aIdx, pool) => {
   const oppPrizesTaken = 6 - state.players[dIdx].prizes.length;
   const amount = oppPrizesTaken * 10;
   if (amount === 0) return addLog(state, '雪爆發：對手未取獎賞，備戰無傷害', aIdx);
-  // v5.462：改逐隻走中央 dealAttackDamageToTarget 補太晶/化隱等備戰免疫 guard（原 inline 漏）。
-  let s = addLog(state, `雪爆發：對手備戰各受 ${amount} 點傷害（對手已取獎賞 ${oppPrizesTaken} 張）`, aIdx);
-  for (const b of [...s.players[dIdx].bench]) {
-    s = dealAttackDamageToTarget(s, aIdx, b.iid, amount, pool, { kind: 'attack-damage', label: '雪爆發' });
-    if (s.phase === 'game-over') return s;
-  }
-  return s;
+  const s = addLog(state, `雪爆發：對手備戰各受 ${amount} 點傷害（對手已取獎賞 ${oppPrizesTaken} 張）`, aIdx);
+  return dealAttackDamageToOppTargets(s, aIdx, s.players[dIdx].bench.map(b => b.iid), amount, pool, '雪爆發');
 });
 
 // 巨炭山｜瀝青加農炮 — 棄牌區 ≥10 張基本鬥能量否則失敗 + 對手 1 隻寶可夢 140

@@ -258,7 +258,8 @@ T('3d. 銅鏡怪｜鏡面攻擊（SV5K【超】版）「若對手的戰鬥寶可
   const pre=EFF.ATTACK_PRE.get('銅鏡怪|鏡面攻擊');
   const hit=(defId,extra={})=>{
     const s=ST({active:I(MIRROR)},{active:I(defId)},extra);
-    return pre(s,0,pool,{}).damage;
+    // Rule 40（v6.703）：直接呼叫 PRE 時補傳原招式，仍驗證卡面條件讀防守方的有效屬性。
+    return pre(s,0,pool,{},pool.get(MIRROR).attacks.find(a=>a.name==='鏡面攻擊')).damage;
   };
   assert.equal(hit(KENA),40,'小碎鑽在場上是【鬥】＋【超】⇒ 應 10+30=40');
   assert.equal(hit(PSYBASIC),40,'正對照：印刷【超】本來就 40');

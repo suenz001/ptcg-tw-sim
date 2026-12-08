@@ -20,21 +20,27 @@
 // HEAD-FAIL：node scripts/test-v6702-multitype-field-consumers.mjs --src-base <sha>
 //   以該 commit 的 src 重新打包跑 B 組（逐條列紅綠，不整支 throw；Rule 41），S 組也對該版 src 掃描。
 import { build } from 'esbuild';
-import { readFileSync, readdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync, symlinkSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert';
 import { stripCommentsBlankChecked } from './lib/strip-comments.mjs';
+import { hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const argBase = (() => { const i = process.argv.indexOf('--src-base'); return i > 0 ? process.argv[i + 1] : null; })();
+const argBase = (() => { const i = process.argv.indexOf('--src-base'); return i > 0 ? process.argv[i + 1] || 'b8ee5a97' : null; })();
 let SRCROOT = ROOT, TMP = null;
 if (argBase) {
+  if (!hasBaseCommit(ROOT, argBase)) {
+    shallowSkip('v6.702 HEAD-FAIL', argBase);
+    process.exit(0);
+  }
   TMP = mkdtempSync(join(tmpdir(), 'v6702-base-'));
-  execSync(`git -C "${ROOT}" archive ${argBase} src | tar -x -C "${TMP}"`);
-  symlinkSync(join(ROOT, 'node_modules'), join(TMP, 'node_modules'));
+  // Rule 40（v6.703）：相同 Git 歷史輸入，改用參數陣列避免 Windows shell 引號吞掉路徑。
+  const archive = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', argBase, 'src'], { maxBuffer: 32 * 1024 ** 2 });
+  execFileSync('tar', ['-x', '-f', '-', '-C', TMP], { input: archive });
   SRCROOT = TMP;
 }
 const tag = '.x6702-' + process.pid;
@@ -42,7 +48,7 @@ const S = join(SRCROOT, tag + '-s.js'), E = join(SRCROOT, tag + '-e.ts'), O = jo
 process.on('exit', () => { for (const p of [S, E, O]) { try { unlinkSync(p); } catch {} } if (TMP) { try { rmSync(TMP, { recursive: true, force: true }); } catch {} } });
 writeFileSync(S, 'export const base="";export const assets="";');
 writeFileSync(E, "import * as ENG from './src/lib/game/engine';\nimport * as EFF from './src/lib/game/effects';\nexport { ENG, EFF };\n");
-await build({ entryPoints: [E], outfile: O, bundle: true, format: 'esm', platform: 'node', target: 'node20',
+await build({ entryPoints: [E], outfile: O, bundle: true, format: 'esm', platform: 'node', target: 'node20', nodePaths: [join(ROOT, 'node_modules')],
   alias: { '$lib': join(SRCROOT, 'src/lib'), '$app/paths': S }, logLevel: 'error' });
 const { ENG, EFF } = await import(pathToFileURL(O).href);
 
@@ -428,7 +434,7 @@ const CLASSIFIED = [
   ['lib/game/effects.ts', "if (card.pokemonType === 'Colorless' && state.activeStadium) {", 'watchtower', 1],
   ['lib/game/engine.ts', "if (!pokeCard || pokeCard.pokemonType !== 'Colorless') return false;", 'watchtower', 1],
   ['lib/game/effects/cards/v3001_g3_wave3.ts', "const isColorlessOnField = holderCard.pokemonType === 'Colorless' || !!holderInst?.fossilOnField;", 'watchtower', 1],
-  ['lib/game/effects.ts', "const selfType = selfActive ? pool.get(selfActive.cardId)?.pokemonType : undefined;", 'proxy', 1],
+  // Rule 40（v6.703）：鏡面攻擊改讀選中招式的卡面，場上屬性仍走中央判準。
   ['lib/game/effects.ts', "return card.pokemonType === 'Fighting';", 'dead', 1],
   // 不在場上的卡（印刷屬性）
   ['lib/game/engine.ts', "hasEffectivePokemonType(state, aIdx, basePoke, baseCard, pool, 'Grass') && evoCard.pokemonType === 'Grass' &&", 'printed', 1],
@@ -464,47 +470,64 @@ const CLASSIFIED = [
   ['lib/game/ai-energy.ts', "const type = pool.get(t.cardId)?.pokemonType;", 'ai', 1],
   ['lib/audio/sfx-events.ts', "const etype: EnergyType = (atkCard?.pokemonType as EnergyType) ?? 'Colorless';", 'cosmetic', 1],
   ['routes/game/+page.svelte', '{#if zoomCard.pokemonType}', 'cosmetic', 1],
+  // Rule 40（v6.703）：逐條登記既有能量讀取。變數名稱或卡名比對不能證明目前讀的是能量卡。
+  ["lib/game/ai.ts","const isDark = eCard.pokemonType === 'Darkness' || eCard.name.includes('【惡】');", "energy-exact", 1],
+  ["lib/game/ai.ts","const isFire = eCard.pokemonType === 'Fire' || eCard.name.includes('【火】');", "energy-exact", 1],
+  ["lib/game/ai.ts","const isPsy  = eCard.pokemonType === 'Psychic' || eCard.name.includes('【超】');", "energy-exact", 1],
+  ["lib/game/ai.ts","else if (kind === 'Darkness' && (ec.pokemonType === 'Darkness' || ec.name.includes('【惡】'))) n++;", "energy-exact", 1],
+  ["lib/game/ai.ts","else if (kind === 'Psychic' && (ec.pokemonType === 'Psychic' || ec.name.includes('【超】'))) n++;", "energy-exact", 1],
+  ["lib/game/ai.ts","if (ec.pokemonType === 'Fire' || ec.name.includes('【火】')) fire++;", "energy-exact", 1],
+  ["lib/game/ai.ts","if (ec.pokemonType === 'Psychic' || ec.name.includes('【超】')) psy++;", "energy-exact", 1],
+  ["lib/game/ai.ts","if (kind === 'Fire' && (ec.pokemonType === 'Fire' || ec.name.includes('【火】'))) n++;", "energy-exact", 1],
+  ["lib/game/ai.ts","return ec.pokemonType === 'Fighting' || /【鬥】/.test(ec.name ?? '');", "energy-exact", 1],
+  ["lib/game/ai.ts","return ec.pokemonType === 'Grass' || /【草】/.test(ec.name);", "energy-exact", 2],
+  ["lib/game/ai.ts","return ec.pokemonType === targetType ||", "energy-exact", 1],
+  ["lib/game/effects.ts","&& (card.pokemonType === 'Fighting' || /【鬥】/.test(card.name));", "energy-exact", 1],
+  ["lib/game/effects.ts","&& (cc.pokemonType === 'Fighting' || /【鬥】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/effects.ts","&& (cc.pokemonType === 'Fire' || /【火】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/effects.ts","&& (cc.pokemonType === 'Metal' || /【鋼】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/effects.ts","&& (ec.pokemonType === 'Lightning' || /【雷】/.test(ec.name ?? ''));", "energy-exact", 1],
+  ["lib/game/effects.ts","if (card?.supertype === 'Energy' && card.subtype === 'Basic' && (card.name.includes('鬥') || card.pokemonType === 'Fighting')) {", "energy-exact", 1],
+  ["lib/game/effects.ts","if (card.pokemonType === t) return true;", "energy-exact", 1],
+  ["lib/game/effects.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects.ts","return card.pokemonType === 'Fighting' || /【鬥】/.test(card.name);", "energy-exact", 1],
+  ["lib/game/effects.ts","return card.pokemonType === 'Grass' || /【草】/.test(card.name);", "energy-exact", 1],
+  ["lib/game/effects/_shared.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/m2_dragon_charizard_batch.ts","&& (card.pokemonType === type || card.name.includes(label));", "energy-exact", 1],
+  ["lib/game/effects/cards/six_decks.ts","(card.pokemonType === 'Water' || /【水】/.test(card.name));", "energy-exact", 1],
+  ["lib/game/effects/cards/v155_attacks.ts","&& (ec.pokemonType === 'Grass' || /【草】/.test(ec.name ?? ''));", "energy-exact", 1],
+  ["lib/game/effects/cards/v158_energy_chain.ts","const t = (c.pokemonType as SingleType | undefined) ?? nameToType(c.name);", "energy-exact", 1],
+  ["lib/game/effects/cards/v2353_j_mark_batch.ts","(card.pokemonType === typeFilter || (typeText ? card.name.includes(typeText) : false))", "energy-exact", 1],
+  ["lib/game/effects/cards/v2354_j_mark_batch.ts","if (card.pokemonType === 'Lightning') return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2380_j_abilities_batch.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2402_mega_gardevoir.ts","return c.pokemonType === 'Psychic' || /【超】/.test(c.name);", "energy-exact", 1],
+  ["lib/game/effects/cards/v2500_i_wave3b_discard.ts","&& (card.pokemonType === 'Grass' || /【草】/.test(card.name));", "energy-exact", 1],
+  ["lib/game/effects/cards/v2550_i_wave5_meta.ts","&& (card.pokemonType === 'Fire' || /【火】/.test(card.name));", "energy-exact", 1],
+  ["lib/game/effects/cards/v2560_i_wave6_complex.ts","&& (card.pokemonType === 'Water' || /【水】/.test(card.name))) {", "energy-exact", 1],
+  ["lib/game/effects/cards/v2580_i_wave8_misc2.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2600_i_wave10_conditional.ts","&& (card.pokemonType === 'Fire' || /【火】/.test(card.name))) {", "energy-exact", 1],
+  ["lib/game/effects/cards/v2610_i_wave11_misc4.ts","&& (card.pokemonType === 'Fighting' || /【鬥】/.test(card.name));", "energy-exact", 3],
+  ["lib/game/effects/cards/v2650_i_wave15_misc8.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2660_i_wave16_misc9.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2750_h_wave2_full.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2750_h_wave2_full.ts","let t = ec.pokemonType as string | undefined;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2770_cross_mark_cleanup.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/effects/cards/v2996_g4_wave2.ts","if (c.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/engine.ts","(cc.pokemonType === 'Water' || /【水】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/engine.ts","&& (cc.pokemonType === 'Fire' || /【火】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/engine.ts","&& (cc.pokemonType === 'Grass' || /【草】/.test(cc.name));", "energy-exact", 2],
+  ["lib/game/engine.ts","&& (cc.pokemonType === 'Lightning' || /【雷】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/engine.ts","&& (cc.pokemonType === 'Metal' || /【鋼】/.test(cc.name));", "energy-exact", 1],
+  ["lib/game/engine.ts","if (c.pokemonType) return [c.pokemonType];", "energy-exact", 1],
+  ["lib/game/engine.ts","if (cc.pokemonType === 'Fighting' || /【鬥】/.test(cc.name)) return true;", "energy-exact", 1],
+  ["lib/game/engine.ts","if (cc.pokemonType === 'Fire' || /【火】/.test(cc.name)) return true;", "energy-exact", 1],
+  ["lib/game/engine.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/selection-filter.ts","if (ec.pokemonType === type) return true;", "energy-exact", 1],
+  ["lib/game/selection-filter.ts","if (ec.pokemonType) return ec.pokemonType as EnergyType;", "energy-exact", 1],
+  ["routes/game/+page.svelte","const t: string = ec.pokemonType || (m && BLUE_ZH_TYPE[m[1]]) || 'Colorless';", "energy-exact", 1],
+  ["routes/game/+page.svelte","if (ec.pokemonType) t = ec.pokemonType;", "energy-exact", 1],
+  ["routes/game/MobilePortraitBattle.svelte","if (ec.pokemonType) t = ec.pokemonType;", "energy-exact", 1],
 ];
-// 讀能量卡的自動放行（審查 P3-1 後收緊）：
-//   逐一取出這一行「讀 pokemonType 的那個變數」，**每一個**變數都要能證明是能量卡才放行：
-//     ① 同一變數在本行或往上 4 行有 `V.supertype === / !== 'Energy'`；或
-//     ② 同一行有同一變數的卡名 fallback：`/【X】/.test(V.name)`、`V.name.includes(…)`、`|| V.name`；或
-//     ③ 變數名本身是能量專用（ec／eCard／energy／enType／energyCard）。
-//   ⚠ 不可以用「同一行有【」或「上下文有 subtype === 'Basic'」放行：激動渦輪 commit 端那一行同時有能量判斷與
-//     寶可夢屬性判斷；寶可夢的【基礎】判斷也寫成 subtype === 'Basic'（審查突變 M29／M30 實證）。
-//   ⚠ `cc` 不是能量專用名：engine getUsableAbilities 裡 cc 大多是寶可夢卡（審查突變 M18b）。
-//   解構（`{ pokemonType } = X`）與括號存取（`X['pokemonType']`）抓不到變數 ⇒ 一律不自動放行，必須登記。
-const ENERGY_NAMES = new Set(['ec', 'eCard', 'energy', 'enType', 'energyCard']);
-const esc = (v) => v.replace(/[$]/g, '\\$');
-const readVars = (text) => {
-  const vars = [];
-  for (const m of text.matchAll(/([A-Za-z_$][\w$]*)\s*[?!]?\s*\.\s*pokemonType\b/g)) vars.push(m[1]);
-  return vars;
-};
-const isEnergyRead = (h) => {
-  if (/\[\s*['"`]pokemonType['"`]\s*\]|\{[^}]*\bpokemonType\b[^}]*\}\s*=/.test(h.text)) return false;
-  const vars = readVars(h.text);
-  if (vars.length === 0) return false;
-  return vars.every((v) => {
-    if (ENERGY_NAMES.has(v)) return true;
-    const V = esc(v);
-    // ①（複審 P3-A 收緊）同一行 `V.supertype === 'Energy'`（!== 恰好證明不是能量，不算）；
-    //    或往上 4 行有「不是能量就提早離開」：`if (V.supertype !== 'Energy') return/continue`
-    if (new RegExp(`\\b${V}\\s*[?!]?\\.\\s*supertype\\s*===\\s*'Energy'`).test(h.text)) return true;
-    {
-      // 提早離開：`if (… V.supertype !== 'Energy' …) return/continue`（條件裡的其他項用 || 連接）
-      const early = new RegExp(`if\\s*\\((?:[^()]*\\|\\|)?\\s*${V}\\s*[?!]?\\.\\s*supertype\\s*!==\\s*'Energy'\\s*(?:\\|\\|[^()]*)?\\)\\s*(?:return|continue)\\b`);
-      if (early.test(h.ctx)) return true;
-      // 跨行的同一個 && 鏈：`V.supertype === 'Energy' &&` 之後到這一行之間沒有分號
-      const chain = new RegExp(`\\b${V}\\s*[?!]?\\.\\s*supertype\\s*===\\s*'Energy'\\s*&&([^;]*)$`);
-      const before = h.ctx.slice(0, h.ctx.length - (h.ctx.split('\n').pop() ?? '').length);
-      if (chain.test(before)) return true;
-    }
-    // ②（複審 P3-A 收緊）同一變數的卡名 fallback 必須寫出具體的【X】（或 `|| V.name` 交給呼叫端解析）
-    if (new RegExp(`\\/【[草火水雷超鬥格惡鋼妖龍無][^】]*】\\/\\.test\\(\\s*${V}\\s*[?!]?\\.name|\\b${V}\\s*[?!]?\\.name\\s*[?!]?\\.\\s*includes\\(\\s*'【[草火水雷超鬥格惡鋼妖龍無]|\\|\\|\\s*${V}\\s*[?!]?\\.name\\b(?!\\s*[?!]?\\.)`).test(h.text)) return true;
-    return false;
-  });
-};
 
 function srcFiles(root) {
   const out = [];
@@ -513,10 +536,13 @@ function srcFiles(root) {
   walk(join(root, 'src'));
   return out;
 }
-const scan = (root) => {
+const scan = (root, mutate) => {
   const hits = [];
   for (const p of srcFiles(root)) {
-    const raw = readFileSync(p, 'utf8');
+    // Rule 40（v6.703）：分類表使用統一的路徑分隔符號，Windows 和 CI 觀察同一批位置。
+    const file = relative(join(root, 'src'), p).replace(/\\/g, '/');
+    const original = readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+    const raw = mutate ? mutate(file, original) : original;
     if (!raw.includes('pokemonType')) continue;
     let body;
     try { body = stripCommentsBlankChecked(raw, { label: p }); } catch { body = raw; }
@@ -526,8 +552,7 @@ const scan = (root) => {
       const ln = ln0.replace(/\s\/\/(?!\/).*$/, '');
       // 審查 P3-1：解構、括號存取也要掃到 ⇒ 認任何 pokemonType 識別字（字串常值裡的除外不另處理：出現就登記）
       if (!/\bpokemonType\b/.test(ln)) return;
-      const ctx = lines.slice(Math.max(0, i - 4), i + 1).join('\n');
-      hits.push({ file: relative(join(root, 'src'), p), line: i + 1, text: ln.trim(), ctx });
+      hits.push({ file, line: i + 1, text: ln.trim() });
     });
   }
   return hits;
@@ -536,9 +561,9 @@ const classify = (hits) => {
   const used = new Map(CLASSIFIED.map((e, i) => [i, 0]));
   const unclassified = [];
   for (const h of hits) {
-    const idx = CLASSIFIED.findIndex(([f, frag]) => f === h.file && frag != null && h.text.includes(frag));
+    const idx = CLASSIFIED.findIndex(([f, frag, kind]) => f === h.file && frag != null
+      && (kind === 'energy-exact' ? h.text === frag : h.text.includes(frag)));
     if (idx >= 0) { used.set(idx, used.get(idx) + 1); continue; }
-    if (isEnergyRead(h)) continue;
     unclassified.push(h);
   }
   return { used, unclassified };
@@ -563,8 +588,9 @@ T('S4 正對照：把一處場上讀取改回直讀印刷屬性 ⇒ 分類器必
   ];
   assert.equal(classify(fake).unclassified.length, 3);
   // 反向：能量卡讀取不可被誤抓
-  const energy = [{ file: 'lib/game/x.ts', line: 1, text: "return ec.pokemonType === 'Grass' || /【草】/.test(ec.name);", ctx: '' },
-    { file: 'lib/game/x.ts', line: 1, text: "return card?.supertype === 'Energy' && (card.pokemonType === 'Fire' || /【火】/.test(card.name));", ctx: '' }];
+  // Rule 40（v6.703）：反向對照使用實際登記的能量讀取，並核對分類器認得它們。
+  const energy = [{ file: 'lib/game/ai.ts', line: 1, text: "return ec.pokemonType === 'Grass' || /【草】/.test(ec.name);" },
+    { file: 'lib/game/effects.ts', line: 1, text: 'if (card.pokemonType === t) return true;' }];
   assert.equal(classify(energy).unclassified.length, 0);
   // 同一行有能量判斷、但屬性讀的是寶可夢 ⇒ 仍要抓到
   const mixed = [{ file: 'lib/game/x.ts', line: 1, text: "if (!isBasicEnergyOf(eCard, 'Fire', '【火】') || tCard?.pokemonType !== 'Fire') return st;", ctx: '' },
@@ -583,6 +609,20 @@ T('S4 正對照：把一處場上讀取改回直讀印刷屬性 ⇒ 分類器必
   { const caught = new Set(classify(mixed).unclassified.map((h) => h.text));
     const leaked = mixed.filter((m) => !caught.has(m.text)).map((m) => m.text);
     assert.deepEqual(leaked, [], '寶可夢屬性讀取被誤放行：' + JSON.stringify(leaked)); }
+});
+
+// 歷史版的同一行早已直接讀屬性，由 S2 實測。
+if (!argBase) T('S5 真程式突變：場上的備戰寶可夢命名為 ec 也不能通過能量欄位分類', () => {
+  const anchor = 'const has = state.players[aIdx].bench.some(b => fieldPokemonHasType(state, aIdx, b, pool, ptype));';
+  const changed = 'const has = state.players[aIdx].bench.some(b => { const ec = pool.get(b.cardId); return ec?.pokemonType === ptype; });';
+  const hits = scan(ROOT, (file, source) => {
+    if (file !== 'lib/game/effects.ts') return source;
+    assert.equal(source.split(anchor).length, 2, '必須只突變實際的備戰屬性判準');
+    return source.replace(anchor, () => changed);
+  });
+  const rejected = classify(hits).unclassified;
+  assert.equal(rejected.length, 1, JSON.stringify(rejected));
+  assert.ok(rejected[0].text.includes(changed), '必須抓到突變的場上讀取');
 });
 
 console.log('\n' + (argBase ? `［HEAD-FAIL 對 ${argBase}］` : '') + `${pass} PASS / ${fail} FAIL`);

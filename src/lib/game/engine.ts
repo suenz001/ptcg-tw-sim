@@ -3885,7 +3885,9 @@ function fireOnDamagedInView(v: GameState, rec: PendingOnDamagedRec, holderLoc: 
       }
     } else if (nowHolder && nowCard && shine) {
       const msg = blockedRetaliationLog(v, dIdx, v.players[aIdx].active, pool,
-        blockedRetaliationNames(v, dIdx, nowHolder, nowCard, pool, 'damaged'));
+        // >>> v6703-retaliation-at-hit
+        blockedRetaliationNames(v, dIdx, nowHolder, nowCard, pool, 'damaged', rec.fieldWideQualifiedAtHit));
+        // <<< v6703-retaliation-at-hit
       if (msg) v = addLog(v, msg, aIdx);
     }
     // ④ 警備濁霧（只作用在持有者自己這一側 ⇒ 攻擊方豁免不擋）
@@ -3901,7 +3903,9 @@ function fireOnDamagedInView(v: GameState, rec: PendingOnDamagedRec, holderLoc: 
   // ⑥ field-wide（怨恨旋渦／群聚反擊）：宣告當時的持有者快照由紀錄帶著
   if (!shine && v.players[dIdx].active) {
     const prev = v._attackTimeFieldWideRetal;
-    v = fireFieldWideRetaliation({ ...v, _attackTimeFieldWideRetal: rec.fieldWide }, dIdx, pool, v.players[dIdx].active);
+    // >>> v6703-deferred-retaliation-at-hit
+    v = fireFieldWideRetaliation({ ...v, _attackTimeFieldWideRetal: rec.fieldWide }, dIdx, pool, v.players[dIdx].active, rec.fieldWideQualifiedAtHit);
+    // <<< v6703-deferred-retaliation-at-hit
     if (prev === undefined) { const c = { ...v }; delete c._attackTimeFieldWideRetal; v = c; }
     else v = { ...v, _attackTimeFieldWideRetal: prev };
   }
@@ -7043,7 +7047,9 @@ function handlePlaying(
       const _v6367AtkBeforePre = workingState.players[aIdx];
       // <<< v6367-attacker-pre-baseline
       // >>> v6684-attack-energy-validation
-      const preResult = runAttackPreWithEnergySelection(effectKey, preFn, workingState, aIdx, pool, action);
+      // >>> v6703-attack-source
+      const preResult = runAttackPreWithEnergySelection(effectKey, preFn, workingState, aIdx, pool, action, attack);
+      // <<< v6703-attack-source
       if (preResult.invalidEnergySelection) {
         if (declaredAttackForRetry) return declaredAttackForRetry;
         // 單步 ATTACK 也可能已經擲出正面。重選時沿用判定，避免重擲或改做其他動作。

@@ -1375,6 +1375,7 @@ export function koPrizesAdjusted(
   defenderIdx: 0 | 1,
   pool: Map<string, Card>,
   koByAttackDamage: boolean = true,  // v5.506：是否「受到招式傷害」昏厥（效果KO=false）
+  damageGroupBoard?: GameState,
 ): { prizes: number; state: GameState; preventPrizeAll?: boolean } {
   let s = state;
   if (!koCard) return { prizes: 1, state: s };
@@ -1416,7 +1417,7 @@ export function koPrizesAdjusted(
     // ⭐v6.471：道具／古舊能量／傳說的山頂／影藏 收斂到中央 koDefenderSidePrizeModifiers（張數與 log 同一份資料）。
     //   順序與 v6.470 相同：道具 → 古舊能量 → 傳說的山頂 → 鬆口氣（被 KO 者自身特性）→ 影藏。
     const _mods = koDefenderSidePrizeModifiers({
-      boardState: s, koInst, koCard, defenderIdx, atkCard,
+      boardState: damageGroupBoard ?? s, ancientFlagsState: s, koInst, koCard, defenderIdx, atkCard,
       takerName: s.players[attackerIdx].name, toolsJammed: isToolsJammed(s, pool), pool,
     });
     if (_mods.ancientJustUsed) {
@@ -5753,6 +5754,10 @@ export function snapshotFieldWideRetalHolders(
   return out;
 }
 
+function fieldWideRetaliationAtHit(state: GameState, dIdx: 0 | 1, inst: CardInstance, card: Card, pool: Map<string, Card>): string[] {
+  return FIELD_WIDE_RETALIATION.filter(spec => spec.activeQualifies(card, { state, ownerIdx: dIdx, inst, pool })).map(spec => spec.ability);
+}
+
 /**
  * ⭐ field-wide 受傷反擊的**唯一**消費出口 —— engine 的 KO／非 KO 兩分支
  * 與 effects.fireDefenderOnDamaged 共 3 處呼叫它。
@@ -5764,8 +5769,7 @@ export function snapshotFieldWideRetalHolders(
  *   以持有者 iid 去重（同一隻同時出現在兩邊只算一次）。理由（站長逐字）：
  *   「備戰那一份傷害先結算 ⇒ 弱丁魚先昏厥離場，但還是要計算他當初留下的特性，
  *     因此還是要在使用招式的寶可夢身上放置3個傷害指示物」
- * ⚠ 「自己**戰鬥場**的〈X〉受到傷害」那一維**不動** —— 仍看當下（KO 分支則看 defSnapshot）
- *   的戰鬥位符不符合卡面主詞。本版只改「持有者在不在場上」一維。
+ * 多目標同時受傷由 qualifiedAtHit 帶入同一批傷害的受傷對象條件；其他路徑沿用當下的戰鬥位判定。
  *
  * @param defSnapshot KO 分支專用：此時 state.players[dIdx].active 已被設成 null，
  *                    要用受傷前的快照來判「自己戰鬥場那一隻」符不符合卡面主詞。
@@ -5775,6 +5779,7 @@ export function fireFieldWideRetaliation(
   dIdx: 0 | 1,
   pool: Map<string, Card>,
   defSnapshot?: CardInstance | null,
+  qualifiedAtHit?: readonly string[],
 ): GameState {
   const da = defSnapshot ?? state.players[dIdx].active;
   if (!da) return state;
@@ -5789,7 +5794,8 @@ export function fireFieldWideRetaliation(
     .filter((h) => declarationHolderStillCounts(state, dIdx, [h.iid]));
   let s = state;
   for (const spec of FIELD_WIDE_RETALIATION) {
-    if (!spec.activeQualifies(daCard, { state, ownerIdx: dIdx, inst: da, pool })) continue;
+    const qualifies = qualifiedAtHit?.includes(spec.ability) ?? spec.activeQualifies(daCard, { state, ownerIdx: dIdx, inst: da, pool });
+    if (!qualifies) continue;
     const holderIids = new Set<string>();
     for (const benchInst of s.players[dIdx].bench) {
       const bc = pool.get(benchInst.cardId);
@@ -6028,6 +6034,7 @@ export function inherentRetaliationAbilityName(card: Card | null | undefined): s
 export function blockedRetaliationNames(
   state: GameState, dIdx: 0 | 1, defInst: CardInstance | null | undefined, defCard: Card | null | undefined,
   pool: Map<string, Card>, mode: 'damaged' | 'ko' | 'all',
+  qualifiedAtHit?: readonly string[],
 ): string[] {
   if (!defInst || !defCard) return [];
   const out: string[] = [];
@@ -6039,7 +6046,8 @@ export function blockedRetaliationNames(
   }
   if (mode !== 'ko') {
     for (const sp of FIELD_WIDE_RETALIATION) {
-      if (!sp.activeQualifies(defCard, { state, ownerIdx: dIdx, inst: defInst, pool })) continue;
+      const qualifies = qualifiedAtHit?.includes(sp.ability) ?? sp.activeQualifies(defCard, { state, ownerIdx: dIdx, inst: defInst, pool });
+      if (!qualifies) continue;
       if (state.players[dIdx].bench.some((b) => {
         const bc = pool.get(b.cardId);
         return !!bc?.abilities?.some((ab) => ab.name === sp.ability)
@@ -7997,21 +8005,14 @@ regPre('帕底亞 肯泰羅|真氣衝撞', (state, aIdx, pool) => {
   return { state, damage: 90 };
 });
 
-// v5.685：對手戰鬥寶可夢與本身(銅鏡怪)同屬性 → +30。
-//   「銅鏡怪|鏡面攻擊」有兩張不同 LIVE 卡：M5(鋼系,卡面判對手【鋼】)/SV5K(超系,判對手【超】)；
-//   單一 key 無法區分，但兩版判定屬性恰 = 該版銅鏡怪【自身】屬性(鏡面映照) → 用「對手===自身屬性」
-//   統一涵蓋。原寫死【超】→ M5 鋼版誤用【超】判定全錯(打鋼不加、打超反加)。
-regPre('銅鏡怪|鏡面攻擊', (state, aIdx, pool) => {
+// M5 與 SV5K 同名招式，卡面分別要求對手為【鋼】或【超】。借招也以選中的版本為準。
+regPre('銅鏡怪|鏡面攻擊', (state, aIdx, pool, _action, sourceAttack) => {
   const dIdx = (1 - aIdx) as 0 | 1;
   const def = state.players[dIdx].active;
-  const defCard = def ? pool.get(def.cardId) : undefined;
-  const selfActive = state.players[aIdx].active;
-  // ⚠ selfType 是「這一版銅鏡怪卡面寫的那個屬性」的代理（M5=【鋼】/ SV5K=【超】），
-  //   銅鏡怪自己沒有屬性變更特性 ⇒ 這一側維持印刷屬性才對。
-  // ⭐ v6.207：卡面「若**對手的戰鬥寶可夢**為【X】寶可夢」＝場上有效屬性（小碎鑽等雙屬性）。
-  const selfType = selfActive ? pool.get(selfActive.cardId)?.pokemonType : undefined;
-  if (selfType && hasEffectivePokemonType(state, dIdx, def, defCard, pool, selfType)) {
-    return { state: addLog(state, '鏡面攻擊：對手與本身同屬性 → +30', aIdx), damage: 40 };
+  const required = /若對手的戰鬥寶可夢為【(鋼|超)】寶可夢/.exec(sourceAttack?.effect ?? '')?.[1];
+  const type = required === '鋼' ? 'Metal' : required === '超' ? 'Psychic' : null;
+  if (type && fieldPokemonHasType(state, dIdx, def, pool, type)) {
+    return { state: addLog(state, `鏡面攻擊：對手的戰鬥寶可夢為【${required}】 → +30`, aIdx), damage: 40 };
   }
   return { state, damage: 10 };
 });
@@ -9265,6 +9266,7 @@ regPost('猛雷鼓|落雷風暴', (state, aIdx, pool) => {
 // ─────────────────────────────────────────────────────────────────────────────
 export function fireDefenderOnDamaged(
   st: GameState, dIdx: 0 | 1, aIdx: 0 | 1, baseDamage: number, pool: Map<string, Card>,
+  qualifiedAtHit?: readonly string[],
 ): GameState {
   if (baseDamage <= 0) return st;
   const defActive0 = st.players[dIdx].active;
@@ -9310,7 +9312,7 @@ export function fireDefenderOnDamaged(
   // ⭐v6.427：擋下時留一行紀錄（原本這條路徑完全無聲，玩家看不出反擊為什麼沒發生）
   if (attackerHasMagicalShine && baseDamage > 0) {
     const _msg = blockedRetaliationLog(s, dIdx, s.players[aIdx].active, pool,
-      blockedRetaliationNames(s, dIdx, defActive0, defCard, pool, 'damaged'));
+      blockedRetaliationNames(s, dIdx, defActive0, defCard, pool, 'damaged', qualifiedAtHit));
     if (_msg) s = addLog(s, _msg, aIdx);
   }
   // 4. PASSIVE_ON_DAMAGED（警備濁霧：受傷後從**自己的**牌庫找寶可夢放備戰）
@@ -9329,7 +9331,7 @@ export function fireDefenderOnDamaged(
   // 3b. ⭐v6.352 field-wide 受傷反擊（怨恨旋渦／群聚反擊）—— 持有者在**備戰**的那一份。
   //   光之翼的豁免**留在這裡**（理由見 FIELD_WIDE_RETALIATION 上方註解）。
   if (!attackerHasMagicalShine) {
-    s = fireFieldWideRetaliation(s, dIdx, pool);
+    s = fireFieldWideRetaliation(s, dIdx, pool, undefined, qualifiedAtHit);
   }
   // 5. retaliateCountersOnNextHit（還擊斧/等待角擊/殼捲風旋轉）
   {
@@ -9387,6 +9389,7 @@ export function fireDefenderOnKO(
   // ⭐v6.490：使用招式的寶可夢（攻擊當下的 iid）。昏厥改在招式效果之後結算時，攻擊方可能已被自己的招式換到備戰區
   //   （急速折返類）⇒ 不可以再用「此刻的戰鬥位」認人。沒給時維持原行為（此刻的戰鬥位）。
   attackerIid?: string,
+  damageBoard: GameState = state,
 ): GameState {
   // v5.573：收斂「戰鬥位被招式 KO」時的防守方 on-KO 機制——原本只有引擎主管線觸發，
   //   走中央 helper dealAttackDamageToTarget / inline 傷害 resolver 的招式 KO 戰鬥位時會漏。
@@ -9407,11 +9410,10 @@ export function fireDefenderOnKO(
     //   自推 location，改用 fireDefenderOnKO 已知的 isActive。
     //   （另一條 canRelicanthDiverCatchTrigger＝場上還有別隻獵斑魚，早就走 hasAbilityOnSide 有閘。）
     const _dcSelfDiver = (_dcCard?.abilities?.some(a => a.name === '潛者捕捉') ?? false)
-      && isAbilityHolderEffective(s0, koInst, _dcCard, dIdx, '潛者捕捉', isActive ? 'active' : 'bench', pool);
-    // ⭐v6.702【水】寶可夢＝中央有效屬性。此時已離場：中央特性判定不檢查實體在不在場上（找不到位置視為備戰），
-    //   所以仍以昏厥當下的有效屬性判定（審查 P3-3 實測；同步之軀讀的是自己備戰區，離場不影響）。
-    if (getEffectivePokemonTypes(s0, dIdx, koInst, _dcCard, pool).includes('Water')
-        && (_dcSelfDiver || canRelicanthDiverCatchTrigger(s0, dIdx, _dcCard, pool, koInst))) {
+      && isAbilityHolderEffective(damageBoard, koInst, _dcCard, dIdx, '潛者捕捉', isActive ? 'active' : 'bench', pool);
+    // 同時受到招式傷害的寶可夢依傷害發生時的場面認定屬性與特性，回手佇列仍寫入目前狀態。
+    if (getEffectivePokemonTypes(damageBoard, dIdx, koInst, _dcCard, pool).includes('Water')
+        && (_dcSelfDiver || canRelicanthDiverCatchTrigger(damageBoard, dIdx, _dcCard, pool, koInst))) {
       const _dcIds = new Set(koInst.energyAttached.filter(e => isBasicWaterEnergy(e.cardId, pool)).map(e => e.iid));
       if (_dcIds.size > 0) {
         const _owner = s0.players[dIdx];
@@ -9638,8 +9640,10 @@ export function dealAttackDamageToOppTargets(
 ): GameState {
   let s = state;
   if (s.phase === 'game-over') return s;
+  // 同一招同時造成的傷害共用場面。逐隻結算時，先昏厥者仍是這批傷害的屬性來源。
+  const damageGroupBoard = iids.length > 1 && (opts?.kind ?? 'attack-damage') === 'attack-damage' ? state : undefined;
   for (const iid of iids) {
-    s = dealAttackDamageToTarget(s, aIdx, iid, amount, pool, { kind: 'attack-damage', ...opts, label });
+    s = dealAttackDamageToTarget(s, aIdx, iid, amount, pool, { kind: 'attack-damage', ...opts, label, damageGroupBoard });
     // >>> v6536-multi-target-lift
     if (s.phase === 'game-over') s = liftEndgameForOnKoV6361(s);
     // <<< v6536-multi-target-lift
@@ -10010,7 +10014,7 @@ export function koTargetAfterAttackDamage(
     /** ⭐v6.520：受到這一下傷害時在戰鬥場（之後才被招式效果換到備戰區，例：頭蓋龍｜推倒）。
      *  卡面「在戰鬥場上受到…傷害而昏厥」的 on-KO 效果看的是受傷當下的位置（官方 Q&A：密勒頓被推倒換到備戰區後昏厥 ⇒ 光子纜線照樣發動）；
      *  移出場、奇跡之吻等與實際昏厥位置有關的處理仍以此刻位置為準。 */
-    damagedWhileActive?: boolean },
+    damagedWhileActive?: boolean; damageGroupBoard?: GameState },
 ): GameState {
   const kind = opts.kind ?? 'attack-damage';
   const label = opts.label;
@@ -10037,7 +10041,8 @@ export function koTargetAfterAttackDamage(
   // v5.934 無限之影中央收斂：受【對手】招式【傷害】KO(kind==='attack-damage' && dIdx!==actorIdx) → 本體+進化鏈回手;放指示物(attack-effect)/自傷不觸發
   const _isk = resolveInfiniteShadowKo(targetNow, pool, kind === 'attack-damage' && dIdx !== actorIdx && !_calmGroundBlocks(st, dIdx, pool), st, dIdx, isActive ? 'active' : 'bench');
   const ko: CardInstance[] = _isk.toDiscard;
-  const _ko = koPrizesAdjusted(st, targetNow, targetCard, actorIdx, dIdx, pool, kind === 'attack-damage');
+  const damageBoard = opts.damageGroupBoard ?? st;
+  const _ko = koPrizesAdjusted(st, targetNow, targetCard, actorIdx, dIdx, pool, kind === 'attack-damage', opts.damageGroupBoard);
   st = _ko.state;
   const p = _ko.prizes;
   const players = [...st.players] as [PlayerState, PlayerState];
@@ -10051,7 +10056,7 @@ export function koTargetAfterAttackDamage(
   s = recordOppKO(s, dIdx, targetCard, 'attack', kind === 'attack-damage');
   // v5.495：被 KO 觸發附加道具 TOOL_ON_KO（沉重接力棒移能量 / 希望護身符抽牌）——
   //   中央 helper 原漏呼叫，導致狙擊/分配招式 KO 帶接力棒的寶可夢時能量直接消失。
-  s = fireDefenderOnKO(s, dIdx, actorIdx, pool, targetNow, isActive || opts.damagedWhileActive === true, kind === 'attack-damage', _onDamagedFired, opts.attackerIid);   // ⭐v6.520 v6520-ko-damaged-while-active
+  s = fireDefenderOnKO(s, dIdx, actorIdx, pool, targetNow, isActive || opts.damagedWhileActive === true, kind === 'attack-damage', _onDamagedFired, opts.attackerIid, damageBoard);   // ⭐v6.520 v6520-ko-damaged-while-active
   // ⭐v6.535（審查 P1-1 第二段）：on-KO 效果（炸裂針等）寫了終局 ⇒ 原本直接 return、這一下的取獎被吃掉 ⇒ 收回後照常取獎，終局交中央重判
   if (s.phase === 'game-over' && st.phase !== 'game-over') s = liftEndgameForOnKoV6361(s);
   if (s.phase === 'game-over') return s;
@@ -10130,7 +10135,7 @@ export function dealAttackDamageToTarget(
   //   ⚠ 與 `noWeakness` 是兩件事：弱點・抵抗力不是「身上的附加效果」，engine 也分開兩個旗標。
   opts?: { kind?: DamageKind; label?: string; noWeakness?: boolean; skipDefEffects?: boolean;
     /** ⭐v6.549：招式進行中把目標打到 HP 0 時不當場昏厥，招式結束後才判（官方 L2198；目前只有侵蝕詛咒傳）。見 v6549-defer-effect-ko。 */
-    deferKoDuringAttack?: boolean },
+    deferKoDuringAttack?: boolean; damageGroupBoard?: GameState },
   // <<< v6412-skip-def-effects-opt
 ): GameState {
   const kind = opts?.kind ?? 'attack-damage';
@@ -10234,7 +10239,7 @@ export function dealAttackDamageToTarget(
   // <<< v6672-bench-damage-bonus
   if (isActive && kind === 'attack-damage' && !opts?.noWeakness) {
     // v5.673：弱點+抵抗力統一走中央 applyWeakRes(原抵抗力仍用 raw pokemonType→漏小碎鑽雙屬性,收斂)。
-    effDmg = applyWeakRes(st, actorIdx, target, targetCard, effDmg, pool, _formula);
+    effDmg = applyWeakRes(opts?.damageGroupBoard ?? st, actorIdx, target, targetCard, effDmg, pool, _formula);
   }
   // v5.544：戰鬥位招式【傷害】套防守方減傷（中央 applyDefenderReductionsBlockA，與引擎主管線共用單一段）。
   //   修「狙擊/延後型招式(走中央函式)漏套鐵之防禦/全金屬實驗室/防護充能/果實道具等防守方減傷」。
@@ -10248,7 +10253,7 @@ export function dealAttackDamageToTarget(
       //   （鐵之防禦／守護之鐘／福祿果…）其實都在裡面。現在併進 `_formula`。
       const _fm: FormulaTerm[] = [];
       const _rr = applyDefenderReductionsBlockA(
-        st, st, _defP, _atkP, targetCard, _atkCardR, effDmg, _skipDef,   // ⭐v6.412 第 8 參數就是 skipDefEffects
+        st, opts?.damageGroupBoard ?? st, _defP, _atkP, targetCard, _atkCardR, effDmg, _skipDef,   // ⭐v6.412 第 8 參數就是 skipDefEffects
         isToolsJammed(st, pool), dIdx, actorIdx, _fm, pool);
       st = _rr.workingState;
       effDmg = _rr.baseDamage;
@@ -10312,7 +10317,7 @@ export function dealAttackDamageToTarget(
   //   自身 PASSIVE_DAMAGE_REDUCE 等）。active 已於上方 applyDefenderReductionsBlockA 處理，故只補 bench。
   //   收斂：與 hitBenchAll/hitBenchPickPost/snipe-multi 同一條 _applyBenchAbilityReduce。
   if (!_skipDef && !isActive && kind === 'attack-damage' && effDmg > 0 && targetCard) {   // ⭐v6.412
-    const _rb = _applyBenchAbilityReduce(st, target, targetCard, dIdx, actorIdx, pool, effDmg);
+    const _rb = _applyBenchAbilityReduce(opts?.damageGroupBoard ?? st, target, targetCard, dIdx, actorIdx, pool, effDmg);
     if (_rb.amount !== effDmg && _rb.logs.length > 0) st = addLog(st, `${targetCard.name}：${_rb.logs.join('、')}`, null);
     effDmg = _rb.amount;
     if (_rb.toolToDiscard) { // v5.818：防具道具果實觸發 → 從備戰目標丟棄(KO 時已不再附著,不重複)
@@ -10370,20 +10375,23 @@ export function dealAttackDamageToTarget(
   const _v6534Defer = kind === 'attack-damage' && effDmg > 0 && actorIdx === st.activePlayerIndex && (() => {
     const t0 = isActive ? st.players[dIdx].active : st.players[dIdx].bench.find(c => c.iid === targetIid);
     if (!t0) return false;
-    const hp0 = effectiveHPInline(t0, pool, st);
+    const hp0 = effectiveHPInline(t0, pool, opts?.damageGroupBoard ?? st);
     return !(hp0 > 0 && t0.damage + effDmg >= hp0);
   })();
+  const qualifiedAtHit = opts?.damageGroupBoard && isActive && kind === 'attack-damage' && effDmg > 0 && targetCard
+    ? fieldWideRetaliationAtHit(opts.damageGroupBoard, dIdx, target, targetCard, pool) : undefined;
   if (_v6534Defer) {
     st = { ...st, _pendingOnDamaged: [...(st._pendingOnDamaged ?? []), {
       aIdx: actorIdx, dIdx, holderIid: targetIid, attackerIid: st.players[actorIdx].active?.iid ?? null, baseDamage: effDmg,
       ...(isActive ? {} : { benchHit: true }),
+      ...(qualifiedAtHit ? { fieldWideQualifiedAtHit: qualifiedAtHit } : {}),
       ...(st._attackTimeFieldWideRetal ? { fieldWide: st._attackTimeFieldWideRetal } : {}),
     }] };
   }
   // <<< v6534-defer-effects-on-damaged
   if (_onDamagedFired && !_v6534Defer) {
     const _ph0 = st.phase;
-    st = fireDefenderOnDamaged(st, dIdx, actorIdx, effDmg, pool);
+    st = fireDefenderOnDamaged(st, dIdx, actorIdx, effDmg, pool, qualifiedAtHit);
     // >>> v6535-lift-after-ondamaged
     // ⭐v6.535（審查 P1-1）：受傷反擊把攻擊方打昏而寫了終局 ⇒ 原本這裡直接 return ⇒ 防守方這一下的傷害與昏厥整個遺失、勝負判錯。
     //   ⇒ 收回 'playing'，讓這一下照常結算，終局交 applyActionImpl 末端 v6.361 中央重判（與 v6534-legacy-ko-lift 同型）。
@@ -10417,7 +10425,7 @@ export function dealAttackDamageToTarget(
   const targetNow = isActive ? defenderNow.active : defenderNow.bench.find(c => c.iid === targetIid);
   if (!targetNow) return st;
   const newDmg = targetNow.damage + effDmg;
-  const hp = effectiveHPInline(targetNow, pool, st);
+  const hp = effectiveHPInline(targetNow, pool, opts?.damageGroupBoard ?? st);
   // >>> v6549-defer-effect-ko
   // ⭐v6.549（站長裁定第 10 項；官方 PTCG_RULES L2198：漸強波附 5 張水能量 → 侵蝕詛咒讓櫻花魚 HP 變 0 ⇒
   //   「應先處理招式『漸強波』造成的傷害，再處理櫻花魚的[昏厥]」）：
@@ -10444,7 +10452,7 @@ export function dealAttackDamageToTarget(
     }
     // ⭐v6.490：昏厥結算段抽成 koTargetAfterAttackDamage（引擎延後結算「被效果換到備戰區的受害者」共用同一支）
     return koTargetAfterAttackDamage(st, actorIdx, { ...targetNow, damage: newDmg }, pool,
-      { kind, label, suffix: _fSuffix, onDamagedFired: _onDamagedFired });
+      { kind, label, suffix: _fSuffix, onDamagedFired: _onDamagedFired, damageGroupBoard: opts?.damageGroupBoard });
   }
   const players = [...st.players] as [PlayerState, PlayerState];
   const newDefender = { ...defenderNow };
@@ -11582,7 +11590,7 @@ regR('dragapult-snipe', (st, actorIdx, selectedIids, params, pool) => {
   const batchTally = new Map<string, number>();
   for (const iid of selectedIids) batchTally.set(iid, (batchTally.get(iid) ?? 0) + 1);
 
-  // 依序施加，每放 1 個 counter 即檢查 KO（因為 KO 後不能再放到已離場的寶可夢）
+  // 逐隻寫入指示物與昏厥。同一批指示物的免疫與 HP 都以放置前的場面判定。
   // v2.89：每個 target 都要單獨檢查招式效果免疫（薄霧/硬岩/皇帝之勢/抵抗之幕）
   const blockedTargets = new Set<string>();
   // v3.91：追蹤每隻 target 的溢出 counter 數（已 KO 後玩家本批次仍宣告要放的 counter）
@@ -11610,7 +11618,7 @@ regR('dragapult-snipe', (st, actorIdx, selectedIids, params, pool) => {
     //   玩家回報 M5「化隱」（斯魔茶 / 來悲粗茶 / 怨影娃娃 / 詛咒娃娃）幻影奇襲 / 飛來橫禍 仍生效
     //   — root cause: dragapult-snipe 還在用舊散裝 helper，沒走 unified 入口（漏 1b 化隱分支）。
     //   target 永遠是 bench（dragapult-snipe 限制 sourcePlayerIdx 對手備戰）→ isBench: true。
-    const _snipeGuard = canApplyEffectToTarget(s, actorIdx, target, targetCard, 'attack-effect', pool, { isBench: true });
+    const _snipeGuard = canApplyEffectToTarget(st, actorIdx, target, targetCard, 'attack-effect', pool, { isBench: true });
     if (_snipeGuard.blocked) {
       if (!blockedTargets.has(iid)) {
         blockedTargets.add(iid);
@@ -11620,7 +11628,7 @@ regR('dragapult-snipe', (st, actorIdx, selectedIids, params, pool) => {
       continue;
     }
 
-    const tHp = effectiveHPInline(target, pool, s);
+    const tHp = effectiveHPInline(target, pool, st);
     const newDmg = target.damage + counterDamage;
     placedThisBatch++;
 
@@ -14385,16 +14393,8 @@ function snipeAllOppExPost(dmg: number, filterType: 'ex' | 'ex-or-v', label: str
       return isPokemonExCard(card);
     }).map(c => c.iid);
     if (targetIids.length === 0) return addLog(state, `${label}：對手場上無 ex 寶可夢`, aIdx);
-    let s = addLog(state, `${label}：對手 ${targetIids.length} 隻 ex 寶可夢各 ${dmg} 傷害`, aIdx);
-    // v5.434：改走中央 dealAttackDamageToTarget（補免疫 guard：太晶/神秘石居/中立中心/對戰圓形等）。
-    //   noWeakness=true：卡面「這個招式的傷害不計算弱點・抵抗力」→ 整招 flat（含 active ex）。
-    for (const iid of targetIids) {
-      // ⚠ dealAttackDamageToTarget 只在 isActive 才套弱抗／攻擊方加成 ⇒ **備戰恆為 flat**，
-      //   noWeakness 這個旗標實際上只影響對手**戰鬥位**那一隻。
-      s = dealAttackDamageToTarget(s, aIdx, iid, dmg, pool, { kind: 'attack-damage', noWeakness, label });
-      if (s.phase === 'game-over') return s;
-    }
-    return s;
+    const s = addLog(state, `${label}：對手 ${targetIids.length} 隻 ex 寶可夢各 ${dmg} 傷害`, aIdx);
+    return dealAttackDamageToOppTargets(s, aIdx, targetIids, dmg, pool, label, { noWeakness });
   };
 }
 
@@ -17422,7 +17422,7 @@ regPre('火箭隊的謎擬Ｑ|扮晶晶酒', (state, aIdx, pool, action) => {
     `扮晶晶酒：扮演 ${_pick.candidate.ownerName} 的「${_pick.candidate.attackName}」（${_pick.byPlayer ? '玩家選擇' : '自動挑印刷最高'}）`, aIdx);
   // ⭐ v6.338：弱抗旗標的繼承改由中央出口一律處理（站長裁示：招式自己寫的「不計算弱點・
   //   抵抗力」屬於招式本身，借過來要跟著生效）⇒ 這裡不再需要第 8 參。
-  return dispatchCopiedAttack(s, aIdx, pool, copiedKey, _pick.candidate.damage, action, _pick.restChain);
+  return dispatchCopiedAttack(s, aIdx, pool, _pick.candidate, action, _pick.restChain);
 });
 
 // POST 轉接：engine 走完傷害施加後，查本招式的 POST → 這邊將 state.pendingCopyAttackKey

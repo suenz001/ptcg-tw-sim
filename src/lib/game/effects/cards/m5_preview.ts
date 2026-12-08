@@ -2029,7 +2029,6 @@ regPre('狐大盜|技能大盜', (state, aIdx, pool, action) => {
       damage: 0,
     };
   }
-  const copiedKey = `${pick.candidate.ownerName}|${pick.candidate.attackName}`;
   const pickMode = pick.byPlayer ? '玩家選擇' : '自動挑印刷最高傷害';
   const s = addLog(state,
     `技能大盜：選擇對手「${pick.candidate.ownerName}」的「${pick.candidate.attackName}」作為此招式使用（${pickMode}）`,
@@ -2037,7 +2036,7 @@ regPre('狐大盜|技能大盜', (state, aIdx, pool, action) => {
   {
     // ⭐ v6.338 站長裁示：弱抗仍依**借招者**（狐大盜＝惡屬性）計算，但被借招式自己寫的
     //   「不計算弱點・抵抗力」屬於招式本身 ⇒ 旗標整包交給中央出口原樣轉發。
-    return dispatchCopiedAttack(s, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);
+    return dispatchCopiedAttack(s, aIdx, pool, pick.candidate, action, pick.restChain);
   }
 });
 

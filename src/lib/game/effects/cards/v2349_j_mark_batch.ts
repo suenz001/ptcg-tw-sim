@@ -71,10 +71,10 @@ function damageAllOppByCoin(
     // v5.470：改走中央 dealAttackDamageToTarget（免疫+弱抗+道具+擊倒一次到位）。
     //   卡面「各受到150點傷害，[在備戰區不計算弱點・抵抗力]」→ 戰鬥場(active)計弱點×2/抵抗、備戰 noWeakness。
     //   原 damageOneNoKo 為 raw（不算弱抗、不 KO）→ 戰鬥場漏弱點（玩家回報虛無歸零沒算對手戰鬥場弱點）。
-    //   免疫(薄霧/硬岩只擋 effect、太晶/神秘石居/球形盾牌/花之帷幔/對戰圓形等)由 helper kind='attack-damage' 內部 canApplyEffectToTarget 統一處理。
+    // 官方 §17.46.B：擲出正面的目標同時受傷，共用起始場面；仍逐隻顯示原本的擲幣紀錄。
     if (pool) {
       const _coinIsBench = t.iid !== s.players[dIdx].active?.iid;
-      s = dealAttackDamageToTarget(s, aIdx, t.iid, amount, pool, { kind: 'attack-damage', label, noWeakness: _coinIsBench });
+      s = dealAttackDamageToTarget(s, aIdx, t.iid, amount, pool, { kind: 'attack-damage', label, noWeakness: _coinIsBench, damageGroupBoard: state });
     } else {
       s = damageOneNoKo(s, dIdx, t.iid, amount);
     }

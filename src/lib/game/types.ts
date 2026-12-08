@@ -1533,6 +1533,8 @@ export interface GameState {
     benchHit?: boolean;
     /** 宣告當時的 field-wide 反擊持有者快照（_attackTimeFieldWideRetal 在 action 結束時就清掉，跨選擇視窗要自己帶著） */
     fieldWide?: { p1: FieldWideRetalHolderSnapshot[]; p2: FieldWideRetalHolderSnapshot[] };
+    /** 多目標同時受傷時，這隻戰鬥寶可夢符合的反擊對象條件。 */
+    fieldWideQualifiedAtHit?: string[];
   }>;
   /**
    * ⭐v6.368 站長裁定 六-10（逐字：「一起修」）：伊裴爾塔爾（那張卡唯一的特性）的 attack-time snapshot

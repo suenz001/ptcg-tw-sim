@@ -27,7 +27,7 @@ import { build } from 'esbuild';
 import { readFileSync, readdirSync, writeFileSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
@@ -40,14 +40,16 @@ const MUT = process.env.V6697_MUT || '';
 let SRC_ROOT = ROOT, TMP = null;
 function cloneSrc(sha) {
   TMP = mkdtempSync(join(tmpdir(), 'v6697-'));
-  execSync(`git -C "${ROOT}" archive ${sha} src | tar -x -C "${TMP}"`);
+  // Rule 40（v6.703）：同一份歷史 blob 及真突變，避免 Windows 管線二次解讀 Git 引號。
+  const archive = execFileSync('git', ['-C', ROOT, 'archive', sha, 'src'], { maxBuffer: 32 * 1024 ** 2 });
+  execFileSync('tar', ['-x', '-f', '-', '-C', TMP], { input: archive });
   SRC_ROOT = TMP;
 }
 if (HEAD_FAIL) cloneSrc(BASE_SHA);
 else if (MUT) {
   cloneSrc('HEAD');
   const p = join(TMP, 'src/lib/game/engine.ts');
-  const cur = readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8');   // 以工作樹為準
+  const cur = readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8').replace(/\r\n/g, '\n');   // 以工作樹為準
   const MUTS = {
     onlySelf: ['    const _oppTurnFlagIdx = (1 - aIdx) as 0 | 1;\n', '    const _oppTurnFlagIdx = aIdx as 0 | 1;\n'],
     noSetupKeep: ['    const _keepOppJustPlaced = state.turn === 1 && aIdx === state.firstPlayerIdx;\n', '    const _keepOppJustPlaced = false;\n'],
@@ -332,7 +334,7 @@ if (!HEAD_FAIL && !MUT) {
   const expect = { onlySelf: ['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'D1', 'D2'], noSetupKeep: ['C0', 'C1', 'C2'] };
   for (const [m, ids] of Object.entries(expect)) {
     let out = '';
-    try { out = execSync(`node "${fileURLToPath(import.meta.url)}"`, { env: { ...process.env, V6697_MUT: m }, encoding: 'utf8' }); }
+    try { out = execFileSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, V6697_MUT: m }, encoding: 'utf8' }); }
     catch (e) { out = String(e.stdout || ''); }
     const red = (out.match(/紅的項目：(.*)/) || [])[1] || '';
     const ok = ids.every((id) => red.split('、').includes(id));

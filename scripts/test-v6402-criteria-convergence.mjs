@@ -422,6 +422,20 @@ const SELFILTER = strip(src('src/lib/game/selection-filter.ts'), 'selection-filt
 const count = (h, n) => h.split(n).length - 1;
 // ⭐v6.702：D7 的下限＝v6.702 收斂後剝註解計數（engine／effects／defense）。之後只准增加。
 const V6702_MIN = { eng: 21, eff: 17, def: 3 };
+// Rule 40（v6.703）：新增一處呼叫不應補掉舊效果遺失的判準。
+// 保留 D7 的總量下限，再逐一守 v6.402 的實際入口（伏特增傷依 v6.408 已共用）。
+const TYPE_CALLS = [
+  ['engine', '重試徽章（選擇後）', "fieldPokemonHasType(newState, actorIdx, _rbInst, pool, 'Colorless')"],
+  ['engine', '燃燒【火】能量', "fieldPokemonHasType(state, aIdx, attacker.active, pool, 'Fire')"],
+  ['engine', '重試徽章（出招後）', "fieldPokemonHasType(newState, aIdx, atkInst, pool, 'Colorless')"],
+  ['effects', '伏特【雷】能量', "fieldPokemonHasType(s, aIdx, aInst, pool, 'Lightning')"],
+  ['effects', '龐克頭盔', "fieldPokemonHasType(state, dIdx, defActive, pool, 'Darkness')"],
+  ['effects', '硬岩【鬥】能量', 'fieldPokemonHasType(state, undefined, target, pool, rule.requireType)'],
+  ['defense', '暗影【惡】能量', "fieldPokemonHasType(state, undefined, target, pool, 'Darkness')"],
+];
+const typeSources = { engine: ENGINE, effects: EFFECTS, defense: DEFENSE };
+const missingTypeCalls = sources => TYPE_CALLS.filter(([file, , call]) => count(sources[file], call) !== 1)
+  .map(([, label]) => label);
 
 T('D0 ★ 剝註解真的有作用（不然下面每一條否定斷言都可能被註解餵成假訊號）', () => {
   // ⚠ stripCommentsBlankChecked 是「把註解換成等長空白」⇒ **長度不變**才是正常的；
@@ -544,12 +558,14 @@ T('D7 ⭐⭐ 六處都真的改走中央 fieldPokemonHasType（否定斷言配�
   assert.ok(eng >= 3, 'engine 只有 ' + eng + ' 處走中央（預期 ≥3）');
   assert.ok(eff >= 3, 'effects 只有 ' + eff + ' 處（含定義）');
   assert.ok(count(DEFENSE, 'fieldPokemonHasType(') >= V6702_MIN.def, 'defense.ts 走中央的地方變少了（暗影【惡】能量／塗層攻擊）');
+  assert.deepEqual(missingTypeCalls(typeSources), [], '指定效果未呼叫中央判準');
 });
-T('D7b ⭐⭐ 反安慰劑：D7 的合計下限抓得到「真的少一處」', () => {
-  // ⚠ 餵一個「effects 少掉一處」的樣本 —— 下限若寫得太鬆（例如 ≥5）這一條會綠
-  const eng = count(ENGINE, 'fieldPokemonHasType(');
-  const effMinus1 = count(EFFECTS.replace('fieldPokemonHasType(', '__mut__('), 'fieldPokemonHasType(');
-  assert.ok(eng + effMinus1 < V6702_MIN.eng + V6702_MIN.eff, `拿掉一處之後合計仍然 ${eng}+${effMinus1} ≥ ${V6702_MIN.eng + V6702_MIN.eff} ⇒ D7 的下限太鬆`);
+T('D7b ⭐⭐ 反安慰劑：逐一移除具名入口皆被 D7 抓到', () => {
+  for (const [file, label, call] of TYPE_CALLS) {
+    const without = typeSources[file].replace(call, '__missingTypeCheck()');
+    assert.notEqual(without, typeSources[file], label + ' 突變應命中真程式碼');
+    assert.deepEqual(missingTypeCalls({ ...typeSources, [file]: without }), [label]);
+  }
 });
 T('D8 ⭐ 每個改過的檔都真的 import 了中央述詞（漏 import ＝ runtime 炸彈）', () => {
   assert.ok(/import[\s\S]{0,4000}fieldPokemonHasType[\s\S]{0,4000}from '\.\/effects'/.test(src('src/lib/game/defense.ts')),

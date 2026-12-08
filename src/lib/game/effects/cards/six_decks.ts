@@ -1085,12 +1085,11 @@ regPre('N的索羅亞克ex|暗黑底牌', (state, aIdx, pool, action) => {
   if (!pick.candidate) {
     return { state: addLog(state, '暗黑底牌：備戰區沒有「N的」寶可夢', aIdx), damage: 0 };
   }
-  const copiedKey = `${pick.candidate.ownerName}|${pick.candidate.attackName}`;
   const s = addLog(state, `暗黑底牌：使用 ${pick.candidate.ownerName} 的「${pick.candidate.attackName}」`, aIdx);
   {
     // ⭐ v6.338 站長裁示：弱抗仍依**借招者**（N的索羅亞克ex＝惡屬性）計算，但被借招式自己
     //   寫的「不計算弱點・抵抗力」屬於招式本身 ⇒ 旗標整包交給中央出口原樣轉發。
-    return dispatchCopiedAttack(s, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);
+    return dispatchCopiedAttack(s, aIdx, pool, pick.candidate, action, pick.restChain);
   }
 });
 regPost('N的索羅亞克ex|暗黑底牌', copyAttackPostDispatch);

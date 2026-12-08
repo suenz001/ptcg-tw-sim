@@ -409,8 +409,7 @@ regPre(SKILL_CONTROL_KEY, (state, aIdx, pool, action) => {
   { const note = copyAttackCooldownNote(SKILL_CONTROL_KEY, state, aIdx, pool); if (note) state = addLog(state, note, aIdx); }
   const pick = pickCopiedAttack(cands, action);
   if (!pick.candidate) return { state: addLog(state, `技能操控：${oppCard?.name ?? '?'} 沒有可以使用的招式`, aIdx), damage: 0 };
-  const copiedKey = `${pick.candidate.ownerName}|${pick.candidate.attackName}`;
   const s = addLog(state, `技能操控：使用 ${pick.candidate.ownerName} 的「${pick.candidate.attackName}」（${pick.byPlayer ? '玩家選擇' : '自動挑印刷最高'}）`, aIdx);
-  return dispatchCopiedAttack(s, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);
+  return dispatchCopiedAttack(s, aIdx, pool, pick.candidate, action, pick.restChain);
 });
 regPost(SKILL_CONTROL_KEY, copyAttackPostDispatch);

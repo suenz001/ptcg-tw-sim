@@ -111,7 +111,7 @@ regPre('皮可西|揮指', (state, aIdx, pool, action) => {
   const copiedKey = `${pick.candidate.ownerName}|${pick.candidate.attackName}`;
   const pickMode = pick.byPlayer ? '玩家選擇' : '自動挑印刷最高';
   const s = addLog(state, `揮指：${pickMode}「${copiedKey}」`, aIdx);
-  return dispatchCopiedAttack(s, aIdx, pool, copiedKey, pick.candidate.damage, action, pick.restChain);
+  return dispatchCopiedAttack(s, aIdx, pool, pick.candidate, action, pick.restChain);
 });
 regPost('皮可西|揮指', copyAttackPostDispatch);
 

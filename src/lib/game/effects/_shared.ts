@@ -17,7 +17,7 @@
 import { energySelectionValid, pickFewestEnergyCards } from '../energy-selection';
 import { isAllPowerSoulBlocked } from '../usable-gates';   // ⭐v6.633 leaf 模組（不 import 任何東西，不會循環）
 import { runAsCopiedSupporterEffect } from '../supporter-effect-source';   // ⭐v6.530 複製支援者的使用條件判定
-import type { Card } from '$lib/cards/types';
+import type { Attack, Card } from '$lib/cards/types';
 import { CLEAR_ON_EXIT_FLAGS, PERSIST_ON_EXIT_FLAGS } from '../instance-flags';
 // v6.191 玳蘿：「超級進化寶可夢【ex】」中央述詞（selection-filter 只 import types，無循環）
 // v6.250 險惡廢墟：「場上【基礎】寶可夢」中央述詞同樣來自 selection-filter（同一個 leaf）
@@ -26,7 +26,7 @@ export { isRocketTeamPokemonCard };   // ⭐v6.551 定義搬到 selection-filter
 // ⭐v6.213 sameEvoName 的名稱正規化唯一來源（stage2-index 是 leaf，只 import type，無循環）
 import { normalizeEvoVariantName } from '../stage2-index';
 // ⭐v6.337 借招（複製他人招式）中央管線；copy-attack 只 import ../types，無循環
-import { withCopyAttackChain } from '../copy-attack';
+import { withCopyAttackChain, type CopyCandidate } from '../copy-attack';
 // ⭐v6.565 對戰紀錄時間戳用遊戲時鐘（server-clock 是 leaf，零 import，無循環）
 import { gameClockNow } from '../server-clock';
 import type {
@@ -116,7 +116,8 @@ export type AttackPreFn = (
   state: GameState,
   aIdx: 0 | 1,
   pool: Map<string, Card>,
-  action?: Extract<GameAction, { type: 'ATTACK' }>
+  action?: Extract<GameAction, { type: 'ATTACK' }>,
+  sourceAttack?: Attack
 ) => {
   state: GameState;
   damage: number;
@@ -222,10 +223,11 @@ export type CopiedAttackResult = ReturnType<AttackPreFn>;
  */
 export function dispatchCopiedAttack(
   state: GameState, aIdx: 0 | 1, pool: Map<string, Card>,
-  copiedKey: string, fallbackDamage: number,
+  candidate: CopyCandidate,
   action: Extract<GameAction, { type: 'ATTACK' }> | undefined,
   restChain: { pokeIid: string; attackIndex: number }[],
 ): CopiedAttackResult {
+  const copiedKey = `${candidate.ownerName}|${candidate.attackName}`;
   const s: GameState = {
     ...state,
     pendingCopyAttackKeys: [...(state.pendingCopyAttackKeys ?? []), copiedKey],
@@ -235,10 +237,12 @@ export function dispatchCopiedAttack(
   if (copiedPre) {
     // ⭐ v6.338：**整包原樣回傳**。用展開而不是逐欄位列舉 —— 以後 AttackPreFn 新增欄位時
     //   不會再靜默漏掉（v6.337 就是這樣把 skipWeakness / skipResistance / breakdown 吃掉的）。
-    return { ...runAttackPreWithEnergySelection(copiedKey, copiedPre, s, aIdx, pool, next) };
+    // 招式卡面條件由選中的版本決定。弱點與抵抗力仍由引擎依實際出招者計算。
+    const sourceAttack = pool.get(candidate.ownerCardId)?.attacks?.[candidate.attackIndex];
+    return { ...runAttackPreWithEnergySelection(copiedKey, copiedPre, s, aIdx, pool, next, sourceAttack) };
   }
   // 被借招式沒有註冊 PRE ⇒ 用印刷傷害（沒有招式文字可繼承 ⇒ 旗標一個都不設）
-  return { state: s, damage: fallbackDamage };
+  return { state: s, damage: candidate.damage };
 }
 
 export function regPre(key: string, fn: AttackPreFn)   { ATTACK_PRE.set(key, fn); }
@@ -434,10 +438,11 @@ export function fixedAttackEnergyDiscard(spec: PreDiscardSpec | undefined): spec
 export function runAttackPreWithEnergySelection(
   key: string, pre: AttackPreFn, state: GameState, idx: 0 | 1, pool: Map<string, Card>,
   action?: Extract<GameAction, { type: 'ATTACK' }>,
+  sourceAttack?: Attack,
 ): ReturnType<AttackPreFn> {
   const spec = ATTACK_PRE_DISCARD_CHOICE.get(key);
   const host = state.players[idx].active;
-  if (!fixedAttackEnergyDiscard(spec) || !host || !action) return pre(state, idx, pool, action);
+  if (!fixedAttackEnergyDiscard(spec) || !host || !action) return pre(state, idx, pool, action, sourceAttack);
   const rules = fixedDiscardRules;
   if (!rules) return { state, damage: 0, invalidEnergySelection: true };
   const available = spec.basicEnergyOnly || spec.energyTypeFilter
@@ -452,7 +457,7 @@ export function runAttackPreWithEnergySelection(
   if ((iids !== undefined && iids.length !== picked.length) || !energySelectionValid(picked.map(unitOf), need, 'fixed')) {
     return { state, damage: 0, invalidEnergySelection: true };
   }
-  return pre(state, idx, pool, { ...action, discardedEnergyIids: picked.map(e => e.iid) });
+  return pre(state, idx, pool, { ...action, discardedEnergyIids: picked.map(e => e.iid) }, sourceAttack);
 }
 
 /**
