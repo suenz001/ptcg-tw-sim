@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6706IfPresent } from './revert-v6706-board-touch-preview.mjs';
 
 export const V6705_PAIRS = {
   "oracle-admin/admin.html": [
@@ -63,7 +64,7 @@ export const V6705_PAIRS = {
 };
 
 export function revertV6705IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6706IfPresent(path, normEol(String(source)));
   const pairs = V6705_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

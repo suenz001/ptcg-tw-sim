@@ -3026,7 +3026,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // v5.026 桌墊版：附加卡 hover 放大預覽 — 與 hand 共用同套 float overlay
   function enterAttCard(e: PointerEvent, cardId: string) {
-    if (dragging) return;
+    // 觸控與觸控筆點按會先觸發 pointerenter。浮動預覽只由滑鼠或觸控板開啟，點按直接進入詳細資料。
+    if (e.pointerType !== 'mouse' || dragging) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     // v5.028：viewport-aware 雙向 clamp
     //   - 預設預覽在卡上方（preview bottom 對齊 rect.top）
