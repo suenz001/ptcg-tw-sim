@@ -58,6 +58,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { styleEndIndex } from './lib/svelte-style-block.mjs';
+import { revertV6705IfPresent } from './lib/revert-v6705-empty-turn-confirmation.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REL = 'src/routes/game/+page.svelte';
@@ -335,6 +336,7 @@ import { V6566_GAME_PAIRS } from './lib/revert-v6566-game.mjs';   // ⭐v6.566�
 //   ⇒ 比照 v6.560 放在 PRE 最前面先整段還原成 v6.575；內容由 test-v6576-no-layout-shift 鎖。
 const PRE = [...V6583_GAME_PAIRS, ...V6582_GAME_PAIRS, ...V6581_GAME_PAIRS, ...V6580_GAME_PAIRS, ...V6579_GAME_PAIRS, ...V6578_GAME_PAIRS, ...V6576_GAME_PAIRS, ...V6566_GAME_PAIRS, ...V6565_GAME_PAIRS, ...V6564_GAME_PAIRS, ...V6563_GAME_PAIRS, ...V6562_GAME_PAIRS, ...V6561_GAME_PAIRS, ...V6560_GAME_PAIRS, ...V6464_GAME_PAIRS];
 function strip(src) {
+  src = revertV6705IfPresent(REL, src);  // Rule 40：確認視窗及手動入口由 v6.705 守衛驗證。
   src = revertV6620IfPresent('src/routes/game/+page.svelte', src);   // ⭐v6.620（Rule 40）：最先還原（回放控制列把手等非藍桌墊改動；內容由 test-v6620 鎖）
   let s = revertMobileUiV6590(revertV6592Game(revertV6595Game(revertV6596Game(revertV6598Game(src)))), 'src/routes/game/+page.svelte');   // ⭐v6.595 最先還原（Rule 40；行為由 test-v6595 鎖）
   const bad = [];

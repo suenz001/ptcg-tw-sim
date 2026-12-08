@@ -119,6 +119,7 @@
     attackEstimates?: DamageEstimate[] | null;
     // Callbacks
     onAction: (action: ReturnType<(typeof GameActions)[keyof typeof GameActions]>) => void | Promise<void>;
+    onEndTurn: () => void | Promise<void>;
     onInitiateAttack: (attackIndex: number) => void;
     onOpenZoom: (cardId: string, inst: CardInstance | null) => void;
     onOpenEnergy: (iid: string) => void;
@@ -161,7 +162,7 @@
     actionSending = false,  // v6.172
     actionQueued = 0,       // v6.172
     attackEstimates = null, // v6.233
-    onAction, onInitiateAttack, onOpenZoom, onOpenSettings, onLeave,
+    onAction, onEndTurn, onInitiateAttack, onOpenZoom, onOpenSettings, onLeave,
     onOpenEnergy,
     onOpenReplayDeck,
     onOpenPrizes,   // v6.190（回放限定）
@@ -839,7 +840,7 @@
       {:else if needSendActiveOpp}
         <button class="mp-end-btn" disabled title="等待對手送出新戰鬥寶可夢">⏭ 結束回合</button>
       {:else}
-        <button class="mp-end-btn" disabled={actionBusy} onclick={() => onAction(GameActions.endTurn())}>⏭ 結束回合</button>
+        <button class="mp-end-btn" disabled={actionBusy} onclick={onEndTurn}>⏭ 結束回合</button>
       {/if}
     {/if}
     <button class="mp-icon-btn" onclick={onOpenSettings} title="設定">⚙</button>

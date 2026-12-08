@@ -670,7 +670,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '54bcb3285948d0011410bbb6e94c52a94f051735';   // v6.703（上一版）
+const PREV_SHA = '60261f97987b90c4c30b579188d4364cf6e4a06d';   // v6.704（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,15 +759,28 @@ const PREV_SHA = '54bcb3285948d0011410bbb6e94c52a94f051735';   // v6.703（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.704 前移：PREV_SHA 從 54bcb328（v6.703）起算。
+  // ⚠⚠ v6.705 前移：PREV_SHA 從 60261f97（v6.704）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.704：只在常用卡牌有待同步修改時隨牌組存檔，沿用既有雲端入口，不新增查詢。
-  'src/lib/decks/favorites.ts',
-  'src/lib/decks/member-sync.ts',
+  // ⭐v6.705：桌機與手機手動結束回合共用空回合確認；純前端沿用既有盤面。
+  'src/lib/game/turn-activity.ts',
   'src/lib/version.ts',
-  'src/routes/decks/+page.svelte',
+  'src/routes/game/+page.svelte',
+  'src/routes/game/EndTurnConfirmation.svelte',
+  'src/routes/game/MobilePortraitBattle.svelte',
+  'static/changelog-archive.html',
+  'static/changelog-bodies.html',
+  'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.704）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.704 前移：PREV_SHA 從 54bcb328（v6.703）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.704：只在常用卡牌有待同步修改時隨牌組存檔，沿用既有雲端入口，不新增查詢。
+//   'src/lib/decks/favorites.ts',
+//   'src/lib/decks/member-sync.ts',
+//   'src/lib/version.ts',
+//   'src/routes/decks/+page.svelte',
+//   'static/site-version.txt',
 // ── 上一版（v6.703）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.703 前移：PREV_SHA 從 750970fd（v6.702）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -877,15 +890,6 @@ const PREV_ALLOWED = [
 // ⚠⚠ v6.694 前移：PREV_SHA 從 68094ca7（v6.693）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.694：積分賽 A／B 版獨立審查修正（hidden：入口只在 ?ranked=1）
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'static/site-version.txt',
-// ── 上一版（v6.693）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.693 前移：PREV_SHA 從 2410eb7c（v6.692）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.693：積分賽 B 版（hidden：入口只在 ?ranked=1）
-//   'src/lib/casual-match/match-api.ts',
 //   'src/lib/ranked/ranked-api.ts',
 //   'src/lib/version.ts',
 //   'src/routes/game/+page.svelte',

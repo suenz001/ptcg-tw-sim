@@ -156,7 +156,8 @@ T('⭐⭐actionBusy 必須是唯一中央述詞，且只在錦標賽動作送出
 T('⭐⭐所有會送出動作的關鍵按鈕都要綁 actionBusy（v6.137 的教訓：加了旗標卻沒有任何 template 綁定）', () => {
   const need = [
     ['招式鈕', /disabled=\{actionBusy\|\|!availableAttacks/],
-    ['結束回合', /disabled=\{actionBusy\} onclick=\{\(\)=>dispatch\(GameActions\.endTurn\(\)\)\}>⏭/],
+    // Rule 40：手動結束改由父層確認入口處理，原本的送出中停用條件照驗。
+    ['結束回合', /disabled=\{actionBusy\} onclick=\{requestEndTurn\}>⏭/],
     ['使用場地', /stadium-btn" disabled=\{actionBusy\}/],
     // ⭐v6.451：撤退選單改用 promoteGrid（busy 參數）⇒ 綁定在 render 呼叫端傳 actionBusy、snippet 內 disabled={busy}
     ['撤退送出', /^(?=[\s\S]*retreat-pick" disabled=\{busy\})(?=[\s\S]*@render promoteGrid\(myPlayer\.bench, null, [^\n]*, actionBusy\)\})/],
@@ -196,7 +197,7 @@ T('⭐手機直式必須拿得到 actionBusy（子元件，不傳就永遠是 fa
   for (const [name, re] of [
     ['sheet 動作鈕', /disabled=\{a\.disabled \|\| actionBusy\}/],
     ['pick 目標鈕', /mp-pick-btn" disabled=\{actionBusy\}/],
-    ['結束回合', /mp-end-btn" disabled=\{actionBusy\}/],
+    ['結束回合', /mp-end-btn" disabled=\{actionBusy\} onclick=\{onEndTurn\}/],
     ['手牌卡', /mp-hand-card"[^>]*disabled=\{actionBusy\}/],
     ['準備完成', /disabled=\{actionBusy \|\| !myPlayer\.active\}/],
     ['完成補抽', /disabled=\{actionBusy\}\s*\n\s*onclick=\{\(\) => onAction\(GameActions\.finishMulliganPostBench/],

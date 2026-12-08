@@ -1,6 +1,7 @@
 // 還原本版改動，讓歷史守衛繼續使用各版原本的資料契約。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6705IfPresent } from './revert-v6705-empty-turn-confirmation.mjs';
 
 export const V6704_PAIRS = {
   "oracle-admin/admin.html": [
@@ -102,7 +103,7 @@ export const V6704_PAIRS = {
 };
 
 export function revertV6704IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6705IfPresent(path, normEol(String(source)));
   const pairs = V6704_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

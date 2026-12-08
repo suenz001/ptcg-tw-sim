@@ -301,6 +301,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   } from '$lib/audio/settings';
   // v2.284 Phase 1：手機直式 layout 元件 — 用條件 render 切換
   import MobilePortraitBattle from './MobilePortraitBattle.svelte';
+  import EndTurnConfirmation from './EndTurnConfirmation.svelte';
+  import { hasTakenTurnAction } from '$lib/game/turn-activity';
   // ⭐v6.233 預估傷害（只在休閒對戰）——計算全部收斂在 damage-estimate.ts，
   //   手機直式（MobilePortraitBattle）與桌機（本檔）兩套 UI 各自渲染，**但只有這一份計算**。
   import { estimateAllAttacks, estimateShortText, hasEstimateToShow, warnEstimateOnce, type DamageEstimate } from '$lib/game/damage-estimate';
@@ -8644,6 +8646,46 @@ function _setupSelfPending(g: any, seat: number): string | null {
     game = null; tVersion = -1; tStep = 'lobby'; myPlayerIndex = null; mySeatIdx = -1; tActiveRoom = T_ROOM; isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0;
   }
 
+  // >>> v6705-empty-turn-confirmation
+  let emptyTurnConfirmation = $state<string | null>(null);
+
+  function onlineManualEndTurn() {
+    if (mode !== 'online' || !canAct || !game || game.phase !== 'playing'
+      || myPlayerIndex !== game.activePlayerIndex) return null;
+    return game;
+  }
+
+  function emptyOnlineTurnKey(current: GameState | null = onlineManualEndTurn()): string | null {
+    if (!current || current.turnPhase === 'end' || attackGateLocked || hasPendingActions(current)
+      || current.endTurnActiveIidAtEnd != null || current.endTurnSnapshotDone || current.endTurnEffectsDone
+      || hasTakenTurnAction(current)) return null;
+    return JSON.stringify([isTournament ? tActiveRoom : roomCode, current.id, current.turn,
+      current.activePlayerIndex, current.currentTurnStartTime]);
+  }
+
+  function requestEndTurn() {
+    if (mode !== 'online') return dispatch(GameActions.endTurn());
+    const current = onlineManualEndTurn();
+    if (!current || emptyTurnConfirmation !== null) return;
+    const key = emptyOnlineTurnKey(current);
+    if (key !== null) { emptyTurnConfirmation = key; return; }
+    return dispatch(GameActions.endTurn());
+  }
+
+  const showEmptyTurnConfirmation = $derived(emptyTurnConfirmation !== null
+    && emptyTurnConfirmation === emptyOnlineTurnKey());
+  $effect(() => {
+    if (emptyTurnConfirmation !== null && !showEmptyTurnConfirmation) emptyTurnConfirmation = null;
+  });
+
+  function confirmEmptyTurn() {
+    const key = emptyTurnConfirmation;
+    if (key === null || actionSending || isSyncing) return;
+    emptyTurnConfirmation = null;
+    if (key === emptyOnlineTurnKey()) void dispatch(GameActions.endTurn());
+  }
+  // <<< v6705-empty-turn-confirmation
+
   async function dispatch(
     action: ReturnType<typeof GameActions[keyof typeof GameActions]>,
     opts: { fromAI?: boolean } = {}
@@ -13836,6 +13878,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   </div>
   </div>
   <!-- <<< v6576-notice-stack-end -->
+  {#if showEmptyTurnConfirmation}
+    <EndTurnConfirmation busy={actionSending || isSyncing}
+      onCancel={() => { emptyTurnConfirmation = null; }} onConfirm={confirmEmptyTurn} />
+  {/if}
+
   {#if isPortraitMobile && game}
     <MobilePortraitBattle
       {game}
@@ -13862,6 +13909,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       actionSending={actionSending}
       actionQueued={tActQueue.length}
       onAction={dispatch}
+      onEndTurn={requestEndTurn}
       onInitiateAttack={initiateAttack}
       attackEstimates={damageEstimates}
       onOpenZoom={openZoom}
@@ -14455,7 +14503,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                  PTCG 「跳過攻擊」= 自己選擇放棄本回合攻擊直接結束，應永遠可按。 -->
             <button class="btn-act secondary"
               disabled={actionBusy || (!!pendingSelection && pendingSelection.actorIdx === myIdx)}
-              onclick={()=>dispatch(GameActions.endTurn())}>跳過攻擊 →</button>
+              onclick={requestEndTurn}>跳過攻擊 →</button>
           {/if}
           {#if canUseStadium && isMyTurn()}
             <button class="btn-act stadium-btn" disabled={actionBusy} onclick={()=>dispatch(GameActions.useStadium())}>
@@ -14488,7 +14536,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             </button>
           {/if}
           {#if canEndTurn}
-            <button class="btn-act primary" disabled={actionBusy} onclick={()=>dispatch(GameActions.endTurn())}>⏭ 結束回合</button>
+            <button class="btn-act primary" disabled={actionBusy} onclick={requestEndTurn}>⏭ 結束回合</button>
           {/if}
           <!-- v4.74 練習模式 — AI 對戰悔棋（直接回到上一手）-->
           {#if undoBtnVisible && mode !== 'online'}

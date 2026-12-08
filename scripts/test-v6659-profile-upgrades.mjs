@@ -1349,9 +1349,14 @@ await T('C3 全站接線與公開／內部紀錄隔離（game ?card=／viewerUid
     assert.ok(adm.includes(`id: '${fid}'`), 'admin.html PROF_FRAME_OPTIONS 缺少新外框：' + fid);
   }
 
-  const ch = read(CHLOG_PATH);
-  assert.ok(ch.includes('v6.659') && ch.includes('v6.663'), '首頁公開 changelog 應包含 v6.659 與 v6.663 玩家可見升級');
-  assert.ok(!ch.includes('admin-prof-frame-box') && !ch.includes('/api/admin/player-profile/frame') && !ch.includes('後台玩家帳號') && !ch.includes('PROF_FRAME_OPTIONS'), 'Admin 後台功能不可寫入首頁公開 changelog');
+  // Rule 40：已輪替的版本移至公開封存頁；仍要求每版恰有一個公開條目。
+  const publicEntries = [read(CHLOG_PATH), read('static/changelog-archive.html')].join('\n');
+  for (const ver of ['v6.659', 'v6.663']) {
+    assert.equal(publicEntries.split('<span class="ver-badge">' + ver + '</span>').length, 2, '公開更新紀錄必須保留 ' + ver);
+  }
+  const publicLog = publicEntries + read('static/changelog-bodies.html');
+  assert.ok(!publicLog.includes('admin-prof-frame-box') && !publicLog.includes('/api/admin/player-profile/frame')
+    && !publicLog.includes('後台玩家帳號') && !publicLog.includes('PROF_FRAME_OPTIONS'), '後台功能不可出現在公開更新紀錄');
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
