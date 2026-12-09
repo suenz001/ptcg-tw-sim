@@ -422,13 +422,17 @@ export function combineLocalSaveResults(...results: (LocalSaveResult | null | un
 /**
  * ⭐v6.711 對戰頁「雲端牌組沒變就不重拉」的前提（唯一判準；對戰頁只呼叫這一支）。
  *   成立時對戰頁只讀 1 次 users/{uid}/meta/decks 比對 rev；不成立就整批 getDocs（每副牌 1 次讀取）。
- *   ① 本機歸屬紀錄＝這位會員、沒有待上傳／待刪除 ⇒ 可以（v6.657 起的條件）。
- *   ② 本機**完全沒有**歸屬紀錄、而 rev 紀錄屬於這位會員 ⇒ 也可以：這是 v6.657（2026-11-17）之前就登入、
- *      之後沒再進過牌組頁的裝置，本機牌組就是上次整批讀取合併後的結果，語意與 v6.656 完全相同。
- *      ⚠ v6.657 只把條件 ① 加在對戰頁，但對戰頁從不寫歸屬紀錄 ⇒ 這類會員每次開對戰都整批重讀
+ *   ① 本機歸屬紀錄＝這位會員 ⇒ 可以。
+ *      v6.657～v6.710 另外要求「沒有待上傳／待刪除」；但 rev 相同時本機＝上次合併結果＋本機修改，
+ *      整批合併的結果也一樣（本機較新的保留、待刪除的不顯示）⇒ 不必為此重讀（審查 P2：「改牌 → 去對戰測試 →
+ *      再回來改」期間，以前每開一場都整批重讀，直到回牌組頁按存檔）。
+ *   ② 本機**完全沒有**歸屬紀錄、而 rev 紀錄屬於這位會員 ⇒ 也可以：v6.657（2026-11-17）之前登入的裝置，
+ *      以及之後只在對戰頁（錦標賽登入表單）登入過的裝置；對戰頁從不寫歸屬紀錄，只有牌組頁會寫。
+ *      跳過時顯示的牌組，與 v6.710 每次整批合併後的顯示結果相同（例外：只有本機有的空白預設牌組，呼叫端濾掉）。
+ *      ⚠ v6.657 只用條件 ① ⇒ 這類會員每次開對戰都整批重讀
  *        （Firestore 每日讀取在 11/17～11/18 從約 2 萬跳到 4.5～5.9 萬，之後一直維持 3～5 萬）。
  *   ⚠ 有紀錄但屬於匿名（登出過）的裝置**不放行**：登出隔離不清 rev 紀錄，本機牌組可能只剩匿名牌組。
- *   rev 是否真的相同由 cloudDecksUnchanged 另外判斷（本機 rev 紀錄必須屬於這位會員且等於雲端）。
+ *   rev 是否真的相同由 checkCloudDecksRev 另外判斷（本機 rev 紀錄必須屬於這位會員且等於雲端）。
  */
 export function canGameDeckFastHit(p: {
   uid: string;
@@ -440,8 +444,7 @@ export function canGameDeckFastHit(p: {
 }): boolean {
   if (!p.uid || p.isCrossAccount || !(p.localCount > 0)) return false;
   const o = p.ownership;
-  if (o.kind === 'member' && o.memberUid === p.uid
-    && o.pendingUpsertIds.length === 0 && o.pendingDeleteIds.length === 0) return true;
+  if (o.kind === 'member' && o.memberUid === p.uid) return true;
   return !p.hasOwnershipRecord && p.legacyCloudRevUid === p.uid;
 }
 // <<< v6711-game-fast-hit

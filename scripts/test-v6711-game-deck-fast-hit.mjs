@@ -3,12 +3,17 @@
 //   v6.657（2026-11-17）替對戰頁的快速路徑加了「本機歸屬紀錄＝這位會員」的前提，但對戰頁從不寫這份紀錄
 //   ⇒ 之後沒再進過牌組頁的會員，每次開對戰都整批 getDocs（30 副＝31～32 次讀取）。
 //   Firestore 用量頁：11/12～11/16 每日約 1.6～2.2 萬次讀取，11/17、11/18 跳到 4.5、5.9 萬，之後維持 3～5 萬。
+//   審查後追加（v6.711 Opus 審查 P2／P3）：
+//   ・條件 ① 不再要求「沒有待上傳／待刪除」（rev 相同時本機＝上次合併＋本機修改，整批合併結果一樣）。
+//   ・rev 一律記「整批讀取之前」讀到的那一個（checkCloudDecksRev／revBeforeFullPull），不會記到比牌組新的 rev。
+//   ・bump 失敗記「欠一次」，下次同步前補（retryPendingDecksRevBump）；牌組公佈欄匯入寫雲端後也 bump。
 //   本守衛：
 //   A 中央判準 canGameDeckFastHit 的真值表（含不可放行的情境：登出過的匿名紀錄、跨帳號、待上傳、本機空、rev 屬於別人）。
 //   B 對戰頁只呼叫中央判準（不留第二份就地判斷，Rule 38）。
 //   C 讀取次數（替身 Firestore，依官方口徑：查詢回 N 份＝N 次、0 份也算 1 次；單文件 1 次）：
 //     把對戰頁進場流程的「判斷 → 讀 meta → 整批讀 → 記錄 rev」用真的 cloud.ts 跑一遍，比較改前／改後。
-//   --src-base：用 v6.710（fb7364a7）的 member-sync.ts 與對戰頁跑（HEAD-FAIL），逐條列出紅了哪幾條。
+//   ⚠ C 組只驗 member-sync.ts＋cloud.ts（gameEnter 照對戰頁的順序呼叫）；對戰頁本身的接線由 B 組的原始碼比對負責。
+//   --src-base：用 v6.710（d7486f32）的 member-sync.ts、cloud.ts 與對戰頁跑（HEAD-FAIL），逐條列出紅了哪幾條。
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,7 +62,7 @@ export const serverTimestamp = () => 'ts';
 writeFileSync(join(tmp, 'fake-firebase.ts'), 'export const db = {};\n');
 writeFileSync(join(tmp, 'entry.ts'), `
 export * as MS from ${JSON.stringify(msPath)};
-export * as CLOUD from ${JSON.stringify(join(ROOT, 'src/lib/decks/cloud.ts'))};
+export * as CLOUD from '__cloud__';
 `);
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k), clear: () => mem.clear() };
@@ -68,11 +73,12 @@ await build({
   plugins: [{ name: 'fb', setup(b) {
     b.onResolve({ filter: /^\$lib\/firebase$/ }, () => ({ path: join(tmp, 'fake-firebase.ts') }));
     b.onResolve({ filter: /^__member_sync__$/ }, () => ({ path: 'member-sync', namespace: 'ms' }));
-    b.onLoad({ filter: /.*/, namespace: 'ms' }, () => ({ contents: src(MS), loader: 'ts', resolveDir: join(ROOT, 'src/lib/decks') }));
+    b.onResolve({ filter: /^__cloud__$/ }, () => ({ path: 'cloud', namespace: 'ms' }));
+    b.onLoad({ filter: /.*/, namespace: 'ms' }, (a) => ({ contents: src(a.path === 'cloud' ? 'src/lib/decks/cloud.ts' : MS), loader: 'ts', resolveDir: join(ROOT, 'src/lib/decks') }));
   } }],
 });
 const { MS: M, CLOUD } = await import(pathToFileURL(out).href);
-// HEAD-FAIL 模式：v6.710 沒有中央判準 ⇒ A 組直接紅；C 組改用 v6.710 對戰頁就地寫的條件（逐字照抄自 fb7364a7）跑同一批讀取情境。
+// HEAD-FAIL 模式：v6.710 沒有中央判準 ⇒ A 組直接紅；C 組改用 v6.710 對戰頁就地寫的條件（逐字照抄自 d7486f32，與 fb7364a7 相同）跑同一批讀取情境。
 const V6710_INLINE = (p) => !p.isCrossAccount && p.ownership.kind === 'member' && p.ownership.memberUid === p.uid
   && p.ownership.pendingUpsertIds.length === 0 && p.ownership.pendingDeleteIds.length === 0 && p.localCount > 0;
 const F = (n) => (typeof M[n] === 'function' ? M[n] : () => { throw new Error('沒有 ' + n + '（v6.710 之前不存在）'); });
@@ -87,7 +93,8 @@ console.log('【A】中央判準 canGameDeckFastHit');
 await T('A1 ★v6.657 之前就登入、沒有歸屬紀錄、rev 紀錄屬於本人 ⇒ 放行（v6.656 語意）', () => {
   assert.equal(F('canGameDeckFastHit')(P({})), true);
 });
-await T('A2 會員紀錄＝本人、沒有待上傳／待刪除 ⇒ 放行（v6.657 原條件不變）', () => {
+await T('A2 會員紀錄＝本人 ⇒ 放行（含有待上傳／待刪除：rev 相同時本機就是正確的顯示）', () => {
+  assert.equal(F('canGameDeckFastHit')(P({ ownership: memberOwn({ pendingUpsertIds: ['d2'], pendingDeleteIds: ['d3'] }), hasOwnershipRecord: true })), true, '待上傳／待刪除不必重讀');
   assert.equal(F('canGameDeckFastHit')(P({ ownership: memberOwn(), hasOwnershipRecord: true, legacyCloudRevUid: UID })), true);
   assert.equal(F('canGameDeckFastHit')(P({ ownership: memberOwn(), hasOwnershipRecord: true, legacyCloudRevUid: null })), true, 'rev 由 cloudDecksUnchanged 另外判斷');
 });
@@ -95,16 +102,14 @@ await T('A3 ★不可放行：登出過（有紀錄但屬於匿名）——登�
   assert.equal(F('canGameDeckFastHit')(P({ ownership: anonOwn(), hasOwnershipRecord: true })), false);
   assert.equal(F('canGameDeckFastHit')(P({ ownership: anonOwn({ anonIds: ['a1'], pendingUpsertIds: ['a1'] }), hasOwnershipRecord: true })), false);
 });
-await T('A4 不可放行：跨帳號、待上傳、待刪除、本機空、rev 紀錄屬於別人或沒有、會員紀錄是別人', () => {
+await T('A4 不可放行：跨帳號、本機空、rev 紀錄屬於別人或沒有、會員紀錄是別人、沒有 uid', () => {
   const f = F('canGameDeckFastHit');
   assert.equal(f(P({ isCrossAccount: true })), false, '跨帳號');
   assert.equal(f(P({ localCount: 0 })), false, '本機空');
   assert.equal(f(P({ legacyCloudRevUid: OTHER })), false, 'rev 屬於別人');
   assert.equal(f(P({ legacyCloudRevUid: null })), false, '沒有 rev');
-  assert.equal(f(P({ ownership: memberOwn({ pendingUpsertIds: ['d2'] }), hasOwnershipRecord: true })), false, '待上傳');
-  assert.equal(f(P({ ownership: memberOwn({ pendingDeleteIds: ['d2'] }), hasOwnershipRecord: true })), false, '待刪除');
   assert.equal(f(P({ ownership: memberOwn({ memberUid: OTHER }), hasOwnershipRecord: true })), false, '會員紀錄是別人');
-  assert.equal(f(P({ uid: '' })), false, '沒有 uid');
+  assert.equal(f(P({ uid: '', legacyCloudRevUid: '' })), false, '沒有 uid（rev 紀錄也是空字串，兩邊相等時仍不可放行）');
 });
 
 console.log('【B】對戰頁接線');
@@ -120,20 +125,43 @@ await T('B2 對戰頁不再就地寫一份快速路徑的判斷（判準只有�
   const blk = game.slice(game.indexOf('if (u && !u.isAnonymous) {'), game.indexOf('} else if (u && u.isAnonymous) {'));
   assert.ok(blk.length > 200 && blk.length < 6000, '區塊定位失效：' + blk.length);
   assert.ok(!/pendingUpsertIds\.length === 0/.test(blk) && !/pendingDeleteIds\.length === 0/.test(blk), '仍有就地判斷（待上傳／待刪除條件）');
-  assert.ok(/cloudDecksUnchanged\(u\.uid, local\.length\)/.test(blk), 'rev 比對被拿掉了');
+  assert.ok(/checkCloudDecksRev\(u\.uid, local\.length\)/.test(blk), 'rev 比對被拿掉了');
+  assert.ok(/await retryPendingDecksRevBump\(u\.uid\)/.test(blk), '沒有先補欠的 bump');
+  const iRev = blk.indexOf('revBeforeFullPull(u.uid, chk.cloudRev)'), iPull = blk.indexOf('loadDecksFromCloud(u.uid)');
+  assert.ok(iRev > 0 && iPull > iRev, '整批讀取之前要先取得 rev');
+  assert.ok(/recordCloudDecksRev\(u\.uid, revBefore\)/.test(blk), '記錄 rev 要用讀取前的那一個');
+});
+
+await T('B3 ★牌組頁與牌組公佈欄：整批讀取前取 rev、記錄用它；公佈欄匯入寫雲端後 bump', () => {
+  const dk = stripCommentsBlankChecked(normEol(src('src/routes/decks/+page.svelte')));
+  const iRev = dk.indexOf('revBeforeFullPull(uid, knownCloudRev)'), iPull = dk.indexOf('loadDecksFromCloud(uid)');
+  assert.ok(iRev > 0 && iPull > iRev, '牌組頁整批讀取之前要先取得 rev');
+  assert.ok(/recordCloudDecksRev\(uid, revBefore\)/.test(dk), '牌組頁記錄 rev 要用讀取前的那一個');
+  assert.ok(/await retryPendingDecksRevBump\(uid\)/.test(dk), '牌組頁沒有先補欠的 bump');
+  const dp = stripCommentsBlankChecked(normEol(src('src/routes/deck-posts/+page.svelte')));
+  const seg = dp.slice(dp.indexOf('void syncDeckToCloud(u.uid, d)'), dp.indexOf('void syncDeckToCloud(u.uid, d)') + 400);
+  assert.ok(/markMemberCloudPushSucceeded[\s\S]*bumpCloudDecksRev\(u\.uid\)/.test(seg), '公佈欄匯入沒有 bump：' + seg.slice(0, 160));
 });
 
 console.log('【C】讀取次數（真的 cloud.ts＋替身 Firestore）');
 /** 對戰頁進場的讀取流程（與 +page.svelte 的會員分支相同順序）：判斷 → meta → 整批 → 記錄 rev */
-async function gameEnter(fastHitInput) {
+async function gameEnter(fastHitInput, { between } = {}) {
   const before = meter.reads;
   const can = FAST(fastHitInput);
-  const unchanged = can ? await CLOUD.cloudDecksUnchanged(UID, fastHitInput.localCount) : false;
-  if (!unchanged) {
-    const cloud = await CLOUD.loadDecksFromCloud(UID);
-    if (cloud.length > 0) await CLOUD.recordCloudDecksRev(UID);
+  if (typeof CLOUD.checkCloudDecksRev !== 'function') {   // HEAD-FAIL：v6.710 的流程
+    const unchanged = can ? await CLOUD.cloudDecksUnchanged(UID, fastHitInput.localCount) : false;
+    if (!unchanged) { const cloud = await CLOUD.loadDecksFromCloud(UID); if (between) between(); if (cloud.length > 0) await CLOUD.recordCloudDecksRev(UID); }
+    return { reads: meter.reads - before, fullPull: !unchanged };
   }
-  return { reads: meter.reads - before, fullPull: !unchanged };
+  await CLOUD.retryPendingDecksRevBump(UID);
+  const chk = can ? await CLOUD.checkCloudDecksRev(UID, fastHitInput.localCount) : { unchanged: false, cloudRev: undefined };
+  if (!chk.unchanged) {
+    const revBefore = await CLOUD.revBeforeFullPull(UID, chk.cloudRev);
+    const cloud = await CLOUD.loadDecksFromCloud(UID);
+    if (between) between();
+    if (cloud.length > 0) await CLOUD.recordCloudDecksRev(UID, revBefore);
+  }
+  return { reads: meter.reads - before, fullPull: !chk.unchanged };
 }
 function seedCloud(n) {
   globalThis.__fs.store.clear(); mem.clear();
@@ -141,7 +169,7 @@ function seedCloud(n) {
   globalThis.__fs.store.set(`users/${UID}/meta/decks`, { rev: 'r1' });
   localStorage.setItem('ptcg_decks_cloud_rev_v1', JSON.stringify({ uid: UID, rev: 'r1' }));
 }
-await T('C1 ★沒有歸屬紀錄的老會員、30 副牌、連開 10 場對戰：每場 1 次讀取（v6.710 每場 32 次）', async () => {
+await T('C1 ★沒有歸屬紀錄的老會員、30 副牌、連開 10 場對戰：每場 1 次讀取（v6.710 每場 31 次）', async () => {
   seedCloud(30);
   let total = 0, pulls = 0;
   for (let i = 0; i < 10; i++) { const r = await gameEnter(P({ localCount: 30 })); total += r.reads; pulls += r.fullPull ? 1 : 0; }
@@ -154,7 +182,7 @@ await T('C2 ★另一台裝置改過牌組（雲端 rev 變了）⇒ 照樣整�
   globalThis.__fs.store.set(`users/${UID}/meta/decks`, { rev: 'r2' });
   const r1 = await gameEnter(P({ localCount: 30 }));
   assert.equal(r1.fullPull, true, '跨裝置修改沒有重讀');
-  assert.equal(r1.reads, 1 + 30 + 1);
+  assert.equal(r1.reads, 1 + 30, 'meta 1＋整批 30（記錄 rev 沿用剛讀到的，不再讀）');
   assert.deepEqual(JSON.parse(localStorage.getItem('ptcg_decks_cloud_rev_v1')), { uid: UID, rev: 'r2' });
   const r2 = await gameEnter(P({ localCount: 30 }));
   assert.equal(r2.reads, 1); assert.equal(r2.fullPull, false);
@@ -162,7 +190,7 @@ await T('C2 ★另一台裝置改過牌組（雲端 rev 變了）⇒ 照樣整�
 await T('C3 登出過的裝置（匿名紀錄）⇒ 維持整批重讀（安全優先，不放行）', async () => {
   seedCloud(5);
   const r = await gameEnter(P({ ownership: anonOwn(), hasOwnershipRecord: true, localCount: 5 }));
-  assert.equal(r.fullPull, true); assert.equal(r.reads, 5 + 1, '不放行時不讀 meta：整批 5＋記錄 rev 1');
+  assert.equal(r.fullPull, true); assert.equal(r.reads, 1 + 5, '讀取前 rev 1＋整批 5');
 });
 await T('C4 換帳號（rev 紀錄屬於別人）⇒ 整批重讀，不會拿前一位會員的本機牌組', async () => {
   seedCloud(5);
@@ -171,11 +199,33 @@ await T('C4 換帳號（rev 紀錄屬於別人）⇒ 整批重讀，不會拿前
   assert.equal(r.fullPull, true);
 });
 
+await T('C5 ★整批讀取期間另一台裝置改了牌組 ⇒ 記下的是讀取前的 rev，下一場會再重讀（不會卡在舊牌組）', async () => {
+  seedCloud(5);
+  globalThis.__fs.store.set(`users/${UID}/meta/decks`, { rev: 'r2' });   // 本機 r1 ⇒ 要整批讀
+  await gameEnter(P({ localCount: 5 }), { between: () => globalThis.__fs.store.set(`users/${UID}/meta/decks`, { rev: 'r3' }) });
+  assert.deepEqual(JSON.parse(localStorage.getItem('ptcg_decks_cloud_rev_v1')), { uid: UID, rev: 'r2' }, '記到了比牌組新的 rev');
+  const r2 = await gameEnter(P({ localCount: 5 }));
+  assert.equal(r2.fullPull, true, '應該再重讀一次拿到 r3 的牌組');
+});
+await T('C6 ★rev 更新失敗 ⇒ 記下欠一次，下次同步前補上（其他裝置才看得到這次修改）', async () => {
+  seedCloud(3);
+  const fsMod = globalThis.__fs; const realSet = fsMod.store.set.bind(fsMod.store);
+  fsMod.store.set = (k, v) => { if (k.endsWith('/meta/decks')) throw new Error('UNAVAILABLE'); return realSet(k, v); };
+  await CLOUD.bumpCloudDecksRev(UID);
+  fsMod.store.set = realSet;
+  assert.equal(localStorage.getItem('ptcg_decks_rev_bump_pending_v1'), UID, '沒有記下欠一次');
+  assert.equal(globalThis.__fs.store.get(`users/${UID}/meta/decks`).rev, 'r1');
+  await gameEnter(P({ localCount: 3 }));
+  assert.notEqual(globalThis.__fs.store.get(`users/${UID}/meta/decks`).rev, 'r1', '下次沒有補 bump');
+  assert.equal(localStorage.getItem('ptcg_decks_rev_bump_pending_v1'), null, '補完沒清旗標');
+  const w0 = meter.writes; await CLOUD.retryPendingDecksRevBump(UID); assert.equal(meter.writes, w0, '沒欠時不可以寫');
+});
+
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));
 if (headFail) {
-  const MUST = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2'];   // C3、C4 改前改後都不放行 ⇒ 兩邊都綠
+  const MUST = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'C1', 'C2', 'C5', 'C6'];   // C3、C4 改前改後都不放行 ⇒ 兩邊都綠
   const green = MUST.filter((k) => !failed.includes(k)), red34 = ['C3', 'C4'].filter((k) => failed.includes(k));
-  console.log('HEAD-FAIL 模式（v6.710）：' + (green.length || red34.length ? '⚠ 應紅卻綠：' + green.join('、') + '；應綠卻紅：' + red34.join('、') : '應紅 8 條全紅、C3／C4 綠'));
+  console.log('HEAD-FAIL 模式（v6.710）：' + (green.length || red34.length ? '⚠ 應紅卻綠：' + green.join('、') + '；應綠卻紅：' + red34.join('、') : '應紅 ' + MUST.length + ' 條全紅、C3／C4 綠'));
   process.exit(green.length || red34.length ? 1 : 0);
 }
 process.exit(fail ? 1 : 0);

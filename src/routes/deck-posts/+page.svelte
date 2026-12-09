@@ -27,7 +27,7 @@
   // <<< v6594-deck-post-thumbs
   import { migrateDeck, migrateCardId } from '$lib/decks/cardIdMigration';
   import { newDeck, upsertDeck, loadDecks } from '$lib/decks/storage';
-  import { syncDeckToCloud, readLocalDecksRevUid } from '$lib/decks/cloud';
+  import { syncDeckToCloud, readLocalDecksRevUid, bumpCloudDecksRev } from '$lib/decks/cloud';   // ⭐v6.711 匯入後更新 rev
   import {
     isolateCrossAccountLocalStorage,
     markAnonLocalEdit,
@@ -621,7 +621,11 @@
       //   而它的「從雲端載入」是整包覆蓋 ⇒ 匯入後沒編輯過的牌組會被無聲洗掉。
       if (u && !u.isAnonymous) {
         void syncDeckToCloud(u.uid, d)
-          .then(() => { markMemberCloudPushSucceeded(u.uid, [d.id], [d]); })
+          .then(() => {
+            markMemberCloudPushSucceeded(u.uid, [d.id], [d]);
+            // ⭐v6.711（審查 P2-1）：寫了雲端牌組就要更新 rev，否則其他裝置比對 rev 相同、看不到這副匯入的牌
+            return bumpCloudDecksRev(u.uid);
+          })
           .catch(() => { /* 離線時靜默，已記於 pendingUpsertIds 待同步 */ });
       }
       // 合法性只是提示，不擋匯入 —— 標準輪替後舊投稿仍有保存與參考價值。

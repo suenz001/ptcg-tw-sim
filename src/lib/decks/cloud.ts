@@ -55,6 +55,22 @@ export async function loadDecksFromCloud(uid: string): Promise<Deck[]> {
 //   永遠看不到它，不會把 meta 誤當一副牌。
 
 const DECKS_REV_LS_KEY = 'ptcg_decks_cloud_rev_v1';
+// >>> v6711-rev-consistency
+// ⭐v6.711（審查 P2-3）：bump 失敗時記下「這位會員欠一次 bump」，下次同步前重試。
+//   沒有它的話：牌組已寫進雲端、meta 的 rev 卻沒變 ⇒ 其他裝置比對 rev 相同，一直看不到這次修改。
+const DECKS_REV_BUMP_PENDING_LS_KEY = 'ptcg_decks_rev_bump_pending_v1';
+function setBumpPending(uid: string | null): void {
+  try { if (uid) localStorage.setItem(DECKS_REV_BUMP_PENDING_LS_KEY, uid); else localStorage.removeItem(DECKS_REV_BUMP_PENDING_LS_KEY); } catch { /* ignore */ }
+}
+function readBumpPending(): string | null {
+  try { return localStorage.getItem(DECKS_REV_BUMP_PENDING_LS_KEY); } catch { return null; }
+}
+/** 這位會員有沒有欠一次 bump；有就補（成功才清旗標）。只有欠的時候才會寫入，平常 0 讀 0 寫。 */
+export async function retryPendingDecksRevBump(uid: string): Promise<void> {
+  if (!uid || readBumpPending() !== uid) return;
+  await bumpCloudDecksRev(uid);
+}
+// <<< v6711-rev-consistency
 
 function readLocalDecksRev(uid: string): string | null {
   try {
@@ -106,11 +122,26 @@ export async function readCloudDecksRev(uid: string): Promise<string | null> {
  * 回傳 true（花 1 次讀取）才可跳過整批 getDocs；任何不確定一律回 false（照舊全拉）。
  */
 export async function cloudDecksUnchanged(uid: string, localDeckCount: number): Promise<boolean> {
-  if (!(localDeckCount > 0)) return false;        // 本地空/異常 → 必全拉（快取損毀防護；0 讀）
+  return (await checkCloudDecksRev(uid, localDeckCount)).unchanged;
+}
+
+/**
+ * ⭐v6.711 同 cloudDecksUnchanged，但把讀到的雲端 rev 一起回傳（undefined＝這次沒讀 meta）。
+ *   整批讀取「之前」讀到的 rev 才能拿來記錄（審查 P2-2）：先整批讀、再讀 meta 的話，中間另一台裝置
+ *   改了牌組 ⇒ 本機記下新 rev、手上卻是舊牌組，之後比對永遠相同、永遠不重讀。
+ *   記錄「讀取前」的 rev：期間若有人改過，下次比對不同 ⇒ 自然重讀（安全方向），而且整批讀取少 1 次 meta 讀取。
+ */
+export async function checkCloudDecksRev(uid: string, localDeckCount: number): Promise<{ unchanged: boolean; cloudRev: string | null | undefined }> {
+  if (!(localDeckCount > 0)) return { unchanged: false, cloudRev: undefined };   // 本地空/異常 → 必全拉（0 讀）
   const localRev = readLocalDecksRev(uid);
-  if (!localRev) return false;                     // 首次/換裝置/換帳號/隱私模式 → 必全拉（0 讀）
+  if (!localRev) return { unchanged: false, cloudRev: undefined };                // 首次/換裝置/換帳號/隱私模式 → 必全拉（0 讀）
   const cloudRev = await readCloudDecksRev(uid);   // 1 讀
-  return cloudRev !== null && cloudRev === localRev;
+  return { unchanged: cloudRev !== null && cloudRev === localRev, cloudRev };
+}
+
+/** ⭐v6.711 整批讀取之前取得雲端 rev（剛才已讀過就沿用，不再讀）。 */
+export async function revBeforeFullPull(uid: string, known: string | null | undefined): Promise<string | null> {
+  return known !== undefined ? known : readCloudDecksRev(uid);
 }
 
 /** 每次雲端牌組寫入（存檔/刪除/順序補寫/首次上傳）後呼叫：bump meta 並同步本地記錄。 */
@@ -119,8 +150,10 @@ export async function bumpCloudDecksRev(uid: string): Promise<void> {
   try {
     await setDoc(doc(db, 'users', uid, 'meta', 'decks'), { rev, updatedAt: serverTimestamp() }, { merge: true });
     writeLocalDecksRev(uid, rev);
+    if (readBumpPending() === uid) setBumpPending(null);
   } catch {
     clearLocalDecksRev();                          // meta 沒寫成 → 本地記錄作廢，下次全拉
+    setBumpPending(uid);                           // ⭐v6.711：欠一次 bump，下次同步前補
   }
 }
 
@@ -129,9 +162,10 @@ export async function bumpCloudDecksRev(uid: string): Promise<void> {
  * meta 還不存在（老帳號一次性遷移）→ 建立它（1 寫），之後每次進頁只要 1 讀。
  * ⚠ 只在「雲端確實有牌組」時呼叫（雲端空集合不建 meta，純過路匿名訪客零額外讀寫）。
  */
-export async function recordCloudDecksRev(uid: string): Promise<void> {
+export async function recordCloudDecksRev(uid: string, revBefore?: string | null): Promise<void> {
   try {
-    const rev = await readCloudDecksRev(uid);      // 1 讀
+    // ⭐v6.711：呼叫端給了「整批讀取之前」的 rev 就用它（不再讀，也不會記到比牌組還新的 rev）
+    const rev = revBefore !== undefined ? revBefore : await readCloudDecksRev(uid);   // 沒給才 1 讀
     if (rev) writeLocalDecksRev(uid, rev);
     else await bumpCloudDecksRev(uid);             // 一次性遷移：建 meta（1 寫）
   } catch {

@@ -50,7 +50,10 @@ assert.deepEqual(tree.parseDiagnostics, []);
 const required = ['trackSessionUid', 'isOpAlive', 'recordLocalSaveResult', 'toggleFavorite', 'saveAllDecksToCloud', 'saveAllDecksToCloudNow', 'syncMemberAccount'];
 const optional = ['currentFavoriteLocalEdit', 'canEditLocalFavorites', 'persistFavoriteLocalEdit', 'favoriteSnapshotMatches'];
 const mocked = ['alert', 'syncDeckToCloud', 'removeDeckFromCloud', 'loadFavoritesFromCloud', 'saveFavoritesToCloud',
-  'bumpCloudDecksRev', 'readLocalDecksRevUid', 'loadDecksFromCloud', 'cloudDecksUnchanged', 'recordCloudDecksRev', 'clearLocalDecksRev'];
+  'bumpCloudDecksRev', 'readLocalDecksRevUid', 'loadDecksFromCloud', 'cloudDecksUnchanged', 'recordCloudDecksRev', 'clearLocalDecksRev',
+  // ⭐v6.711（Rule 40）：牌組頁改呼叫 checkCloudDecksRev／revBeforeFullPull／retryPendingDecksRevBump（rev 與牌組快照一致）；
+  //   替身沿用舊語意（checkCloudDecksRev＝cloudDecksUnchanged、不讀 rev），本檔守的收藏寫入行為不受影響。
+  'checkCloudDecksRev', 'revBeforeFullPull', 'retryPendingDecksRevBump'];
 const found = tree.statements.filter((n) => ts.isFunctionDeclaration(n) && [...required, ...optional].includes(n.name?.text));
 for (const name of required) assert.equal(found.filter((n) => n.name.text === name).length, 1, name);
 const favoriteEdit = tree.statements.find((n) => ts.isVariableStatement(n)
@@ -136,6 +139,9 @@ try {
       loadDecksFromCloud: async () => [],
       loadFavoritesFromCloud: async () => new Set(),
       cloudDecksUnchanged: async () => false,
+      checkCloudDecksRev: async (u, n) => ({ unchanged: await api.cloudDecksUnchanged(u, n), cloudRev: undefined }),
+      revBeforeFullPull: async () => null,
+      retryPendingDecksRevBump: async () => {},
       clearLocalDecksRev: () => {},
       recordCloudDecksRev: async () => {},
       syncDeckToCloud: async (uid, d) => { events.push(['deck', uid, d.id]); },

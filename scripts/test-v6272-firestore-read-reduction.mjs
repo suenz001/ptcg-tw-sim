@@ -764,9 +764,12 @@ const PREV_SHA = 'd7486f32815fa2ae7fb54efae2fa7277bc4be6b6';   // v6.710（上�
 const PREV_ALLOWED = [
   // ⚠⚠ v6.711 前移：PREV_SHA 從 d7486f32（v6.710）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.711：對戰頁牌組同步的讀取降載（玩家畫面不變）
+  // ⭐v6.711：對戰頁牌組同步的讀取降載（玩家畫面不變）；審查後補 rev 與牌組快照一致（cloud.ts、牌組頁、牌組公佈欄匯入）
+  'src/lib/decks/cloud.ts',
   'src/lib/decks/member-sync.ts',
   'src/lib/version.ts',
+  'src/routes/deck-posts/+page.svelte',
+  'src/routes/decks/+page.svelte',
   'src/routes/game/+page.svelte',
   'static/site-version.txt',
 ];

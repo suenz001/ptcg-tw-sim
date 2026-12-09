@@ -56,7 +56,7 @@
   //   splitTwoCardStadiumEntries：匯入時攤成左右各半（v6.094）
   //   mergeTwoCardStadiumEntries：v6.101 匯出到官網前把右半併回官方 id（官網沒有右半的 id）
   import { syncDeckToCloud, removeDeckFromCloud, loadDecksFromCloud,
-    cloudDecksUnchanged, recordCloudDecksRev, bumpCloudDecksRev, readLocalDecksRevUid, clearLocalDecksRev } from '$lib/decks/cloud';  // v6.273 讀取減量
+    checkCloudDecksRev, revBeforeFullPull, retryPendingDecksRevBump, recordCloudDecksRev, bumpCloudDecksRev, readLocalDecksRevUid, clearLocalDecksRev } from '$lib/decks/cloud';  // v6.273 讀取減量；⭐v6.711 rev 與牌組快照一致
   import {
     readDeckOwnership,
     writeDeckOwnership,
@@ -1058,10 +1058,14 @@
           && dirtyDeckIds.size === 0
           && local.length > 0;
 
+        await retryPendingDecksRevBump(uid);   // ⭐v6.711 上次欠的 rev 先補（平常 0 讀 0 寫）
+        if (!authCurrent()) return;
+        let knownCloudRev: string | null | undefined = undefined;
         if (canCheckUnchanged) {
-          const unchanged = await cloudDecksUnchanged(uid, local.length);
+          const chk = await checkCloudDecksRev(uid, local.length);
+          knownCloudRev = chk.cloudRev;
           if (!authCurrent()) return;
-          if (unchanged) {
+          if (chk.unchanged) {
             decks = sortDecks(loadDecks());
             activeId = (activeId && decks.some((d) => d.id === activeId)) ? activeId : (decks[0]?.id ?? null);
             const current = readDeckOwnership();
@@ -1074,6 +1078,8 @@
           }
         }
 
+        const revBefore = await withTimeout(revBeforeFullPull(uid, knownCloudRev));   // ⭐v6.711 整批讀取「之前」的 rev
+        if (!authCurrent()) return;
         const cloud = await withTimeout(loadDecksFromCloud(uid));
         if (!authCurrent()) return;
 
@@ -1116,7 +1122,7 @@
         if (uploadedIds.length > 0 || deletedIds.length > 0) {
           await bumpCloudDecksRev(uid);
         } else if (cloud.length > 0 && failedUploadIds.length === 0 && failedDeleteIds.length === 0) {
-          await recordCloudDecksRev(uid);
+          await recordCloudDecksRev(uid, revBefore);
         }
         if (!authCurrent()) return;
 

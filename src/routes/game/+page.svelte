@@ -99,7 +99,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { getBroadcastConfig, type BroadcastConfig } from '$lib/game/broadcast';
   import { loadDecks, saveDecks, sortDecks } from '$lib/decks/storage';
   // v4.925：雲端 sync — 同帳號切換時 game 頁需重載牌組
-  import { loadDecksFromCloud, cloudDecksUnchanged, recordCloudDecksRev, readLocalDecksRevUid } from '$lib/decks/cloud';  // v6.273 讀取減量
+  import { loadDecksFromCloud, checkCloudDecksRev, revBeforeFullPull, retryPendingDecksRevBump, recordCloudDecksRev, readLocalDecksRevUid } from '$lib/decks/cloud';  // v6.273 讀取減量；⭐v6.711 rev 與牌組快照一致
   import {
     initializeLegacyAnonymousOwnership,
     readDeckOwnership,
@@ -109,6 +109,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     isolateCrossAccountLocalStorage,
     filterDecksForAnonView,
     canGameDeckFastHit,   // ⭐v6.711 對戰頁不重拉的前提（唯一判準）
+    isUntouchedStarterStub,
   } from '$lib/decks/member-sync';
   import type { Deck } from '$lib/decks/types';
   import { deckCoinPrefOr, normalizeDeckCoinPref } from '$lib/decks/coin-pref';   // ⭐v6.599 牌組先後攻偏好（唯一判準）
@@ -5410,11 +5411,17 @@ function _setupSelfPending(g: any, seat: number): string | null {
             uid: u.uid, ownership, hasOwnershipRecord: hasOwnerRec, legacyCloudRevUid: legacyRevUid,
             isCrossAccount: isCross, localCount: local.length,
           });
-          const unchanged = canFastHit ? await cloudDecksUnchanged(u.uid, local.length) : false;
+          await retryPendingDecksRevBump(u.uid);   // ⭐v6.711 上次欠的 rev 先補（平常 0 讀 0 寫）
           if (!authCurrent()) return;
-          if (unchanged) {
-            decks = sortDecks(local);
+          const chk = canFastHit ? await checkCloudDecksRev(u.uid, local.length) : { unchanged: false, cloudRev: undefined };
+          if (!authCurrent()) return;
+          if (chk.unchanged) {
+            // ⭐v6.711：等 meta 期間其他分頁可能改過牌組 ⇒ 重讀本機；只有本機有、沒動過的空白預設牌組不顯示（同整批合併）
+            const own = readDeckOwnership();
+            decks = sortDecks(loadDecks().filter((d) => own.kind === 'member' || !isUntouchedStarterStub(d, own)));
           } else {
+            const revBefore = await revBeforeFullPull(u.uid, chk.cloudRev);   // ⭐v6.711 整批讀取「之前」的 rev
+            if (!authCurrent()) return;
             const cloud = await loadDecksFromCloud(u.uid);
             if (!authCurrent()) return;
             local = loadDecks(); // 等待雲端期間其他頁／分頁的新修改不可被舊快照蓋掉
@@ -5431,7 +5438,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             });
             decks = sortDecks(plan.mergedDecks);
             saveDecks(decks);
-            if (cloud.length > 0) void recordCloudDecksRev(u.uid);  // v6.273：全拉完成 → 記下當下雲端 rev
+            if (cloud.length > 0) void recordCloudDecksRev(u.uid, revBefore);  // v6.273：全拉完成 → 記下 rev（⭐v6.711：讀取前的那一個）
           }
         } catch {
           if (!authCurrent()) return;
