@@ -126,11 +126,8 @@ reg('丹瑜', (st, idx) => {
 reg('紫竽', (st, idx) => {
   const oppPrizes = st.players[(1 - idx) as 0 | 1].prizes.length;
   const drawN = oppPrizes <= 3 ? 8 : 4;
-  st = addLog(st,
-    `紫竽：手牌洗回牌庫，抽 ${drawN} 張（對手剩餘獎賞 ${oppPrizes} 張${oppPrizes <= 3 ? ' ≤3 → 8 張' : ''}）`,
-    idx);
-  st = returnHandToDeck(st, idx);
-  return drawCards(st, idx, drawN);
+  return drawCards(returnHandToDeck(st, idx), idx, drawN,
+    n => `紫竽：手牌洗回牌庫，抽 ${n} 張（對手剩餘獎賞 ${oppPrizes} 張）`);
 });
 
 // 松葉的信心 — 丟 1 張手牌，從牌庫抽出與對手備戰寶可夢相同數量的卡
@@ -168,8 +165,7 @@ regR('matsuba-confidence', (st, idx, iids, _params, pool) => {
   if (benchN === 0) {
     return addLog(st, '松葉的信心：對手備戰寶可夢 0 隻 → 抽 0 張', idx);
   }
-  st = addLog(st, `松葉的信心：對手備戰寶可夢 ${benchN} 隻 → 抽 ${benchN} 張`, idx);
-  return drawCards(st, idx, benchN);
+  return drawCards(st, idx, benchN, n => `松葉的信心：對手備戰寶可夢 ${benchN} 隻，抽 ${n} 張`);
 });
 
 // 莉莉艾的決意 — 手牌洗回牌庫，抽 6 張（獎賞卡剩 6 張時抽 8 張）
@@ -177,9 +173,8 @@ regR('matsuba-confidence', (st, idx, iids, _params, pool) => {
 reg('莉莉艾的決意', (st, idx) => {
   const prizes = st.players[idx].prizes.length;
   const drawCount = prizes >= 6 ? 8 : 6;
-  st = addLog(st, `莉莉艾的決意：手牌洗回牌庫，抽 ${drawCount} 張`, idx);
-  st = returnHandToDeck(st, idx);
-  return drawCards(st, idx, drawCount);
+  return drawCards(returnHandToDeck(st, idx), idx, drawCount,
+    n => `莉莉艾的決意：手牌洗回牌庫，抽 ${n} 張`);
 });
 
 // 枇琶 — 查看對手手牌，從其中選擇最多 2 張「物品卡」將其丟棄
@@ -306,7 +301,7 @@ regR('alice-courage', (st, idx, iids, _params, pool) => {
     return { ...p, hand, discard: [...p.discard, ...toDiscard] };
   });
   const needed = Math.max(0, 6 - st.players[idx].hand.length);
-  return drawCards(st, idx, needed);
+  return drawCards(st, idx, needed, n => `艾莉絲的鬥志：抽 ${n} 張`);
 });
 
 // 探險家的嚮導 — 查看牌庫頂 6 張，選 2 張加手牌，其餘丟棄
@@ -496,9 +491,7 @@ reg('琵魯', (st, idx) => {
     : '琵魯：選擇要丟棄的手牌（可不選），然後抽卡直到滿 5 張', idx);
   if (handLen === 0) {
     // 沒手牌可丟，直接抽到 5（實際抽到的張數受牌庫限制）
-    const need = Math.min(5, st.players[idx].deck.length);
-    if (need > 0) st = addLog(st, `琵魯：抽 ${need} 張`, idx);
-    return drawCards(st, idx, need);
+    return drawCards(st, idx, 5, n => n > 0 ? `琵魯：抽 ${n} 張` : null);
   }
   return pirouPending(st, idx as 0 | 1);
 });
@@ -517,13 +510,8 @@ regR('pirou-discard-then-draw', (st, idx, iids, _params, pool) => {
     st = addLog(st, '琵魯：未丟棄任何手牌', idx);
   }
   // ⭐v6.528：log 寫實際抽到的張數（牌庫不夠時不寫成「補 N 張」）
-  const need = Math.min(Math.max(0, 5 - st.players[idx].hand.length), st.players[idx].deck.length);
-  if (need > 0) {
-    st = addLog(st, `琵魯：抽 ${need} 張`, idx);
-    st = drawCards(st, idx, need);
-  } else {
-    st = addLog(st, '琵魯：手牌已滿 5 張，不抽', idx);
-  }
-  return st;
+  const need = Math.max(0, 5 - st.players[idx].hand.length);
+  if (need === 0) return addLog(st, '琵魯：手牌已滿 5 張，不抽', idx);
+  return drawCards(st, idx, need, n => n > 0 ? `琵魯：抽 ${n} 張` : '琵魯：牌庫沒有可抽的牌');
 });
 

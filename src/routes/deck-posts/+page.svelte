@@ -9,7 +9,7 @@
   // ⚠ 幾件刻意的決定：
   //   ・明細用 loadDeckSets 只載這副牌需要的卡包，不是 loadAllSets（40 個卡包 4.6MB，
   //     /cards 全量渲染曾經是效能事故源，v6.118）。
-  //   ・牌表用文字列表，不渲染 60 張卡圖。
+  //   ・卡圖只在打開投稿明細時載入，每個卡號顯示一格。
   //   ・API 只有正式站有（beta github.io 沒有 Oracle 端點）→ 明確顯示，不要讓人以為壞了。
   //   ・所有欄位都走 Svelte 的預設 escape，全頁不得出現 {@html}（投稿內容是玩家自由輸入）。
   import { onMount } from 'svelte';
@@ -21,6 +21,8 @@
   // >>> v6594-deck-post-thumbs
   import { cardThumb } from '$lib/cards/thumb';   // ⭐v6.594 明細縮圖（全站單一來源；後台切官方原圖時照政策走原圖）
   import { retryImg } from '$lib/img-retry';     // ⭐v6.594 縮圖失敗立刻改官方原圖；最後還是失敗 ⇒ 全站共用的「暗框＋卡名」外觀（不換卡背）
+  import DeckImageGrid from '$lib/deck-posts/DeckImageGrid.svelte';
+  import { downloadDeckImage, renderDeckImage } from '$lib/decks/deck-image';
   import { buildDetailGroups, zoomableItems, stepZoomKey, loadDetailView, saveDetailView, type DetailView, type DetailItem } from '$lib/deck-posts/detail-view';
   // <<< v6594-deck-post-thumbs
   import { migrateDeck, migrateCardId } from '$lib/decks/cardIdMigration';
@@ -137,11 +139,13 @@
   let detailCards = $state<Map<string, Card>>(new Map());
   let detailMissing = $state<string[]>([]);
   // >>> v6594-deck-post-thumbs-state
-  // ⭐v6.594 牌表顯示方式（縮圖／文字，瀏覽器記住；預設縮圖）與大圖檢視（記 key，不記物件：換篇後找不到就自動關閉）
+  // ⭐v6.594 牌表顯示方式（牌組圖／縮圖／文字，瀏覽器記住）與大圖檢視（記 key，不記物件：換篇後找不到就自動關閉）
   let detailView = $state<DetailView>(loadDetailView());
   let zoomKey = $state<string | null>(null);
   function setDetailView(v: DetailView) { detailView = v; saveDetailView(v); }
   // <<< v6594-deck-post-thumbs-state
+  let imageJob = $state<AbortController | null>(null);
+  let detailImageError = $state('');
   let importMsg = $state('');
   let importWarn = $state('');
   let likeBusy = $state(false);
@@ -218,7 +222,11 @@
     // ⭐v6.484 網址帶 ?post=<id> ⇒ 直接打開那一篇（玩家在 LINE 群分享的連結）
     const sharedId = postIdFromSearch(location.search);
     if (sharedId) void openDetail(sharedId);
-    return () => { un(); if (searchTimer) clearTimeout(searchTimer); };
+    return () => {
+      un();
+      if (searchTimer) clearTimeout(searchTimer);
+      cancelPostImage();
+    };
   });
 
   // ⭐v6.484 開著哪一篇就把 post 參數寫進網址（replaceState：不新增瀏覽紀錄、不重新載入）；關掉就拿掉。
@@ -459,9 +467,10 @@
   }
 
   async function openDetail(id: string) {
+    cancelPostImage();
     const seq = ++detailSeq;
     urlPostId = id;   // ⭐v6.484
-    detailLoading = true; detailError = ''; importMsg = ''; importWarn = '';
+    detailLoading = true; detailError = ''; importMsg = ''; importWarn = ''; detailImageError = '';
     openPost = null; detailCards = new Map(); detailMissing = []; zoomKey = null;   // ⭐v6.594 上一篇的大圖不可以留在這一篇
     // 留言區重置：⚠ 用 commentSeq 讓上一篇還在飛的留言回應作廢，否則會把 A 篇的留言畫在 B 篇上。
     commentSeq++;
@@ -492,6 +501,7 @@
   }
   /** ⚠ 一定要遞增 detailSeq 並清掉 detailLoading，否則載入中的 modal 關不掉。 */
   function closeDetail() {
+    cancelPostImage();
     detailSeq++;
     urlPostId = null;   // ⭐v6.484
     commentSeq++;                       // 還在飛的留言回應作廢（不然關掉後才到的會寫進下一篇）
@@ -511,6 +521,27 @@
     //   查得到就照常顯示卡名（查不到才顯示「本站沒有這張卡」，維持既有降級）。
     return buildDetailGroups(p.entries, (id) => detailCards.get(id) ?? detailCards.get(migrateCardId(id)));
   });
+  const detailImageCards = $derived(detailRows.flatMap(group => group.items));
+  function cancelPostImage() {
+    imageJob?.abort();
+    imageJob = null;
+  }
+  async function exportPostImage() {
+    if (!openPost || detailImageCards.length === 0 || imageJob) return;
+    const job = new AbortController();
+    const name = openPost.deckName;
+    imageJob = job;
+    detailImageError = '';
+    try {
+      const blob = await renderDeckImage(detailImageCards, job.signal);
+      if (imageJob === job) downloadDeckImage(blob, name);
+    } catch (e) {
+      if (imageJob === job) detailImageError = e instanceof Error ? e.message : '下載牌組圖片失敗。';
+    } finally {
+      if (imageJob === job) cancelPostImage();
+    }
+  }
+
   // >>> v6594-deck-post-zoom
   /** 可以開大圖的卡（依畫面順序）與目前開著的那一張；換篇或關明細時 key 對不上 ⇒ 自動是 null（遲到的回應不會讓舊卡復活） */
   const zoomList = $derived(zoomableItems(detailRows));
@@ -1264,14 +1295,22 @@
         {/if}
 
         <!-- >>> v6594-deck-post-thumbs-markup -->
-        <!-- ⭐v6.594 牌表：縮圖／文字切換（預設縮圖、瀏覽器記住）。一個條目一格（精確卡號、×張數），點卡看大圖。
+        <!-- ⭐v6.594 牌表：牌組圖／縮圖／文字切換（預設牌組圖、瀏覽器記住）。一個條目一格（精確卡號、×張數），點卡看大圖。
              ⚠ 流量靠的是「一個條目一張＋縮圖站 webp」與「只在打開明細時才渲染」：loading=lazy 在明細這種捲動容器裡門檻很大
                （Chromium 4G 約 1250px），一般 ≤35 種卡的牌組打開就幾乎全載，不能當效能保證（審查 P3-3 實測）。
                大圖（官方原圖）只在點開時才載；文字模式完全不載圖。 -->
-        <div class="dpv-bar" role="group" aria-label="牌表顯示方式">
-          <button type="button" class:active={detailView === 'thumb'} aria-pressed={detailView === 'thumb'} onclick={() => setDetailView('thumb')}>🖼 縮圖</button>
-          <button type="button" class:active={detailView === 'text'} aria-pressed={detailView === 'text'} onclick={() => setDetailView('text')}>☰ 文字</button>
+        <div class="dpv-controls">
+          <div class="dpv-bar" role="group" aria-label="牌表顯示方式">
+            <button type="button" class:active={detailView === 'image'} aria-pressed={detailView === 'image'} onclick={() => setDetailView('image')}>牌組圖</button>
+            <button type="button" class:active={detailView === 'thumb'} aria-pressed={detailView === 'thumb'} onclick={() => setDetailView('thumb')}>🖼 縮圖</button>
+            <button type="button" class:active={detailView === 'text'} aria-pressed={detailView === 'text'} onclick={() => setDetailView('text')}>☰ 文字</button>
+          </div>
+          <button class="small dpv-download" type="button" onclick={exportPostImage}
+            disabled={!!imageJob || detailImageCards.length === 0}>
+            {imageJob ? '圖片產生中…' : '下載牌組圖'}
+          </button>
         </div>
+        {#if detailImageError}<p class="warn" role="alert">{detailImageError}</p>{/if}
         <!-- ⭐v6.597 一張卡片清單（縮圖或文字）—— 大類別與訓練家的小類別共用同一份標記 -->
         {#snippet cardList(items: DetailItem[])}
           {#if detailView === 'thumb'}
@@ -1313,22 +1352,26 @@
             </ul>
           {/if}
         {/snippet}
-        <div class="deck-table" class:thumbs={detailView === 'thumb'}>
-          {#each detailRows as g (g.group)}
-            <section>
-              <h3><span>{g.group}</span><span class="gtotal">{g.total} 張</span></h3>
-              {#if g.subs && g.subs.length}
-                <!-- ⭐v6.597 站長裁定：訓練家底下分小標題（物品／寶可夢道具／支援者／競技場，各自張數） -->
-                {#each g.subs as sb (sb.name)}
-                  <h4 class="dpv-subh"><span>{sb.name}</span><span class="gtotal">{sb.total} 張</span></h4>
-                  {@render cardList(sb.items)}
-                {/each}
-              {:else}
-                {@render cardList(g.items)}
-              {/if}
-            </section>
-          {/each}
-        </div>
+        {#if detailView === 'image'}
+          <DeckImageGrid cards={detailImageCards} onZoom={openZoom} />
+        {:else}
+          <div class="deck-table" class:thumbs={detailView === 'thumb'}>
+            {#each detailRows as g (g.group)}
+              <section>
+                <h3><span>{g.group}</span><span class="gtotal">{g.total} 張</span></h3>
+                {#if g.subs && g.subs.length}
+                  <!-- ⭐v6.597 站長裁定：訓練家底下分小標題（物品／寶可夢道具／支援者／競技場，各自張數） -->
+                  {#each g.subs as sb (sb.name)}
+                    <h4 class="dpv-subh"><span>{sb.name}</span><span class="gtotal">{sb.total} 張</span></h4>
+                    {@render cardList(sb.items)}
+                  {/each}
+                {:else}
+                  {@render cardList(g.items)}
+                {/if}
+              </section>
+            {/each}
+          </div>
+        {/if}
         <!-- <<< v6594-deck-post-thumbs-markup -->
 
         <!-- >>> v6583-deck-post-replays-markup -->
@@ -1498,9 +1541,8 @@
   <div use:pageScrollLock class="dpz-backdrop" role="presentation" onclick={closeZoom}>
     <div class="dpz" role="dialog" aria-modal="true" aria-label={`卡片大圖：${zoomItem.name}`} onclick={(e) => e.stopPropagation()}>
       <div class="dpz-img">
-        <!-- 審查 P3-6：官方原圖還在下載時，先用已經載過的縮圖當底圖（瀏覽器快取，零額外請求），不會是空白框。
-             ⚠ 只在縮圖模式：文字模式沒有載過縮圖，加底圖會多一個請求（守衛 B3：文字模式點開大圖只能載一張原圖） -->
-        <img src={zoomItem.imageUrl} use:retryImg={{ url: zoomItem.imageUrl, width: 900 }} alt={zoomItem.name} decoding="async" style:background-image={detailView === 'thumb' ? `url("${cardThumb(zoomItem.imageUrl)}")` : null} />
+        <!-- 圖片模式已載縮圖；文字模式只載這張大圖。 -->
+        <img src={zoomItem.imageUrl} use:retryImg={{ url: zoomItem.imageUrl, width: 900 }} alt={zoomItem.name} decoding="async" style:background-image={detailView !== 'text' ? `url("${cardThumb(zoomItem.imageUrl)}")` : null} />
       </div>
       <div class="dpz-info">
         <b class="dpz-name">{zoomItem.name}</b>
@@ -1903,6 +1945,10 @@
   .dpv-bar button { min-height: 44px; min-width: 88px; padding: 0 14px; border: 0; background: transparent; color: inherit; font: inherit; font-size: .88rem; cursor: pointer; }
   .dpv-bar button + button { border-left: 1px solid var(--ui-border, rgba(128,128,128,.35)); }
   .dpv-bar button.active { background: var(--ui-chip-active-bg, #236447); color: var(--ui-chip-active-text, #fff); font-weight: 600; }
+  .dpv-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .dpv-controls .dpv-bar { margin: 0; max-width: 100%; }
+  .dpv-controls .dpv-bar button { min-width: 0; padding-inline: clamp(8px, 2.5vw, 14px); white-space: nowrap; }
+  .dpv-download { min-height: 44px; }
   .deck-table section h3 { display: flex; align-items: baseline; gap: 8px; }
   .gtotal { font-weight: 400; font-size: .78rem; opacity: .85; font-variant-numeric: tabular-nums; }
   /* >>> v6597-deck-post-subheads：訓練家的小類別標題（物品／寶可夢道具／支援者／競技場）——比大類別小一級、左邊一條細線，顏色讀主題變數（深淺色自動） */

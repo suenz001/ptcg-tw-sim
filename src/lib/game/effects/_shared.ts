@@ -1881,13 +1881,20 @@ export function addPrivateLog(
   };
 }
 
-export function drawCards(state: GameState, idx: 0 | 1, count: number): GameState {
-  return updatePlayer(state, idx, (p) => {
+/** 需要回報結果的效果從同一次抽牌取得實際張數。抽到的卡名留在手牌資料。 */
+export function drawCards(
+  state: GameState, idx: 0 | 1, count: number,
+  formatLog?: (drawn: number) => string | null,
+): GameState {
+  const next = updatePlayer(state, idx, (p) => {
     const n = Math.min(count, p.deck.length);
     if (n <= 0) return p;
     const drawn = p.deck.slice(0, n);
     return { ...p, deck: p.deck.slice(n), hand: [...p.hand, ...drawn] };
   });
+  if (!formatLog) return next;
+  const message = formatLog(next.players[idx].hand.length - state.players[idx].hand.length);
+  return message === null ? next : addLog(next, message, idx);
 }
 
 export function discardHand(state: GameState, idx: 0 | 1): GameState {

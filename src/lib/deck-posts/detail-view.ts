@@ -1,4 +1,4 @@
-// ⭐v6.594 牌組公布欄明細：縮圖／文字兩種牌表（站長 2026-10-23 核准第一期）
+// ⭐v6.594 牌組公布欄明細：依類型分組的牌表（站長 2026-10-23 核准第一期）
 //
 // 這支只放「純邏輯」（分組、排序、前後卡、顯示方式的記憶），畫面在 src/routes/deck-posts/+page.svelte。
 //   ・一個牌組條目＝一格（精確卡號，同名不同印刷不合併；不依張數展開成 60 張）。
@@ -97,14 +97,15 @@ export function stepZoomKey(list: ReadonlyArray<DetailItem>, key: string | null,
   return j >= 0 && j < list.length ? list[j].key : null;
 }
 
-/** 顯示方式的記憶（每台瀏覽器各自記；讀寫失敗 ⇒ 預設縮圖、不影響瀏覽） */
-export type DetailView = 'thumb' | 'text';
+/** 偏好留在瀏覽器；未設定或讀取失敗時顯示牌組圖。 */
+export type DetailView = 'image' | 'thumb' | 'text';
 export const DETAIL_VIEW_KEY = 'ptcg_dp_detail_view_v1';
 export function loadDetailView(): DetailView {
   try {
-    if (typeof localStorage !== 'undefined' && localStorage.getItem(DETAIL_VIEW_KEY) === 'text') return 'text';
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(DETAIL_VIEW_KEY) : null;
+    if (saved === 'text' || saved === 'thumb') return saved;
   } catch { /* 無痕、被封鎖 ⇒ 預設 */ }
-  return 'thumb';
+  return 'image';
 }
 export function saveDetailView(v: DetailView): void {
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(DETAIL_VIEW_KEY, v); } catch { /* 存不進去就算了 */ }

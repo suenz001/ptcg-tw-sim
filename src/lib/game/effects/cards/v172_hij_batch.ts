@@ -394,12 +394,7 @@ reg('捷朵', (st, idx, pool) => {
   const dp = st.players[dIdx];
   const all = [...(dp.active ? [dp.active] : []), ...dp.bench];
   const megaCount = all.filter(c => isMegaExCard(pool.get(c.cardId))).length;
-  st = addLog(st, `捷朵：對手場上有 ${megaCount} 隻超級進化ex → 抽 ${megaCount} 張`, idx);
-  if (megaCount === 0) return st;
-  return updatePlayer(st, idx, p => {
-    const taken = p.deck.slice(0, Math.min(megaCount, p.deck.length));
-    return { ...p, deck: p.deck.slice(taken.length), hand: [...p.hand, ...taken] };
-  });
+  return drawCards(st, idx, megaCount, n => `捷朵：對手場上有 ${megaCount} 隻超級進化ex，抽 ${n} 張`);
 });
 
 // ── 瑪琪艾兒（Supporter / J）── 看對手手牌 + 抽 = 對手手牌中寶可夢數
@@ -414,14 +409,9 @@ reg('瑪琪艾兒', (st, idx, pool) => {
     `瑪琪艾兒：查看對手手牌（${oppHand.length} 張）— ${handNames}`,
     `瑪琪艾兒：查看對手手牌（${oppHand.length} 張）`,
     idx);
-  st = addLog(st, `瑪琪艾兒：對手手牌寶可夢 ${pokeCount} 張 → 抽 ${pokeCount} 張`, idx);
   // v2.360：設旗標供 妙喵｜拍檔攻擊 判斷本回合是否出過瑪琪艾兒
   st = updatePlayer(st, idx, p => ({ ...p, magearnaPlayedThisTurn: true }));
-  if (pokeCount === 0) return st;
-  return updatePlayer(st, idx, p => {
-    const taken = p.deck.slice(0, Math.min(pokeCount, p.deck.length));
-    return { ...p, deck: p.deck.slice(taken.length), hand: [...p.hand, ...taken] };
-  });
+  return drawCards(st, idx, pokeCount, n => `瑪琪艾兒：對手手牌寶可夢 ${pokeCount} 張，抽 ${n} 張`);
 });
 
 // ── 可怕的哥哥（Supporter / I）── 對手 1 寶可夢 -1 道具 -1 特殊能量
@@ -723,11 +713,8 @@ regR('masters-trade-decide', (st, oppIdx, iids, _params, pool) => {
     return st;
   }
   // 拒絕 → 提案方抽 4 張
-  st = addLog(st, `馬志士的交易：${oppName} 拒絕 — ${proposerName} 從牌庫抽 4 張`, oppIdx);
-  return updatePlayer(st, proposerIdx, p => {
-    const taken = p.deck.slice(0, 4);
-    return { ...p, deck: p.deck.slice(taken.length), hand: [...p.hand, ...taken] };
-  });
+  st = addLog(st, `馬志士的交易：${oppName} 拒絕`, oppIdx);
+  return drawCards(st, proposerIdx, 4, n => `馬志士的交易：${proposerName} 從牌庫抽 ${n} 張`);
 });
 
 // ── 泰姆（Supporter / H）─ 對手猜 HP（v2.201 第 2 張對手互動 picker） ───────
@@ -802,23 +789,14 @@ regR('tym-step2-guess-hp', (st, oppIdx, iids, params, _pool) => {
   const correctHP = (params?.correctHP as number) ?? 0;
   const cardName = (params?.pickedCardName as string) ?? '?';
   const proposerIdx = (1 - oppIdx) as 0 | 1;
-  const proposerName = st.players[proposerIdx].name;
   const oppName = st.players[oppIdx].name;
-  const drawIdx: 0 | 1 = guess === correctHP ? oppIdx : proposerIdx;
+  const correct = guess === correctHP;
+  const drawIdx = correct ? oppIdx : proposerIdx;
   const drawName = st.players[drawIdx].name;
-  if (guess === correctHP) {
-    st = addLog(st,
-      `泰姆：${oppName} 猜「${cardName}」HP=${guess} — 正確！${oppName} 從牌庫抽 4 張`,
-      oppIdx);
-  } else {
-    st = addLog(st,
-      `泰姆：${oppName} 猜「${cardName}」HP=${guess}（正確 ${correctHP}）— 不正確！${proposerName} 從牌庫抽 4 張`,
-      oppIdx);
-  }
-  return updatePlayer(st, drawIdx, p => {
-    const taken = p.deck.slice(0, 4);
-    return { ...p, deck: p.deck.slice(taken.length), hand: [...p.hand, ...taken] };
-  });
+  st = addLog(st, correct
+    ? `泰姆：${oppName} 猜「${cardName}」HP=${guess}，正確`
+    : `泰姆：${oppName} 猜「${cardName}」HP=${guess}（正確 ${correctHP}），不正確`, oppIdx);
+  return drawCards(st, drawIdx, 4, n => `泰姆：${drawName} 從牌庫抽 ${n} 張`);
 });
 
 // ── 配樂之笛（Item / H）─ peek 對手牌庫頂 5 張，選任意數量基礎寶可夢放對手備戰 ─

@@ -113,7 +113,7 @@ else {
       // B1／B2 公布欄明細
       for (const [k, css] of [['B1', ''], ['B2', '.modal{max-height:none !important}']]) {
         const { ctx, pg, errs } = await open('/deck-posts?post=dp_x', css);
-        await pg.waitForSelector('.deck-table section', { timeout: 30000 }); await pg.waitForTimeout(500);
+        await pg.waitForSelector('.deck-image-grid, .deck-table section', { timeout: 30000 }); await pg.waitForTimeout(500);
         const m = await rect(pg, '.modal'), c0 = await rect(pg, '.modal-head .close');
         await scroll(pg, '.modal', 900); await pg.waitForTimeout(250);
         const c1 = await rect(pg, '.modal-head .close');

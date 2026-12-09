@@ -369,8 +369,7 @@ regR('quaquaval-fast-tempo', (st, idx, iids, _params, pool) => {
     return addLog(s, '快節奏：手牌已達 5 張以上，不抽卡', idx);
   }
   const drawCount = 5 - newHandLen;
-  s = addLog(s, `快節奏：從牌庫抽卡直到手牌滿 5 張（抽 ${drawCount} 張）`, idx);
-  return drawCards(s, idx, drawCount);
+  return drawCards(s, idx, drawCount, n => `快節奏：抽 ${n} 張（手牌 ${newHandLen + n} 張）`);
 });
 
 

@@ -59,6 +59,7 @@ import {
   regPre,
   regR,
   addLog,
+  drawCards,
   updatePlayer,
   withPending,
   getAllAttachedTools,
@@ -1302,17 +1303,12 @@ regR('m5-trainer-mokujou', (state, aIdx, iids, _params, pool) => {
   if (iids.length === 0) return addLog(state, '沐淨：玩家丟 0 張（不應發生，防呆 log）', aIdx);
   // v5.515：log 顯示實際丟棄的卡名（丟到棄牌區為公開資訊）
   const _mokujouNames = joinCardNames(state.players[aIdx].hand.filter(c => iids.includes(c.iid)), pool);
-  return updatePlayer(addLog(state, `沐淨：丟棄 ${_mokujouNames} → 抽 ${iids.length * 3} 張`, aIdx), aIdx, p => {
-    const toDiscard = p.hand.filter(c => iids.includes(c.iid));
-    const remaining = p.hand.filter(c => !iids.includes(c.iid));
-    const drawN = Math.min(iids.length * 3, p.deck.length);
-    return {
-      ...p,
-      hand: [...remaining, ...p.deck.slice(0, drawN)],
-      deck: p.deck.slice(drawN),
-      discard: [...p.discard, ...toDiscard],
-    };
-  });
+  const discarded = updatePlayer(state, aIdx, p => ({
+    ...p,
+    hand: p.hand.filter(c => !iids.includes(c.iid)),
+    discard: [...p.discard, ...p.hand.filter(c => iids.includes(c.iid))],
+  }));
+  return drawCards(discarded, aIdx, iids.length * 3, n => `沐淨：丟棄 ${_mokujouNames}，抽 ${n} 張`);
 });
 
 // ── 5. 暗黑鈴（Item）─ 雙方戰鬥位混亂；惡屬性寶可夢除外 ──────────

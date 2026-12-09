@@ -1141,6 +1141,9 @@ import { isManuallyActivatableAbilityText } from './ability-activation';   // �
 // ⭐ v6.362 站長裁定 A-1：跨 take-prize-choose picker 之後補跑「將手牌全部放回牌庫並重洗」。
 //   用的是全站唯一那支中央出口（賽富豪｜歡慶 的同步路徑也是它），不另寫一份洗牌邏輯。
 import { returnHandToDeck } from './effects/_shared';
+// >>> v6707-draw-log-import
+import { drawSurferCards } from './effects';
+// <<< v6707-draw-log-import
 // <<< v6362-return-hand-import
 export { sameEvoName, canEvolveOnto };
 export { canDeckEvolveOnto } from './effects/_shared';   // ⭐v6.633 從牌庫直接進化的候選判準（畫面篩選用）
@@ -10645,7 +10648,9 @@ function applyActionImpl(
   if (next._surferDeferredDraw !== undefined && !next.pendingSelection && next.phase === 'playing') {
     const _di = next._surferDeferredDraw;
     const _c = { ...next }; delete _c._surferDeferredDraw; next = _c;
-    next = drawToHandSizeV6541(next, _di, 5, '衝浪手', pool);
+    // >>> v6707-draw-log
+    next = drawSurferCards(next, _di);
+    // <<< v6707-draw-log
   }
   // <<< v6541-retreat-watch
   if (next.phase === 'playing' && !next.pendingSelection
@@ -12923,15 +12928,3 @@ RESOLVERS.set('retreat-energy-discard', (state, actorIdx, selectedIids, params, 
   // v5.243：撤退能量 picker 版同樣加 ON_PROMOTE_TO_ACTIVE prompt
   return tryPromptPromoteActive(afterState, actorIdx, pool);
 });
-
-// >>> v6541-draw-to-hand-size
-/** ⭐v6.541 衝浪手「抽到手牌 N 張」的延後版（全能變身先處理時）。牌庫不足就抽到牌庫空為止（與 surfer-switch 原本寫法相同）。 */
-function drawToHandSizeV6541(state: GameState, idx: 0 | 1, size: number, label: string, _pool: Map<string, Card>): GameState {
-  const p = state.players[idx];
-  const n = Math.max(0, Math.min(size - p.hand.length, p.deck.length));
-  if (n <= 0) return state;
-  const players = [...state.players] as [PlayerState, PlayerState];
-  players[idx] = { ...p, hand: [...p.hand, ...p.deck.slice(0, n)], deck: p.deck.slice(n) };
-  return addLog({ ...state, players }, `${label}：從牌庫抽 ${n} 張（抽到手牌 ${size} 張）`, idx);
-}
-// <<< v6541-draw-to-hand-size

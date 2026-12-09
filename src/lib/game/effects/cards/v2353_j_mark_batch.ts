@@ -297,12 +297,8 @@ regPost('焰后蜥ex|詭計', (state, aIdx) => {
 
 // 戰舞郎｜旋轉抽出（0 傷害）：將手牌全部放回牌庫並重洗，然後抽 6 張
 regPre('戰舞郎|旋轉抽出', (state) => ({ state, damage: 0 }));
-regPost('戰舞郎|旋轉抽出', (state, aIdx) => {
-  let s = addLog(state, '旋轉抽出：手牌全部放回牌庫並重洗，抽 6 張', aIdx);
-  s = returnHandToDeck(s, aIdx);
-  s = drawCards(s, aIdx, 6);
-  return s;
-});
+regPost('戰舞郎|旋轉抽出', (state, aIdx) =>
+  drawCards(returnHandToDeck(state, aIdx), aIdx, 6, n => `旋轉抽出：手牌全部放回牌庫並重洗，抽 ${n} 張`));
 
 // 小箭雀｜鳥笛（0 傷害）：從牌庫選最多 2 張抵抗力為【鬥】的寶可夢加手牌，重洗
 // JSON：「從自己的牌庫選擇最多2張抵抗力為【鬥】屬性的寶可夢卡，在給對手看過後加入手牌。並且重洗牌庫。」

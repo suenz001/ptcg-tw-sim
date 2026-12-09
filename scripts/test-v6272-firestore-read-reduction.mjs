@@ -670,7 +670,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '1531fe6aa8e209cb8b4fe7efee04d9061048291d';   // v6.705（上一版）
+const PREV_SHA = 'ec7fb554e9868a3439c837d3589952ccdc0abbc2';   // v6.706（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,16 +759,44 @@ const PREV_SHA = '1531fe6aa8e209cb8b4fe7efee04d9061048291d';   // v6.705（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.706 前移：PREV_SHA 從 1531fe6a（v6.705）起算。
+  // ⚠⚠ v6.707 前移：PREV_SHA 從 ec7fb554（v6.706）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.706：桌墊版場上卡圖的浮動預覽只由滑鼠指標開啟。
+  // ⭐v6.707：中央抽牌紀錄與公布欄的預設牌組圖、共用 PNG 匯出。
+  'src/lib/deck-posts/DeckImageGrid.svelte',
+  'src/lib/deck-posts/detail-view.ts',
+  'src/lib/decks/deck-image.ts',
+  'src/routes/deck-posts/+page.svelte',
+  'src/routes/decks/+page.svelte',
+  'src/lib/game/effects.ts',
+  'src/lib/game/effects/_shared.ts',
+  'src/lib/game/effects/cards/draw_supporters.ts',
+  'src/lib/game/effects/cards/items_misc.ts',
+  'src/lib/game/effects/cards/m5_preview.ts',
+  'src/lib/game/effects/cards/maroon_dragon_deck.ts',
+  'src/lib/game/effects/cards/stadiums.ts',
+  'src/lib/game/effects/cards/v168_supporters.ts',
+  'src/lib/game/effects/cards/v172_hij_batch.ts',
+  'src/lib/game/effects/cards/v2306_meta_pokemon.ts',
+  'src/lib/game/effects/cards/v2353_j_mark_batch.ts',
+  'src/lib/game/effects/cards/v2660_i_wave16_misc9.ts',
+  'src/lib/game/effects/cards/v2930_high_use_abilities.ts',
+  'src/lib/game/engine.ts',
   'src/lib/version.ts',
-  'src/routes/game/+page.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.706）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.706 前移：PREV_SHA 從 1531fe6a（v6.705）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.706：桌墊版場上卡圖的浮動預覽只由滑鼠指標開啟。
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.705）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.705 前移：PREV_SHA 從 60261f97（v6.704）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -886,13 +914,6 @@ const PREV_ALLOWED = [
 // ⚠⚠ v6.696 前移：PREV_SHA 從 1797d132（v6.695）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.696：積分賽取消一般對戰場數門檻（hidden：入口只在 ?ranked=1）
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/version.ts',
-//   'static/site-version.txt',
-// ── 上一版（v6.695）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.695 前移：PREV_SHA 從 5ec6baba（v6.694）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.695：積分賽 v6.694 複審修正（hidden：入口只在 ?ranked=1）
 //   'src/lib/ranked/ranked-api.ts',
 //   'src/lib/version.ts',
 //   'static/site-version.txt',

@@ -333,14 +333,14 @@ reg('特殊紅牌', (st, idx) => {
   // v4.08 修：卡面「對手將對手自己的手牌全部翻回反面並重洗，放回牌庫下方」
   //   原用 returnHandToDeck 會把 hand+deck 一起 shuffle（手牌混進牌庫各處），
   //   違反卡面「放回牌庫下方」。改用 inline：hand 內部 shuffle 後 append 到 deck 末端。
-  st = addLog(st, '特殊紅牌：對手手牌重洗後放回牌庫下方，並抽 3 張', idx);
+  st = addLog(st, '特殊紅牌：對手手牌重洗後放回牌庫下方', idx);
   // v6.124 收斂：只洗「對手手牌那幾張」再接到牌庫下方，對手牌庫原本的順序不動。
   st = updatePlayer(st, dIdx, p => ({
     ...p,
     deck: deckWithCardsToBottom(p.deck, p.hand, 'shuffled'),
     hand: [],
   }));
-  return drawCards(st, dIdx, 3);
+  return drawCards(st, dIdx, 3, n => `特殊紅牌：對手抽 ${n} 張`);
 });
 
 // ── 阿蜜的目光（Supporter） ─────────────────────────────────────────────────

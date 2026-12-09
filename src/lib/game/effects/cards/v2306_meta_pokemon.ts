@@ -129,8 +129,8 @@ regR('delphox-flare-magic', (state, actorIdx, selectedIids, params, pool) => {
   const handCount = newHand.length;
   if (handCount >= 7) return addLog(s, `閃焰魔法：丟棄能量 ${joinCardNames([energyInst], pool)}，但手牌已達 7 張以上，不抽卡`, actorIdx);
   const drawCount = 7 - handCount;
-  s = addLog(s, `閃焰魔法：丟棄能量 ${joinCardNames([energyInst], pool)}，從牌庫抽 ${drawCount} 張卡（直到滿 7 張）`, actorIdx);
-  return drawCards(s, actorIdx, drawCount);
+  return drawCards(s, actorIdx, drawCount,
+    n => `閃焰魔法：丟棄能量 ${joinCardNames([energyInst], pool)}，從牌庫抽 ${n} 張卡`);
 });
 // v4.958+v4.959：能量風暴 — 雙方全場「能量數」(units) × 30。
 // v4.959 refactor：用 _shared.countAttachedEnergyAsUnits helper（取代 v4.958 inline）。

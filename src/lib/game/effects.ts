@@ -2846,7 +2846,7 @@ regR('surfer-switch', (st, idx, iids, _params, pool) => {
     newBench[bIdx] = clearActiveEffects(p.active);
     return { ...p, active: newActive, bench: newBench };
   });
-  const drawN = Math.max(0, Math.min(5 - swapped.players[idx].hand.length, swapped.players[idx].deck.length));
+  const drawN = surferDrawCount(swapped, idx);
   const demoted = demotedIid ? swapped.players[idx].bench.find(c => c.iid === demotedIid) : undefined;
   const demCard = demoted ? pool.get(demoted.cardId) : undefined;
   const chooseAbIdx = demCard?.abilities?.findIndex(a => SURFER_ORDER_CHOOSE_ABILITIES.has(a.name)) ?? -1;
@@ -2869,22 +2869,28 @@ regR('surfer-switch', (st, idx, iids, _params, pool) => {
     }), idx, pool);
   }
   // <<< v6541-surfer-order
-  return tryPromptPromoteActive(updatePlayer(swapped, idx, p => ({
-    ...p, hand: [...p.hand, ...p.deck.slice(0, drawN)], deck: p.deck.slice(drawN),
-  })), idx, pool);
+  return tryPromptPromoteActive(drawSurferCards(swapped, idx), idx, pool);
 });
 // >>> v6541-surfer-order
 /** ⭐v6.541 衝浪手換下來時「由持有者選順序」的回備戰特性（L1844 全能變身）。返回重載是固定先抽（L2459），不在這裡。 */
 export const SURFER_ORDER_CHOOSE_ABILITIES = new Set<string>(['全能變身']);
+function surferDrawCount(st: GameState, idx: 0 | 1): number {
+  const p = st.players[idx];
+  return Math.max(0, Math.min(5 - p.hand.length, p.deck.length));
+}
+export function drawSurferCards(st: GameState, idx: 0 | 1): GameState {
+  const count = surferDrawCount(st, idx);
+  if (count === 0) return st;
+  const handSize = st.players[idx].hand.length;
+  return drawCards(st, idx, count,
+    n => `衝浪手：從牌庫抽 ${n} 張（手牌 ${handSize + n} 張）`);
+}
 regR('surfer-order', (st, idx, iids, params, pool) => {
   const pick = iids[0] === 'ability-first' ? 'ability-first' : 'draw-first';
   const demotedIid = String(params?.demotedIid ?? '');
   if (pick === 'draw-first') {
-    const p = st.players[idx];
-    const n = Math.max(0, Math.min(5 - p.hand.length, p.deck.length));
     // 抽完之後，engine 出口的回備戰特性詢問（v5.335／v6.541 跨動作記錄）照常問要不要用
-    return addLog(updatePlayer(st, idx, pl => ({ ...pl, hand: [...pl.hand, ...pl.deck.slice(0, n)], deck: pl.deck.slice(n) })),
-      `衝浪手：從牌庫抽 ${n} 張（抽到手牌 5 張）`, idx);
+    return drawSurferCards(st, idx);
   }
   const p = st.players[idx];
   const inst = p.bench.find(c => c.iid === demotedIid);
@@ -2895,8 +2901,7 @@ regR('surfer-order', (st, idx, iids, params, pool) => {
   const fn = getAbilityFn(cardName, abilityName, abIdx);
   // 特性已經不能用（理論上視窗期間不會變）⇒ 照常抽牌
   if (!inst || !fn || inst.abilityUsedThisTurn) {
-    const n = Math.max(0, Math.min(5 - p.hand.length, p.deck.length));
-    return updatePlayer(st, idx, pl => ({ ...pl, hand: [...pl.hand, ...pl.deck.slice(0, n)], deck: pl.deck.slice(n) }));
+    return drawSurferCards(st, idx);
   }
   // 標記「本回合已用」（同 resolve-retreat-to-bench-ability-prompt），抽牌延後到特性的視窗解完
   const marked = updatePlayer({ ...st, _surferDeferredDraw: idx }, idx, pl => ({
@@ -4182,11 +4187,8 @@ reg('覺醒戰鼓', (st, idx, pool) => {
   if (count === 0) {
     return addLog(st, '覺醒戰鼓：場上無「古代」寶可夢，抽 0 張', idx);
   }
-  st = addLog(st, `覺醒戰鼓：場上 ${count} 隻「古代」寶可夢 → 抽 ${count} 張`, idx);
-  return updatePlayer(st, idx, pl => {
-    const taken = pl.deck.slice(0, count);
-    return { ...pl, deck: pl.deck.slice(count), hand: [...pl.hand, ...taken] };
-  });
+  return drawCards(st, idx, count,
+    n => `覺醒戰鼓：場上 ${count} 隻「古代」寶可夢，抽 ${n} 張`);
 });
 
 // 賽吉（支援者）— v2.138 完整實裝
@@ -4392,12 +4394,9 @@ reg('八朔', (st, idx) => {
 reg('朵拉塞娜', (st, idx) => {
   const r = flipCoinsWithLog(st, 1, '朵拉塞娜', idx);
   const drawN = r.heads ? 8 : 3;
-  st = addLog(r.state, `朵拉塞娜：${r.heads ? '正面' : '反面'} → 手牌洗回，抽 ${drawN} 張`, idx);
-  return updatePlayer(st, idx, p => {
-    const newDeck = shuffle([...p.deck, ...p.hand]);
-    const hand = newDeck.slice(0, drawN);
-    return { ...p, hand, deck: newDeck.slice(drawN) };
-  });
+  const shuffled = updatePlayer(r.state, idx, p => ({ ...p, hand: [], deck: shuffle([...p.deck, ...p.hand]) }));
+  return drawCards(shuffled, idx, drawN,
+    n => `朵拉塞娜：${r.heads ? '正面' : '反面'}，手牌洗回，抽 ${n} 張`);
 });
 
 // 海岱（支援者）— 手牌選 2 張放牌庫底 + 抽 4（需至少 2 張手牌）
@@ -4415,7 +4414,7 @@ regR('hydai-bottom-draw4', (st, idx, iids, _params, pool) => {
     const names = chosen.map(c => pool.get(c.cardId)?.name ?? '?').join('、');
     st = addPrivateLog(st, `海岱：${names} 放回牌庫下方`, `海岱：將 ${chosen.length} 張手牌放回牌庫下方`, idx);
   }
-  return updatePlayer(st, idx, p => {
+  const returned = updatePlayer(st, idx, p => {
     // v6.124：卡面「**以任意順序排列**，放回牌庫下方」——順序是玩家的權利，
     //   要照 picker 送出的 iids 順序排，不是照手牌原本的排列（牌庫底順序在本站可觀察：
     //   蟲甲聖ex｜相反抽出、蟲蟲恐慌、黑暗球 都會動到牌庫下方）。
@@ -4424,10 +4423,9 @@ regR('hydai-bottom-draw4', (st, idx, iids, _params, pool) => {
       .filter((c): c is NonNullable<typeof c> => !!c);
     const newHand = p.hand.filter(c => !iids.includes(c.iid));
     // 卡面沒有「重洗」→ keep-order。
-    const newDeck = deckWithCardsToBottom(p.deck, picked, 'keep-order');
-    const taken = newDeck.slice(0, 4);
-    return { ...p, hand: [...newHand, ...taken], deck: newDeck.slice(4) };
+    return { ...p, hand: newHand, deck: deckWithCardsToBottom(p.deck, picked, 'keep-order') };
   });
+  return drawCards(returned, idx, 4, n => `海岱：抽 ${n} 張`);
 });
 
 // search-to-hand-reshuffle：從 TOP N 選幾張加手牌（剩餘放回重洗）
@@ -4605,33 +4603,20 @@ regPost('電擊獸|呼喚', drawPost(1));
 regPost('齒輪兒|吸引', drawPost(1));
 
 // 特殊：手牌洗回 + 抽 N
-function discardHandDrawPost(n: number): AttackPostFn {
-  return (state, aIdx) => updatePlayer(state, aIdx, p => {
-    const newDiscard = [...p.discard, ...p.hand];
-    const taken = p.deck.slice(0, n);
-    return { ...p, hand: taken, deck: p.deck.slice(n), discard: newDiscard };
-  });
-}
-regPost('猛雷鼓ex|濺射咆哮', discardHandDrawPost(6));
+regPost('猛雷鼓ex|濺射咆哮', (state, aIdx) =>
+  drawCards(discardHand(state, aIdx), aIdx, 6, n => `濺射咆哮：手牌全部丟棄，抽 ${n} 張`));
 
 // 手牌洗回牌庫 + 抽 N
-regPost('比克提尼|啪噠啪噠', (state, aIdx) => updatePlayer(state, aIdx, p => {
-  const newDeck = shuffle([...p.deck, ...p.hand]);
-  const taken = newDeck.slice(0, 6);
-  return { ...p, hand: taken, deck: newDeck.slice(6) };
-}));
+regPost('比克提尼|啪噠啪噠', (state, aIdx) => {
+  const shuffled = updatePlayer(state, aIdx, p => ({ ...p, hand: [], deck: shuffle([...p.deck, ...p.hand]) }));
+  return drawCards(shuffled, aIdx, 6, n => `啪噠啪噠：手牌洗回牌庫，抽 ${n} 張`);
+});
 
 // 雙方各抽 N
 regPost('花療環環|花流浴', (state, aIdx) => {
-  const players = [...state.players] as [PlayerState, PlayerState];
-  for (const i of [0, 1] as const) {
-    const p = { ...players[i] };
-    const taken = p.deck.slice(0, 3);
-    p.hand = [...p.hand, ...taken];
-    p.deck = p.deck.slice(3);
-    players[i] = p;
-  }
-  return { ...state, players };
+  const oIdx = (1 - aIdx) as 0 | 1;
+  const next = drawCards(state, aIdx, 3, n => `花流浴：${state.players[aIdx].name} 抽 ${n} 張`);
+  return drawCards(next, oIdx, 3, n => `花流浴：${state.players[oIdx].name} 抽 ${n} 張`);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -6429,11 +6414,8 @@ regG('野餐女孩', (st, idx) => st.players[idx].deck.length > 0);
 reg('野餐女孩', (st, idx) => {
   const r = flipCoinsWithLog(st, 1, '野餐女孩', idx);
   const n = r.heads ? 4 : 2;
-  st = addLog(r.state, `野餐女孩：${r.heads ? '正面' : '反面'} → 抽 ${n} 張`, idx);
-  return updatePlayer(st, idx, p => {
-    const taken = p.deck.slice(0, n);
-    return { ...p, deck: p.deck.slice(n), hand: [...p.hand, ...taken] };
-  });
+  return drawCards(r.state, idx, n,
+    actual => `野餐女孩：${r.heads ? '正面' : '反面'}，抽 ${actual} 張`);
 });
 
 // 仙后 — 手牌只有這 1 張才可用，搜 2 張任意卡
@@ -17036,8 +17018,7 @@ reg('火箭隊的雅典娜', (st, idx, pool) => {
   const allRocket = field.length > 0 && field.every(c => isRocketTeamPokemonCard(pool.get(c.cardId)));
   const target = allRocket ? 8 : 5;
   const toDraw = Math.max(0, target - p.hand.length);
-  st = addLog(st, `火箭隊的雅典娜：抽到手牌滿 ${target} 張（抽 ${toDraw} 張${allRocket ? '（全場皆為火箭隊寶可夢）' : ''}）`, idx);
-  return drawCards(st, idx, toDraw);
+  return drawCards(st, idx, toDraw, n => `火箭隊的雅典娜：抽 ${n} 張（手牌 ${p.hand.length + n} 張）`);
 });
 
 // ---- 火箭隊的蘭斯（Supporter）- 搜最多 3 張基礎火箭隊寶可夢 ------------------
@@ -17186,13 +17167,11 @@ regG('火箭隊的阿波羅', (st, idx) => {
 });
 reg('火箭隊的阿波羅', (st, idx) => {
   const oppIdx = (1 - idx) as 0 | 1;
-  st = addLog(st, '火箭隊的阿波羅：雙方手牌洗回牌庫，自己抽 5 / 對手抽 3', idx);
-  // 雙方手牌放回牌庫並重洗
+  st = addLog(st, '火箭隊的阿波羅：雙方手牌洗回牌庫', idx);
   st = returnHandToDeck(st, idx);
   st = returnHandToDeck(st, oppIdx);
-  st = drawCards(st, idx, 5);
-  st = drawCards(st, oppIdx, 3);
-  return st;
+  st = drawCards(st, idx, 5, n => `火箭隊的阿波羅：${st.players[idx].name} 抽 ${n} 張`);
+  return drawCards(st, oppIdx, 3, n => `火箭隊的阿波羅：${st.players[oppIdx].name} 抽 ${n} 張`);
 });
 
 // ---- 火箭隊的拉姆達（Supporter）- 搜任意 1 張訓練家加手牌 -------------------
@@ -21441,12 +21420,11 @@ export function snipeCountersPost(counters: number, label: string): AttackPostFn
 export function bothReturnHandAndDrawPost(n: number, label: string): AttackPostFn {
   return (state, aIdx) => {
     const oIdx = (1 - aIdx) as 0 | 1;
-    let s = addLog(state, `${label}：雙方手牌放回牌庫重洗，各抽 ${n} 張`, aIdx);
+    let s = addLog(state, `${label}：雙方手牌放回牌庫重洗`, aIdx);
     s = returnHandToDeck(s, aIdx);
     s = returnHandToDeck(s, oIdx);
-    s = drawCards(s, aIdx, n);
-    s = drawCards(s, oIdx, n);
-    return s;
+    s = drawCards(s, aIdx, n, actual => `${label}：${s.players[aIdx].name} 抽 ${actual} 張`);
+    return drawCards(s, oIdx, n, actual => `${label}：${s.players[oIdx].name} 抽 ${actual} 張`);
   };
 }
 
@@ -22645,10 +22623,8 @@ export function discardPokemonToBenchPost(
 export function oppReturnHandAndDrawPost(n: number, label: string): AttackPostFn {
   return (state, aIdx) => {
     const oIdx = (1 - aIdx) as 0 | 1;
-    let s = addLog(state, `${label}：對手手牌放回牌庫重洗，然後從牌庫抽出 ${n} 張卡`, aIdx);
-    s = returnHandToDeck(s, oIdx);
-    s = drawCards(s, oIdx, n);
-    return s;
+    const st = addLog(state, `${label}：對手手牌放回牌庫重洗`, aIdx);
+    return drawCards(returnHandToDeck(st, oIdx), oIdx, n, actual => `${label}：對手抽 ${actual} 張`);
   };
 }
 

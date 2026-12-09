@@ -57,15 +57,12 @@ reg('博士的研究', (st, idx) => {
 // ── 毅萬與馥好 — 抽 2，手牌 ≥10 再抽 2 ────────────────────────────────────
 regG('毅萬與馥好', (st, idx) => st.players[idx].deck.length > 0);
 reg('毅萬與馥好', (st, idx) => {
-  st = addLog(st, '毅萬與馥好：抽 2 張', idx);
-  return updatePlayer(st, idx, p => {
-    let p2 = drawCardsP(p, 2);
-    // 注意：「手牌 ≥10」是抽完 2 張之後再判定
-    if (p2.hand.length >= 10) {
-      p2 = drawCardsP(p2, 2);
-    }
-    return p2;
-  });
+  const first = drawCards(st, idx, 2, n => `毅萬與馥好：抽 ${n} 張`);
+  // 卡面：第一段抽完後才以當時手牌張數判定。
+  if (first.players[idx].hand.length < 10) return first;
+  return drawCards(first, idx, 2, n => n > 0
+    ? `毅萬與馥好：手牌達 10 張以上，追加抽 ${n} 張`
+    : '毅萬與馥好：手牌達 10 張以上，牌庫已空，未追加抽牌');
 });
 
 // ── 千里 — 抽 2，對手戰鬥場為 ex 再抽 2 ──────────────────────────────────
@@ -84,9 +81,9 @@ reg('千里', (st, idx, pool) => {
 regG('主持人的帶動', (st, idx) => st.players[idx].deck.length > 0);
 reg('主持人的帶動', (st, idx) => {
   const dIdx = (1 - idx) as 0 | 1;
-  const draw = st.players[dIdx].prizes.length <= 3 ? 4 : 2;
-  st = addLog(st, `主持人的帶動：抽 ${draw} 張${draw === 4 ? '（對手獎賞 ≤3）' : ''}`, idx);
-  return drawCards(st, idx, draw);
+  const bonus = st.players[dIdx].prizes.length <= 3;
+  return drawCards(st, idx, bonus ? 4 : 2,
+    n => `主持人的帶動：抽 ${n} 張${bonus ? '（對手剩餘獎賞卡不超過 3 張）' : ''}`);
 });
 
 // ── 短褲小子 — 手牌洗回牌庫 → 抽 5 ─────────────────────────────────────────

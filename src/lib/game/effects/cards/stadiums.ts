@@ -16,7 +16,7 @@
  * stadiumUsedThisTurn 旗標等引擎層狀態）。
  */
 
-import { regR, updatePlayer, shuffle, addLog, clearActiveEffects, getOwnBenchLimit,
+import { regR, updatePlayer, shuffle, addLog, clearActiveEffects, getOwnBenchLimit, drawCards,
 } from '../_shared';
 import { joinCardNames, addPrivateLog } from '../_shared';
 import { recordKnownDeckTop, knownDeckTopIids } from '../../deck-top-known';   // ⭐v6.429 自己擺的牌庫頂（AI 試算用，不影響規則）
@@ -26,35 +26,18 @@ import { hasEffectivePokemonType } from '../../effects';  // v6.207 中央「場
 // ── 神秘花園（Stadium）──────────────────────────────────────────────────────
 // 丟 1 張超能量 → 抽到手牌數 = 己方場上超屬寶可夢數量
 regR('miracle-garden-draw', (st, idx, picked, _params, pool) => {
-  const energyIid = picked[0];
-  return updatePlayer(st, idx, p => {
-    const eIdx = p.hand.findIndex(i => i.iid === energyIid);
-    if (eIdx < 0) return p;
-    const energyInst = p.hand[eIdx];
-    const newHand = p.hand.filter((_, i) => i !== eIdx);
-    const newDiscard = [...p.discard, energyInst];
-
-    // Count Psychic Pokémon in play
-    const allField = [...(p.active ? [p.active] : []), ...p.bench];
-    // ⭐ v6.207：「自己場上【超】寶可夢的數量」＝場上有效屬性（小碎鑽｜雙重屬性）。
-    //   與 engine.ts 的 USE_STADIUM gate 同一份述詞——只改 gate 會讓「可不可以用」
-    //   與「實際抽幾張」分岔。此處 active/bench 未被本 resolver 改動 ⇒ 用 st 推 location 安全。
-    const psychicCount = allField.filter(pk => {
-      const c = pool.get(pk.cardId);
-      return hasEffectivePokemonType(st, idx, pk, c, pool, 'Psychic');
-    }).length;
-
-    // Draw until hand.length === psychicCount
-    const toDraw = Math.max(0, psychicCount - newHand.length);
-    const drawn = p.deck.slice(0, Math.min(toDraw, p.deck.length));
-
-    return {
-      ...p,
-      hand: [...newHand, ...drawn],
-      deck: p.deck.slice(drawn.length),
-      discard: newDiscard,
-    };
-  });
+  const p = st.players[idx];
+  const eIdx = p.hand.findIndex(i => i.iid === picked[0]);
+  if (eIdx < 0) return st;
+  const energy = p.hand[eIdx];
+  const hand = p.hand.filter((_, i) => i !== eIdx);
+  // 與 USE_STADIUM 的使用條件共用場上有效屬性判準。
+  const allField = [...(p.active ? [p.active] : []), ...p.bench];
+  const psychicCount = allField.filter(pk =>
+    hasEffectivePokemonType(st, idx, pk, pool.get(pk.cardId), pool, 'Psychic')).length;
+  const discarded = updatePlayer(st, idx, player => ({ ...player, hand, discard: [...player.discard, energy] }));
+  return drawCards(discarded, idx, Math.max(0, psychicCount - hand.length),
+    n => `神秘花園：丟棄 1 張能量，抽 ${n} 張`);
 });
 
 // ── 夜間學院（Stadium）──────────────────────────────────────────────────────

@@ -25,8 +25,7 @@ import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多�
 import type { PlayerState } from '../../types'; // v6.020：補 type-only import(TS2304 scanner)
 import { regPre, regPost, regR, addLog, addPrivateLog, updatePlayer, withPending, shuffle,
   getOwnBenchLimit, getAllAttachedTools,
-  bareCardsForReturn,
-} from '../_shared'; // v5.792 寶可夢連附加回手中央(含 extraTools+進化棧)
+  bareCardsForReturn, drawCards } from '../_shared'; // v5.792 寶可夢連附加回手中央(含 extraTools+進化棧)
 import { getKODefenderEnergyInDiscard, pluckOppEnergyActiveOrDiscard } from '../_shared'; // v5.776 KO對手戰鬥位能量搬移中央
 import { mandatoryTargetCount } from '../_shared'; // ⭐v6.305 卡面寫死目標隻數 → 強制選滿
 import type { AttackPostFn, AttackPreFn } from '../_shared';
@@ -325,16 +324,10 @@ regPost('洛托姆|驚嚇', oppReturnChosenConcealedToDeckPost(1, '驚嚇'));
 
 // 魔牆人偶｜模仿 — 自手牌洗回, 抽 = 對手手牌數
 regPre('魔牆人偶|模仿', (s) => ({ state: s, damage: 0 }));
-regPost('魔牆人偶|模仿', (state, aIdx, _pool) => {
-  return updatePlayer(
-    addLog(state, '模仿：自手牌洗回，抽 = 對手手牌數', aIdx),
-    aIdx, p => {
-      const oppHandN = state.players[(1-aIdx) as 0|1].hand.length;
-      const newDeck = shuffle([...p.deck, ...p.hand]);
-      const taken = newDeck.slice(0, oppHandN);
-      return { ...p, hand: taken, deck: newDeck.slice(oppHandN) };
-    },
-  );
+regPost('魔牆人偶|模仿', (state, aIdx) => {
+  const oppHandN = state.players[(1 - aIdx) as 0 | 1].hand.length;
+  const shuffled = updatePlayer(state, aIdx, p => ({ ...p, hand: [], deck: shuffle([...p.deck, ...p.hand]) }));
+  return drawCards(shuffled, aIdx, oppHandN, n => `模仿：手牌洗回牌庫，抽 ${n} 張（對手手牌 ${oppHandN} 張）`);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

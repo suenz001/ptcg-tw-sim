@@ -10,7 +10,7 @@ import { revertV6626IfPresent } from './lib/revert-v6626-seo-retro.mjs';
  *      ⭐U7 共用排序與 BASE 牌組編輯器原本的就地排序，在全卡池（打亂 5 次）逐張相同 ⇒ 牌組編輯器行為不變
  *   S：接線（/decks 改讀共用判準、沒有第二份；明細縮圖走 cardThumb＋retryImg＋lazy；大圖走 pageScrollLock；換篇／關明細清掉大圖）
  *   B：真瀏覽器（build/，API 與卡圖都用本機假資料，不連外）：
- *      預設縮圖、精確卡號與張數、舊卡號對照、未知卡片、60 種卡不截斷、文字模式零卡圖請求、大圖＋前後卡＋Esc 只關最上層＋焦點、
+ *      預設牌組圖與 PNG 下載、精確卡號與張數、舊卡號對照、未知卡片、60 種卡不截斷、文字模式零卡圖請求、大圖＋前後卡＋Esc 只關最上層＋焦點、
  *      關明細後換篇不殘留、失敗圖片不換卡背、手機背景鎖引用計數、320／390／430／1280 欄數、短螢幕、深淺色
  *   H：HEAD-FAIL（BASE v6.593：沒有模組 ⇒ U、S 逐條紅）
  *
@@ -139,14 +139,15 @@ async function unitChecks(M) {
   r.U5 = M.stepZoomKey(Z, Z[0].key, -1) === null && M.stepZoomKey(Z, Z[0].key, 1) === Z[1].key
     && M.stepZoomKey(Z, Z[Z.length - 1].key, 1) === null && M.stepZoomKey(Z, Z[Z.length - 1].key, -1) === Z[Z.length - 2].key
     && M.stepZoomKey(Z, 'nope', 1) === null && M.stepZoomKey(Z, null, 1) === null;
-  // U6 顯示方式的記憶：預設縮圖、記得文字、localStorage 壞掉不丟例外
+  // U6 顯示方式的記憶：預設牌組圖、記得縮圖與文字、localStorage 壞掉不丟例外
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-  const d0 = M.loadDetailView(); M.saveDetailView('text'); const d1 = M.loadDetailView();
+  const d0 = M.loadDetailView(); M.saveDetailView('thumb'); const thumb = M.loadDetailView();
+  M.saveDetailView('text'); const d1 = M.loadDetailView();
   globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
   let threw = false; let d2; try { M.saveDetailView('text'); d2 = M.loadDetailView(); } catch { threw = true; }
   delete globalThis.localStorage;
-  r.U6 = d0 === 'thumb' && d1 === 'text' && store.get(M.DETAIL_VIEW_KEY) === 'text' && !threw && d2 === 'thumb';
+  r.U6 = d0 === 'image' && thumb === 'thumb' && d1 === 'text' && store.get(M.DETAIL_VIEW_KEY) === 'text' && !threw && d2 === 'image';
   // U7 ⭐ 共用排序 ＝ BASE 牌組編輯器原本的就地排序（全卡池、打亂 5 次逐張相同）⇒ 牌組編輯器行為不變
   const baseSort = await baseDecksSorter();
   if (!baseSort) r.U7 = 'skip';
@@ -210,7 +211,7 @@ const UL = {
   U3: '★★ U3 60 種卡不截斷；同卡號兩個條目是兩格',
   U4: '★★ U4 查不到的卡：放最後、沒有圖片、不能開大圖',
   U5: '★★ U5 上一張／下一張：依畫面順序、到頭到尾停住、找不到回 null',
-  U6: '★★ U6 顯示方式：預設縮圖、記得文字、瀏覽器存不了也不丟例外',
+  U6: '★★ U6 顯示方式：預設牌組圖、記得縮圖與文字、瀏覽器存不了也不丟例外',
 };
 for (const k of Object.keys(UL)) ok(UL[k], U[k] === true, U[k + 'n']);
 if (U.U7 === 'skip') shallowSkip('U7（缺 BASE ' + BASE_SHA + '）');
@@ -250,13 +251,16 @@ else if (chromium) {
     const MIME = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
     const mkPost = (id, entries, name) => ({ id, authorName: '阿明', deckName: name, notes: '', archetype: '', cardTotal: entries.reduce((n, e) => n + e.count, 0), likeCount: 0, downloadCount: 0, commentCount: 0, createdAt: 1760000000000, tournament: null, entries });
     const POSTS = { dp_a: mkPost('dp_a', ENTRIES, '測試牌組 A'), dp_b: mkPost('dp_b', ENTRIES, '測試牌組 B'), dp_60: mkPost('dp_60', SIXTY, '六十種卡') };
+
+    // v6.707：獨立下載案例保留舊印刷與未知卡片，排除專門測失敗流程的卡圖。
+    POSTS.dp_png = mkPost('dp_png', ENTRIES.filter(e => String(e.cardId) !== String(FIX.item[0].id)), '可下載的牌組');
     const setReq = [];
     const srv = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://x');
       const j = (o, st = 200) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
       const m = u.pathname.match(/^\/api\/deck-posts\/(dp_\w+)$/);
       if (m && POSTS[m[1]]) return j({ post: POSTS[m[1]] });
-      if (u.pathname === '/api/deck-posts') return j({ posts: Object.values(POSTS), total: 3 });
+      if (u.pathname === '/api/deck-posts') return j({ posts: [POSTS.dp_a, POSTS.dp_b, POSTS.dp_60], total: 3 });
       if (u.pathname.startsWith('/api/deck-posts-comments')) return j({ comments: [], hasMore: false });
       if (u.pathname.startsWith('/api/')) return j({});
       if (/^\/cards\/[^/]+\.json$/.test(u.pathname)) setReq.push(u.pathname);
@@ -269,20 +273,21 @@ else if (chromium) {
     const port = srv.address().port;
     const SVG = (c) => `<svg xmlns="http://www.w3.org/2000/svg" width="245" height="342"><rect width="245" height="342" fill="${c}"/></svg>`;
     const BAD = FIX.item[0].imageUrl.match(/(tw\d+)\.png$/)[1];   // 這一張的縮圖、原圖、代理全部失敗
-    async function open(vp, { theme = 'light', mobile = false, view = null, post = 'dp_a', delayOfficialMs = 0 } = {}) {
+    async function open(vp, { theme = 'light', mobile = false, view = 'thumb', post = 'dp_a', delayOfficialMs = 0, exportRoute, allowBadImage = false } = {}) {
       const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: vp, isMobile: mobile, hasTouch: mobile });
       await ctx.addInitScript(([t, v]) => { try { localStorage.setItem('ptcg_ui_theme', t); if (v) localStorage.setItem('ptcg_dp_detail_view_v1', v); } catch { /* */ } }, [theme, view]);
       const imgReq = [];
       await ctx.route(/asia\.pokemon-card\.com|ptcg-tw-sim-img|weserv/, async (r) => {
         const url = r.request().url(); imgReq.push(url);
         if (delayOfficialMs && /asia\.pokemon-card\.com/.test(url)) await new Promise((res) => setTimeout(res, delayOfficialMs));
-        if (url.includes(BAD)) return r.fulfill({ status: 404, body: '' });
-        return r.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG(url.includes('ptcg-tw-sim-img') ? '#4a6' : '#a64') });
+        if (exportRoute && url.includes('weserv')) await exportRoute();
+        if (!allowBadImage && url.includes(BAD)) return r.fulfill({ status: 404, body: '' });
+        return r.fulfill({ status: 200, contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: SVG(url.includes('ptcg-tw-sim-img') ? '#4a6' : '#a64') });
       });
       await ctx.route(/firebase|googleapis|gstatic/, (r) => r.fulfill({ status: 404, body: '' }));
       const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
       await pg.goto(`http://localhost:${port}/deck-posts${post ? '?post=' + post : ''}`, { waitUntil: 'load' });
-      if (post) await pg.waitForSelector('.deck-table section', { timeout: 30000 });
+      if (post) await pg.waitForSelector(view === null ? '.deck-image-grid' : '.deck-table section', { timeout: 30000 });
       else await pg.waitForSelector('.post-card', { timeout: 30000 });
       await pg.waitForTimeout(800);
       return { ctx, pg, imgReq, errs };
@@ -291,7 +296,7 @@ else if (chromium) {
     try {
       // B0 列表頁（還沒打開明細）一張卡圖都不載
       { const { ctx, imgReq } = await open(D, { post: null }); ok('★★ B0 列表頁（沒打開明細）一張卡圖都不載', imgReq.length === 0, imgReq.length); await ctx.close(); }
-      // B1 預設縮圖：每個條目一格、縮圖站網址就是那張印刷、張數徽章、分組總張數、未知卡片是文字格
+      // B1 縮圖模式：每個條目一格、縮圖站網址就是那張印刷、張數徽章、分組總張數、未知卡片是文字格
       { setReq.length = 0;
         const { ctx, pg, imgReq, errs } = await open(D);
         const info = await pg.evaluate(() => ({
@@ -308,7 +313,7 @@ else if (chromium) {
           return t.cnt === '×' + it.count && t.nm === it.name && (it.imageUrl ? t.src === M.cardThumb(it.imageUrl) && /ptcg-tw-sim-img\/w450\/tw\d+\.webp$/.test(t.src) && t.lazy === 'lazy' : t.src === '');
         });
         const exHeads = M.buildDetailGroups(ENTRIES, lookup).map((g) => g.group + g.total + '張');
-        ok('★★★ B1 預設縮圖：每個條目一格、縮圖網址就是那張印刷（縮圖站 webp、lazy）、張數徽章、分組總張數；未知卡片是文字格',
+        ok('★★★ B1 縮圖模式：每個條目一格、縮圖網址就是那張印刷（縮圖站 webp、lazy）、張數徽章、分組總張數；未知卡片是文字格',
           /縮圖/.test(info.pressed) && okTiles && JSON.stringify(info.heads) === JSON.stringify(exHeads) && errs.length === 0, JSON.stringify({ pressed: info.pressed, n: info.tiles.length, heads: info.heads, t0: info.tiles[0], errs }));
         const mig = info.tiles[exp.findIndex((x) => x.cardId === MIG_FROM)];
         ok('★★ B2 舊卡號（M5 日版 50220）顯示對照後那張卡的圖與卡名', !!mig && mig.nm === migCard.name && mig.src === M.cardThumb(migCard.imageUrl), JSON.stringify(mig));
@@ -464,6 +469,77 @@ else if (chromium) {
       }
       ok('★★ B11 短螢幕（320×568、1280×600）：大圖視窗整個在畫面內、按鈕 ≥44px；淺／深色的大圖視窗底色跟著主題',
         Object.values(fit).every((f) => f.top >= 0 && f.bottom <= f.vh + 0.5 && f.navMinH >= 44) && fit['320x568'].theme === 'light' && fit['1280x600'].theme === 'dark' && fit['320x568'].bg !== fit['1280x600'].bg, JSON.stringify(fit));
+
+      // v6.707：正式建置頁面的牌組圖預設與可下載 PNG。
+      {
+        const { ctx, pg, imgReq, errs } = await open({ width: 320, height: 680 }, { view: null, mobile: true, post: 'dp_png' });
+        await pg.waitForFunction(() => [...document.querySelectorAll('.deck-image-grid img')]
+          .every(img => img.complete && img.naturalWidth > 0));
+        const before = await pg.evaluate(() => {
+          const grid = document.querySelector('.deck-image-grid');
+          const modal = document.querySelector('.modal');
+          return { mode: document.querySelector('.dpv-bar button.active')?.textContent.trim(),
+            counts: [...grid.querySelectorAll('.count')].map(el => Number(el.textContent)),
+            overflow: modal.scrollWidth - modal.clientWidth,
+            images: [...grid.querySelectorAll('img')].map(img => img.src),
+            unknown: !!grid.querySelector('.missing') };
+        });
+        const expected = M.buildDetailGroups(POSTS.dp_png.entries,
+          id => POOL.get(id) ?? POOL.get(M.migrateCardId(id))).flatMap(g => g.items);
+        ok('★★ B16 無舊偏好時預設牌組圖；依共用順序列出張數、不超出手機視窗、只載縮圖',
+          before.mode === '牌組圖' && before.unknown && before.overflow <= 1
+          && JSON.stringify(before.counts) === JSON.stringify(expected.map(x => x.count))
+          && JSON.stringify(before.images) === JSON.stringify(expected.filter(x => x.imageUrl).map(x =>
+            'https://suenz001.github.io/ptcg-tw-sim-img/w450/' + x.imageUrl.split('/').pop().replace('.png', '.webp')))
+          && imgReq.length > 0 && imgReq.every(url => url.includes('ptcg-tw-sim-img')), JSON.stringify(before));
+        const image = pg.locator('.deck-image-grid button').first();
+        await image.click();
+        await pg.waitForSelector('.dpz img');
+        await pg.keyboard.press('Escape');
+        await pg.waitForSelector('.dpz', { state: 'detached' });
+        const [download] = await Promise.all([pg.waitForEvent('download', { timeout: 20000 }),
+          pg.getByRole('button', { name: '下載牌組圖' }).click()]);
+        ok('★★ B17 牌組圖可放大卡片，下載 PNG 以投稿牌組名命名',
+          download.suggestedFilename() === '可下載的牌組.png' && await download.failure() === null && errs.length === 0,
+          JSON.stringify({ filename: download.suggestedFilename(), errs }));
+        await ctx.close();
+      }
+      {
+        let holdExport = true;
+        let releaseExport;
+        const pending = new Promise(resolve => { releaseExport = resolve; });
+        const { ctx, pg, errs } = await open(D, {
+          view: null, post: 'dp_png', allowBadImage: true,
+          exportRoute: () => holdExport ? pending : undefined,
+        });
+        // 另一副使用未在首副載入的卡圖，避免兩次請求由瀏覽器合併。
+        const otherCard = all.find(card => !ENTRIES.some(entry => String(entry.cardId) === String(card.id)));
+        await ctx.route('**/api/deck-posts/dp_b', route => route.fulfill({
+          json: { post: mkPost('dp_b', [{ cardId: String(otherCard.id), count: 2 }], '測試牌組 B') },
+        }));
+        const filenames = [];
+        pg.on('download', download => filenames.push(download.suggestedFilename()));
+        try {
+          await Promise.all([pg.waitForRequest(req => req.url().includes('weserv'), { timeout: 10000 }),
+            pg.getByRole('button', { name: '下載牌組圖' }).click()]);
+          await pg.getByRole('button', { name: '圖片產生中…' }).waitFor();
+          await pg.locator('.modal button.close').click();
+          holdExport = false;
+          await pg.locator('.post-card').filter({ hasText: '測試牌組 B' }).click();
+          await pg.waitForSelector('.deck-image-grid');
+          const [download] = await Promise.all([pg.waitForEvent('download', { timeout: 20000 }),
+            pg.getByRole('button', { name: '下載牌組圖' }).click()]);
+          releaseExport();
+          await pg.waitForTimeout(250);
+          ok('★★ B18 關閉匯出中的牌組後可直接下載另一副，舊工作不跳通知',
+            JSON.stringify(filenames) === JSON.stringify(['測試牌組 B.png']) && await download.failure() === null
+            && await pg.locator('.modal .warn[role="alert"]').count() === 0 && errs.length === 0,
+            JSON.stringify({ filenames, errs }));
+        } finally {
+          releaseExport();
+          await ctx.close();
+        }
+      }
       // B12 既有功能還在：匯入、複製連結、留言區、按讚
       { const { ctx, pg } = await open(D);
         const has = await pg.evaluate(() => ({ imp: !!document.querySelector('.modal-foot button.primary'), share: [...document.querySelectorAll('.modal-foot button')].some((b) => /複製連結/.test(b.textContent)), like: !!document.querySelector('.like-btn') || /♥/.test(document.querySelector('.modal-foot')?.textContent || '') }));
