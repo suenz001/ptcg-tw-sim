@@ -79,6 +79,8 @@ function setBumpPending(uid: string, pending: boolean): void {
   } catch { /* ignore */ }
 }
 function isBumpPending(uid: string): boolean { return readBumpPendingSet().includes(uid); }
+/** 記下「這位會員欠一次 bump」（雲端牌組已寫入，但這次沒能 bump；例：牌組公佈欄匯入途中換了帳號）。 */
+export function markDecksRevBumpPending(uid: string): void { if (uid) setBumpPending(uid, true); }
 /**
  * 這位會員有沒有欠一次 bump；有就補（成功才清旗標）。平常 0 讀 0 寫。
  *   ⚠ 補 bump 只更新雲端 meta，**不把新 rev 記到本機**，而且清掉本機 rev（複審 P1-A）：
@@ -181,7 +183,10 @@ export async function bumpCloudDecksRev(uid: string, opt: { markLocal?: boolean 
     else writeLocalDecksRev(uid, rev);
     setBumpPending(uid, false);
   } catch {
-    clearLocalDecksRev();                          // meta 沒寫成 → 本地記錄作廢，下次全拉
+    // meta 沒寫成 → 本地記錄作廢，下次全拉。
+    //   ⚠ 補 bump（markLocal:false）失敗時不清（複審 P3-2）：雲端 meta 沒變，上次整批讀取記下的本機 rev 仍然一致；
+    //     清掉的話，寫入一直被拒（例：寫入額度用完）時每次進頁都會整批重讀。
+    if (opt.markLocal !== false) clearLocalDecksRev();
     setBumpPending(uid, true);                     // ⭐v6.711：欠一次 bump，下次同步前補
   }
 }
@@ -191,10 +196,12 @@ export async function bumpCloudDecksRev(uid: string, opt: { markLocal?: boolean 
  * meta 還不存在（老帳號一次性遷移）→ 建立它（1 寫），之後每次進頁只要 1 讀。
  * ⚠ 只在「雲端確實有牌組」時呼叫（雲端空集合不建 meta，純過路匿名訪客零額外讀寫）。
  */
-export async function recordCloudDecksRev(uid: string, revBefore?: string | null): Promise<void> {
+export async function recordCloudDecksRev(uid: string, opt?: { revBefore: string | null | undefined }): Promise<void> {
   try {
-    // ⭐v6.711：呼叫端給了「整批讀取之前」的 rev 就用它（不再讀，也不會記到比牌組還新的 rev）
-    const rev = revBefore !== undefined ? revBefore : await readCloudDecksRev(uid);   // 沒給（或讀取前那次失敗）才 1 讀
+    // ⭐v6.711：呼叫端給了「整批讀取之前」的 rev 就用它（不再讀，也不會記到比牌組還新的 rev）。
+    //   給了但那次讀取失敗（undefined）⇒ 直接不記（複審 P3-1：整批讀完才讀 meta 又會回到記到比牌組新的 rev 的競態）。
+    //   沒給（舊呼叫方式）才在這裡讀 1 次。
+    const rev = opt ? opt.revBefore : await readCloudDecksRev(uid);
     if (rev) writeLocalDecksRev(uid, rev);
     else if (rev === null) await bumpCloudDecksRev(uid);   // 一次性遷移：meta 確實不存在才建（1 寫）
     else clearLocalDecksRev();                     // 讀取失敗：不記也不 bump，下次整批重讀

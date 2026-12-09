@@ -1122,7 +1122,7 @@
         if (uploadedIds.length > 0 || deletedIds.length > 0) {
           await bumpCloudDecksRev(uid);
         } else if (cloud.length > 0 && failedUploadIds.length === 0 && failedDeleteIds.length === 0) {
-          await recordCloudDecksRev(uid, revBefore);
+          await recordCloudDecksRev(uid, { revBefore });
         }
         if (!authCurrent()) return;
 

@@ -129,18 +129,19 @@ await T('B2 對戰頁不再就地寫一份快速路徑的判斷（判準只有�
   assert.ok(/await retryPendingDecksRevBump\(u\.uid\)/.test(blk), '沒有先補欠的 bump');
   const iRev = blk.indexOf('revBeforeFullPull(u.uid, chk.cloudRev)'), iPull = blk.indexOf('loadDecksFromCloud(u.uid)');
   assert.ok(iRev > 0 && iPull > iRev, '整批讀取之前要先取得 rev');
-  assert.ok(/recordCloudDecksRev\(u\.uid, revBefore\)/.test(blk), '記錄 rev 要用讀取前的那一個');
+  assert.ok(/recordCloudDecksRev\(u\.uid, \{ revBefore \}\)/.test(blk), '記錄 rev 要用讀取前的那一個');
 });
 
 await T('B3 ★牌組頁與牌組公佈欄：整批讀取前取 rev、記錄用它；公佈欄匯入寫雲端後 bump', () => {
   const dk = stripCommentsBlankChecked(normEol(src('src/routes/decks/+page.svelte')));
   const iRev = dk.indexOf('revBeforeFullPull(uid, knownCloudRev)'), iPull = dk.indexOf('loadDecksFromCloud(uid)');
   assert.ok(iRev > 0 && iPull > iRev, '牌組頁整批讀取之前要先取得 rev');
-  assert.ok(/recordCloudDecksRev\(uid, revBefore\)/.test(dk), '牌組頁記錄 rev 要用讀取前的那一個');
+  assert.ok(/recordCloudDecksRev\(uid, \{ revBefore \}\)/.test(dk), '牌組頁記錄 rev 要用讀取前的那一個');
   assert.ok(/await retryPendingDecksRevBump\(uid\)/.test(dk), '牌組頁沒有先補欠的 bump');
   const dp = stripCommentsBlankChecked(normEol(src('src/routes/deck-posts/+page.svelte')));
-  const seg = dp.slice(dp.indexOf('void syncDeckToCloud(u.uid, d)'), dp.indexOf('void syncDeckToCloud(u.uid, d)') + 400);
+  const seg = dp.slice(dp.indexOf('void syncDeckToCloud(u.uid, d)'), dp.indexOf('void syncDeckToCloud(u.uid, d)') + 1200);
   assert.ok(/markMemberCloudPushSucceeded[\s\S]*bumpCloudDecksRev\(u\.uid\)/.test(seg), '公佈欄匯入沒有 bump：' + seg.slice(0, 160));
+  assert.ok(/auth\.currentUser\?\.uid !== u\.uid\) \{ markDecksRevBumpPending\(u\.uid\); return; \}/.test(seg), '匯入途中換帳號要記舊帳號欠一次');
 });
 
 console.log('【C】讀取次數（真的 cloud.ts＋替身 Firestore）');
@@ -159,7 +160,7 @@ async function gameEnter(fastHitInput, { between } = {}) {
     const revBefore = await CLOUD.revBeforeFullPull(UID, chk.cloudRev);
     const cloud = await CLOUD.loadDecksFromCloud(UID);
     if (between) between();
-    if (cloud.length > 0) await CLOUD.recordCloudDecksRev(UID, revBefore);
+    if (cloud.length > 0) await CLOUD.recordCloudDecksRev(UID, { revBefore });
   }
   return { reads: meter.reads - before, fullPull: !chk.unchanged };
 }
@@ -253,7 +254,7 @@ await T('C9 讀 meta 失敗不可當成「meta 不存在」而多 bump 一次（
   assert.equal(rev, undefined, '讀取失敗應回 undefined');
   const w0 = meter.writes;
   globalThis.__fs.failReads = true;
-  try { await CLOUD.recordCloudDecksRev(UID, undefined); } finally { globalThis.__fs.failReads = false; }
+  try { await CLOUD.recordCloudDecksRev(UID); } finally { globalThis.__fs.failReads = false; }
   assert.equal(meter.writes, w0, '讀取失敗卻 bump 了');
   mem.delete('ptcg_decks_rev_bump_pending_v1');
   const fsMod = globalThis.__fs; const realSet = fsMod.store.set.bind(fsMod.store);
@@ -263,10 +264,30 @@ await T('C9 讀 meta 失敗不可當成「meta 不存在」而多 bump 一次（
   assert.ok(pend.includes(UID) && pend.includes(OTHER), JSON.stringify(pend));
 });
 
+await T('C10 ★讀取前那次 rev 讀取失敗 ⇒ 整批讀完不再讀 meta、不記 rev（不會記到比牌組新的 rev，複審 P3-1）', async () => {
+  seedCloud(2);
+  const r0 = meter.reads;
+  await CLOUD.recordCloudDecksRev(UID, { revBefore: undefined });
+  assert.equal(meter.reads, r0, '給了 revBefore（undefined）卻又去讀 meta');
+  assert.equal(localStorage.getItem('ptcg_decks_cloud_rev_v1'), null, '讀取失敗時不可以留著 rev');
+});
+await T('C11 ★補 bump 一直被拒（例：寫入額度用完）⇒ 本機 rev 留著、不會每次進頁都整批重讀（複審 P3-2）', async () => {
+  seedCloud(3);
+  localStorage.setItem('ptcg_decks_rev_bump_pending_v1', JSON.stringify([UID]));
+  const fsMod = globalThis.__fs; const realSet = fsMod.store.set.bind(fsMod.store);
+  fsMod.store.set = (k, v) => { if (k.endsWith('/meta/decks')) throw new Error('RESOURCE_EXHAUSTED'); return realSet(k, v); };
+  try {
+    const a = await gameEnter(P({ localCount: 3 }));
+    const b = await gameEnter(P({ localCount: 3 }));
+    assert.equal(a.fullPull || b.fullPull, false, '補 bump 失敗後還在整批重讀');
+  } finally { fsMod.store.set = realSet; }
+  assert.ok(JSON.parse(localStorage.getItem('ptcg_decks_rev_bump_pending_v1')).includes(UID), '旗標要保留');
+});
+
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));
 if (headFail) {
   // C3、C4 改前改後都不放行；C7 是 v6.710 本來就對（bump 失敗清本機 rev ⇒ 一定重讀），守的是本版補 bump 不可退步 ⇒ 三條兩邊都綠
-  const MUST = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'C1', 'C2', 'C5', 'C6', 'C8', 'C9'];
+  const MUST = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'C1', 'C2', 'C5', 'C6', 'C8', 'C9', 'C10', 'C11'];
   const green = MUST.filter((k) => !failed.includes(k)), red34 = ['C3', 'C4', 'C7'].filter((k) => failed.includes(k));
   console.log('HEAD-FAIL 模式（v6.710）：' + (green.length || red34.length ? '⚠ 應紅卻綠：' + green.join('、') + '；應綠卻紅：' + red34.join('、') : '應紅 ' + MUST.length + ' 條全紅、C3／C4／C7 綠'));
   process.exit(green.length || red34.length ? 1 : 0);

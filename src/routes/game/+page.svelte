@@ -5440,7 +5440,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             });
             decks = sortDecks(plan.mergedDecks);
             saveDecks(decks);
-            if (cloud.length > 0) void recordCloudDecksRev(u.uid, revBefore);  // v6.273：全拉完成 → 記下 rev（⭐v6.711：讀取前的那一個）
+            if (cloud.length > 0) void recordCloudDecksRev(u.uid, { revBefore });  // v6.273：全拉完成 → 記下 rev（⭐v6.711：讀取前的那一個）
           }
         } catch {
           if (!authCurrent()) return;

@@ -27,7 +27,7 @@
   // <<< v6594-deck-post-thumbs
   import { migrateDeck, migrateCardId } from '$lib/decks/cardIdMigration';
   import { newDeck, upsertDeck, loadDecks } from '$lib/decks/storage';
-  import { syncDeckToCloud, readLocalDecksRevUid, bumpCloudDecksRev } from '$lib/decks/cloud';   // ⭐v6.711 匯入後更新 rev
+  import { syncDeckToCloud, readLocalDecksRevUid, bumpCloudDecksRev, markDecksRevBumpPending } from '$lib/decks/cloud';   // ⭐v6.711 匯入後更新 rev
   import {
     isolateCrossAccountLocalStorage,
     markAnonLocalEdit,
@@ -624,8 +624,8 @@
           .then(() => {
             markMemberCloudPushSucceeded(u.uid, [d.id], [d]);
             // ⭐v6.711（審查 P2-1）：寫了雲端牌組就要更新 rev，否則其他裝置比對 rev 相同、看不到這副匯入的牌
-            //   匯入途中換了帳號／登出 ⇒ 不替舊帳號 bump（避免清掉新帳號的本機 rev；舊帳號下次存檔會 bump）
-            if (auth.currentUser?.uid !== u.uid) return;
+            //   匯入途中換了帳號／登出 ⇒ 不在這裡替舊帳號 bump（會清掉新帳號的本機 rev），改記「舊帳號欠一次」，它下次同步前補
+            if (auth.currentUser?.uid !== u.uid) { markDecksRevBumpPending(u.uid); return; }
             return bumpCloudDecksRev(u.uid);
           })
           .catch(() => { /* 離線時靜默，已記於 pendingUpsertIds 待同步 */ });

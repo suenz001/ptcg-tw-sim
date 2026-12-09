@@ -1038,7 +1038,8 @@ await T('I5 突變：快取寫入變 no-op → A2 紅（「有沒有真的省到
   assert.ok(await expectRed(async () => assertA2(await bundleTs(m, join(ROOT, 'src/lib')))), 'I5 突變沒被 A2 抓到');
 });
 await T('I6 突變：bump 失敗不清本地 rev → C9 紅（fail-open 在守）', async () => {
-  const m = mutate(CL, '    clearLocalDecksRev();                          // meta 沒寫成 → 本地記錄作廢，下次全拉', '    // mutated', 'I6');
+  // ⭐v6.711（Rule 40）：一般 bump 失敗仍清本地 rev，只是多了「補 bump 失敗時不清」的條件 ⇒ 錨點換成那一行，意圖不變
+  const m = mutate(CL, '    if (opt.markLocal !== false) clearLocalDecksRev();', '    // mutated', 'I6');
   assert.ok(await expectRed(async () => assertC9(await loadCloudMod(m))), 'I6 突變沒被 C9 抓到');
 });
 

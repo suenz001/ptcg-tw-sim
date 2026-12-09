@@ -58,7 +58,8 @@ function routeHandler(src, head) {
 class Ts { constructor(ms) { this.ms = ms; } toMillis() { return this.ms; } }
 // tsToMillis 從伺服器原始碼抽出真函式（審查 P3-6：不在守衛裡另寫一份）
 const tsToMillis = new Function('return ' + (() => { const i = SRV.indexOf('  function tsToMillis(v) {'); assert.ok(i > 0, '找不到 tsToMillis');
-  return SRV.slice(i, SRV.indexOf('\n  }\n', i) + 4); })())();
+  const rest = SRV.slice(i), m = /\r?\n  \}\r?\n/.exec(rest); assert.ok(m, '找不到 tsToMillis 結尾');
+  return rest.slice(0, m.index + m[0].length); })())();
 const adminNs = { firestore: { Timestamp: { fromMillis: (ms) => new Ts(ms) }, FieldValue: { serverTimestamp: () => new Ts(Date.now()) } } };
 
 /** Firestore 的型別排序鍵：[型別名次, 值] */
