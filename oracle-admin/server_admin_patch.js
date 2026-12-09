@@ -360,11 +360,16 @@ import('firebase-admin').then(async ({ default: admin }) => {
   //   ⭐ 未回覆數＝總數 − count(reply > '')：只有「reply 是非空字串」的文件落在這個範圍；
   //     缺 reply 欄位（舊文件）、null、空字串都不在裡面 ⇒ 舊文件照樣算未回覆。
   //     count() 每 1,000 個索引項目才算 1 次讀取 ⇒ 一次統計約 3 次讀取，跟回饋總數幾乎無關。
-  //     ⚠ 唯一口徑差異：reply 是「非字串的真值」（例如 true）時，舊算法算已回覆、新算法算未回覆。
-  //       後台回覆一律寫非空字串，這種值只可能是送出時自己夾帶的欄位，算成未回覆讓站長看得到它。
+  //     ⚠ 與舊算法（列表裡 !d.reply 的筆數）有兩處口徑差異（v6.710 審查 P2-3，站長端接受）：
+  //       ① reply 是「非字串的真值」（例如 true）時，舊算法算已回覆、新算法算未回覆；
+  //       ② 沒有 createdAt 的文件不在列表裡（舊算法不算），count() 會算進總數與未回覆數。
+  //       兩者都只可能是送出時自己夾帶或缺漏的欄位（正常送出一律帶 serverTimestamp、不帶 reply），
+  //       v6.710 起 firestore.rules 也擋下這兩種寫法 ⇒ 只剩舊資料可能出現。
   //   ⭐ 明細：orderBy createdAt desc ＋ limit(頁大小＋1)（多拿 1 筆只為判斷還有沒有下一頁）。
   //     游標＝上一頁最後一筆的文件 id（1 次讀取取回文件快照，排序鍵與文件 id 都精確）；
-  //     那一筆剛好被刪除 ⇒ 改用它的 createdAt 毫秒（同一毫秒的兩筆可能少一筆，回第一頁即恢復）。
+  //     那一筆剛好被刪除 ⇒ 改用它的 createdAt 毫秒（同一毫秒內更舊的可能少一筆，回第一頁即恢復）；
+  //     createdAt 不是時間（玩家夾帶的字串等）⇒ next.at＝null，文件還在時不需要它。
+  //     ⚠ 不用 orderBy(documentId) 的精確兩鍵游標：那要多一個排序欄位，正式庫是否需要複合索引無法在這裡驗證。
   //     ⚠ 不可以用 offset：被跳過的每一份文件都照算讀取。
   //   ⚠ 沒有 createdAt 的文件本來就不在舊列表裡（舊查詢也是 orderBy createdAt），口徑一致。
   const FEEDBACK_PAGE_DEFAULT = 10;
@@ -401,10 +406,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const n = parseInt(String((q && q.pageSize) || ''), 10);
     const pageSize = Number.isFinite(n) && n > 0 ? Math.min(n, FEEDBACK_PAGE_MAX) : FEEDBACK_PAGE_DEFAULT;
     const afterId = q && typeof q.afterId === 'string' ? q.afterId : '';
-    if (afterId && (afterId.length > 200 || afterId.includes('/'))) return { error: 'afterId 不合法' };
+    // Firestore 文件 id 不可含 /、不可是 . 或 ..、不可是 __xxx__（保留字）；送進 doc() 會直接拋錯
+    if (afterId && (afterId.length > 200 || afterId.includes('/') || afterId === '.' || afterId === '..' || /^__.*__$/.test(afterId))) {
+      return { error: 'afterId 不合法' };
+    }
+    // afterAt 只在「游標那一筆已被刪除」時才用到；文件還在時不看它（v6.710 審查 P2-1）
     const atRaw = q && q.afterAt != null && q.afterAt !== '' ? Number(q.afterAt) : NaN;
-    if (afterId && !Number.isFinite(atRaw)) return { error: 'afterAt 不合法' };
-    return { pageSize, afterId, afterAt: atRaw, withCounts: !afterId || (q && q.withCounts === '1') };
+    return { pageSize, afterId, afterAt: Number.isFinite(atRaw) ? atRaw : null, withCounts: !afterId || (q && q.withCounts === '1') };
   }
 
   /** 讀一頁回饋（最新在前）。回傳 { items, hasMore, next }。 */
@@ -413,14 +421,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
     let q = col.orderBy('createdAt', 'desc');
     if (args.afterId) {
       const cur = await col.doc(args.afterId).get();               // 1 次讀取：精確游標
-      q = cur.exists ? q.startAfter(cur) : q.startAfter(admin.firestore.Timestamp.fromMillis(args.afterAt));
+      if (cur.exists) q = q.startAfter(cur);
+      else if (args.afterAt != null) q = q.startAfter(admin.firestore.Timestamp.fromMillis(args.afterAt));
+      else { const e = new Error('游標那一則已被刪除，請回第一頁'); e.status = 409; throw e; }
     }
     const snap = await q.limit(args.pageSize + 1).get();
     const docs = snap.docs.slice(0, args.pageSize);
     const items = docs.map(_fbMapDoc);
     const hasMore = snap.docs.length > args.pageSize;
     const last = items[items.length - 1];
-    return { items, hasMore, next: hasMore && last ? { id: last.id, at: last.createdAt } : null };
+    const at = last && typeof last.createdAt === 'number' && Number.isFinite(last.createdAt) ? last.createdAt : null;
+    return { items, hasMore, next: hasMore && last ? { id: last.id, at } : null };
   }
   // <<< v200-feedback-paging
 
@@ -1058,15 +1069,16 @@ import('firebase-admin').then(async ({ default: admin }) => {
       //   ⚠ truncated＝「後面還有」，讓還沒更新的舊後台頁面至少會顯示「這不是全部」。
       const args = _fbPageArgs(req.query || {});
       if (args.error) return res.status(400).json({ error: args.error });
+      // 統計失敗（暫時錯誤、配額）只讓總數顯示「?」，不擋列表（v6.710 審查 P2-2）
       const [page, counts] = await Promise.all([
         feedbackPage(args),
-        args.withCounts ? feedbackCounts(null) : Promise.resolve(null),
+        args.withCounts ? feedbackCounts(null).catch(() => null) : Promise.resolve(null),
       ]);
       res.json({
         feedback: page.items, hasMore: page.hasMore, next: page.next,
         counts, pageSize: args.pageSize, paged: 1, at: Date.now(), truncated: page.hasMore,
       });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(err && err.status === 409 ? 409 : 500).json({ error: err.message }); }
   });
 
   // ═════════════════════════════════════════════════════════════════════════════
@@ -4760,6 +4772,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //   ⚠ 啟動時仍最多等 5 秒拿第一份快照（與舊版相同），逾時就先註冊錦標賽路由、讓監聽在背景接手。
     const CARD_POLICY_POLL_MS = 60 * 1000;
     let _cpUnsub = null;          // 目前的監聽（null＝沒有，計時器下一輪會建）
+    let _cpSince = 0;             // 這條監聽建立的時間
+    // ⚠ 保險（v6.710 審查 P3-3）：連線半開這類 SDK 沒偵測到的停住，計時器只看「監聽在不在」看不出來
+    //   ⇒ 每 6 小時主動重建一次（每次 1 次讀取，一天約 4 次）。重建時政策維持現值。
+    const CARD_POLICY_REWATCH_MS = 6 * 60 * 60 * 1000;
     let _cpFirstWait = null;      // 啟動時等第一份快照用
     function _applyCardPolicySnap(snap) {
       try {
@@ -4778,6 +4794,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
     /** 確保監聽存在；不存在就建一條（已存在時 0 次讀取、立刻回）。 */
     async function _syncCardPolicy() {
       try {
+        if (_cpUnsub && Date.now() - _cpSince >= CARD_POLICY_REWATCH_MS) {
+          const old = _cpUnsub; _cpUnsub = null;
+          try { old(); } catch (e0) { /* noop */ }
+        }
         if (_cpUnsub) return;
         if (!TENG || typeof TENG.setCardPolicy !== 'function') return;   // 舊 bundle
         const _fa = (await import('firebase-admin')).default;
@@ -4803,6 +4823,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           },
         );
         _cpUnsub = unsub;
+        _cpSince = Date.now();
       } catch (e) {
         console.warn('[card-policy] 建立監聽失敗（維持現值）:', (e && e.message) || e);
       }

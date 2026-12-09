@@ -56,9 +56,19 @@ function routeHandler(src, head) {
 
 // ═════════════════════════ 假 Firestore（Admin SDK 形狀） ═════════════════════════
 class Ts { constructor(ms) { this.ms = ms; } toMillis() { return this.ms; } }
-const tsToMillis = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : (t ?? null));
+// tsToMillis 從伺服器原始碼抽出真函式（審查 P3-6：不在守衛裡另寫一份）
+const tsToMillis = new Function('return ' + (() => { const i = SRV.indexOf('  function tsToMillis(v) {'); assert.ok(i > 0, '找不到 tsToMillis');
+  return SRV.slice(i, SRV.indexOf('\n  }\n', i) + 4); })())();
 const adminNs = { firestore: { Timestamp: { fromMillis: (ms) => new Ts(ms) }, FieldValue: { serverTimestamp: () => new Ts(Date.now()) } } };
 
+/** Firestore 的型別排序鍵：[型別名次, 值] */
+function typedKey(v) {
+  if (typeof v === 'number') return [2, v];
+  if (v instanceof Ts) return [3, v.ms];
+  if (typeof v === 'string') return [4, v];
+  if (typeof v === 'object') return [9, JSON.stringify(v)];
+  return [1, String(v)];
+}
 function mkFirestore(collections) {
   const meter = { reads: 0, docGets: 0, queryGets: 0, counts: 0, maxDocsPerQuery: 0, writes: 0 };
   const cmpVal = (v, op, x) => {
@@ -72,13 +82,16 @@ function mkFirestore(collections) {
       for (const [f, op, x] of st.where) r = r.filter((d) => cmpVal(d.data[f], op, x));
       if (st.order) {
         const [f, dir] = st.order;
-        r = r.filter((d) => d.data[f] instanceof Ts);
-        r.sort((p, q) => (q.data[f].ms - p.data[f].ms) || (q.id < p.id ? -1 : q.id > p.id ? 1 : 0));
+        // Firestore 依型別排序（升冪：數字 < 時間 < 字串 < … < map）；缺欄位的文件不在結果裡
+        r = r.filter((d) => d.data[f] !== undefined && d.data[f] !== null);
+        const cmpTuple = (a, b) => { const ka = typedKey(a.v), kb = typedKey(b.v);
+          return (ka[0] - kb[0]) || (ka[1] < kb[1] ? -1 : ka[1] > kb[1] ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
+        r.sort((p, q) => cmpTuple({ v: q.data[f], id: q.id }, { v: p.data[f], id: p.id }));   // 降冪（id 跟著降冪）
         if (dir !== 'desc') throw new Error('假 Firestore 只做 desc');
         if (st.after) {
           const A = st.after;
-          if (A instanceof Ts) r = r.filter((d) => d.data[f].ms < A.ms);
-          else { const ams = A.data()[f].ms; r = r.filter((d) => d.data[f].ms < ams || (d.data[f].ms === ams && d.id < A.id)); }
+          if (A instanceof Ts) r = r.filter((d) => { const k = typedKey(d.data[f]), ka = typedKey(A); return k[0] < ka[0] || (k[0] === ka[0] && k[1] < ka[1]); });
+          else { const av = { v: A.data()[f], id: A.id }; r = r.filter((d) => cmpTuple({ v: d.data[f], id: d.id }, av) < 0); }
         }
       } else if (st.after) throw new Error('startAfter 需要 orderBy');
       if (st.limit != null) r = r.slice(0, st.limit);
@@ -103,6 +116,7 @@ function mkFirestore(collections) {
 }
 
 const NOW = Date.UTC(2026, 11, 9, 9, 0, 0);
+
 /** 137 則：各種「未回覆」形狀（缺欄位、null、空字串）與已回覆；兩則同一毫秒；一則沒有 createdAt。 */
 function mkFeedbacks() {
   const out = [];
@@ -116,10 +130,17 @@ function mkFeedbacks() {
   }
   out[50].createdAt = new Ts(out[49].createdAt.ms);   // 同一毫秒
   out.push({ _id: 'fbNoTime', content: '沒有時間的舊文件', uid: 'u1', reply: null });
+  // 玩家夾帶的非時間 createdAt（rules 補上前可能存在）：降冪排序排在所有時間之前
+  out.push({ _id: 'fbStrTime', content: '字串時間', uid: 'u2', createdAt: 'zzz' });
   return out;
 }
-const unrepliedTruth = (arr) => arr.filter((d) => !d.reply).length;
-const listedTruth = (arr) => arr.filter((d) => d.createdAt instanceof Ts)
+/** 新口徑：全部文件裡 reply 不是非空字串的筆數（含缺 createdAt 的文件；與舊列表口徑的差異見 A9） */
+const unrepliedTruth = (arr) => arr.filter((d) => !(typeof d.reply === 'string' && d.reply !== '')).length;
+/** 舊列表口徑：有 createdAt 的文件裡 !d.reply 的筆數 */
+const unrepliedOldList = (arr) => arr.filter((d) => d.createdAt != null && !d.reply).length;
+const listedTruth = (arr) => [...arr.filter((d) => typeof d.createdAt === 'string').sort((p, q) => (q.createdAt < p.createdAt ? -1 : 1)).map((d) => d._id)]
+  .concat(listedTruthTs(arr));
+const listedTruthTs = (arr) => arr.filter((d) => d.createdAt instanceof Ts)
   .sort((p, q) => (q.createdAt.ms - p.createdAt.ms) || (q._id < p._id ? -1 : 1)).map((d) => d._id);
 const mkRes = () => ({ code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } });
 
@@ -144,7 +165,7 @@ await T('A1 ★總覽統計：未回覆數涵蓋缺 reply 欄位／null／空字
   const x = loadFeedbackServer(fbs);
   const out = await x.statsFeedback(NOW - 86400000);
   assert.equal(out.total, fbs.length, '總數');
-  assert.equal(out.unreplied, unrepliedTruth(fbs), '未回覆數口徑（舊算法 !d.reply）');
+  assert.equal(out.unreplied, unrepliedTruth(fbs), '未回覆數（新口徑：reply 不是非空字串）');
   assert.equal(out.new24h, fbs.filter((d) => d.createdAt instanceof Ts && d.createdAt.ms > NOW - 86400000).length, '24 小時新增');
   assert.equal(x.fs.meter.queryGets + x.fs.meter.docGets, 0, '總覽不可以讀文件（舊版會整批讀最多 2,000 份）');
   assert.ok(x.fs.meter.reads <= 3, '總覽讀取次數應 ≤ 3，實得 ' + x.fs.meter.reads);
@@ -182,9 +203,11 @@ await T('A4 ★欄位映射與舊版相同（createdAt／repliedAt 轉毫秒、�
   const fbs = mkFeedbacks(); fbs[0].repliedAt = new Ts(NOW - 5); fbs[0].repliedBy = 'a@x.com';
   const x = loadFeedbackServer(fbs);
   const r = mkRes(); await x.listHandler({ query: {} }, r);
-  const f = r.body.feedback[0];
-  assert.equal(f.id, 'fb000'); assert.equal(f.createdAt, NOW); assert.equal(f.repliedAt, NOW - 5);
-  assert.equal(f.reply, '已回覆0'); assert.equal(f.repliedBy, 'a@x.com'); assert.equal(f.content, '意見0'); assert.equal(f.updatedAt, null);
+  const f = r.body.feedback.find((d) => d.id === 'fb000');
+  assert.ok(f, '第一頁沒有 fb000');
+  assert.equal(f.createdAt, NOW); assert.equal(f.repliedAt, NOW - 5);
+  assert.equal(f.reply, '已回覆0'); assert.equal(f.repliedBy, 'a@x.com'); assert.equal(f.content, '意見0'); assert.equal(f.updatedAt, undefined);
+  assert.equal(r.body.feedback[0].id, 'fbStrTime', '字串時間依 Firestore 型別排序排在最前');
   assert.equal(r.body.feedback.length, 10, '沒帶 pageSize 預設 10');
   assert.equal(r.body.truncated, true, '舊後台頁面要看到「不是全部」');
 });
@@ -202,7 +225,7 @@ await T('A5 游標那一筆剛被刪除 ⇒ 改用它的時間接續，不報錯
 });
 await T('A6 不合法的分頁參數回 400；頁大小上限 50', async () => {
   const x = loadFeedbackServer(mkFeedbacks());
-  for (const q of [{ afterId: 'a/b', afterAt: '1' }, { afterId: 'x'.repeat(201), afterAt: '1' }, { afterId: 'fb001' }, { afterId: 'fb001', afterAt: 'abc' }]) {
+  for (const q of [{ afterId: 'a/b', afterAt: '1' }, { afterId: 'x'.repeat(201), afterAt: '1' }]) {
     const r = mkRes(); await x.listHandler({ query: q }, r); assert.equal(r.code, 400, JSON.stringify(q));
   }
   const r = mkRes(); await x.listHandler({ query: { pageSize: '999' } }, r);
@@ -221,6 +244,50 @@ await T('A7 回覆／刪除照舊寫入，之後重讀同一頁立刻看得到�
   assert.equal(r1.body.counts.unreplied, r0.body.counts.unreplied - 1, '未回覆數要立刻減 1');
   const bad = mkRes(); await x.replyHandler({ params: { id: target.id }, body: { reply: '   ' }, adminUser: { email: 'a@x.com' } }, bad);
   assert.equal(bad.code, 400);
+});
+await T('A9 口徑差異寫明：沒有 createdAt 的文件與非字串 reply，新統計算未回覆、舊列表不算', async () => {
+  const fbs = mkFeedbacks(); fbs.push({ _id: 'fbBool', content: 'x', createdAt: new Ts(NOW - 1), reply: true });
+  const x = loadFeedbackServer(fbs);
+  const out = await x.statsFeedback(NOW - 86400000);
+  assert.equal(out.unreplied, unrepliedTruth(fbs));
+  assert.equal(out.unreplied - unrepliedOldList(fbs), 2, '差異應恰好是 fbNoTime 與 fbBool 兩筆');
+});
+await T('A10 ★createdAt 是字串的文件落在頁尾 ⇒ next.at＝null，下一頁照樣讀得到（不卡在第一頁）', async () => {
+  const fbs = mkFeedbacks();
+  for (let i = 0; i < 9; i++) fbs.push({ _id: 'fbS' + i, content: 's', createdAt: 'yyy' + i });   // 連同 fbStrTime 共 10 筆字串時間 ⇒ 剛好佔滿第一頁
+  const x = loadFeedbackServer(fbs);
+  const r1 = mkRes(); await x.listHandler({ query: { pageSize: '10' } }, r1);
+  assert.equal(r1.body.next.at, null, 'next.at 應為 null');
+  const r2 = mkRes(); await x.listHandler({ query: { pageSize: '10', afterId: r1.body.next.id, afterAt: '' } }, r2);
+  assert.equal(r2.code, 200, JSON.stringify(r2.body));
+  assert.deepEqual(r2.body.feedback.map((f) => f.id), listedTruth(fbs).slice(10, 20));
+});
+await T('A11 游標那一筆已刪除又沒有時間可接 ⇒ 409（admin 會回第一頁並提示），不是 500', async () => {
+  const x = loadFeedbackServer(mkFeedbacks());
+  const r = mkRes(); await x.listHandler({ query: { pageSize: '10', afterId: 'gone', afterAt: '' } }, r);
+  assert.equal(r.code, 409);
+});
+await T('A12 ★統計（count）失敗只讓總數變 null，列表照樣回來', async () => {
+  const x = loadFeedbackServer(mkFeedbacks());
+  const col0 = x.fs.collection;
+  x.fs.collection = (n) => { const q = col0(n); return { ...q, count: () => ({ get: async () => { throw new Error('RESOURCE_EXHAUSTED'); } }), where: () => ({ count: () => ({ get: async () => { throw new Error('RESOURCE_EXHAUSTED'); } }) }) }; };
+  const r = mkRes(); await x.listHandler({ query: { pageSize: '10' } }, r);
+  assert.equal(r.code, 200, JSON.stringify(r.body)); assert.equal(r.body.counts, null); assert.equal(r.body.feedback.length, 10);
+});
+await T('A13 Firestore 保留的文件 id（. ／ .. ／ __x__）回 400', async () => {
+  const x = loadFeedbackServer(mkFeedbacks());
+  for (const id of ['.', '..', '__x__']) { const r = mkRes(); await x.listHandler({ query: { afterId: id, afterAt: '1' } }, r); assert.equal(r.code, 400, id); }
+});
+await T('A14 firestore.rules：送出回饋時 createdAt 必須是伺服器時間、不可夾帶回覆欄位', () => {
+  const rd = (rel) => { if (!headFail) return readFileSync(join(ROOT, rel), 'utf8'); const r = readBaseBlob(ROOT, BASE_SHA, rel); assert.ok(r.ok); return r.out; };
+  const rules = normEol(rd('firestore.rules'));
+  const blk = between(rules, 'match /feedbacks/{feedbackId} {', 'allow update, delete: if isAdmin();');
+  for (const k of ['request.resource.data.createdAt == request.time', "!('reply' in request.resource.data)", "!('repliedAt' in request.resource.data)", "!('repliedBy' in request.resource.data)"]) {
+    assert.ok(blk.includes(k), '少了 ' + k);
+  }
+  const page = rd('src/routes/+page.svelte');
+  const add = page.slice(page.indexOf("await addDoc(collection(db, 'feedbacks'), {"), page.indexOf("await addDoc(collection(db, 'feedbacks'), {") + 400);
+  assert.ok(/createdAt: serverTimestamp\(\)/.test(add) && !/reply/.test(add), '玩家端送出的欄位會被新規則擋下');
 });
 await T('A8 接線：舊的整批快取函式已移除，總覽與明細都不再呼叫', () => {
   assert.ok(!/getFeedbacksCached|computeFeedbacksAll|invalidateFeedbacksCache/.test(SRV.replace(/^\/\/ === ORACLE ADMIN ENDPOINTS ===.*$/gm, '')), '舊快取還在');
@@ -254,7 +321,9 @@ function mkPolicyEnv(initial) {
   };
   const fa = { get apps() { return ready.v ? [1] : []; }, firestore: () => ({ collection: (c) => { assert.equal(c, 'config'); return { doc: (d) => { assert.equal(d, 'cardPolicy'); return docRef; } }; } }) };
   const timers = [];
+  const clock = { now: NOW };
   const env = {
+    clock,
     meter, TENG, applied, ready, timers,
     change(next) { docData = next; for (const L of [...listeners]) if (L.alive) { meter.reads++; L.onNext(snapOf()); } },
     fail(msg) { for (const L of [...listeners]) if (L.alive) { L.alive = false; listeners.delete(L); L.onErr(new Error(msg)); } },
@@ -271,9 +340,9 @@ async function loadPolicyBlock(env, { startupTimeoutHook } = {}) {
   const fakeSetTimeout = (fn, ms) => { if (ms === 5000 && startupTimeoutHook) startupTimeoutHook(fn); else if (ms !== 5000) setTimeout(fn, ms); return { unref() {} }; };
   const fakeSetInterval = (fn, ms) => { env.timers.push({ fn, ms }); return { unref() {} }; };
   const quiet = { log() {}, warn() {} };
-  const f = new Function('TENG', '__fa', 'setTimeout', 'setInterval', 'console',
+  const f = new Function('TENG', '__fa', 'setTimeout', 'setInterval', 'console', 'Date',
     'return (async () => {\n' + body + '\n return { sync: _syncCardPolicy, get live() { return _cpUnsub; } };\n})();');
-  return f(env.TENG, async () => env.fa, fakeSetTimeout, fakeSetInterval, quiet);
+  return f(env.TENG, async () => env.fa, fakeSetTimeout, fakeSetInterval, quiet, { now: () => env.clock.now });
 }
 console.log('【B】伺服器：卡牌政策監聽');
 await T('B1 ★啟動先套用第一份快照；之後一天 1,440 次計時器 ⇒ 0 次額外讀取、監聽只有一條', async () => {
@@ -305,7 +374,7 @@ await T('B2 ★站長改政策 ⇒ 監聽立刻套用（1 次讀取）；內容�
 await T('B3 ★監聽出錯 ⇒ 政策維持最後有效值、監聽清掉；下一輪計時器重建並重新套用', async () => {
   const env = mkPolicyEnv({ allowedMarks: ['I', 'J'], lockedSets: [] });
   const m = await loadPolicyBlock(env);
-  env.fail('UNAVAILABLE');
+  env.fail('PERMISSION_DENIED');   // SDK 自己重試不了的錯誤才會叫錯誤回呼
   assert.equal(m.live, null, '出錯後監聽沒清掉');
   assert.deepEqual(env.TENG.cur, { allowedMarks: ['I', 'J'], lockedSets: [] }, '出錯不可以改政策');
   await env.tick();
@@ -338,6 +407,25 @@ await T('B5 ★Firestore 一直不回第一份快照 ⇒ 啟動最多等 5 秒�
   fired();
   await p; assert.equal(env.meter.listens, 1);
   env.fa.firestore = ds;
+});
+await T('B7 監聽在第一份快照之前就出錯 ⇒ 立刻放行啟動（不必等 5 秒），政策維持內建值', async () => {
+  const env = mkPolicyEnv({ allowedMarks: ['I', 'J'], lockedSets: [] });
+  env.fa.firestore = () => ({ collection: () => ({ doc: () => ({ onSnapshot: (_n, onErr) => { env.meter.listens++; setImmediate(() => onErr(new Error('PERMISSION_DENIED'))); return () => {}; } }) }) });
+  let fired = false;
+  const m = await loadPolicyBlock(env, { startupTimeoutHook: () => { fired = true; } });
+  assert.equal(m.live, null); assert.deepEqual(env.TENG.cur, env.TENG.DEFAULT_CARD_POLICY);
+  assert.ok(fired, '5 秒計時器應該有掛上（但不必等它）');
+});
+await T('B8 ★保險：同一條監聽滿 6 小時 ⇒ 下一輪重建一次（政策不變、仍只有一條、一天約 4 次讀取）', async () => {
+  const env = mkPolicyEnv({ allowedMarks: ['I', 'J'], lockedSets: [] });
+  const m = await loadPolicyBlock(env);
+  const r0 = env.meter.reads;
+  for (let i = 0; i < 1440; i++) { env.clock.now += 60000; await env.timers[0].fn(); }
+  await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+  assert.equal(env.meter.listens, 1 + 4, '一天應重建 4 次，實得 ' + (env.meter.listens - 1));
+  assert.equal(env.liveListeners(), 1, '舊監聽沒退訂');
+  assert.ok(env.meter.reads - r0 <= 4, '一天讀取 ' + (env.meter.reads - r0));
+  assert.ok(m.live); assert.deepEqual(env.TENG.cur.allowedMarks, ['I', 'J']);
 });
 await T('B6 舊 bundle（沒有 setCardPolicy）⇒ 不建監聽、不讀', async () => {
   const env = mkPolicyEnv({ allowedMarks: ['I', 'J'], lockedSets: [] });
@@ -416,11 +504,40 @@ await T('C4 舊伺服器（回應沒有 paged）⇒ 照舊在瀏覽器分頁', a
   assert.ok(p.el.innerHTML.includes('<i>' + all[20].id + '</i>'), '舊伺服器的瀏覽器分頁壞了');
   assert.equal(p.calls.filter((c) => c.startsWith('/api/admin/firebase/feedback')).length, 1, '舊伺服器翻頁不該再打 API');
 });
+await T('C6 翻頁失敗（伺服器回錯）⇒ 回第一頁並顯示提示，不是靜默', async () => {
+  const fbs = mkFeedbacks(); const srv = realServer(fbs);
+  let failNext = false;
+  const p = mkAdminPage(async (url) => (failNext && /afterId=/.test(url) ? { error: '游標那一則已被刪除，請回第一頁' } : srv(url)));
+  await p.m.loadFeedback();
+  failNext = true;
+  await p.window.fbGoPage(2); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+  assert.equal(p.m.page, 1);
+  assert.ok(/第 2 頁讀取失敗/.test(p.el.innerHTML), '沒有提示');
+});
+await T('C7 連點翻頁：較早送出、較晚回來的那一頁不可以蓋掉最後一次', async () => {
+  const fbs = mkFeedbacks(); const truth = listedTruth(fbs); const srv = realServer(fbs);
+  const gates = [];
+  const p = mkAdminPage(async (url) => { if (/afterId=/.test(url)) await new Promise((r) => gates.push(r)); return srv(url); });
+  await p.m.loadFeedback();
+  await p.window.fbGoPage(2);           // 卡在 gate
+  const pending2 = gates.length;
+  p.window.fbGoPage(1);                 // 第一頁不帶游標，立刻回來
+  await new Promise((r) => setTimeout(r, 5));
+  gates.forEach((r) => r()); await new Promise((r) => setTimeout(r, 5));
+  assert.ok(pending2 >= 1);
+  assert.deepEqual(p.m.list.map((f) => f.id), truth.slice(0, 10), '晚到的第二頁蓋掉了第一頁');
+});
 await T('C5 admin 頁版本 v1.95（標題與頁首）', () => {
   assert.ok(HTML.includes('<title>PTCG Oracle Admin v1.95</title>'));
   assert.ok(HTML.includes('PTCG Oracle Admin <span class="small">v1.95</span>'));
 });
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));
-if (headFail) { console.log('HEAD-FAIL 模式（v6.709）：預期大部分紅'); process.exit(0); }
+if (headFail) {
+  // HEAD-FAIL：v6.709 沒有這些區塊，下列每一條都必須紅（審查 P3-6）
+  const MUST = ['A1', 'A3', 'A8', 'A10', 'A14', 'B1', 'B3', 'B8', 'C1', 'C6', 'C7'];
+  const green = MUST.filter((k) => !failed.includes(k));
+  console.log('HEAD-FAIL 模式（v6.709）：' + (green.length ? '⚠ 應紅卻綠：' + green.join('、') : '應紅的 ' + MUST.length + ' 條全部紅'));
+  process.exit(green.length ? 1 : 0);
+}
 process.exit(fail ? 1 : 0);

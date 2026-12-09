@@ -57,9 +57,16 @@ service cloud.firestore {
                       && resource.data.deviceId is string
                       && resource.data.deviceId.size() >= 16);
       // create：任何人（含未登入）可送，content 字串長度 1~5000
+      // v6.710：createdAt 必須是伺服器時間（serverTimestamp）、不可夾帶回覆欄位
+      //   ⇒ 後台依 createdAt 分頁、依 reply 統計未回覆數時不會被偽造的型別打亂（審查 P2-1／P2-3）。
+      //   ⚠ 改 rules 要另外到 Firebase Console 按「發布」（或 firebase deploy --only firestore:rules），跑 bat 不會帶上去。
       allow create: if request.resource.data.content is string
                     && request.resource.data.content.size() > 0
-                    && request.resource.data.content.size() <= 5000;
+                    && request.resource.data.content.size() <= 5000
+                    && request.resource.data.createdAt == request.time
+                    && !('reply' in request.resource.data)
+                    && !('repliedAt' in request.resource.data)
+                    && !('repliedBy' in request.resource.data);
       // v2.53：update / delete 限 admin（admin 用後台 /admin/feedbacks 加 reply）
       allow update, delete: if isAdmin();
     }

@@ -3293,7 +3293,7 @@ async function loadOverview() {
       ※ 拆分：Firebase ${fb.total ?? 0} 場 / Oracle ${o.total ?? 0} 場 · Oracle 累計訊息：${o.messages ?? 0}
     </div>
 
-    <div class="stat-section-label">💬 意見回饋${fbk.unrepliedAt ? '<span style="font-weight:400;font-size:.78rem;color:#9aa3b0;margin-left:8px;">未回覆數資料時間 ' + new Date(fbk.unrepliedAt).toLocaleString('zh-TW') + '（最多 5 分鐘更新一次；意見總數／24h 新增仍為即時值）</span>' : ''}</div>
+    <div class="stat-section-label">💬 意見回饋</div>
     ${fbk.enabled === false || fbk.error ? `<div class="empty">${fbk.error || 'Firebase feedbacks 未初始化'}</div>` : `
       <div class="stats-grid">
         <div class="stat-card"><div class="stat-label">意見總數</div><div class="stat-value">${fbk.total ?? '?'}</div></div>
@@ -8340,6 +8340,7 @@ let feedbackPage = 1;
 let feedbackCursors = [null];  // feedbackCursors[i]＝第 i+1 頁的起點游標（第一頁是 null）
 let feedbackCounts = null;     // { total, unreplied }（新伺服器第一頁帶回）
 let feedbackLoadSeq = 0;
+let feedbackNotice = '';       // 翻頁失敗退回第一頁時的提示（只顯示一次）
 const FEEDBACK_PAGE_SIZE = 10;
 // v1.15: 意見回饋 email 快取（uid → email|null；key 不存在=尚未查）。只查「當前頁可見」的 uid。
 const fbEmailCache = {};
@@ -8358,7 +8359,10 @@ async function loadFeedback(resetPage = true) {
   if (seq !== feedbackLoadSeq) return;   // 翻頁連點：只畫最後一次
   if (!data || data.error) {
     // 游標那一頁讀不到（例如剛好被刪）⇒ 回第一頁重讀一次
-    if (feedbackPage > 1) { feedbackPage = 1; feedbackCursors = [null]; return loadFeedback(false); }
+    if (feedbackPage > 1) {
+      feedbackNotice = '⚠ 第 ' + feedbackPage + ' 頁讀取失敗（' + (data?.error || 'unknown') + '），已回到第一頁。';
+      feedbackPage = 1; feedbackCursors = [null]; return loadFeedback(false);
+    }
     el.innerHTML = '<div class="empty">Error: ' + (data?.error || 'unknown') + '</div>'; return;
   }
   feedbackList = data.feedback || [];   // 端點已依 createdAt desc 排序（最新在前）
@@ -8398,10 +8402,12 @@ function renderFeedback(el) {
     title = '💬 意見回饋（' + total + '，未回覆 ' + unreplied + '）';
     pager = renderFeedbackPager(feedbackPage, totalPages, total);
   }
-  const fbNote = (!paged && feedbackSrv) ? ('<div id="feedback-cache-note" class="small" style="color:#9aa3b0;margin-bottom:6px;">'
+  const notice = feedbackNotice ? '<div id="feedback-page-notice" class="small" style="color:#b45309;margin-bottom:6px;">' + escapeHtml(feedbackNotice) + '</div>' : '';
+  feedbackNotice = '';
+  const fbNote = notice + ((!paged && feedbackSrv) ? ('<div id="feedback-cache-note" class="small" style="color:#9aa3b0;margin-bottom:6px;">'
     + (feedbackSrv.at ? ('🕒 資料時間 ' + new Date(feedbackSrv.at).toLocaleString('zh-TW')) : '')
     + (feedbackSrv.truncated ? ' <b style="color:#b45309">⚠ 已達上限，這不是全部。</b>' : '')
-    + '</div>') : '';
+    + '</div>') : '');
   el.innerHTML = `
     <h2>${title}</h2>
     ${fbNote}

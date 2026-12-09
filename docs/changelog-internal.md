@@ -7,8 +7,16 @@
 - 伺服器 v200-feedback-paging：總覽的未回覆數＝count() 總數 − count(reply > '')（缺 reply 欄位、null、空字串都算未回覆，與舊算法 !d.reply 相同；唯一差異是非字串真值，只可能是送出時夾帶的欄位）。明細端點改 orderBy createdAt desc＋limit(頁大小＋1)、游標＝上一頁最後一筆（1 次讀取取文件快照；那筆被刪則改用 createdAt 毫秒）；第一頁或 withCounts=1 時帶 counts。整批快取（getFeedbacksCached、30 分鐘、2,000 筆上限）移除，回覆／刪除不必再清快取。總覽不再回 unrepliedAt（未回覆數是即時值）。
 - 伺服器 v200-card-policy-watch：每 60 秒 get() 改成整個程序一條 onSnapshot；計時器每 60 秒只檢查監聽在不在（0 讀）；監聽出錯 ⇒ 政策維持最後有效值、清掉監聽、下一輪重建；firebase-admin 未就緒 ⇒ 下一輪補建；啟動最多等 5 秒第一份快照（與舊版相同的放行時限）。套用時效從最慢 60 秒變成幾秒內。
 - admin v1.95 v195-feedback-paging：意見回饋一次讀一頁 10 則（伺服器游標分頁），第一頁／上一頁／下一頁；回覆或刪除後重讀同一頁，頁空了退回上一頁；舊伺服器（回應沒有 paged）照舊在瀏覽器分頁。
-- 預估：feedbacks 1,764 → 每次開總覽約 3 讀、每翻一頁約 13 讀；config 伺服器端 1,440 → 個位數。
-- 守衛 test-v6710-firestore-read-reduction（假 Firestore 依官方計費口徑計數，19 項）。
+- 預估：feedbacks 1,764 → 每次開總覽約 3 讀；意見回饋第一頁約 13 讀、之後每翻一頁約 14 讀（2 count＋11 份＋1 游標）；config 伺服器端 1,440 → 一天約 5 讀（建立 1＋每 6 小時重建 4＋站長改設定）。
+- 實測（2026-12-09 站長的 Google Cloud 控制台，只讀）：Firestore 用量頁每日讀取 11/12～11/16 約 1.6～2.2 萬，11/17（v6.657 上線）4.5 萬、11/18 5.9 萬，之後 3～5 萬；查詢洞察：feedbacks 共 442 則、整批 LIMIT 2000 查詢 6 小時 3 次。
+- Opus 獨立審查（無 P1；P2×3、P3×7）全修：
+  - P2-1 游標 afterAt 只在游標文件已被刪除時才需要；next.at 只在 createdAt 是有限數字時填（玩家夾帶字串 createdAt 不再卡在第一頁）；刪除又沒有時間 ⇒ 409，admin 回第一頁並顯示提示。firestore.rules 的 feedbacks create 加上 createdAt == request.time、不可夾帶 reply／repliedAt／repliedBy（⚠ rules 要另外在 Firebase Console 發布）。
+  - P2-2 明細端點的 count() 失敗降級為 counts＝null，不擋列表。
+  - P2-3 口徑：新統計多算「沒有 createdAt」與「非字串 reply」的文件為未回覆（舊列表不算）；註解、守衛真值分開寫明（A9）。
+  - P3：Firestore 保留 id（. ／ .. ／ __x__）回 400；卡牌政策監聽每 6 小時重建一次（半開連線保險）；總覽「未回覆數資料時間」死碼移除；守衛改用伺服器真的 tsToMillis、假 Firestore 依型別排序、HEAD-FAIL 斷言 11 條必紅、補第一份快照前出錯／連點競態／退回提示等案例。
+  - 未採納：orderBy(documentId) 精確兩鍵游標（正式庫是否需要複合索引無法在此驗證；現行文件快照游標已精確，只有「游標那筆被刪」時退回毫秒）。
+- 突變 10 個：9 個紅；1 個等價存活（拿掉 _syncCardPolicy 開頭的「監聽在就返回」，await 之後還有同一道檢查，行為與讀取次數不變）。
+- 守衛 test-v6710-firestore-read-reduction（假 Firestore 依官方計費口徑計數，29 項；--src-base 對 v6.709 11 條必紅）。
 
 ## v6.709＋server v1.99＋admin v1.94 — 積分賽管理功能：查玩家、作廢、調分、禁賽、季末結算、admin 面板（2026-12-09，hidden）
 
