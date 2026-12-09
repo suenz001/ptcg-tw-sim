@@ -5411,13 +5411,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
             uid: u.uid, ownership, hasOwnershipRecord: hasOwnerRec, legacyCloudRevUid: legacyRevUid,
             isCrossAccount: isCross, localCount: local.length,
           });
-          await retryPendingDecksRevBump(u.uid);   // ⭐v6.711 上次欠的 rev 先補（平常 0 讀 0 寫）
+          await retryPendingDecksRevBump(u.uid);   // ⭐v6.711 上次欠的 rev 先補（平常 0 讀 0 寫；最多等 3 秒，補了就清本機 rev ⇒ 下面整批重讀）
           if (!authCurrent()) return;
           const chk = canFastHit ? await checkCloudDecksRev(u.uid, local.length) : { unchanged: false, cloudRev: undefined };
           if (!authCurrent()) return;
           if (chk.unchanged) {
             // ⭐v6.711：等 meta 期間其他分頁可能改過牌組 ⇒ 重讀本機；只有本機有、沒動過的空白預設牌組不顯示（同整批合併）
+            //   ⚠ 沒有歸屬紀錄時，雲端也有的空白預設牌組同樣會被濾掉（整批合併會顯示雲端那份）；只差一副空牌組的外觀，接受。
             const own = readDeckOwnership();
+            if (own.kind === 'member' && own.memberUid !== u.uid) { decks = []; return; }   // 同整批分支的保險（跨分頁換帳號）
             decks = sortDecks(loadDecks().filter((d) => own.kind === 'member' || !isUntouchedStarterStub(d, own)));
           } else {
             const revBefore = await revBeforeFullPull(u.uid, chk.cloudRev);   // ⭐v6.711 整批讀取「之前」的 rev

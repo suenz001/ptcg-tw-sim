@@ -11,8 +11,16 @@ export const V6711_PAIRS = {
  ],
  "src/lib/decks/cloud.ts": [
   [
-   "const DECKS_REV_LS_KEY = 'ptcg_decks_cloud_rev_v1';\n// >>> v6711-rev-consistency\n// ⭐v6.711（審查 P2-3）：bump 失敗時記下「這位會員欠一次 bump」，下次同步前重試。\n//   沒有它的話：牌組已寫進雲端、meta 的 rev 卻沒變 ⇒ 其他裝置比對 rev 相同，一直看不到這次修改。\nconst DECKS_REV_BUMP_PENDING_LS_KEY = 'ptcg_decks_rev_bump_pending_v1';\nfunction setBumpPending(uid: string | null): void {\n  try { if (uid) localStorage.setItem(DECKS_REV_BUMP_PENDING_LS_KEY, uid); else localStorage.removeItem(DECKS_REV_BUMP_PENDING_LS_KEY); } catch { /* ignore */ }\n}\nfunction readBumpPending(): string | null {\n  try { return localStorage.getItem(DECKS_REV_BUMP_PENDING_LS_KEY); } catch { return null; }\n}\n/** 這位會員有沒有欠一次 bump；有就補（成功才清旗標）。只有欠的時候才會寫入，平常 0 讀 0 寫。 */\nexport async function retryPendingDecksRevBump(uid: string): Promise<void> {\n  if (!uid || readBumpPending() !== uid) return;\n  await bumpCloudDecksRev(uid);\n}\n// <<< v6711-rev-consistency\n\n",
+   "const DECKS_REV_LS_KEY = 'ptcg_decks_cloud_rev_v1';\n// >>> v6711-rev-consistency\n// ⭐v6.711（審查 P2-3）：bump 失敗時記下「這位會員欠一次 bump」，下次同步前重試。\n//   沒有它的話：牌組已寫進雲端、meta 的 rev 卻沒變 ⇒ 其他裝置比對 rev 相同，一直看不到這次修改。\n//   旗標是一組 uid（複審 P3-4：同一台裝置兩個帳號各欠一次，不可互相蓋掉）。\nconst DECKS_REV_BUMP_PENDING_LS_KEY = 'ptcg_decks_rev_bump_pending_v1';\n/** 補 bump 最多等這麼久（複審 P2-A：Web SDK 離線時 setDoc 不會失敗、會一直等到連線，不可以擋住頁面）。 */\nexport const RETRY_BUMP_TIMEOUT_MS = 3000;\nfunction readBumpPendingSet(): string[] {\n  try {\n    const raw = localStorage.getItem(DECKS_REV_BUMP_PENDING_LS_KEY);\n    if (!raw) return [];\n    if (raw.startsWith('[')) { const a = JSON.parse(raw); return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x) : []; }\n    return [raw];   // 舊格式（單一 uid）\n  } catch { return []; }\n}\nfunction setBumpPending(uid: string, pending: boolean): void {\n  try {\n    const set = new Set(readBumpPendingSet());\n    if (pending) set.add(uid); else set.delete(uid);\n    if (set.size) localStorage.setItem(DECKS_REV_BUMP_PENDING_LS_KEY, JSON.stringify([...set].slice(-10)));\n    else localStorage.removeItem(DECKS_REV_BUMP_PENDING_LS_KEY);\n  } catch { /* ignore */ }\n}\nfunction isBumpPending(uid: string): boolean { return readBumpPendingSet().includes(uid); }\n/**\n * 這位會員有沒有欠一次 bump；有就補（成功才清旗標）。平常 0 讀 0 寫。\n *   ⚠ 補 bump 只更新雲端 meta，**不把新 rev 記到本機**，而且清掉本機 rev（複審 P1-A）：\n *     欠 bump 期間另一台裝置可能改過牌組；把新 rev 記到本機等於宣稱本機是最新，會跳過該做的整批重讀。\n *     清掉 ⇒ 接下來一定整批重讀，讀取前取得的 rev 就是剛補的那一個，與快照一致。\n *   ⚠ 最多等 RETRY_BUMP_TIMEOUT_MS；逾時就當作還欠著、繼續往下（離線時不會卡住頁面）。\n */\nexport async function retryPendingDecksRevBump(uid: string): Promise<void> {\n  if (!uid || !isBumpPending(uid)) return;\n  let timer: ReturnType<typeof setTimeout> | null = null;\n  await Promise.race([\n    bumpCloudDecksRev(uid, { markLocal: false }),\n    new Promise<void>((r) => { timer = setTimeout(r, RETRY_BUMP_TIMEOUT_MS); }),\n  ]);\n  if (timer) clearTimeout(timer);\n}\n// <<< v6711-rev-consistency\n\n",
    "const DECKS_REV_LS_KEY = 'ptcg_decks_cloud_rev_v1';\n\n"
+  ],
+  [
+   "\n/**\n * 讀雲端 meta 的 rev；文件不存在/欄位缺 → null；**讀取失敗 → undefined**（⭐v6.711 複審 P3-1：\n * 失敗不可以當成「meta 不存在」，否則記錄時會直接 bump 一次、讓其他裝置各多重讀一次）。呼叫端一律當「要全拉」。\n */\nexport async function readCloudDecksRev(uid: string): Promise<string | null | undefined> {\n  try {\n",
+   "\n/** 讀雲端 meta 的 rev；文件不存在/欄位缺/讀取失敗 → null（呼叫端一律當「要全拉」）。 */\nexport async function readCloudDecksRev(uid: string): Promise<string | null> {\n  try {\n"
+  ],
+  [
+   "  } catch {\n    return undefined;\n  }\n",
+   "  } catch {\n    return null;\n  }\n"
   ],
   [
    "export async function cloudDecksUnchanged(uid: string, localDeckCount: number): Promise<boolean> {\n  return (await checkCloudDecksRev(uid, localDeckCount)).unchanged;\n}\n\n/**\n * ⭐v6.711 同 cloudDecksUnchanged，但把讀到的雲端 rev 一起回傳（undefined＝這次沒讀 meta）。\n *   整批讀取「之前」讀到的 rev 才能拿來記錄（審查 P2-2）：先整批讀、再讀 meta 的話，中間另一台裝置\n *   改了牌組 ⇒ 本機記下新 rev、手上卻是舊牌組，之後比對永遠相同、永遠不重讀。\n *   記錄「讀取前」的 rev：期間若有人改過，下次比對不同 ⇒ 自然重讀（安全方向），而且整批讀取少 1 次 meta 讀取。\n */\nexport async function checkCloudDecksRev(uid: string, localDeckCount: number): Promise<{ unchanged: boolean; cloudRev: string | null | undefined }> {\n  if (!(localDeckCount > 0)) return { unchanged: false, cloudRev: undefined };   // 本地空/異常 → 必全拉（0 讀）\n  const localRev = readLocalDecksRev(uid);\n",
@@ -23,15 +31,19 @@ export const V6711_PAIRS = {
    "  const localRev = readLocalDecksRev(uid);\n  if (!localRev) return false;                     // 首次/換裝置/換帳號/隱私模式 → 必全拉（0 讀）\n  const cloudRev = await readCloudDecksRev(uid);   // 1 讀\n"
   ],
   [
-   "  const cloudRev = await readCloudDecksRev(uid);   // 1 讀\n  return { unchanged: cloudRev !== null && cloudRev === localRev, cloudRev };\n}\n\n/** ⭐v6.711 整批讀取之前取得雲端 rev（剛才已讀過就沿用，不再讀）。 */\nexport async function revBeforeFullPull(uid: string, known: string | null | undefined): Promise<string | null> {\n  return known !== undefined ? known : readCloudDecksRev(uid);\n}\n",
+   "  const cloudRev = await readCloudDecksRev(uid);   // 1 讀\n  return { unchanged: typeof cloudRev === 'string' && cloudRev === localRev, cloudRev };\n}\n\n/** ⭐v6.711 整批讀取之前取得雲端 rev（剛才已讀過就沿用，不再讀）。讀取失敗 → undefined（記錄時再讀一次）。 */\nexport async function revBeforeFullPull(uid: string, known: string | null | undefined): Promise<string | null | undefined> {\n  return known !== undefined ? known : readCloudDecksRev(uid);\n}\n",
    "  const cloudRev = await readCloudDecksRev(uid);   // 1 讀\n  return cloudRev !== null && cloudRev === localRev;\n}\n"
   ],
   [
-   "    writeLocalDecksRev(uid, rev);\n    if (readBumpPending() === uid) setBumpPending(null);\n  } catch {\n",
-   "    writeLocalDecksRev(uid, rev);\n  } catch {\n"
+   "/** 每次雲端牌組寫入（存檔/刪除/順序補寫/首次上傳）後呼叫：bump meta 並同步本地記錄。 */\nexport async function bumpCloudDecksRev(uid: string, opt: { markLocal?: boolean } = {}): Promise<void> {\n  const rev = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n",
+   "/** 每次雲端牌組寫入（存檔/刪除/順序補寫/首次上傳）後呼叫：bump meta 並同步本地記錄。 */\nexport async function bumpCloudDecksRev(uid: string): Promise<void> {\n  const rev = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);\n"
   ],
   [
-   "    clearLocalDecksRev();                          // meta 沒寫成 → 本地記錄作廢，下次全拉\n    setBumpPending(uid);                           // ⭐v6.711：欠一次 bump，下次同步前補\n  }\n",
+   "    await setDoc(doc(db, 'users', uid, 'meta', 'decks'), { rev, updatedAt: serverTimestamp() }, { merge: true });\n    if (opt.markLocal === false) clearLocalDecksRev();   // ⭐v6.711 補 bump：本機不是最新 ⇒ 下次整批重讀\n    else writeLocalDecksRev(uid, rev);\n    setBumpPending(uid, false);\n  } catch {\n",
+   "    await setDoc(doc(db, 'users', uid, 'meta', 'decks'), { rev, updatedAt: serverTimestamp() }, { merge: true });\n    writeLocalDecksRev(uid, rev);\n  } catch {\n"
+  ],
+  [
+   "    clearLocalDecksRev();                          // meta 沒寫成 → 本地記錄作廢，下次全拉\n    setBumpPending(uid, true);                     // ⭐v6.711：欠一次 bump，下次同步前補\n  }\n",
    "    clearLocalDecksRev();                          // meta 沒寫成 → 本地記錄作廢，下次全拉\n  }\n"
   ],
   [
@@ -39,8 +51,12 @@ export const V6711_PAIRS = {
    " */\nexport async function recordCloudDecksRev(uid: string): Promise<void> {\n  try {\n"
   ],
   [
-   "  try {\n    // ⭐v6.711：呼叫端給了「整批讀取之前」的 rev 就用它（不再讀，也不會記到比牌組還新的 rev）\n    const rev = revBefore !== undefined ? revBefore : await readCloudDecksRev(uid);   // 沒給才 1 讀\n    if (rev) writeLocalDecksRev(uid, rev);\n",
+   "  try {\n    // ⭐v6.711：呼叫端給了「整批讀取之前」的 rev 就用它（不再讀，也不會記到比牌組還新的 rev）\n    const rev = revBefore !== undefined ? revBefore : await readCloudDecksRev(uid);   // 沒給（或讀取前那次失敗）才 1 讀\n    if (rev) writeLocalDecksRev(uid, rev);\n",
    "  try {\n    const rev = await readCloudDecksRev(uid);      // 1 讀\n    if (rev) writeLocalDecksRev(uid, rev);\n"
+  ],
+  [
+   "    if (rev) writeLocalDecksRev(uid, rev);\n    else if (rev === null) await bumpCloudDecksRev(uid);   // 一次性遷移：meta 確實不存在才建（1 寫）\n    else clearLocalDecksRev();                     // 讀取失敗：不記也不 bump，下次整批重讀\n  } catch {\n",
+   "    if (rev) writeLocalDecksRev(uid, rev);\n    else await bumpCloudDecksRev(uid);             // 一次性遷移：建 meta（1 寫）\n  } catch {\n"
   ]
  ],
  "src/lib/decks/member-sync.ts": [
@@ -61,7 +77,7 @@ export const V6711_PAIRS = {
    "  import { newDeck, upsertDeck, loadDecks } from '$lib/decks/storage';\n  import { syncDeckToCloud, readLocalDecksRevUid } from '$lib/decks/cloud';\n  import {\n"
   ],
   [
-   "        void syncDeckToCloud(u.uid, d)\n          .then(() => {\n            markMemberCloudPushSucceeded(u.uid, [d.id], [d]);\n            // ⭐v6.711（審查 P2-1）：寫了雲端牌組就要更新 rev，否則其他裝置比對 rev 相同、看不到這副匯入的牌\n            return bumpCloudDecksRev(u.uid);\n          })\n          .catch(() => { /* 離線時靜默，已記於 pendingUpsertIds 待同步 */ });\n",
+   "        void syncDeckToCloud(u.uid, d)\n          .then(() => {\n            markMemberCloudPushSucceeded(u.uid, [d.id], [d]);\n            // ⭐v6.711（審查 P2-1）：寫了雲端牌組就要更新 rev，否則其他裝置比對 rev 相同、看不到這副匯入的牌\n            //   匯入途中換了帳號／登出 ⇒ 不替舊帳號 bump（避免清掉新帳號的本機 rev；舊帳號下次存檔會 bump）\n            if (auth.currentUser?.uid !== u.uid) return;\n            return bumpCloudDecksRev(u.uid);\n          })\n          .catch(() => { /* 離線時靜默，已記於 pendingUpsertIds 待同步 */ });\n",
    "        void syncDeckToCloud(u.uid, d)\n          .then(() => { markMemberCloudPushSucceeded(u.uid, [d.id], [d]); })\n          .catch(() => { /* 離線時靜默，已記於 pendingUpsertIds 待同步 */ });\n"
   ]
  ],
@@ -83,7 +99,7 @@ export const V6711_PAIRS = {
    "          if (!authCurrent()) return;\n          if (unchanged) {\n            decks = sortDecks(loadDecks());\n"
   ],
   [
-   "\n        const revBefore = await withTimeout(revBeforeFullPull(uid, knownCloudRev));   // ⭐v6.711 整批讀取「之前」的 rev\n        if (!authCurrent()) return;\n        const cloud = await withTimeout(loadDecksFromCloud(uid));\n",
+   "\n        const revBefore = await withTimeout(revBeforeFullPull(uid, knownCloudRev)).catch(() => undefined);   // ⭐v6.711 整批讀取「之前」的 rev（逾時／失敗 ⇒ 記錄時再讀）\n        if (!authCurrent()) return;\n        const cloud = await withTimeout(loadDecksFromCloud(uid));\n",
    "\n        const cloud = await withTimeout(loadDecksFromCloud(uid));\n"
   ],
   [
@@ -101,11 +117,11 @@ export const V6711_PAIRS = {
    "    filterDecksForAnonView,\n  } from '$lib/decks/member-sync';\n"
   ],
   [
-   "          //   （與 /decks 共用同一套 rev 記錄）；跨帳號或有待補傳時走完整比對。\n          // ⭐v6.711 前提改由中央 canGameDeckFastHit 判斷（補回 v6.657 之前就登入、沒有歸屬紀錄的裝置）\n          const canFastHit = canGameDeckFastHit({\n            uid: u.uid, ownership, hasOwnershipRecord: hasOwnerRec, legacyCloudRevUid: legacyRevUid,\n            isCrossAccount: isCross, localCount: local.length,\n          });\n          await retryPendingDecksRevBump(u.uid);   // ⭐v6.711 上次欠的 rev 先補（平常 0 讀 0 寫）\n          if (!authCurrent()) return;\n",
+   "          //   （與 /decks 共用同一套 rev 記錄）；跨帳號或有待補傳時走完整比對。\n          // ⭐v6.711 前提改由中央 canGameDeckFastHit 判斷（補回 v6.657 之前就登入、沒有歸屬紀錄的裝置）\n          const canFastHit = canGameDeckFastHit({\n            uid: u.uid, ownership, hasOwnershipRecord: hasOwnerRec, legacyCloudRevUid: legacyRevUid,\n            isCrossAccount: isCross, localCount: local.length,\n          });\n          await retryPendingDecksRevBump(u.uid);   // ⭐v6.711 上次欠的 rev 先補（平常 0 讀 0 寫；最多等 3 秒，補了就清本機 rev ⇒ 下面整批重讀）\n          if (!authCurrent()) return;\n",
    "          //   （與 /decks 共用同一套 rev 記錄）；跨帳號或有待補傳時走完整比對。\n          const canFastHit = !isCross\n            && ownership.kind === 'member'\n            && ownership.memberUid === u.uid\n            && ownership.pendingUpsertIds.length === 0\n            && ownership.pendingDeleteIds.length === 0\n            && local.length > 0;\n          const unchanged = canFastHit ? await cloudDecksUnchanged(u.uid, local.length) : false;\n          if (!authCurrent()) return;\n"
   ],
   [
-   "          if (!authCurrent()) return;\n          const chk = canFastHit ? await checkCloudDecksRev(u.uid, local.length) : { unchanged: false, cloudRev: undefined };\n          if (!authCurrent()) return;\n          if (chk.unchanged) {\n            // ⭐v6.711：等 meta 期間其他分頁可能改過牌組 ⇒ 重讀本機；只有本機有、沒動過的空白預設牌組不顯示（同整批合併）\n            const own = readDeckOwnership();\n            decks = sortDecks(loadDecks().filter((d) => own.kind === 'member' || !isUntouchedStarterStub(d, own)));\n          } else {\n",
+   "          if (!authCurrent()) return;\n          const chk = canFastHit ? await checkCloudDecksRev(u.uid, local.length) : { unchanged: false, cloudRev: undefined };\n          if (!authCurrent()) return;\n          if (chk.unchanged) {\n            // ⭐v6.711：等 meta 期間其他分頁可能改過牌組 ⇒ 重讀本機；只有本機有、沒動過的空白預設牌組不顯示（同整批合併）\n            //   ⚠ 沒有歸屬紀錄時，雲端也有的空白預設牌組同樣會被濾掉（整批合併會顯示雲端那份）；只差一副空牌組的外觀，接受。\n            const own = readDeckOwnership();\n            if (own.kind === 'member' && own.memberUid !== u.uid) { decks = []; return; }   // 同整批分支的保險（跨分頁換帳號）\n            decks = sortDecks(loadDecks().filter((d) => own.kind === 'member' || !isUntouchedStarterStub(d, own)));\n          } else {\n",
    "          if (!authCurrent()) return;\n          if (unchanged) {\n            decks = sortDecks(local);\n          } else {\n"
   ],
   [

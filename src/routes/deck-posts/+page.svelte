@@ -624,6 +624,8 @@
           .then(() => {
             markMemberCloudPushSucceeded(u.uid, [d.id], [d]);
             // ⭐v6.711（審查 P2-1）：寫了雲端牌組就要更新 rev，否則其他裝置比對 rev 相同、看不到這副匯入的牌
+            //   匯入途中換了帳號／登出 ⇒ 不替舊帳號 bump（避免清掉新帳號的本機 rev；舊帳號下次存檔會 bump）
+            if (auth.currentUser?.uid !== u.uid) return;
             return bumpCloudDecksRev(u.uid);
           })
           .catch(() => { /* 離線時靜默，已記於 pendingUpsertIds 待同步 */ });

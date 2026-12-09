@@ -1018,7 +1018,7 @@ await T('I1 突變：拿掉「本地空必全拉」防護 → C1 紅（快取損
   assert.ok(await expectRed(async () => assertC1(await loadCloudMod(m))), 'I1 突變沒被 C1 抓到');
 });
 await T('I2 突變：rev 比對恆 true → C4 紅、C1 仍綠（定位精確）', async () => {
-  const m = mutate(CL, '  return { unchanged: cloudRev !== null && cloudRev === localRev, cloudRev };', '  return { unchanged: true, cloudRev };', 'I2');   // ⭐v6.711 錨點同上
+  const m = mutate(CL, "  return { unchanged: typeof cloudRev === 'string' && cloudRev === localRev, cloudRev };", '  return { unchanged: true, cloudRev };', 'I2');   // ⭐v6.711 錨點同上
   const mod = await loadCloudMod(m);
   assert.ok(await expectRed(() => assertC4(mod)), 'I2 突變沒被 C4 抓到（換裝置同步會失效）');
   await assertC1(mod);   // 精確定位：C1 不受此突變影響、應仍綠

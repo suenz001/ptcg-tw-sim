@@ -52,10 +52,10 @@ writeFileSync(join(tmp, 'fake-firestore.ts'), `
 const S = (globalThis as any).__fs;
 export const doc = (_db: unknown, ...p: string[]) => ({ path: p.join('/') });
 export const collection = (_db: unknown, ...p: string[]) => ({ path: p.join('/'), coll: true });
-export async function getDoc(r: { path: string }) { S.meter.reads++; S.meter.docGets++; const d = S.store.get(r.path); return { exists: () => d !== undefined, data: () => d }; }
+export async function getDoc(r: { path: string }) { if (S.failReads) throw new Error('UNAVAILABLE'); S.meter.reads++; S.meter.docGets++; const d = S.store.get(r.path); return { exists: () => d !== undefined, data: () => d }; }
 export async function getDocs(c: { path: string }) { const pre = c.path + '/'; const docs = [...S.store.entries()].filter(([k]) => k.startsWith(pre) && !k.slice(pre.length).includes('/')).map(([k, v]) => ({ id: k.slice(pre.length), data: () => v }));
   S.meter.queries++; S.meter.reads += Math.max(1, docs.length); return { docs }; }
-export async function setDoc(r: { path: string }, v: any, o?: { merge?: boolean }) { S.meter.writes++; S.store.set(r.path, o && o.merge ? { ...(S.store.get(r.path) || {}), ...v } : v); }
+export async function setDoc(r: { path: string }, v: any, o?: { merge?: boolean }) { if (S.hangWrites) return new Promise(() => {}); S.meter.writes++; S.store.set(r.path, o && o.merge ? { ...(S.store.get(r.path) || {}), ...v } : v); }
 export async function deleteDoc(r: { path: string }) { S.meter.writes++; S.store.delete(r.path); }
 export const serverTimestamp = () => 'ts';
 `);
@@ -213,19 +213,62 @@ await T('C6 ★rev 更新失敗 ⇒ 記下欠一次，下次同步前補上（�
   fsMod.store.set = (k, v) => { if (k.endsWith('/meta/decks')) throw new Error('UNAVAILABLE'); return realSet(k, v); };
   await CLOUD.bumpCloudDecksRev(UID);
   fsMod.store.set = realSet;
-  assert.equal(localStorage.getItem('ptcg_decks_rev_bump_pending_v1'), UID, '沒有記下欠一次');
+  assert.ok(JSON.parse(localStorage.getItem('ptcg_decks_rev_bump_pending_v1') || '[]').includes(UID), '沒有記下欠一次');
   assert.equal(globalThis.__fs.store.get(`users/${UID}/meta/decks`).rev, 'r1');
-  await gameEnter(P({ localCount: 3 }));
-  assert.notEqual(globalThis.__fs.store.get(`users/${UID}/meta/decks`).rev, 'r1', '下次沒有補 bump');
+  const r = await gameEnter(P({ localCount: 3 }));
+  const bumped = globalThis.__fs.store.get(`users/${UID}/meta/decks`).rev;
+  assert.notEqual(bumped, 'r1', '下次沒有補 bump');
   assert.equal(localStorage.getItem('ptcg_decks_rev_bump_pending_v1'), null, '補完沒清旗標');
+  assert.equal(r.fullPull, true, '補 bump 後本機不是最新，應整批重讀');
+  assert.deepEqual(JSON.parse(localStorage.getItem('ptcg_decks_cloud_rev_v1')), { uid: UID, rev: bumped }, '整批重讀後記下補上的 rev');
   const w0 = meter.writes; await CLOUD.retryPendingDecksRevBump(UID); assert.equal(meter.writes, w0, '沒欠時不可以寫');
+});
+
+await T('C7 ★欠 bump 期間另一台裝置改了牌組 ⇒ 補 bump 後仍然整批重讀，不會因為本機被標成最新而漏掉（複審 P1-A）', async () => {
+  seedCloud(3);
+  const fsMod = globalThis.__fs; const realSet = fsMod.store.set.bind(fsMod.store);
+  fsMod.store.set = (k, v) => { if (k.endsWith('/meta/decks')) throw new Error('PERMISSION_DENIED'); return realSet(k, v); };
+  await CLOUD.bumpCloudDecksRev(UID);
+  fsMod.store.set = realSet;
+  realSet(`users/${UID}/decks/d1`, { id: 'd1', name: '另一台改過', entries: [], updatedAt: '2026-12-01T00:00:00Z' });
+  realSet(`users/${UID}/meta/decks`, { rev: 'r2' });
+  const r = await gameEnter(P({ localCount: 3 }));
+  assert.equal(r.fullPull, true, '補 bump 後跳過了整批重讀 ⇒ 看不到另一台的修改');
+});
+await T('C8 ★補 bump 時離線（setDoc 一直不完成）⇒ 最多等 3 秒就繼續，不卡住頁面（複審 P2-A）', async () => {
+  seedCloud(2);
+  localStorage.setItem('ptcg_decks_rev_bump_pending_v1', JSON.stringify([UID]));
+  globalThis.__fs.hangWrites = true;
+  const t0 = Date.now();
+  try { await CLOUD.retryPendingDecksRevBump(UID); } finally { globalThis.__fs.hangWrites = false; }
+  const dt = Date.now() - t0;
+  assert.ok(dt < (CLOUD.RETRY_BUMP_TIMEOUT_MS || 3000) + 1500, '等了 ' + dt + 'ms');
+  assert.ok(localStorage.getItem('ptcg_decks_rev_bump_pending_v1').includes(UID), '逾時要當作還欠著');
+});
+await T('C9 讀 meta 失敗不可當成「meta 不存在」而多 bump 一次（複審 P3-1）；兩個帳號各欠一次不互蓋（P3-4）', async () => {
+  seedCloud(2);
+  globalThis.__fs.failReads = true;
+  let rev;
+  try { rev = await CLOUD.readCloudDecksRev(UID); } finally { globalThis.__fs.failReads = false; }
+  assert.equal(rev, undefined, '讀取失敗應回 undefined');
+  const w0 = meter.writes;
+  globalThis.__fs.failReads = true;
+  try { await CLOUD.recordCloudDecksRev(UID, undefined); } finally { globalThis.__fs.failReads = false; }
+  assert.equal(meter.writes, w0, '讀取失敗卻 bump 了');
+  mem.delete('ptcg_decks_rev_bump_pending_v1');
+  const fsMod = globalThis.__fs; const realSet = fsMod.store.set.bind(fsMod.store);
+  fsMod.store.set = (k, v) => { if (k.endsWith('/meta/decks')) throw new Error('PERMISSION_DENIED'); return realSet(k, v); };
+  try { await CLOUD.bumpCloudDecksRev(UID); await CLOUD.bumpCloudDecksRev(OTHER); } finally { fsMod.store.set = realSet; }
+  const pend = JSON.parse(localStorage.getItem('ptcg_decks_rev_bump_pending_v1'));
+  assert.ok(pend.includes(UID) && pend.includes(OTHER), JSON.stringify(pend));
 });
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));
 if (headFail) {
-  const MUST = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'C1', 'C2', 'C5', 'C6'];   // C3、C4 改前改後都不放行 ⇒ 兩邊都綠
-  const green = MUST.filter((k) => !failed.includes(k)), red34 = ['C3', 'C4'].filter((k) => failed.includes(k));
-  console.log('HEAD-FAIL 模式（v6.710）：' + (green.length || red34.length ? '⚠ 應紅卻綠：' + green.join('、') + '；應綠卻紅：' + red34.join('、') : '應紅 ' + MUST.length + ' 條全紅、C3／C4 綠'));
+  // C3、C4 改前改後都不放行；C7 是 v6.710 本來就對（bump 失敗清本機 rev ⇒ 一定重讀），守的是本版補 bump 不可退步 ⇒ 三條兩邊都綠
+  const MUST = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'C1', 'C2', 'C5', 'C6', 'C8', 'C9'];
+  const green = MUST.filter((k) => !failed.includes(k)), red34 = ['C3', 'C4', 'C7'].filter((k) => failed.includes(k));
+  console.log('HEAD-FAIL 模式（v6.710）：' + (green.length || red34.length ? '⚠ 應紅卻綠：' + green.join('、') + '；應綠卻紅：' + red34.join('、') : '應紅 ' + MUST.length + ' 條全紅、C3／C4／C7 綠'));
   process.exit(green.length || red34.length ? 1 : 0);
 }
 process.exit(fail ? 1 : 0);

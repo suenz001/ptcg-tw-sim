@@ -1078,7 +1078,7 @@
           }
         }
 
-        const revBefore = await withTimeout(revBeforeFullPull(uid, knownCloudRev));   // ⭐v6.711 整批讀取「之前」的 rev
+        const revBefore = await withTimeout(revBeforeFullPull(uid, knownCloudRev)).catch(() => undefined);   // ⭐v6.711 整批讀取「之前」的 rev（逾時／失敗 ⇒ 記錄時再讀）
         if (!authCurrent()) return;
         const cloud = await withTimeout(loadDecksFromCloud(uid));
         if (!authCurrent()) return;
