@@ -143,7 +143,8 @@ try {
     assert.deepEqual(result.counts, ['4', '1', '2']);
     assert.deepEqual(result.names, ['第一張', '第二張']);
     assert.match(result.missing, /99999999/);
-    // Rule 40（v6.708 站長裁定固定一排 7 張）：原本的「每張 ≥52px」是自動欄數時的下限，固定 7 欄後 320 寬手機每張約 40px。
+    // Rule 40（v6.708 站長裁定固定一排 7 張）：原本的「每張 ≥52px」是自動欄數時的下限。本 fixture 直接掛在 body（320 寬時格子約 304px）⇒ 每張約 40px；
+    //   真實明細視窗有內距，320 寬約 33px、375 寬約 40px（test-v6708 用明細的內距實量，那邊驗填滿與不溢出）。
     //   原意（不超出欄位、張數看得到）改成：固定 7 欄、不橫向捲動、每張 ≥36px、張數徽章不超過卡寬一半。
     assert.ok(result.scroll <= result.width + 1, '橫向超出');
     assert.equal(result.tracks, 7, '欄數不是 7');

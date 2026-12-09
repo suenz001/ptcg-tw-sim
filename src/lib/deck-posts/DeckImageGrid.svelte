@@ -75,6 +75,10 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-  .missing { display: grid; place-items: center; }
-  .name { max-width: 95%; padding: .2em; text-align: center; font-size: .7rem; overflow-wrap: anywhere; }
+  /* ⭐v6.708 固定 7 欄後手機每格只有約 33～43px：查不到的卡的卡名最多 3 行、字級跟著寬度縮，不撐高格子（審查 P3-1） */
+  .missing { display: grid; place-items: center; overflow: hidden; }
+  .name {
+    max-width: 95%; padding: .2em; text-align: center; font-size: clamp(.5rem, 1.9vw, .7rem); line-height: 1.15; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+  }
 </style>
