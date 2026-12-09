@@ -1,6 +1,7 @@
 // v6.710 歷史守衛的精確還原，逐區塊回到 v6.709（工具產生：比對 BASE blob 與本版，當場驗證可逐位元還原）。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6711IfPresent } from './revert-v6711-game-fast-hit.mjs';   // ⭐v6.711：先還原更新的一版（直接呼叫本函式的守衛也拿得到 v6.710 的原文）
 
 export const V6710_PAIRS = {
  "firestore.rules": [
@@ -172,7 +173,7 @@ export const V6710_PAIRS = {
 };
 
 export function revertV6710IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6711IfPresent(path, normEol(String(source)));
   const pairs = V6710_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

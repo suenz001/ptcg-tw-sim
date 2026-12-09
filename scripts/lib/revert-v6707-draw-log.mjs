@@ -269,7 +269,7 @@ export const V6707_PAIRS = {
 };
 
 export function revertV6707IfPresent(path, source) {
-  let text = revertV6709IfPresent(path, revertV6710IfPresent(path, normEol(String(source))));
+  let text = revertV6709IfPresent(path, revertV6710IfPresent(path, normEol(String(source))));   // v6.710 內部會先還原 v6.711
   const pairs = V6707_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

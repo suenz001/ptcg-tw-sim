@@ -108,6 +108,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     planMemberDeckSync,
     isolateCrossAccountLocalStorage,
     filterDecksForAnonView,
+    canGameDeckFastHit,   // ⭐v6.711 對戰頁不重拉的前提（唯一判準）
   } from '$lib/decks/member-sync';
   import type { Deck } from '$lib/decks/types';
   import { deckCoinPrefOr, normalizeDeckCoinPref } from '$lib/decks/coin-pref';   // ⭐v6.599 牌組先後攻偏好（唯一判準）
@@ -5404,12 +5405,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
         try {
           // v6.273 Firestore 讀取減量：1 讀 meta 判斷雲端牌組沒變 → 直接用 localStorage
           //   （與 /decks 共用同一套 rev 記錄）；跨帳號或有待補傳時走完整比對。
-          const canFastHit = !isCross
-            && ownership.kind === 'member'
-            && ownership.memberUid === u.uid
-            && ownership.pendingUpsertIds.length === 0
-            && ownership.pendingDeleteIds.length === 0
-            && local.length > 0;
+          // ⭐v6.711 前提改由中央 canGameDeckFastHit 判斷（補回 v6.657 之前就登入、沒有歸屬紀錄的裝置）
+          const canFastHit = canGameDeckFastHit({
+            uid: u.uid, ownership, hasOwnershipRecord: hasOwnerRec, legacyCloudRevUid: legacyRevUid,
+            isCrossAccount: isCross, localCount: local.length,
+          });
           const unchanged = canFastHit ? await cloudDecksUnchanged(u.uid, local.length) : false;
           if (!authCurrent()) return;
           if (unchanged) {
