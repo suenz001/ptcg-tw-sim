@@ -11,7 +11,7 @@ const files=['oracle-admin/admin.html','static/changelog.html','static/changelog
 for(const n of files){mkdirSync(dirname(join(temp,n)),{recursive:true});writeFileSync(join(temp,n),readFileSync(join(ROOT,n)));}
 const path=join(temp,files[0]),original=readFileSync(path,'utf8');
 const cases=[
- ['M1',"sidebar.setAttribute('aria-modal','true')","sidebar.setAttribute('aria-modal','false')",'手機抽屜含四組全部16入口且背景不能操作'],
+ ['M1',"sidebar.setAttribute('aria-modal','true')","sidebar.setAttribute('aria-modal','false')",'手機抽屜含四組全部17入口且背景不能操作'],
  ['M2','|牌組名稱|名稱|卡名','|卡名','手機牌組原型卡片直接顯示規則名稱'],
  ['M3','.admin-section.admin-section-collapsed > .admin-section-body { display:none; }','.admin-section.admin-section-collapsed > .admin-section-body { display:block; }','手機長統計收合後可直接跳最後區段且不溢出'],
  ['M4','state={host,scroll,limit:10}','state={host,scroll,limit:50}','摘要卡片只先顯10筆但保留50筆DOM'],
@@ -26,7 +26,7 @@ const cases=[
  ['M13','overscroll-behavior-x:contain; overscroll-behavior-y:auto;','overscroll-behavior-x:contain; overscroll-behavior-y:contain;','手機卡片與桌機表格內滾輪可繼續捲動整頁'],
  ['M14','時間限制 限時 計時 開關 設定 連線','時間限制 開關 設定 連線','功能尋找須提交只改本機不發查詢'],
 ];
-const positives=['真Auth總覽顯示完整55001帳號與原16分頁','房間原50筆與P1P2資料完整保留','既有搜尋只在Enter送出原query'];
+const positives=['真Auth總覽顯示完整55001帳號與原16分頁＋v6.709積分賽共17分頁','房間原50筆與P1P2資料完整保留','既有搜尋只在Enter送出原query'];
 function run(){const result=spawnSync(process.execPath,[join(ROOT,'scripts/test-v6630-admin-workspace.mjs')],{cwd:ROOT,env:{...process.env,V6630_PRODUCT:temp},encoding:'utf8',timeout:240000,maxBuffer:12*1024*1024});assert.equal(result.signal,null,result.stderr);for(const n of positives)assert.ok(result.stdout.includes('PASS 正對照：'+n),'正對照 '+n+'\n'+result.stdout);return result;}
 try{
  for(const[id,from,to,test]of cases){assert.equal(original.split(from).length-1,1,id+' 必須唯一命中');writeFileSync(path,original.replace(from,to));const result=run();assert.equal(result.status,1,id+' 必須正常 exit 1');assert.ok(result.stdout.includes('FAIL '+test+':'),id+' 指定真行為未紅\n'+result.stdout);writeFileSync(path,original);console.log('PASS '+id+' '+test);}

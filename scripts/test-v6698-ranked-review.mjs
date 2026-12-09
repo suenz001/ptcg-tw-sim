@@ -597,7 +597,12 @@ await T('Z1 剝掉本版後，伺服器與前端逐位元等於 v6.697', () => {
 await T('Z2 註冊零 DB 呼叫、零計時器、積分賽路由與 v6.697 相同', () => {
   const x = L({});
   assert.deepEqual(x.calls, []); assert.deepEqual(x.timers, []);
-  const keys = Object.keys(x.routes).filter((k) => /ranked/.test(k)).sort();
+  // Rule 40（v6.709）：v6.709 新增 4 條「管理員專用」路由（查玩家／禁賽名單／最終排名／管理操作）。原意是「玩家端的積分賽路由沒有變」⇒
+  //   恰好剔除這 4 條（不放寬成 /api/admin/ 全部），其餘仍須與 v6.697 逐條相同；這 4 條另由 test-v6709 驗證。
+  const V6709_ADMIN = ['GET /api/admin/ranked/bans', 'GET /api/admin/ranked/player', 'GET /api/admin/ranked/standings', 'POST /api/admin/ranked/manage'];
+  const all = Object.keys(x.routes).filter((k) => /ranked/.test(k));
+  for (const k of V6709_ADMIN) assert.ok(all.includes(k), '缺 v6.709 路由 ' + k);
+  const keys = all.filter((k) => !V6709_ADMIN.includes(k)).sort();
   if (hasBaseCommit(ROOT, BASE_SHA)) {
     const b = readBaseBlob(ROOT, BASE_SHA, SRV);
     const y = loadRanked(normEol(b.out), {});

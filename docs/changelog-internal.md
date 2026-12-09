@@ -1,5 +1,24 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.709＋server v1.99＋admin v1.94 — 積分賽管理功能：查玩家、作廢、調分、禁賽、季末結算、admin 面板（2026-12-09，hidden）
+
+- 基準 `ea0bb692`（v6.708）。站長要求：先做 admin 積分賽面板和相關開關；開放時就要具備查玩家、作廢、調分、禁賽、季末結算。對外 changelog 不寫（hidden）。
+- 站長裁定（2026-12-09）：①新賽季起始分＝上一季最後分數往 1500 拉回 seasonResetRatio（預設一半）、RD 與波動率重置、場數從 0（重打定級）；②季末結算由管理員按「結算本季」；③調分＝直接設定新分數（原因必填、留紀錄）；④禁賽＝跨賽季、以 Email 記、直到管理員解除。
+- 伺服器（v190 區塊內）：
+  - v199-ranked-season-carry：_rkPrevSeasonId（startAt 索引、依賽季代次快取，第一季之後不再讀）、_rkCarrySeed；_rkApplyResult 建立本季玩家資料時以起始分 $setOnInsert（記 carriedFrom）；排隊時本季還沒有資料的玩家以起始分配對（等待放在入列前重驗之前）。
+  - _rkDeltaSet：從 _rkResolveConflict 抽出「這一方增量的補上／退回」算式（內容不變），衝突處置與作廢共用（Rule 38）。
+  - v199-ranked-admin：rankedBans（_id＝Email、active、reason、by、at；解除保留紀錄）；_rkIsBanned（排隊時主鍵讀一次）；_rkVoidScored（只收 scored；鎖 voiding；逐方以 resolveMark 冪等退回；比賽 reverted＋voided＋resolveAction:'void'＋voidNote；配對 done→void）；_rkSettleSeason（賽季已結束、本季沒有衝突與未結算對局；standings＝完成定級、未禁賽、未保留，依分數前 leaderboardSize 名，存在賽季資料；只能一次）。
+  - 端點：GET /api/admin/ranked/player、/bans、/standings；POST /api/admin/ranked/manage（adjust／void／ban／unban／settle，_rkManageBusy；settle 另與賽季操作共用 _rkSeasonBusy）。GET seasons 改用 _rkSeasonsLite（不帶 standings）並回 manageApi:1。
+  - 索引：_rqEnsureIndexes 新增 rankedPlayers { seasonId: 1, rating: -1 }（季末結算、之後的排行榜）。正式 VM 上會在第一次開 admin 積分賽分頁（GET seasons）時自動建立（集合很小）。
+  - 調分以 ver 條件更新，前端帶查詢當下的 ver ⇒ 期間玩家剛打完一場回 409；調高刷新本季最高階級、調低不收回；adjustments 最多留 50 筆。排隊中的人分數同步。
+  - 禁賽時排隊中（未配到）的人立刻移出；已配到、進行中的對局照常結算。
+- admin 頁 v1.94：新分頁「🎖️ 積分賽」（賽事與牌組群組）：設定（總開關、測試名單、開放時段、參數、階級與外框）、賽季（建立／改名／提早結束／結算本季／最終排名）、衝突待處置、查玩家（各季資料、調分紀錄、最近 20 場、作廢、調分、禁賽／解除）、禁賽名單。內嵌事件一律以 data 屬性傳值。
+- 停用時：玩家端零新增負擔（狀態頁照舊；禁賽與上一季只在看得到積分賽的人排隊、計分時才讀）。
+- 守衛 test-v6709-ranked-admin（22 項）：A 新賽季起始分、B 禁賽、C 調分、D 作廢（精確退回、之後有對局的增量退回、中途失敗重按、不可作廢的狀態）、E 季末結算、F 查玩家、G 判準只有一份、H admin 面板（含實跑表單檢查；H4 用真 admin 頁＋工作區替身在 320／1280 寬打開分頁、查玩家，不超出視窗、無錯誤、無寫入）、Z 停用零負擔。HEAD-FAIL 對 v6.708：21 紅、Z1 綠（對照）。
+- Rule 40：test-v6698 Z2「積分賽路由與 v6.697 相同」恰好剔除 v6.709 的 4 條管理員路由（不放寬成 /api/admin/ 全部），其餘逐條相同；test-v6630 分頁數 16→17（mutcheck-v6630 條目名稱同步），admin-workspace-fixture 補積分賽 6 支讀取端點的替身（寫入照舊一律 405）。還原鏈：revert-v6707 鏈頭接 revertV6709IfPresent（新表 revert-v6709-ranked-admin，工具產生並當場驗證逐位元還原；v6.708 沒有歷史守衛需要還原的檔）。
+- 正式 VM 查核腳本 v3：E:\ptcg-tw-sim-local\ranked-v199-vm-check-v3.txt（多驗 rankedPlayers 的 seasonId＋rating 索引、結算前衝突／未結算檢查、季末結算排名、查玩家各季資料；查玩家最近配對允許 SORT，只排序單一玩家自己的配對）。模擬 8/8。
+- 部署：update-tournament.bat（伺服器＋admin 頁）；玩家前端只有版本號，redeploy-oracle.bat 可一起跑。
+
 ## v6.708 — 牌組公布欄的牌組圖固定一排 7 張（2026-12-09）
 
 - 基準 `1e04c70a`（v6.707）。站長回報：v6.707 新增的牌組圖有時一排 7 張、有時 6 張，太亂；要求固定一排 7 張，多的往下一列。

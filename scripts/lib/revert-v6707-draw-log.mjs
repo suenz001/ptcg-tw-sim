@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6709IfPresent } from './revert-v6709-ranked-admin.mjs';   // ⭐v6.709（Rule 40）：鏈頭先還原 v6.709（積分賽管理功能；v6.708 沒有歷史守衛需要還原的檔）
 
 export const V6707_PAIRS = {
   "src/lib/game/effects.ts": [
@@ -267,7 +268,7 @@ export const V6707_PAIRS = {
 };
 
 export function revertV6707IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6709IfPresent(path, normEol(String(source)));
   const pairs = V6707_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {
