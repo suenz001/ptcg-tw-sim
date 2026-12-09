@@ -8,19 +8,14 @@ const CARD_WIDTH = 245;
 const CARD_HEIGHT = 342;
 const GAP = 8;
 
+/** ⭐v6.708 站長（2026-12-09）：牌組圖固定一排 7 張，多的往下一列排（原本依 4:3 比例算欄數，會在 4～9 張之間跳動）。
+ *  公布欄的牌組圖格子（DeckImageGrid）與下載的 PNG 共用這個值。 */
+export const DECK_IMAGE_COLUMNS = 7;
+
 export function deckImageLayout(count: number): { columns: number; width: number; height: number } {
-  let rows = 1;
-  let columns = Math.max(1, count);
-  let bestDiff = Infinity;
-  for (let candidate = 1; candidate <= Math.min(count, 10); candidate++) {
-    const cols = Math.ceil(count / candidate);
-    const diff = Math.abs(cols * CARD_WIDTH / (candidate * CARD_HEIGHT) - 4 / 3);
-    if (diff < bestDiff) {
-      rows = candidate;
-      columns = cols;
-      bestDiff = diff;
-    }
-  }
+  // 不滿 7 種卡時 PNG 只畫實際張數那麼寬（不留空格）；畫面上的格子一律 7 欄，卡片大小不變
+  const columns = Math.max(1, Math.min(DECK_IMAGE_COLUMNS, count));
+  const rows = Math.max(1, Math.ceil(count / columns));
   return { columns, width: columns * (CARD_WIDTH + GAP) + GAP, height: rows * (CARD_HEIGHT + GAP) + GAP };
 }
 

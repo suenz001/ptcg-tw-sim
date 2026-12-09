@@ -1,17 +1,15 @@
 <script lang="ts">
   import { cardThumb } from '$lib/cards/thumb';
   import { retryImg } from '$lib/img-retry';
-  import { deckImageLayout, type DeckImageCard } from '$lib/decks/deck-image';
+  import { DECK_IMAGE_COLUMNS, type DeckImageCard } from '$lib/decks/deck-image';
 
   let { cards, onZoom }: {
     cards: readonly (DeckImageCard & { key: string })[];
     onZoom: (key: string) => void;
   } = $props();
-
-  const columns = $derived(deckImageLayout(cards.length).columns);
 </script>
 
-<ul class="deck-image-grid" aria-label="牌組卡圖" style:--columns={columns}>
+<ul class="deck-image-grid" aria-label="牌組卡圖" style:--columns={DECK_IMAGE_COLUMNS}>
   {#each cards as card (card.key)}
     <li>
       {#if card.imageUrl}
@@ -34,7 +32,8 @@
     --gap: clamp(3px, 0.65vw, 6px);
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(max(52px, calc((100% + var(--gap)) / var(--columns) - var(--gap))), 1fr));
+    /* ⭐v6.708 固定一排 7 張（站長裁定），窄螢幕也不改欄數；minmax(0, 1fr) 讓卡片跟著縮、不撐出橫向捲動 */
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
     gap: var(--gap);
     width: 100%;
     margin: 0;

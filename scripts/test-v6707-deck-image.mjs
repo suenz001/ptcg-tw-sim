@@ -62,7 +62,8 @@ const fixture = `
     const at = (x, y) => [...ctx.getImageData(x, y, 1, 1).data];
     const badge = (x, y) => Array.from(ctx.getImageData(x, y, 52, 52).data);
     return { type: blob.type, wh: [bitmap.width, bitmap.height],
-      first: at(22, 28), second: at(275, 28), blank: at(22, 375),
+      // Rule 40（v6.708 固定一排 7 張）：3 張卡改成同一列，未知卡佔位從第二列第一格移到第一列第三格
+      first: at(22, 28), second: at(275, 28), blank: at(536, 28),
       badges: [badge(185, 288), badge(438, 288)] };
   };
   window.download = async () => downloadDeckImage(await renderDeckImage(window.fixtureCards), '公佈欄牌組');
@@ -136,11 +137,18 @@ try {
       width: grid.getBoundingClientRect().width,
       scroll: grid.scrollWidth,
       cardWidths: [...grid.querySelectorAll('button')].map(el => el.getBoundingClientRect().width),
+      tracks: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+      badgeFits: [...grid.querySelectorAll('button')].every(b => b.querySelector('.count').getBoundingClientRect().width < b.getBoundingClientRect().width / 2),
     }));
     assert.deepEqual(result.counts, ['4', '1', '2']);
     assert.deepEqual(result.names, ['第一張', '第二張']);
     assert.match(result.missing, /99999999/);
-    assert.ok(result.scroll <= result.width + 1 && result.cardWidths.every(w => w >= 52));
+    // Rule 40（v6.708 站長裁定固定一排 7 張）：原本的「每張 ≥52px」是自動欄數時的下限，固定 7 欄後 320 寬手機每張約 40px。
+    //   原意（不超出欄位、張數看得到）改成：固定 7 欄、不橫向捲動、每張 ≥36px、張數徽章不超過卡寬一半。
+    assert.ok(result.scroll <= result.width + 1, '橫向超出');
+    assert.equal(result.tracks, 7, '欄數不是 7');
+    assert.ok(result.cardWidths.every(w => w >= 36), '卡片太窄：' + result.cardWidths.join(','));
+    assert.ok(result.badgeFits, '張數徽章太大');
   });
   await check('P3 僅載兩張縮圖，鍵盤可開指定卡圖', async () => {
     await page.waitForFunction(() => [...document.querySelectorAll('img')].every(img => img.complete && img.naturalWidth));
@@ -154,7 +162,7 @@ try {
   await check('P4 PNG 順序、張數徽章及未知卡佔位', async () => {
     const output = await page.evaluate(() => window.render(window.fixtureCards));
     assert.equal(output.type, 'image/png');
-    assert.deepEqual(output.wh, [514, 708]);
+    assert.deepEqual(output.wh, [767, 358]);   // Rule 40（v6.708）：3 欄 1 列（原本 2 欄 2 列）
     assert.deepEqual(output.first, [255, 0, 0, 255]);
     assert.deepEqual(output.second, [0, 0, 255, 255]);
     assert.deepEqual(output.blank, [60, 66, 64, 255]);
