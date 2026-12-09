@@ -21,7 +21,7 @@ import { transformSync } from 'esbuild';
 import { readBaseBlob, hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6699IfPresent } from './lib/revert-v6699-ranked-review2.mjs';
-import { tick, loadRanked, DECK, NOW, U, ADMIN, P, base, ROOM, PAIRING } from './lib/ranked-harness-v6698.mjs';
+import { tick, loadRanked, DECK, NOW, U, ADMIN, P, base, ROOM, PAIRING, SEASON } from './lib/ranked-harness-v6698.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = 'af7d4c95';   // v6.698
@@ -463,7 +463,9 @@ await T('J3 回報與登記：索引建好之前不查配對；建好之後用�
 });
 await T('J4 admin 賽季清單、建賽季的重疊檢查、衝突清單：都先等索引', async () => {
   for (const [key, body] of [['GET /api/admin/ranked/seasons', {}], ['POST /api/admin/ranked/seasons', { action: 'create', name: '第二季', startAt: NOW + 86400000 * 40, endAt: NOW + 86400000 * 70 }], ['GET /api/admin/ranked/conflicts', {}]]) {
-    const { before, r } = await gatedRun(base(), (x) => x.callAs(ADMIN, key, body));
+    // Rule 40（v6.709）：建新賽季要求上一季已結算（站長裁定 2026-12-09）⇒ 建季這一條讓上一季標成已結算；原意（先等索引才查）不變
+    const seed = key === 'POST /api/admin/ranked/seasons' ? base({ rankedSeasons: [{ ...SEASON, settled: true }] }) : base();
+    const { before, r } = await gatedRun(seed, (x) => x.callAs(ADMIN, key, body));
     assert.deepEqual(before, [], key + ' 索引還沒好就查了：' + before.join(','));
     assert.equal(r.code, 200, key);
   }

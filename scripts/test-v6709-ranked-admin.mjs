@@ -39,11 +39,11 @@ const CFG = (over = {}) => ({ _id: 'main', config: { enabled: true, windows: [{ 
 const P0 = (n, rating, extra = {}) => ({ _id: 's0__p' + n + '@x.com', seasonId: 's0', email: 'p' + n + '@x.com', rating, rd: 60, vol: 0.06, games: 30, wins: 20, losses: 10, peakTier: 3, ver: 9, ...extra });
 const load = (seed, opt) => loadRanked(source, seed, opt);
 /** 直接呼叫路由（可帶 query；harness 的 callAs 不帶 query） */
-async function call(x, who, key, { body = {}, query = {} } = {}) {
+async function call(x, who, key, { body = {}, query = {}, ip = '1.1.1.1' } = {}) {
   const h = x.routes[key];
   if (!h) throw new Error('沒有這條路由：' + key);
   const res = { code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } };
-  return x.__callWith(who, h, { body, query, headers: { authorization: 'Bearer x', 'cf-connecting-ip': '1.1.1.1' } }, res);
+  return x.__callWith(who, h, { body, query, headers: { authorization: 'Bearer x', 'cf-connecting-ip': ip } }, res);
 }
 function loadX(seed, opt = {}) {
   let who = null;
@@ -56,10 +56,10 @@ function loadX(seed, opt = {}) {
   return x;
 }
 const manage = (x, body, who = ADMIN) => call(x, who, 'POST /api/admin/ranked/manage', { body });
-const rjoin = (x, n) => call(x, U(n), 'POST /api/ranked-match/join', { body: { deckEntries: DECK } });
+const rjoin = (x, n) => call(x, U(n), 'POST /api/ranked-match/join', { body: { deckEntries: DECK }, ip: '10.0.0.' + n });
 /** 用 _rkApplyResult 計一場（p1 勝）：回傳比賽紀錄 */
-async function scoreOne(x, id = 'pr1', winner = 0) {
-  const pairing = PAIRING({ _id: id });
+async function scoreOne(x, id = 'pr1', winner = 0, over = {}) {
+  const pairing = PAIRING({ _id: id, ...over });
   x.data.rankedPairings = [...(x.data.rankedPairings || []).filter((p) => p._id !== id), { ...pairing, status: 'done' }];
   const r = await x.api._rkApplyResult(pairing, winner, { gameId: 'g-' + id, winReason: '拿完獎賞卡', finalTurn: 8 }, x.__cfg, NOW);
   assert.ok(r && r.ok, '計分失敗：' + JSON.stringify(r));
@@ -163,7 +163,9 @@ await T('C2 查詢後玩家剛打完一場（ver 不同）⇒ 409 不蓋掉；�
   assert.equal(pl(x, 'p1@x.com').rating, 1600);
   assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1700, reason: ' ', ver: 3 })).code, 400);
   assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 6000, reason: 'r', ver: 3 })).code, 400);
-  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p7@x.com', rating: 1700, reason: 'r' })).code, 404);
+  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p7@x.com', rating: 1700, reason: 'r', ver: null })).code, 404);
+  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1700, reason: 'r' })).code, 400, '沒帶查詢當下的 ver 要拒絕');
+  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1700, reason: 'x'.repeat(201), ver: 3 })).code, 400, '原因超過 200 字要拒絕（不默默截斷）');
 });
 
 console.log('【D】作廢單場（自動退回雙方分數）');
@@ -178,7 +180,7 @@ await T('D1 作廢剛計分的一場 ⇒ 雙方分數、RD、勝敗、場數、�
   for (const n of [1, 2]) {
     const a = snap.find((p) => p.email === 'p' + n + '@x.com'), b = pl(x, 'p' + n + '@x.com');
     for (const k of ['rating', 'rd', 'vol', 'games', 'wins', 'losses', 'peakTier']) assert.equal(b[k], a[k], 'p' + n + ' ' + k);
-    assert.equal(b.daily.n, 0, '每日計數沒退回');
+    assert.equal(b.daily.n, 1, '站長裁定：作廢不退回當天的計分額度');
   }
   const mm = x.data.rankedMatches.find((d) => d._id === m._id);
   assert.equal(mm.status, 'reverted'); assert.equal(mm.voided, true); assert.equal(mm.resolveAction, 'void'); assert.equal(mm.voidNote, '確認作弊');
@@ -258,7 +260,9 @@ await T('E2 本季還有衝突待處置或未結算的對局 ⇒ 拒絕結算（
     rankedMatches: [{ _id: 'c1', status: 'conflict', seasonId: 's1' }, { _id: 'c2', status: 'conflict', seasonId: 's0' }] });
   const r = await manage(x, { action: 'settle', id: 's1' });
   assert.equal(r.code, 409); assert.match(r.body.error, /衝突/);
-  const y = loadX({ rankedConfig: [CFG()], rankedSeasons: [ended()], rankedPlayers: [P(1, 1800)], rankedPairings: [PAIRING({ status: 'playing' }), PAIRING({ _id: 'o', seasonId: 's0', status: 'playing' })] });
+  // v6.709 審查補修：結算會先替本季未結算的對局跑一次結算（房間不在就作廢）⇒ 要擋下必須是房間還在對戰中
+  const live = { _id: 'RK12', status: 'playing', createdAt: 111, updatedAt: NOW, seats: [{ uid: 'x1', email: 'p1@x.com' }, { uid: 'x2', email: 'p2@x.com' }], gameState: { id: 'g1', phase: 'main', turn: 4, setupDone: [true, true] } };
+  const y = loadX({ rankedConfig: [CFG()], rankedSeasons: [ended()], rankedPlayers: [P(1, 1800)], rankedPairings: [PAIRING({ status: 'playing' }), PAIRING({ _id: 'o', seasonId: 's0', status: 'playing' })], rooms: [live] });
   const r2 = await manage(y, { action: 'settle', id: 's1' });
   assert.equal(r2.code, 409); assert.match(r2.body.error, /1 場對局/);
   const z = loadX({ rankedConfig: [CFG()], rankedSeasons: [ended()], rankedPlayers: [P(1, 1800)], rankedPairings: [PAIRING({ _id: 'o', seasonId: 's0', status: 'playing' })] });
@@ -291,8 +295,142 @@ await T('G1 衝突處置 revert 與作廢共用 _rkDeltaSet（判準只有一份
   const fn = (name) => { const a = source.indexOf('function ' + name + '('); assert.ok(a > 0, '找不到 ' + name); return source.slice(a, source.indexOf('\n    }\n', a)); };
   assert.match(fn('_rkResolveConflict'), /_rkDeltaSet\(m, i, cur, want, mark, cfg, nowMs\)/);
   assert.ok(!/const dR = pl\.set\.rating/.test(fn('_rkResolveConflict')), '_rkResolveConflict 仍留著就地算式');
-  assert.match(fn('_rkVoidScored'), /_rkDeltaSet\(m, i, cur, false, mark, cfg, nowMs\)/);
+  assert.match(fn('_rkVoidScored'), /_rkDeltaSet\(m, i, cur, false, mark, cfg, nowMs, \{ keepDaily: true \}\)/);
 });
+
+
+console.log('【R】審查補修（Opus 審查 P1／P2／P3）');
+await T('R1 已接受配對後才被禁賽 ⇒ 配對立刻取消、對手回佇列；之後逾時掃除也不會把被禁賽的人放回佇列，新來的人只配到對手', async () => {
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1500), P(2, 1500), P(3, 1500)] });
+  assert.equal((await rjoin(x, 1)).code, 200); assert.equal((await rjoin(x, 2)).code, 200);
+  const m = [...x.api._rqMatches.values()][0];
+  assert.ok(m && m.phase === 'accept', '前置：配到對手');
+  await call(x, U(1), 'POST /api/ranked-match/accept', { body: { matchId: m.id, accept: true } });
+  const b = await manage(x, { action: 'ban', email: 'p1@x.com', reason: '刷分' });
+  assert.equal(b.code, 200); assert.equal(b.body.cancelledMatches, 1);
+  assert.equal(m.phase, 'cancelled');
+  assert.ok(!x.api._rqQueue.has('u1') && x.api._rqQueue.has('u2'), '被禁賽的人移出、對手回佇列');
+  x.api._rqSweep(Date.now() + 20000);   // 接受期限（15 秒）已過
+  assert.ok(!x.api._rqQueue.has('u1'), '逾時掃除不可把被禁賽的人放回佇列');
+  assert.equal((await rjoin(x, 3)).code, 200);
+  const m2 = [...x.api._rqMatches.values()].find((v) => v !== m);
+  assert.ok(m2, '新來的人要配到對手');
+  assert.deepEqual([m2.a.email, m2.b.email].sort(), ['p2@x.com', 'p3@x.com']);
+});
+await T('R2 作廢中途中斷（玩家已退、比賽旗標還沒寫）、之後先作廢了別場 ⇒ 重按原本那場不可再退一次', async () => {
+  let armed = false;
+  const fault = async (name, op, f, phase, upd) => {
+    if (armed && name === 'rankedMatches' && op === 'updateOne' && phase === 'before' && f && f._id === 'pr1' && upd && upd.$set && upd.$set.appliedA === false) { armed = false; throw new Error('斷線'); }
+  };
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1600), P(2, 1550), P(3, 1500)] }, { fault });
+  x.__cfg = CFGV;
+  await scoreOne(x, 'pr1', 0);
+  await scoreOne(x, 'pr2', 0, { roomCode: 'RK13', b: { email: 'p3@x.com' }, seatEmails: ['p1@x.com', 'p3@x.com'] });
+  armed = true;
+  assert.equal((await manage(x, { action: 'void', matchId: 'pr1', reason: 'r' })).code, 500);
+  assert.equal((await manage(x, { action: 'void', matchId: 'pr2', reason: 'r' })).code, 200);
+  assert.equal((await manage(x, { action: 'void', matchId: 'pr1', reason: 'r' })).code, 200);
+  const p1 = pl(x, 'p1@x.com');
+  assert.deepEqual([p1.games, p1.wins, p1.losses], [20, 10, 10], 'p1 被退兩次：' + JSON.stringify([p1.games, p1.wins, p1.losses]));
+  assert.ok(Math.abs(p1.rating - 1600) < 0.05, 'p1 分數 ' + p1.rating);
+});
+await T('R3 季末結算：卡住的舊對局（房間已不在）先替它結算（作廢）再保存排名；房間還在對戰中 ⇒ 擋下並列出房號', async () => {
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [ended()], rankedPlayers: [P(1, 1800)], rankedPairings: [PAIRING({ status: 'playing' })], rooms: [] });
+  const r = await manage(x, { action: 'settle', id: 's1' });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.equal(x.data.rankedPairings[0].status, 'void');
+  const y = loadX({ rankedConfig: [CFG()], rankedSeasons: [ended()], rankedPlayers: [P(1, 1800)], rankedPairings: [PAIRING({ status: 'playing' })],
+    rooms: [{ _id: 'RK12', status: 'playing', createdAt: 111, updatedAt: NOW, seats: [{ uid: 'x1', email: 'p1@x.com' }, { uid: 'x2', email: 'p2@x.com' }], gameState: { id: 'g1', phase: 'main', turn: 4, setupDone: [true, true] } }] });
+  const r2 = await manage(y, { action: 'settle', id: 's1' });
+  assert.equal(r2.code, 409); assert.match(r2.body.error, /RK12/);
+  assert.notEqual(y.data.rankedSeasons[0].settled, true);
+});
+await T('R4 上一季還沒結算 ⇒ 不能建立新賽季；結算後可以（第一季不受限）', async () => {
+  const mk = (settled) => loadX({ rankedConfig: [CFG()], rankedSeasons: [ended({ settled })] });
+  const body = { action: 'create', name: '第二季', startAt: NOW + 60000, endAt: NOW + 86400000 * 30 };
+  const x = mk(false);
+  const r = await call(x, ADMIN, 'POST /api/admin/ranked/seasons', { body });
+  assert.equal(r.code, 400); assert.match(r.body.error, /還沒結算/);
+  assert.equal((await call(mk(true), ADMIN, 'POST /api/admin/ranked/seasons', { body })).code, 200);
+  assert.equal((await call(loadX({ rankedConfig: [CFG()], rankedSeasons: [] }), ADMIN, 'POST /api/admin/ranked/seasons', { body })).code, 200);
+});
+await T('R5 已結算的賽季封存：作廢、調分、處置衝突都拒絕，分數不變', async () => {
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1600), P(2, 1550)] });
+  x.__cfg = CFGV;
+  const m = await scoreOne(x);
+  const before = pl(x, 'p1@x.com').rating;
+  x.data.rankedSeasons[0].settled = true;
+  x.data.rankedMatches.push({ _id: 'cf', status: 'conflict', seasonId: 's1', plan: [], a: 'p1@x.com', b: 'p2@x.com' });
+  assert.equal((await manage(x, { action: 'void', matchId: m._id, reason: 'r' })).code, 409);
+  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1800, reason: 'r', ver: pl(x, 'p1@x.com').ver })).code, 409);
+  assert.equal((await call(x, ADMIN, 'POST /api/admin/ranked/conflicts', { body: { action: 'release', matchId: 'cf' } })).code, 409);
+  assert.equal(pl(x, 'p1@x.com').rating, before);
+});
+await T('R6 衝突處置「補上」走增量路徑（_rkDeltaSet want=true）：場數＋1、從這場開始算當天額度、刷新最高階級', async () => {
+  let x;
+  const fault = async (name, op, f, phase) => {
+    if (name === 'rankedPlayers' && op === 'updateOne' && phase === 'before' && f && f._id === 's1__p2@x.com' && f.ver === 3) x.data.rankedPlayers.find((p) => p._id === f._id).ver = 4;   // 模擬同時有別場改了 p2
+  };
+  x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1600), P(2, 1640)] }, { fault });
+  x.__cfg = CFGV;
+  const pairing = PAIRING({ _id: 'pc' });
+  x.data.rankedPairings = [{ ...pairing }];
+  await x.api._rkApplyResult(pairing, 1, { gameId: 'g-pc', winReason: '拿完獎賞卡', finalTurn: 8 }, CFGV, NOW);
+  const m = x.data.rankedMatches.find((d) => d._id === 'pc');
+  assert.equal(m.status, 'conflict', '前置：衝突');
+  const r = await call(x, ADMIN, 'POST /api/admin/ranked/conflicts', { body: { action: 'finish', matchId: 'pc' } });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.ok(r.body.inexact && r.body.inexact.b, '增量路徑要回報近似欄位');
+  const p2 = pl(x, 'p2@x.com');
+  assert.equal(p2.games, 21); assert.equal(p2.wins, 11);
+  assert.equal(p2.daily && p2.daily.n, 1, '當天額度從這場開始算');
+  assert.equal(p2.peakTier, 2, '勝後分數到黃金要刷新最高階級：' + p2.rating);
+});
+await T('R7 只有別季的衝突、別季的未結算對局 ⇒ 不擋本季結算；排名照 leaderboardSize 截斷', async () => {
+  const players = Array.from({ length: 12 }, (_, i) => P(i + 1, 1500 + i * 10));
+  const x = loadX({ rankedConfig: [CFG({ leaderboardSize: 10 })], rankedSeasons: [ended()], rankedPlayers: players,
+    rankedMatches: [{ _id: 'c0', status: 'conflict', seasonId: 's0' }], rankedPairings: [PAIRING({ _id: 'o', seasonId: 's0', status: 'playing' })] });
+  const r = await manage(x, { action: 'settle', id: 's1' });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  const st = x.data.rankedSeasons[0].standings;
+  assert.equal(st.length, 10); assert.equal(st[0].email, 'p12@x.com'); assert.equal(st[9].email, 'p3@x.com');
+});
+await T('R8 同一季打第二場不再找上一季（上一季 id 有快取）；調分同步排隊中的分數；調分寫入當下 ver 被改 ⇒ 409 不蓋掉', async () => {
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S0, S1], rankedPlayers: [P0(1, 1900)] });
+  x.__cfg = CFGV;
+  await scoreOne(x, 'pa');
+  const c0 = x.calls.filter((c) => c === 'rankedSeasons.find').length;
+  await scoreOne(x, 'pb');
+  assert.equal(x.calls.filter((c) => c === 'rankedSeasons.find').length, c0, '第二場又讀了賽季');
+  const y = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1500)] });
+  assert.equal((await rjoin(y, 1)).code, 200);
+  assert.equal((await manage(y, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1777, reason: 'r', ver: 3 })).code, 200);
+  assert.equal(y.api._rqQueue.get('u1').rating, 1777);
+  let z;
+  const fault = async (name, op, f, phase, upd) => {
+    if (name === 'rankedPlayers' && op === 'updateOne' && phase === 'before' && upd && upd.$set && upd.$set.adjustments) z.data.rankedPlayers[0].ver = 9;
+  };
+  z = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1500)] }, { fault });
+  assert.equal((await manage(z, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1700, reason: 'r', ver: 3 })).code, 409);
+  assert.equal(z.data.rankedPlayers[0].rating, 1500);
+});
+
+await T('R9 排隊途中（讀上一季起始分時）被管理員禁賽 ⇒ 入列前的同步檢查擋下，不會進佇列', async () => {
+  let x, fired = false;
+  const fault = async (name, op, f, phase) => {
+    if (!fired && name === 'rankedSeasons' && op === 'find' && phase === 'before' && f && f.startAt && f.startAt.$lt) {
+      fired = true;
+      const r = await manage(x, { action: 'ban', email: 'p1@x.com', reason: '途中禁賽' });
+      assert.equal(r.code, 200);
+    }
+  };
+  x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S0, S1], rankedPlayers: [P0(1, 1900)] }, { fault });
+  const j = await rjoin(x, 1);
+  assert.ok(fired, '前置：途中有觸發禁賽');
+  assert.equal(j.code, 403); assert.equal(j.body.code, 'ranked-banned');
+  assert.ok(!x.api._rqQueue.has('u1'));
+});
+// 註：_rqRequeue 的禁賽檢查是第二層保護——禁賽時已直接取消所有還沒開打的配對（R1），目前沒有流程會走到它（突變等價存活，如實不列）。
 
 console.log('【H】admin 面板');
 await T('H1 admin 頁有積分賽分頁（側欄、內容區、載入分支、工作區群組與搜尋別名）', async () => {

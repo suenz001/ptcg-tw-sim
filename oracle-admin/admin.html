@@ -1225,7 +1225,7 @@ window.rkSeasonEnd = async function(id) {
 window.rkSeasonSettle = async function(id) {
   if (rkAdm.busy) return;
   const s = rkAdm.seasons.find(x => x._id === id); if (!s) return;
-  if (!confirm('結算賽季「' + s.name + '」？\n・保存最終排名（完成定級、未禁賽、未保留的玩家，依分數）\n・結算後不能重來\n・下一季的起始分在玩家第一次排隊或對局時才換算（往 1500 拉回設定的比例、重打定級）')) return;
+  if (!confirm('結算賽季「' + s.name + '」？\n・先替本季還沒結算的對局結算（仍在對戰中的會擋下）\n・保存最終排名（完成定級、未禁賽、未保留的玩家，依分數）\n・結算後封存：不能重來，也不能再作廢、調分、處置衝突\n・結算後才能建立下一季；下一季的起始分在玩家第一次排隊或對局時才換算（往 1500 拉回設定的比例、重打定級）')) return;
   rkBusy(true); rkMsg('season-msg', '結算中…');
   try { const d = rkCheck(await api('/api/admin/ranked/manage', { method:'POST', body: JSON.stringify({ action:'settle', id }) })); rkMsg('season-msg', '已結算，最終排名 ' + d.count + ' 人。'); }
   catch (e) { rkMsg('season-msg', '結算失敗：' + e.message); }
@@ -1288,24 +1288,33 @@ window.rkPlayerLookup = async function(emailArg) {
     rkRenderPlayer(d); rkMsg('player-msg', '');
   } catch (e) { if (seq === rkAdm.seq) rkMsg('player-msg', '查詢失敗：' + e.message); }
 };
+/** 原因輸入：必填、最多 200 字（伺服器同一個上限）。取消回 null。 */
+function rkAskReason(title) {
+  const v = prompt(title + '（必填，最多 200 字，會留紀錄）：');
+  if (v === null) return null;
+  const t = v.trim();
+  if (!t || t.length > 200) { rkMsg('player-msg', '原因必須是 1～200 字（目前 ' + t.length + ' 字）'); return null; }
+  return t;
+}
 function rkRenderPlayer(d) {
   const sName = id => { const s = d.seasons.find(x => x._id === id); return s ? s.name : id; };
+  const sealed = id => { const s = d.seasons.find(x => x._id === id); return !!(s && s.settled); };   // 已結算封存：不能調分、作廢
   const tierName = i => (i >= 0 && d.tiers[i]) ? d.tiers[i] : '—';
   const em = escapeHtml(d.email);
   const ban = d.ban && d.ban.active ? `<p style="color:#e66"><b>禁賽中</b>（${escapeHtml(rkTime(d.ban.at))}，${escapeHtml(d.ban.by || '')}）原因：${escapeHtml(d.ban.reason || '')}<br><button onclick="rkUnban()">解除禁賽…</button></p>`
     : `<p>沒有禁賽。${d.ban && d.ban.liftedAt ? '<span class="small">（上次禁賽已於 ' + escapeHtml(rkTime(d.ban.liftedAt)) + ' 解除）</span>' : ''} <button onclick="rkBan()">禁賽…</button></p>`;
   const seasons = d.players.length ? d.players.map(p => `<tr><td>${escapeHtml(sName(p.seasonId))}</td><td>${Math.round(p.rating)}（RD ${Math.round(p.rd)}）</td><td>${p.placement ? '定級中' : escapeHtml(tierName(p.tier))}</td><td>${p.wins}／${p.losses}（${p.games}）</td>
       <td>${p.hold ? '⚠ 保留中' : ''}${p.carriedFrom ? '<span class="small">起始分承接自 ' + escapeHtml(sName(p.carriedFrom)) + '</span>' : ''}</td>
-      <td><button data-id="${escapeHtml(p.seasonId)}" onclick="rkAdjust(this.dataset.id)">調分…</button></td></tr>`
+      <td>${sealed(p.seasonId) ? '<span class="small">已結算封存</span>' : `<button data-id="${escapeHtml(p.seasonId)}" onclick="rkAdjust(this.dataset.id)">調分…</button>`}</td></tr>`
       + (p.adjustments.length ? `<tr><td colspan="6" class="small">調分紀錄：${p.adjustments.slice().reverse().map(a => escapeHtml(rkTime(a.at) + ' ' + (a.by || '') + '：' + Math.round(a.from) + ' → ' + Math.round(a.to) + '（' + a.reason + '）')).join('<br>')}</td></tr>` : '')).join('')
     : '<tr><td colspan="6">還沒有積分賽紀錄</td></tr>';
   const recent = d.recent.length ? d.recent.map(r => {
     const m = r.match, id = escapeHtml(r.id);
-    const res = !m ? escapeHtml(r.pairStatus === 'void' ? '作廢（' + (r.voidReason || '') + '）' : r.pairStatus) :
+    const res = !m ? escapeHtml(r.pairStatus === 'void' ? '作廢（' + (r.voidReason || '未計分') + '）' : r.pairStatus) :
       m.status === 'scored' ? (m.won ? '勝' : '敗') + '　' + m.before + ' → ' + m.after :
       m.status === 'reverted' ? (m.resolveAction === 'void' ? '已作廢（' + escapeHtml(m.voidNote || '') + '）' : '已撤銷') :
       m.status === 'unscored' ? (m.won ? '勝' : '敗') + '（不計分：' + escapeHtml(m.blockReason || '') + '）' : escapeHtml(m.status);
-    const btn = m && m.status === 'scored' ? `<button data-id="${id}" onclick="rkVoid(this.dataset.id)">作廢…</button>` : '';
+    const btn = m && m.status === 'scored' && !sealed(r.seasonId) ? `<button data-id="${id}" onclick="rkVoid(this.dataset.id)">作廢…</button>` : '';
     return `<tr><td>${escapeHtml(rkTime(r.createdAt))}<br><span class="small">${escapeHtml(sName(r.seasonId))}／${escapeHtml(r.roomCode || '')}</span></td><td>${escapeHtml(r.opponent || '')}</td><td>${res}</td><td>${btn}</td></tr>`;
   }).join('') : '<tr><td colspan="4">沒有對局</td></tr>';
   rkEl('player').innerHTML = `<h3>${em}</h3>${ban}
@@ -1327,31 +1336,29 @@ window.rkAdjust = async function(seasonId) {
   const v = prompt('把 ' + d.email + ' 的分數改成多少？（目前 ' + Math.round(p.rating) + '，0～5000）'); if (v === null) return;
   const rating = Number(v);
   if (!Number.isFinite(rating) || rating < 0 || rating > 5000) { rkMsg('player-msg', '分數必須在 0～5000 之間'); return; }
-  const reason = prompt('調分原因（必填，會留紀錄）：'); if (reason === null) return;
-  if (!reason.trim()) { rkMsg('player-msg', '請填寫調分原因'); return; }
-  if (!confirm('確認把 ' + d.email + ' 的分數從 ' + Math.round(p.rating) + ' 改成 ' + rating + '？\n原因：' + reason.trim())) return;
-  await rkManage({ action:'adjust', seasonId, email: d.email, rating, reason: reason.trim(), ver: p.ver }, r => '已調分：' + Math.round(r.from) + ' → ' + Math.round(r.to));
+  const reason = rkAskReason('調分原因'); if (reason === null) return;
+  if (!confirm('確認把 ' + d.email + ' 的分數從 ' + Math.round(p.rating) + ' 改成 ' + rating + '？\n原因：' + reason)) return;
+  await rkManage({ action:'adjust', seasonId, email: d.email, rating, reason, ver: p.ver }, r => '已調分：' + Math.round(r.from) + ' → ' + Math.round(r.to));
 };
 window.rkVoid = async function(matchId) {
   const d = rkAdm.playerData; if (rkAdm.busy || !d) return;
-  const reason = prompt('作廢原因（必填，會留紀錄）：'); if (reason === null) return;
-  if (!reason.trim()) { rkMsg('player-msg', '請填寫作廢原因'); return; }
-  if (!confirm('確認作廢這場？雙方都會退回這場的分數與勝敗。\n比賽 ' + matchId + '\n原因：' + reason.trim())) return;
-  await rkManage({ action:'void', matchId, reason: reason.trim() }, r => '已作廢。' + (r.inexact ? '（這場之後雙方還有打其他場：RD／波動率／最高階級為近似值）' : ''));
+  const row = (d.recent || []).find(x => x.id === matchId);
+  const desc = row ? rkTime(row.createdAt) + '　' + d.email + ' vs ' + (row.opponent || '?') + '（' + (row.match && row.match.won ? d.email + ' 勝' : (row.opponent || '?') + ' 勝') + '）' : matchId;
+  const reason = rkAskReason('作廢原因'); if (reason === null) return;
+  if (!confirm('確認作廢這場？雙方都會退回這場的分數、勝敗與場數（當天的計分額度不退回）。\n' + desc + '\n原因：' + reason)) return;
+  await rkManage({ action:'void', matchId, reason }, r => '已作廢。' + (r.inexact ? '（這場之後雙方還有打其他場：RD／波動率／最高階級為近似值）' : ''));
 };
 window.rkBan = async function() {
   const d = rkAdm.playerData; if (rkAdm.busy || !d) return;
-  const reason = prompt('禁賽原因（必填）：'); if (reason === null) return;
-  if (!reason.trim()) { rkMsg('player-msg', '請填寫禁賽原因'); return; }
-  if (!confirm('確認禁賽 ' + d.email + '？\n跨賽季有效，直到管理員解除；排隊中的會立刻移出，進行中的對局照常結算。')) return;
-  await rkManage({ action:'ban', email: d.email, reason: reason.trim() }, () => '已禁賽。');
+  const reason = rkAskReason('禁賽原因'); if (reason === null) return;
+  if (!confirm('確認禁賽 ' + d.email + '？\n跨賽季有效，直到管理員解除；排隊中與還沒開打的配對會立刻取消，已開打的對局照常結算。')) return;
+  await rkManage({ action:'ban', email: d.email, reason }, r => '已禁賽。' + (r.cancelledMatches ? '（取消了 ' + r.cancelledMatches + ' 場還沒開打的配對）' : ''));
 };
 window.rkUnban = async function() {
   const d = rkAdm.playerData; if (rkAdm.busy || !d) return;
-  const reason = prompt('解除禁賽的原因（必填）：'); if (reason === null) return;
-  if (!reason.trim()) { rkMsg('player-msg', '請填寫原因'); return; }
+  const reason = rkAskReason('解除禁賽的原因'); if (reason === null) return;
   if (!confirm('確認解除 ' + d.email + ' 的禁賽？')) return;
-  await rkManage({ action:'unban', email: d.email, reason: reason.trim() }, () => '已解除禁賽。');
+  await rkManage({ action:'unban', email: d.email, reason }, () => '已解除禁賽。');
 };
 // <<< v199-ranked-admin-ui
 
