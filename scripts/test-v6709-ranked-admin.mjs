@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ADMIN, DECK, NOW, P, PAIRING, U, base, loadRanked, pl } from './lib/ranked-harness-v6698.mjs';
 import { readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { normEol, eolFind } from './lib/eol-agnostic.mjs';
 import { mountWorkspace, openWorkspaceTab } from './lib/admin-workspace-fixture.mjs';
 import { pwLaunch } from './lib/pw.mjs';
 
@@ -25,7 +26,7 @@ if (headFail) {
 } else {
   source = readFileSync(join(ROOT, SERVER), 'utf8'); adminHtml = readFileSync(join(ROOT, ADMIN_HTML), 'utf8');
 }
-source = source.replace(/\r\n/g, '\n'); adminHtml = adminHtml.replace(/\r\n/g, '\n');
+source = normEol(source); adminHtml = normEol(adminHtml);
 
 let pass = 0, fail = 0;
 const failed = [];
@@ -292,7 +293,7 @@ await T('F1 查玩家：各季資料（含調分紀錄、保留、承接來源�
 
 console.log('【G】衝突處置的退回仍是同一份算法（抽出 _rkDeltaSet 後行為不變）');
 await T('G1 衝突處置 revert 與作廢共用 _rkDeltaSet（判準只有一份，Rule 38）；原本的就地算式不再出現在 _rkResolveConflict', async () => {
-  const fn = (name) => { const a = source.indexOf('function ' + name + '('); assert.ok(a > 0, '找不到 ' + name); return source.slice(a, source.indexOf('\n    }\n', a)); };
+  const fn = (name) => { const a = source.indexOf('function ' + name + '('); assert.ok(a > 0, '找不到 ' + name); const e = eolFind(source, '\n    }\n', a); return source.slice(a, e ? e.index : a); };
   assert.match(fn('_rkResolveConflict'), /_rkDeltaSet\(m, i, cur, want, mark, cfg, nowMs\)/);
   assert.ok(!/const dR = pl\.set\.rating/.test(fn('_rkResolveConflict')), '_rkResolveConflict 仍留著就地算式');
   assert.match(fn('_rkVoidScored'), /_rkDeltaSet\(m, i, cur, false, mark, cfg, nowMs, \{ keepDaily: true \}\)/);

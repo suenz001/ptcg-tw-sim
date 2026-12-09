@@ -9,6 +9,10 @@ export const V6709_PAIRS = {
    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>PTCG Oracle Admin v1.93</title>\n<!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->\n"
   ],
   [
+   "  <header>\n    <h1>🛠️ PTCG Oracle Admin <span class=\"small\">v1.94</span></h1>\n    <div class=\"header-actions\">\n",
+   "  <header>\n    <h1>🛠️ PTCG Oracle Admin <span class=\"small\">v1.93</span></h1>\n    <div class=\"header-actions\">\n"
+  ],
+  [
    "    <div class=\"tab\" data-tab=\"tournament-stats\" onclick=\"switchTab('tournament-stats')\">📈 賽事統計</div>\n    <div class=\"tab\" data-tab=\"ranked\" onclick=\"switchTab('ranked')\">🎖️ 積分賽</div>\n    <div class=\"tab\" data-tab=\"monitor\" onclick=\"switchTab('monitor')\">📡 監控</div>\n",
    "    <div class=\"tab\" data-tab=\"tournament-stats\" onclick=\"switchTab('tournament-stats')\">📈 賽事統計</div>\n    <div class=\"tab\" data-tab=\"monitor\" onclick=\"switchTab('monitor')\">📡 監控</div>\n"
   ],
