@@ -571,8 +571,9 @@ await T('M7 突變：rules 的 meta 區塊拿掉／write 條件放寬 → 各紅
   const gone = RULES.replace(/\s*\/\/ v6\.306[\s\S]*?match \/meta\/\{docId\} \{[\s\S]*?\}\n/, '\n');
   const r1 = await expectRedAt(/RULES-META/, () => assertRules(gone, CLOUD));
   ok(r1.red && r1.hit, 'M7a 拿掉 meta 沒被抓到：' + r1.msg);
-  const loose = mutate(RULES, "      match /meta/{docId} {\n        allow read: if isSelf(userId) || isAdmin();\n        allow write: if isSelf(userId) || isAdmin();",
-    "      match /meta/{docId} {\n        allow read: if isSelf(userId) || isAdmin();\n        allow write: if true;", 'M7b');
+  // ⭐v6.711（Rule 40）：meta 的 write 跟著 decks 改成「限正式帳號」的多行寫法 ⇒ 錨點換成 meta 那一段的寫入條件（意圖不變：放寬就要紅）
+  const loose = mutate(RULES, "        allow write: if request.auth != null\n                     && request.auth.token.firebase.sign_in_provider != 'anonymous'\n                     && (isSelf(userId) || isAdmin());\n      }\n    }",
+    "        allow write: if true;\n      }\n    }", 'M7b');
   const r2 = await expectRedAt(/RULES-META/, () => assertRules(loose, CLOUD));
   ok(r2.red && r2.hit, 'M7b write 放寬沒被抓到：' + r2.msg);
 });

@@ -23,7 +23,12 @@ service cloud.firestore {
       allow write: if isSelf(userId) || isAdmin();
       match /decks/{deckId} {
         allow read: if isSelf(userId) || isAdmin();
-        allow write: if isSelf(userId) || isAdmin();
+        // 未註冊訪客的牌組由前端存於瀏覽器，雲端寫入限已登入的正式帳號。
+        // ⭐v6.711：這一段是站長 2026-11-18 直接在 Firebase Console 發布的版本，repo 先前沒跟上；
+        //   2026-12-09 逐行比對 Console 後補回，避免之後整份發布時把它蓋掉。
+        allow write: if request.auth != null
+                     && request.auth.token.firebase.sign_in_provider != 'anonymous'
+                     && (isSelf(userId) || isAdmin());
       }
       // v5.331：常用卡牌雲端同步 users/{uid}/favorites/cards（鏡射 decks 規則）
       match /favorites/{favId} {
@@ -36,7 +41,10 @@ service cloud.firestore {
       //   cloudDecksUnchanged 永遠 false ⇒ v6.273 的「牌組減量」從未生效（每次進頁整批全拉）。
       match /meta/{docId} {
         allow read: if isSelf(userId) || isAdmin();
-        allow write: if isSelf(userId) || isAdmin();
+        // ⭐v6.711：寫入條件與 decks 逐字相同（鏡射；只有正式帳號會更新牌組 rev）
+        allow write: if request.auth != null
+                     && request.auth.token.firebase.sign_in_provider != 'anonymous'
+                     && (isSelf(userId) || isAdmin());
       }
     }
 
