@@ -430,6 +430,39 @@ await T('R9 排隊途中（讀上一季起始分時）被管理員禁賽 ⇒ 入
   assert.equal(j.code, 403); assert.equal(j.body.code, 'ranked-banned');
   assert.ok(!x.api._rqQueue.has('u1'));
 });
+await T('R10 建季：任何一個更早的賽季沒結算都擋（倒著插入更早的賽季也繞不過）', async () => {
+  const old = { _id: 's-1', name: '第負一季', startAt: NOW - 86400000 * 200, endAt: NOW - 86400000 * 100, endedEarly: false };
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [old, ended({ settled: true })] });
+  const r = await call(x, ADMIN, 'POST /api/admin/ranked/seasons', { body: { action: 'create', name: '第二季', startAt: NOW + 60000, endAt: NOW + 86400000 * 30 } });
+  assert.equal(r.code, 400); assert.match(r.body.error, /第負一季/);
+});
+await T('R11 結算時替卡住的對局結算後產生了新的衝突 ⇒ 不結算，請先處置', async () => {
+  let x;
+  const fault = async (name, op, f, phase) => {
+    if (name === 'rankedPlayers' && op === 'updateOne' && phase === 'before' && f && f._id === 's1__p2@x.com' && f.ver === 3) x.data.rankedPlayers.find((p) => p._id === f._id).ver = 4;
+  };
+  const room = { _id: 'RK12', status: 'ended', createdAt: 111, updatedAt: NOW, seats: [{ uid: 'x1', email: 'p1@x.com' }, { uid: 'x2', email: 'p2@x.com' }],
+    gameState: { id: 'g1', phase: 'game-over', winner: 0, turn: 6, winReason: '拿完獎賞卡', setupDone: [true, true] } };
+  x = loadX({ rankedConfig: [CFG()], rankedSeasons: [ended()], rankedPlayers: [P(1, 1600), P(2, 1550)], rankedPairings: [PAIRING({ status: 'playing' })], rooms: [room] }, { fault });
+  const r = await manage(x, { action: 'settle', id: 's1' });
+  assert.equal(x.data.rankedMatches.find((m) => m._id === 'pr1').status, 'conflict', '前置：結算產生衝突');
+  assert.equal(r.code, 409); assert.match(r.body.error, /衝突/);
+  assert.notEqual(x.data.rankedSeasons[0].settled, true);
+});
+await T('R12 調分：舊資料沒有 ver（null）時帶 null 才能調；帶 0 視為資料已變動', async () => {
+  const mk = () => loadX({ rankedConfig: [CFG()], rankedSeasons: [S1], rankedPlayers: [P(1, 1600, { ver: undefined })] });
+  const x = mk();
+  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1700, reason: 'r', ver: 0 })).code, 409);
+  assert.equal((await manage(x, { action: 'adjust', seasonId: 's1', email: 'p1@x.com', rating: 1700, reason: 'r', ver: null })).code, 200);
+  assert.equal(pl(x, 'p1@x.com').ver, 1);
+});
+await T('R13 禁賽歷史：禁賽 → 解除 → 再禁賽，前兩次的狀態都留在 history', async () => {
+  const x = loadX({ rankedConfig: [CFG()], rankedSeasons: [S1] });
+  for (const [action, reason] of [['ban', '第一次'], ['unban', '申訴'], ['ban', '再犯']]) assert.equal((await manage(x, { action, email: 'p1@x.com', reason })).code, 200);
+  const b = x.data.rankedBans.find((d) => d._id === 'p1@x.com');
+  assert.equal(b.active, true); assert.equal(b.reason, '再犯');
+  assert.deepEqual(b.history.map((h) => [h.active, h.reason, h.liftReason]), [[true, '第一次', null], [false, '第一次', '申訴']]);
+});
 // 註：_rqRequeue 的禁賽檢查是第二層保護——禁賽時已直接取消所有還沒開打的配對（R1），目前沒有流程會走到它（突變等價存活，如實不列）。
 
 console.log('【H】admin 面板');

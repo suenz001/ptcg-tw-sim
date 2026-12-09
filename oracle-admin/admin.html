@@ -1071,6 +1071,7 @@ window.loadRankedAdmin = async function() {
       <p id="rk-season-msg" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
       <div id="rk-seasons" class="table-wrap"></div>
       <h3>建立賽季（台灣時間）</h3>
+      <p class="small">之前的賽季都要先「結算本季」才能建立新賽季（新賽季的起始分承接上一季），所以兩季之間會有一段空檔：結束 → 結算 → 建立下一季。</p>
       <div class="toolbar" style="flex-wrap:wrap;gap:6px">
         <input id="rk-new-name" type="text" maxlength="40" placeholder="賽季名稱" style="min-width:0;flex:1">
         <label>開始 <input id="rk-new-start" type="datetime-local"></label>
@@ -1288,6 +1289,9 @@ window.rkPlayerLookup = async function(emailArg) {
     rkRenderPlayer(d); rkMsg('player-msg', '');
   } catch (e) { if (seq === rkAdm.seq) rkMsg('player-msg', '查詢失敗：' + e.message); }
 };
+const RK_VOID_REASONS = { cancelled:'配對取消', 'room-gone':'房間已不存在', 'never-started':'沒有開打', stale:'長時間無人在線', unverifiable:'結果無法驗證',
+  'game-changed':'對局與配對不符', 'admin-voided':'管理員作廢', 'admin-reverted':'管理員撤銷', 'admin-released':'管理員解除保留' };
+const RK_PAIR_STATUS = { playing:'對戰中', settling:'結算中', done:'已結算', void:'作廢', conflict:'衝突待處置' };
 /** 原因輸入：必填、最多 200 字（伺服器同一個上限）。取消回 null。 */
 function rkAskReason(title) {
   const v = prompt(title + '（必填，最多 200 字，會留紀錄）：');
@@ -1310,7 +1314,7 @@ function rkRenderPlayer(d) {
     : '<tr><td colspan="6">還沒有積分賽紀錄</td></tr>';
   const recent = d.recent.length ? d.recent.map(r => {
     const m = r.match, id = escapeHtml(r.id);
-    const res = !m ? escapeHtml(r.pairStatus === 'void' ? '作廢（' + (r.voidReason || '未計分') + '）' : r.pairStatus) :
+    const res = !m ? escapeHtml(r.pairStatus === 'void' ? '作廢（' + (RK_VOID_REASONS[r.voidReason] || r.voidReason || '未計分') + '）' : (RK_PAIR_STATUS[r.pairStatus] || r.pairStatus)) :
       m.status === 'scored' ? (m.won ? '勝' : '敗') + '　' + m.before + ' → ' + m.after :
       m.status === 'reverted' ? (m.resolveAction === 'void' ? '已作廢（' + escapeHtml(m.voidNote || '') + '）' : '已撤銷') :
       m.status === 'unscored' ? (m.won ? '勝' : '敗') + '（不計分：' + escapeHtml(m.blockReason || '') + '）' : escapeHtml(m.status);

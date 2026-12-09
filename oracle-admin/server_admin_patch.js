@@ -11403,9 +11403,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (endAt <= now) return res.status(400).json({ rankedApi: 1, error: '結束時間已經過了' });
           const overlap = await db.collection(RK_SEASON_COLL).findOne({ startAt: { $lt: endAt }, endAt: { $gt: startAt }, endedEarly: { $ne: true } });
           if (overlap) return res.status(400).json({ rankedApi: 1, error: '和既有賽季「' + overlap.name + '」時間重疊' });
-          // ⭐v1.99 站長裁定（2026-12-09）：上一季結算後才能建新賽季（新賽季的起始分承接上一季，必須是封存後的分數）
-          const before = await db.collection(RK_SEASON_COLL).find({ startAt: { $lt: startAt } }, { projection: { name: 1, settled: 1 } }).sort({ startAt: -1 }).limit(1).toArray();
-          if (before[0] && before[0].settled !== true) return res.status(400).json({ rankedApi: 1, error: '上一季「' + before[0].name + '」還沒結算，請先結算再建立新賽季' });
+          // ⭐v1.99 站長裁定（2026-12-09）：上一季結算後才能建新賽季（新賽季的起始分承接上一季，必須是封存後的分數）。
+          //   開始時間早於新賽季的每一季都要已結算（不只最近一季：倒著插入更早的賽季也繞不過；賽季最多幾十筆，走 startAt 索引）
+          const earlier = (await _rkSeasonsLite()).filter((x) => x.startAt < startAt && x.settled !== true);
+          if (earlier.length) return res.status(400).json({ rankedApi: 1, error: '賽季「' + earlier[0].name + '」還沒結算，請先結算再建立新賽季' });
           const sid = 'rs_' + now.toString(36);
           // ⭐v1.93 賽季查詢都依 startAt 排序 ⇒ 建賽季時順便建索引（集合只有幾十筆；admin 操作才會走到）
           try { await db.collection(RK_SEASON_COLL).createIndex({ startAt: -1 }); } catch (e) { console.warn('[ranked] season index failed:', e && e.message); }
