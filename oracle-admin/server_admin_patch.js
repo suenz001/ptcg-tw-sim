@@ -371,7 +371,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
   //     createdAt 不是時間（玩家夾帶的字串等）⇒ next.at＝null，文件還在時不需要它。
   //     ⚠ 不用 orderBy(documentId) 的精確兩鍵游標：那要多一個排序欄位，正式庫是否需要複合索引無法在這裡驗證。
   //     ⚠ 不可以用 offset：被跳過的每一份文件都照算讀取。
-  //   ⚠ 沒有 createdAt 的文件本來就不在舊列表裡（舊查詢也是 orderBy createdAt），口徑一致。
+  //   ⚠ 明細列表的口徑與舊版一致（沒有 createdAt 的文件本來就不在舊列表裡，舊查詢也是 orderBy createdAt）；
+  //     統計口徑的差異見上面的 ②。
   const FEEDBACK_PAGE_DEFAULT = 10;
   const FEEDBACK_PAGE_MAX = 50;
 

@@ -8340,7 +8340,8 @@ let feedbackPage = 1;
 let feedbackCursors = [null];  // feedbackCursors[i]＝第 i+1 頁的起點游標（第一頁是 null）
 let feedbackCounts = null;     // { total, unreplied }（新伺服器第一頁帶回）
 let feedbackLoadSeq = 0;
-let feedbackNotice = '';       // 翻頁失敗退回第一頁時的提示（只顯示一次）
+let feedbackRetrying = false;  // 這一次讀取是「失敗退回第一頁」的重讀（保留提示）
+let feedbackNotice = '';       // 翻頁失敗退回第一頁時的提示（下一次讀取開始才清掉）
 const FEEDBACK_PAGE_SIZE = 10;
 // v1.15: 意見回饋 email 快取（uid → email|null；key 不存在=尚未查）。只查「當前頁可見」的 uid。
 const fbEmailCache = {};
@@ -8353,6 +8354,8 @@ function feedbackUrl(page) {
 async function loadFeedback(resetPage = true) {
   const el = document.getElementById('tab-feedback');
   if (resetPage) { feedbackPage = 1; feedbackCursors = [null]; }
+  if (!feedbackRetrying) feedbackNotice = '';   // 新的一次讀取才清提示（查到 email 重畫時不會蓋掉）
+  feedbackRetrying = false;
   const seq = ++feedbackLoadSeq;
   el.innerHTML = '<h2>💬 意見回饋</h2><div class="empty">Loading…</div>';
   const data = await api(feedbackUrl(feedbackPage));
@@ -8360,8 +8363,11 @@ async function loadFeedback(resetPage = true) {
   if (!data || data.error) {
     // 游標那一頁讀不到（例如剛好被刪）⇒ 回第一頁重讀一次
     if (feedbackPage > 1) {
-      feedbackNotice = '⚠ 第 ' + feedbackPage + ' 頁讀取失敗（' + (data?.error || 'unknown') + '），已回到第一頁。';
-      feedbackPage = 1; feedbackCursors = [null]; return loadFeedback(false);
+      // api() 對非 2xx 回 { error: 原始回應文字 } ⇒ 先試著取出 JSON 裡的 error
+      let why = data?.error || 'unknown';
+      try { const j = JSON.parse(why); if (j && typeof j.error === 'string') why = j.error; } catch { /* 不是 JSON 就原樣 */ }
+      feedbackNotice = '⚠ 第 ' + feedbackPage + ' 頁讀取失敗（' + why + '），已回到第一頁。';
+      feedbackPage = 1; feedbackCursors = [null]; feedbackRetrying = true; return loadFeedback(false);
     }
     el.innerHTML = '<div class="empty">Error: ' + (data?.error || 'unknown') + '</div>'; return;
   }
@@ -8403,7 +8409,6 @@ function renderFeedback(el) {
     pager = renderFeedbackPager(feedbackPage, totalPages, total);
   }
   const notice = feedbackNotice ? '<div id="feedback-page-notice" class="small" style="color:#b45309;margin-bottom:6px;">' + escapeHtml(feedbackNotice) + '</div>' : '';
-  feedbackNotice = '';
   const fbNote = notice + ((!paged && feedbackSrv) ? ('<div id="feedback-cache-note" class="small" style="color:#9aa3b0;margin-bottom:6px;">'
     + (feedbackSrv.at ? ('🕒 資料時間 ' + new Date(feedbackSrv.at).toLocaleString('zh-TW')) : '')
     + (feedbackSrv.truncated ? ' <b style="color:#b45309">⚠ 已達上限，這不是全部。</b>' : '')

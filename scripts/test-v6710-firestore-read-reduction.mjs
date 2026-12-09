@@ -63,6 +63,7 @@ const adminNs = { firestore: { Timestamp: { fromMillis: (ms) => new Ts(ms) }, Fi
 
 /** Firestore 的型別排序鍵：[型別名次, 值] */
 function typedKey(v) {
+  if (v === null) return [0, 0];   // null 也算欄位存在：降冪排在最後
   if (typeof v === 'number') return [2, v];
   if (v instanceof Ts) return [3, v.ms];
   if (typeof v === 'string') return [4, v];
@@ -83,7 +84,7 @@ function mkFirestore(collections) {
       if (st.order) {
         const [f, dir] = st.order;
         // Firestore 依型別排序（升冪：數字 < 時間 < 字串 < … < map）；缺欄位的文件不在結果裡
-        r = r.filter((d) => d.data[f] !== undefined && d.data[f] !== null);
+        r = r.filter((d) => d.data[f] !== undefined);
         const cmpTuple = (a, b) => { const ka = typedKey(a.v), kb = typedKey(b.v);
           return (ka[0] - kb[0]) || (ka[1] < kb[1] ? -1 : ka[1] > kb[1] ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
         r.sort((p, q) => cmpTuple({ v: q.data[f], id: q.id }, { v: p.data[f], id: p.id }));   // 降冪（id 跟著降冪）
@@ -132,14 +133,15 @@ function mkFeedbacks() {
   out.push({ _id: 'fbNoTime', content: '沒有時間的舊文件', uid: 'u1', reply: null });
   // 玩家夾帶的非時間 createdAt（rules 補上前可能存在）：降冪排序排在所有時間之前
   out.push({ _id: 'fbStrTime', content: '字串時間', uid: 'u2', createdAt: 'zzz' });
+  out.push({ _id: 'fbNullTime', content: 'createdAt 是 null', uid: 'u3', createdAt: null });   // 真實 Firestore：在列表裡、排最後
   return out;
 }
 /** 新口徑：全部文件裡 reply 不是非空字串的筆數（含缺 createdAt 的文件；與舊列表口徑的差異見 A9） */
 const unrepliedTruth = (arr) => arr.filter((d) => !(typeof d.reply === 'string' && d.reply !== '')).length;
 /** 舊列表口徑：有 createdAt 的文件裡 !d.reply 的筆數 */
-const unrepliedOldList = (arr) => arr.filter((d) => d.createdAt != null && !d.reply).length;
+const unrepliedOldList = (arr) => arr.filter((d) => d.createdAt !== undefined && !d.reply).length;
 const listedTruth = (arr) => [...arr.filter((d) => typeof d.createdAt === 'string').sort((p, q) => (q.createdAt < p.createdAt ? -1 : 1)).map((d) => d._id)]
-  .concat(listedTruthTs(arr));
+  .concat(listedTruthTs(arr), arr.filter((d) => d.createdAt === null).map((d) => d._id).sort().reverse());
 const listedTruthTs = (arr) => arr.filter((d) => d.createdAt instanceof Ts)
   .sort((p, q) => (q.createdAt.ms - p.createdAt.ms) || (q._id < p._id ? -1 : 1)).map((d) => d._id);
 const mkRes = () => ({ code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } });
@@ -250,7 +252,7 @@ await T('A9 口徑差異寫明：沒有 createdAt 的文件與非字串 reply，
   const x = loadFeedbackServer(fbs);
   const out = await x.statsFeedback(NOW - 86400000);
   assert.equal(out.unreplied, unrepliedTruth(fbs));
-  assert.equal(out.unreplied - unrepliedOldList(fbs), 2, '差異應恰好是 fbNoTime 與 fbBool 兩筆');
+  assert.equal(out.unreplied - unrepliedOldList(fbs), 2, '差異應恰好是 fbNoTime 與 fbBool 兩筆（fbNullTime 兩邊都算）');
 });
 await T('A10 ★createdAt 是字串的文件落在頁尾 ⇒ next.at＝null，下一頁照樣讀得到（不卡在第一頁）', async () => {
   const fbs = mkFeedbacks();
@@ -507,12 +509,14 @@ await T('C4 舊伺服器（回應沒有 paged）⇒ 照舊在瀏覽器分頁', a
 await T('C6 翻頁失敗（伺服器回錯）⇒ 回第一頁並顯示提示，不是靜默', async () => {
   const fbs = mkFeedbacks(); const srv = realServer(fbs);
   let failNext = false;
-  const p = mkAdminPage(async (url) => (failNext && /afterId=/.test(url) ? { error: '游標那一則已被刪除，請回第一頁' } : srv(url)));
+  const p = mkAdminPage(async (url) => (failNext && /afterId=/.test(url) ? { error: JSON.stringify({ error: '游標那一則已被刪除，請回第一頁' }) } : srv(url)));
   await p.m.loadFeedback();
   failNext = true;
   await p.window.fbGoPage(2); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
   assert.equal(p.m.page, 1);
-  assert.ok(/第 2 頁讀取失敗/.test(p.el.innerHTML), '沒有提示');
+  assert.ok(/第 2 頁讀取失敗（游標那一則已被刪除，請回第一頁）/.test(p.el.innerHTML), '沒有提示或顯示了原始 JSON：' + p.el.innerHTML.slice(0, 200));
+  await p.m.loadFeedback(false);
+  assert.ok(!/讀取失敗/.test(p.el.innerHTML), '下一次讀取應清掉提示');
 });
 await T('C7 連點翻頁：較早送出、較晚回來的那一頁不可以蓋掉最後一次', async () => {
   const fbs = mkFeedbacks(); const truth = listedTruth(fbs); const srv = realServer(fbs);
