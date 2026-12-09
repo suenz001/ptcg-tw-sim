@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG Oracle Admin v1.94</title>
+<title>PTCG Oracle Admin v1.95</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -523,7 +523,7 @@ body.admin-workspace-ready { line-height:1.5; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.94</span></h1>
+    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.95</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -5091,7 +5091,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.709';
+window.SITE_VERSION_HINT = '6.710';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
@@ -8328,44 +8328,82 @@ window.viewUserDecks = async function(uid, label) {
 };
 
 // ── Tab: Feedback (v0.4 with reply + delete) ─────────────────────
-let feedbackList = [];
-let feedbackSrv = null;   // v6.272: { at, truncated }；null＝舊伺服器（不標示，行為同 v6.271）
-// v1.13: 意見回饋分頁 — 一次只顯示最新 10 則 + 翻頁（歷史累積多 + email 反查時加速）
+// >>> v195-feedback-paging
+// ⭐v1.95（v6.710，server v2.00）Firestore 讀取降載：意見回饋改成伺服器游標分頁，一次只讀一頁 10 則。
+//   舊版一次讀回全部（最多 2,000 則）再在瀏覽器裡分頁；現在每翻一頁才讀那一頁。
+//   總數與未回覆數由伺服器用 count() 算（第一頁一起回），不再數瀏覽器裡的列表。
+//   ⚠ 游標分頁只能一頁一頁往後翻；「上一頁」靠記住每一頁的起點游標。不提供「最後一頁」（要讀完全部才知道在哪）。
+//   ⚠ 伺服器還是舊版（回應沒有 paged）⇒ 照舊在瀏覽器裡分頁，行為與 v1.94 相同。
+let feedbackList = [];       // 目前這一頁（新伺服器）／全部（舊伺服器）
+let feedbackSrv = null;      // { paged, counts, hasMore, next } 或 { at, truncated }（舊伺服器）
 let feedbackPage = 1;
+let feedbackCursors = [null];  // feedbackCursors[i]＝第 i+1 頁的起點游標（第一頁是 null）
+let feedbackCounts = null;     // { total, unreplied }（新伺服器第一頁帶回）
+let feedbackLoadSeq = 0;
 const FEEDBACK_PAGE_SIZE = 10;
 // v1.15: 意見回饋 email 快取（uid → email|null；key 不存在=尚未查）。只查「當前頁可見」的 uid。
 const fbEmailCache = {};
+function feedbackUrl(page) {
+  const cur = feedbackCursors[page - 1] || null;
+  let u = '/api/admin/firebase/feedback?pageSize=' + FEEDBACK_PAGE_SIZE + '&withCounts=1';   // 每頁都帶總數／未回覆數（count()，約 2 次讀取），回覆後立刻正確
+  if (cur) u += '&afterId=' + encodeURIComponent(cur.id) + '&afterAt=' + encodeURIComponent(cur.at == null ? '' : String(cur.at));
+  return u;
+}
 async function loadFeedback(resetPage = true) {
   const el = document.getElementById('tab-feedback');
+  if (resetPage) { feedbackPage = 1; feedbackCursors = [null]; }
+  const seq = ++feedbackLoadSeq;
   el.innerHTML = '<h2>💬 意見回饋</h2><div class="empty">Loading…</div>';
-  const data = await api('/api/admin/firebase/feedback');
-  if (!data || data.error) { el.innerHTML = '<div class="empty">Error: ' + (data?.error || 'unknown') + '</div>'; return; }
+  const data = await api(feedbackUrl(feedbackPage));
+  if (seq !== feedbackLoadSeq) return;   // 翻頁連點：只畫最後一次
+  if (!data || data.error) {
+    // 游標那一頁讀不到（例如剛好被刪）⇒ 回第一頁重讀一次
+    if (feedbackPage > 1) { feedbackPage = 1; feedbackCursors = [null]; return loadFeedback(false); }
+    el.innerHTML = '<div class="empty">Error: ' + (data?.error || 'unknown') + '</div>'; return;
+  }
   feedbackList = data.feedback || [];   // 端點已依 createdAt desc 排序（最新在前）
-  // v6.272：端點改走 5 分鐘快取（Firestore 讀取減量）⇒ 把資料時間與截斷狀態帶進畫面。
-  feedbackSrv = (data.at || data.cached) ? { at: data.at || null, truncated: !!data.truncated } : null;
-  if (resetPage) feedbackPage = 1;
+  if (data.paged) {
+    feedbackSrv = { paged: true, hasMore: !!data.hasMore, next: data.next || null };
+    if (data.counts) feedbackCounts = data.counts;
+    feedbackCursors.length = feedbackPage;              // 丟掉後面舊的起點（資料可能變了）
+    if (data.hasMore && data.next) feedbackCursors[feedbackPage] = data.next;
+    // 這一頁空了（例如最後一則被刪）而且不是第一頁 ⇒ 退回上一頁
+    if (!feedbackList.length && feedbackPage > 1) { feedbackPage -= 1; return loadFeedback(false); }
+  } else {
+    feedbackSrv = (data.at || data.cached) ? { at: data.at || null, truncated: !!data.truncated } : null;
+    feedbackCounts = null;
+  }
   // v1.15: 直接渲染；email 由 renderFeedback 觸發「只查當前頁 10 個 uid」批次查詢（免載全量 users）
   renderFeedback(el);
 }
 
 function renderFeedback(el) {
+  const paged = !!(feedbackSrv && feedbackSrv.paged);
   if (!feedbackList.length) { el.innerHTML = '<h2>💬 意見回饋</h2><div class="empty">No feedback</div>'; return; }
-  const unreplied = feedbackList.filter(f => !f.reply).length;
-  const total = feedbackList.length;
-  const totalPages = Math.max(1, Math.ceil(total / FEEDBACK_PAGE_SIZE));
-  // v1.13: clamp 頁碼（回覆/刪除後筆數變動仍安全）
-  if (feedbackPage > totalPages) feedbackPage = totalPages;
-  if (feedbackPage < 1) feedbackPage = 1;
-  const start = (feedbackPage - 1) * FEEDBACK_PAGE_SIZE;
-  const pageItems = feedbackList.slice(start, start + FEEDBACK_PAGE_SIZE);  // 只渲染當前頁 10 則
-  const pager = renderFeedbackPager(feedbackPage, totalPages, total);
-  // v6.272：資料時間與「有沒有被 2000 筆上限截斷」一定要看得見（絕不靜默截斷）。
-  const fbNote = feedbackSrv ? ('<div id="feedback-cache-note" class="small" style="color:#9aa3b0;margin-bottom:6px;">'
-    + (feedbackSrv.at ? ('🕒 資料時間 ' + new Date(feedbackSrv.at).toLocaleString('zh-TW') + '（最多 5 分鐘更新一次；你送出回覆／刪除後會立刻重新讀）') : '')
-    + (feedbackSrv.truncated ? ' <b style="color:#b45309">⚠ 已達 2000 筆上限，這不是全部。</b>' : '')
+  let pageItems, pager, title;
+  if (paged) {
+    pageItems = feedbackList;
+    const c = feedbackCounts;
+    title = '💬 意見回饋（' + (c ? c.total : '?') + '，未回覆 ' + (c ? c.unreplied : '?') + '）';
+    const totalPages = c ? Math.max(1, Math.ceil(c.total / FEEDBACK_PAGE_SIZE)) : null;
+    pager = renderFeedbackPagerCursor(feedbackPage, totalPages, c ? c.total : null, feedbackSrv.hasMore);
+  } else {
+    const unreplied = feedbackList.filter(f => !f.reply).length;
+    const total = feedbackList.length;
+    const totalPages = Math.max(1, Math.ceil(total / FEEDBACK_PAGE_SIZE));
+    if (feedbackPage > totalPages) feedbackPage = totalPages;
+    if (feedbackPage < 1) feedbackPage = 1;
+    const start = (feedbackPage - 1) * FEEDBACK_PAGE_SIZE;
+    pageItems = feedbackList.slice(start, start + FEEDBACK_PAGE_SIZE);
+    title = '💬 意見回饋（' + total + '，未回覆 ' + unreplied + '）';
+    pager = renderFeedbackPager(feedbackPage, totalPages, total);
+  }
+  const fbNote = (!paged && feedbackSrv) ? ('<div id="feedback-cache-note" class="small" style="color:#9aa3b0;margin-bottom:6px;">'
+    + (feedbackSrv.at ? ('🕒 資料時間 ' + new Date(feedbackSrv.at).toLocaleString('zh-TW')) : '')
+    + (feedbackSrv.truncated ? ' <b style="color:#b45309">⚠ 已達上限，這不是全部。</b>' : '')
     + '</div>') : '';
   el.innerHTML = `
-    <h2>💬 意見回饋（${total}，未回覆 ${unreplied}）</h2>
+    <h2>${title}</h2>
     ${fbNote}
     <div class="small" style="color:#9aa3b0; margin-bottom:12px;">
       💡 玩家在主站打開意見回饋視窗時，會看到自己提交過的歷史回饋與你在這裡寫的回覆。送出/編輯/刪除回覆會即時同步到玩家端。
@@ -8396,7 +8434,7 @@ async function ensureFeedbackEmails(pageItems) {
   if (el && currentTab === 'feedback') renderFeedback(el);  // 補上 email 後重渲染
 }
 
-// v1.13: 意見回饋翻頁控制列（最新在前；每頁 10 則）
+// v1.13: 意見回饋翻頁控制列（舊伺服器：瀏覽器內分頁）
 function renderFeedbackPager(page, totalPages, total) {
   const btn = (label, target, disabled) =>
     '<button class="fb-page-btn" ' + (disabled ? 'disabled' : 'onclick="fbGoPage(' + target + ')"') + '>' + label + '</button>';
@@ -8409,11 +8447,32 @@ function renderFeedbackPager(page, totalPages, total) {
       ${btn('最後一頁 »', totalPages, page >= totalPages)}
     </div>`;
 }
+// v1.95：新伺服器的游標分頁控制列（沒有「最後一頁」）
+function renderFeedbackPagerCursor(page, totalPages, total, hasMore) {
+  const btn = (label, target, disabled) =>
+    '<button class="fb-page-btn" ' + (disabled ? 'disabled' : 'onclick="fbGoPage(' + target + ')"') + '>' + label + '</button>';
+  const info = '第 ' + page + (totalPages ? ' / ' + totalPages : '') + ' 頁' + (total != null ? '（共 ' + total + ' 則，每頁 ' + FEEDBACK_PAGE_SIZE + '）' : '');
+  return `
+    <div class="fb-pager" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:10px 0;">
+      ${btn('« 第一頁', 1, page <= 1)}
+      ${btn('‹ 上一頁', page - 1, page <= 1)}
+      <span class="small" style="color:#9aa3b0; padding:0 4px;">${info}</span>
+      ${btn('下一頁 ›', page + 1, !hasMore)}
+    </div>`;
+}
 window.fbGoPage = function(n) {
-  feedbackPage = n;
   const el = document.getElementById('tab-feedback');
+  if (feedbackSrv && feedbackSrv.paged) {
+    if (n < 1 || n > feedbackCursors.length) return;   // 只能走到已知起點的頁
+    feedbackPage = n;
+    if (n === 1) feedbackCursors = [null];
+    void loadFeedback(false).then(() => { if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    return;
+  }
+  feedbackPage = n;
   if (el) { renderFeedback(el); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 };
+// <<< v195-feedback-paging
 
 function renderFeedbackItem(f) {
   const created = f.createdAt ? new Date(f.createdAt).toLocaleString('zh-TW') : '-';

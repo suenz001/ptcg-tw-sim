@@ -24,10 +24,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert';
+import { revertV6710IfPresent } from './lib/revert-v6710-firestore-reads.mjs';
+// ⭐v6.710（Rule 40）：回饋整批快取已由 v6.710 的 count()＋游標分頁取代（新守衛 test-v6710-firestore-read-reduction 守更嚴的讀取上限）；
+//   本檔守的是當年那一版的快取行為 ⇒ 先把 v6.710 的改動精確還原（revert-v6710-firestore-reads，逐位元回到 v6.709）再檢查。
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const pat = readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8');
-const adm = readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8');
+const pat = revertV6710IfPresent('oracle-admin/server_admin_patch.js', readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8'));
+const adm = revertV6710IfPresent('oracle-admin/admin.html', readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8'));
 const verTs = readFileSync(join(ROOT, 'src/lib/version.ts'), 'utf8');
 
 let pass = 0, fail = 0;
@@ -225,7 +228,7 @@ await T('⑤ admin 總覽的用戶統計區標示資料時間（讀 users.at；B
 });
 await T('版本一致：admin.html SITE_VERSION_HINT = version.ts VERSION', () => {
   const V = /VERSION = '([\d.]+)'/.exec(verTs)[1];
-  const H = /SITE_VERSION_HINT = '([\d.]+)'/.exec(adm)[1];
+  const H = /SITE_VERSION_HINT = '([\d.]+)'/.exec(readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8'))[1];   // ⭐v6.710：版本一致看現行檔（不經還原）
   assert.strictEqual(H, V, `hint ${H} ≠ version.ts ${V}`);
 });
 

@@ -28,6 +28,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { revertV6710IfPresent } from './lib/revert-v6710-firestore-reads.mjs';
+// ⭐v6.710（Rule 40）：回饋整批快取已由 v6.710 的 count()＋游標分頁取代（新守衛 test-v6710-firestore-read-reduction 守更嚴的讀取上限）；
+//   本檔守的是當年那一版的快取行為 ⇒ 先把 v6.710 的改動精確還原（revert-v6710-firestore-reads，逐位元回到 v6.709）再檢查。
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = '3913d73a392ca0d5e791d126176124393cc6de39';   // v6.280（HEAD-FAIL 對照）
@@ -35,7 +38,7 @@ const BASE_SHA = '3913d73a392ca0d5e791d126176124393cc6de39';   // v6.280（HEAD-
 const P_HC = 'src/lib/home-changelog-cache.ts';
 const P_SRV = 'oracle-admin/server_admin_patch.js';
 const HC = readFileSync(join(ROOT, P_HC), 'utf8');
-const SRV = readFileSync(join(ROOT, P_SRV), 'utf8');
+const SRV = revertV6710IfPresent(P_SRV, readFileSync(join(ROOT, P_SRV), 'utf8'));
 
 let pass = 0, fail = 0;
 const T = async (n, f) => {

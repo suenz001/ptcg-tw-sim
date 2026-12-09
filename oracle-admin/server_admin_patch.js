@@ -352,58 +352,77 @@ import('firebase-admin').then(async ({ default: admin }) => {
     return raw.stats;
   }
 
-  // ── v1.31 (v6.272) feedbacks 快取（Firestore 讀取減量）──────────────
-  // 為什麼：「未回覆數」需要 client-side filter（Firestore 不支援
-  //   「reply == null OR reply 這個欄位不存在」的 OR），所以 /api/admin/stats 原本
-  //   **每開一次總覽就把 feedbacks 整包撈回來**；/api/admin/firebase/feedback 也是全撈。
-  //   ⚠⚠ Firestore 是「讀幾份文件算幾次」，Admin SDK **不豁免**
-  //   （它繞過的是安全規則，不是計費）—— 見 https://cloud.google.com/firestore/pricing
-  //   「Free tier … Document reads 50,000 per day」。
-  // 修法：完全比照 v1.19 的 getUsersStatsCached —— 結果快取 ＋ single-flight ＋
-  //   「過期先回舊值、背景刷新」。**查詢與欄位映射一字未動**，只是「什麼時候讀」改變。
-  //   ⚠ admin 自己按回覆／刪除後必須立刻看到 ⇒ 那兩支端點會呼叫 invalidateFeedbacksCache()。
-  //   ⚠ 另加一道 2000 筆安全上限（原註解說「通常 < 200 筆」，但無上限就是無上限），
-  //     回應帶 truncated 讓畫面標示，**絕不靜默截斷**（v6.218／v6.240 教訓）。
-  const FEEDBACKS_TTL_MS = 30 * 60 * 1000;  // v1.35 (v6.281)：5 分鐘 → 30 分鐘，與 USERS_STATS_TTL_MS 脫鉤（詳見檔頭）
-  const FEEDBACKS_CAP = 2000;
-  const _feedbacksCache = { at: 0, data: null, inFlight: null };
+  // >>> v200-feedback-paging
+  // ⭐v2.00（v6.710）Firestore 讀取降載：回饋統計只用 count()；明細改游標分頁。
+  //   舊做法（v1.31～v1.99）：總覽與「💬 意見回饋」分頁共用一份「整批讀最多 2,000 筆」的 30 分鐘快取，
+  //   快取一過期、或站長回覆／刪除一則，就再整批讀一次（用量洞察 2026/12/7～12/8：feedbacks 1,764 次／日）。
+  //   ⚠ Firestore 依「讀幾份文件」計費，Admin SDK 不豁免（它繞過的是安全規則，不是計費）。
+  //   ⭐ 未回覆數＝總數 − count(reply > '')：只有「reply 是非空字串」的文件落在這個範圍；
+  //     缺 reply 欄位（舊文件）、null、空字串都不在裡面 ⇒ 舊文件照樣算未回覆。
+  //     count() 每 1,000 個索引項目才算 1 次讀取 ⇒ 一次統計約 3 次讀取，跟回饋總數幾乎無關。
+  //     ⚠ 唯一口徑差異：reply 是「非字串的真值」（例如 true）時，舊算法算已回覆、新算法算未回覆。
+  //       後台回覆一律寫非空字串，這種值只可能是送出時自己夾帶的欄位，算成未回覆讓站長看得到它。
+  //   ⭐ 明細：orderBy createdAt desc ＋ limit(頁大小＋1)（多拿 1 筆只為判斷還有沒有下一頁）。
+  //     游標＝上一頁最後一筆的文件 id（1 次讀取取回文件快照，排序鍵與文件 id 都精確）；
+  //     那一筆剛好被刪除 ⇒ 改用它的 createdAt 毫秒（同一毫秒的兩筆可能少一筆，回第一頁即恢復）。
+  //     ⚠ 不可以用 offset：被跳過的每一份文件都照算讀取。
+  //   ⚠ 沒有 createdAt 的文件本來就不在舊列表裡（舊查詢也是 orderBy createdAt），口徑一致。
+  const FEEDBACK_PAGE_DEFAULT = 10;
+  const FEEDBACK_PAGE_MAX = 50;
 
-  async function computeFeedbacksAll() {
-    // ↓ 排序與欄位映射與 v0.4 的原始碼一字不差，只多了 .limit(FEEDBACKS_CAP)
-    const snap = await adminDb.collection('feedbacks')
-      .orderBy('createdAt', 'desc').limit(FEEDBACKS_CAP).get();
-    const items = snap.docs.map(d => {
-      const data = d.data();
-      return {
-        id: d.id, ...data,
-        createdAt: tsToMillis(data.createdAt),
-        updatedAt: tsToMillis(data.updatedAt),
-        repliedAt: tsToMillis(data.repliedAt),
-      };
-    });
-    return { items, truncated: items.length >= FEEDBACKS_CAP, at: Date.now() };
+  function _fbMapDoc(d) {
+    // 欄位映射與 v0.4／v1.31 的整批讀取版一字不差
+    const data = d.data();
+    return {
+      id: d.id, ...data,
+      createdAt: tsToMillis(data.createdAt),
+      updatedAt: tsToMillis(data.updatedAt),
+      repliedAt: tsToMillis(data.repliedAt),
+    };
   }
 
-  async function getFeedbacksCached() {
-    const now = Date.now();
-    if (_feedbacksCache.data && now - _feedbacksCache.at < FEEDBACKS_TTL_MS) {
-      return _feedbacksCache.data;                     // 新鮮：直接回（0 次 Firestore 讀取）
-    }
-    if (!_feedbacksCache.inFlight) {                   // single-flight：同時多發只撈一輪
-      _feedbacksCache.inFlight = computeFeedbacksAll()
-        .then((data) => { _feedbacksCache.data = data; _feedbacksCache.at = data.at; return data; })
-        .finally(() => { _feedbacksCache.inFlight = null; });
-    }
-    if (_feedbacksCache.data) {
-      // 過期但有舊值：先回舊值，讓刷新在背景跑完（失敗只記 log，下一發再試）
-      _feedbacksCache.inFlight.catch((e) => console.warn('[admin] feedbacks 背景刷新失敗:', e && e.message));
-      return _feedbacksCache.data;
-    }
-    return _feedbacksCache.inFlight;                   // 冷啟動：等第一次撈
+  /** 回饋統計：總數、未回覆數（＋可選的 24 小時新增）。全部走 count()。 */
+  async function feedbackCounts(since) {
+    const col = adminDb.collection('feedbacks');
+    const [totalSnap, repliedSnap, new24hSnap] = await Promise.all([
+      col.count().get(),
+      col.where('reply', '>', '').count().get(),
+      since ? col.where('createdAt', '>', since).count().get() : Promise.resolve(null),
+    ]);
+    const total = totalSnap.data().count;
+    const replied = repliedSnap.data().count;
+    const out = { total, unreplied: Math.max(0, total - replied) };
+    if (new24hSnap) out.new24h = new24hSnap.data().count;
+    return out;
   }
 
-  /** admin 自己改動 feedbacks 之後叫它，讓下一發一定重新讀（不然站長會看到自己的回覆消失）。 */
-  function invalidateFeedbacksCache() { _feedbacksCache.at = 0; _feedbacksCache.data = null; }
+  /** 解析分頁參數；不合法回 { error }。 */
+  function _fbPageArgs(q) {
+    const n = parseInt(String((q && q.pageSize) || ''), 10);
+    const pageSize = Number.isFinite(n) && n > 0 ? Math.min(n, FEEDBACK_PAGE_MAX) : FEEDBACK_PAGE_DEFAULT;
+    const afterId = q && typeof q.afterId === 'string' ? q.afterId : '';
+    if (afterId && (afterId.length > 200 || afterId.includes('/'))) return { error: 'afterId 不合法' };
+    const atRaw = q && q.afterAt != null && q.afterAt !== '' ? Number(q.afterAt) : NaN;
+    if (afterId && !Number.isFinite(atRaw)) return { error: 'afterAt 不合法' };
+    return { pageSize, afterId, afterAt: atRaw, withCounts: !afterId || (q && q.withCounts === '1') };
+  }
+
+  /** 讀一頁回饋（最新在前）。回傳 { items, hasMore, next }。 */
+  async function feedbackPage(args) {
+    const col = adminDb.collection('feedbacks');
+    let q = col.orderBy('createdAt', 'desc');
+    if (args.afterId) {
+      const cur = await col.doc(args.afterId).get();               // 1 次讀取：精確游標
+      q = cur.exists ? q.startAfter(cur) : q.startAfter(admin.firestore.Timestamp.fromMillis(args.afterAt));
+    }
+    const snap = await q.limit(args.pageSize + 1).get();
+    const docs = snap.docs.slice(0, args.pageSize);
+    const items = docs.map(_fbMapDoc);
+    const hasMore = snap.docs.length > args.pageSize;
+    const last = items[items.length - 1];
+    return { items, hasMore, next: hasMore && last ? { id: last.id, at: last.createdAt } : null };
+  }
+  // <<< v200-feedback-paging
 
   // ── Combined stats v0.4 (含三大類別) ───────────────────────────────
   app.get('/api/admin/stats', requireFirebaseAdmin, async (req, res) => {
@@ -453,26 +472,15 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // feedback 統計
         try {
           const since = admin.firestore.Timestamp.fromMillis(h24);
-          const [totalSnap, new24hSnap] = await Promise.all([
-            adminDb.collection('feedbacks').count().get(),
-            adminDb.collection('feedbacks').where('createdAt', '>', since).count().get(),
-          ]);
-          // 未回覆數：需要 client-side filter，因為 firestore 不支援 OR (reply == null OR reply does not exist)
-          // 改抓全部 doc 內存計算（feedback 通常 < 200 筆，可接受）
-          // ⚠⚠ v1.31 (v6.272)：這一行原本是 `adminDb.collection('feedbacks').get()`
-          //   —— **每開一次總覽分頁就把整個 collection 讀一次**，是 Firebase 讀取額度的
-          //   實際消耗者之一。改走 getFeedbacksCached()（TTL 5 分鐘），filter 條件逐字不變。
-          //   total / new24h 仍走 count() aggregation（各 1 次讀取、永遠精確、算法一字未動），
-          //   只有「未回覆數」是快取值 ⇒ 回應多帶 unrepliedAt 讓畫面標示資料時間。
-          const _fbAll = await getFeedbacksCached();
-          const unreplied = _fbAll.items.filter(d => !d.reply).length;
+          // ⭐v2.00（v6.710）：總數、24 小時新增、未回覆數全部走 count()（見 v200-feedback-paging）。
+          //   每次約 3 次讀取、永遠是即時值，不再整批讀文件。
+          const c = await feedbackCounts(since);
           feedback = {
             enabled: true,
-            total: totalSnap.data().count,
-            new24h: new24hSnap.data().count,
-            unreplied,
-            unrepliedAt: _fbAll.at,
-            unrepliedTruncated: _fbAll.truncated,
+            total: c.total,
+            new24h: c.new24h,
+            unreplied: c.unreplied,
+            // ⚠ 不再回 unrepliedAt／unrepliedTruncated：未回覆數現在是即時值（舊後台會因此不再顯示「資料時間」）
           };
         } catch (e) { feedback = { enabled: true, error: e.message }; }
       }
@@ -575,7 +583,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
         repliedAt: admin.firestore.FieldValue.serverTimestamp(),
         repliedBy: req.adminUser.email,
       });
-      invalidateFeedbacksCache();   // v1.31：站長寫完回覆必須立刻看得到，不能等 TTL
       res.json({ ok: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
   });
@@ -583,7 +590,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
   app.delete('/api/admin/firebase/feedbacks/:id', requireFirebaseAdmin, requireFb, async (req, res) => {
     try {
       await adminDb.collection('feedbacks').doc(req.params.id).delete();
-      invalidateFeedbacksCache();   // v1.31：刪掉的那則必須立刻從列表消失
       res.json({ ok: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
   });
@@ -1047,13 +1053,19 @@ import('firebase-admin').then(async ({ default: admin }) => {
 
   app.get('/api/admin/firebase/feedback', requireFirebaseAdmin, requireFb, async (req, res) => {
     try {
-      // v0.4: 不限上限（fetch all），讓 client 顯示完整列表
-      // ⚠⚠ v1.31 (v6.272)：這裡原本每點一次「💬 意見回饋」分頁就把整個 collection
-      //   讀一次（N 次 Firestore 讀取）。改走 getFeedbacksCached()：排序（createdAt desc）
-      //   與欄位映射一字未動，TTL 5 分鐘內是 0 次讀取。
-      //   回應多帶 at / truncated，讓畫面標示資料時間與「有沒有被 2000 筆上限截斷」。
-      const _fbAll = await getFeedbacksCached();
-      res.json({ feedback: _fbAll.items, at: _fbAll.at, truncated: _fbAll.truncated, cached: true });
+      // ⭐v2.00（v6.710）：改成游標分頁（見 v200-feedback-paging）。一頁＝頁大小＋1 次讀取
+      //   （翻到下一頁再多 1 次讀游標文件）；第一頁另外帶總數與未回覆數（count()，約 2 次讀取）。
+      //   ⚠ truncated＝「後面還有」，讓還沒更新的舊後台頁面至少會顯示「這不是全部」。
+      const args = _fbPageArgs(req.query || {});
+      if (args.error) return res.status(400).json({ error: args.error });
+      const [page, counts] = await Promise.all([
+        feedbackPage(args),
+        args.withCounts ? feedbackCounts(null) : Promise.resolve(null),
+      ]);
+      res.json({
+        feedback: page.items, hasMore: page.hasMore, next: page.next,
+        counts, pageSize: args.pageSize, paged: 1, at: Date.now(), truncated: page.hasMore,
+      });
     } catch (err) { res.status(500).json({ error: err.message }); }
   });
 
@@ -4737,18 +4749,20 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //     **絕不放寬**。舊 bundle 沒有 setCardPolicy ⇒ 直接跳過（跑 update-tournament.bat 即可）。
     //   ⚠ 跨 IIFE：adminDb 在 firebase-admin 的 then-callback 內（另一個 closure），這裡拿不到
     //     ⇒ 自己再取一次 firestore handle（initializeApp 已在那邊做過，這裡不重複初始化）。
+    // >>> v200-card-policy-watch
+    // ⭐v2.00（v6.710）Firestore 讀取降載：每分鐘 get() 一次（約 1,440 次讀取／日，用量洞察 config 1,441 次）
+    //   改成**伺服器共用的單一文件監聽**（整個程序只有一條，跟玩家人數無關）。
+    //   計費：建立監聽時 1 次讀取，之後只有文件真的變更才各 1 次；SDK 會自己重連，
+    //   斷線超過 30 分鐘重連時官方算一次新查詢（1 次讀取）。站長按儲存後幾秒內生效（舊版最慢 60 秒）。
+    //   ⚠ 計時器仍每 60 秒醒來一次，但**只檢查監聽在不在**（0 次讀取）：
+    //     firebase-admin 還沒就緒、或監聽因錯誤終止 ⇒ 下一輪重建；監聽存在時什麼都不讀。
+    //   ⚠ 監聽出錯不改政策：TENG 裡的政策維持最後一次成功套用的值（fail-closed，絕不放寬）。
+    //   ⚠ 啟動時仍最多等 5 秒拿第一份快照（與舊版相同），逾時就先註冊錦標賽路由、讓監聽在背景接手。
     const CARD_POLICY_POLL_MS = 60 * 1000;
-    async function _syncCardPolicy() {
+    let _cpUnsub = null;          // 目前的監聽（null＝沒有，計時器下一輪會建）
+    let _cpFirstWait = null;      // 啟動時等第一份快照用
+    function _applyCardPolicySnap(snap) {
       try {
-        if (!TENG || typeof TENG.setCardPolicy !== 'function') return;   // 舊 bundle
-        const _fa = (await import('firebase-admin')).default;
-        if (!_fa.apps.length) {                                          // 沒有金鑰／還沒 initializeApp
-          // ⚠ 開機時錦標賽 IIFE 很可能跑在 firebase-admin 的 initializeApp 之前
-          //   ⇒ 第一次同步會靜默略過。出個聲，免得以為政策有生效。
-          console.warn('[card-policy] firebase-admin 尚未就緒，這一輪同步略過（下一輪會再試）');
-          return;
-        }
-        const snap = await _fa.firestore().collection('config').doc('cardPolicy').get();
         if (!snap.exists) { if (typeof TENG.resetCardPolicy === 'function') TENG.resetCardPolicy(); return; }
         const d = snap.data() || {};
         const def = TENG.DEFAULT_CARD_POLICY || { allowedMarks: ['H', 'I', 'J'], lockedSets: ['M6a'] };
@@ -4758,18 +4772,51 @@ import('firebase-admin').then(async ({ default: admin }) => {
         });
         if (!ok) console.warn('[card-policy] config/cardPolicy 內容不合格，維持現值');
       } catch (e) {
-        console.warn('[card-policy] 同步失敗（維持現值）:', (e && e.message) || e);
+        console.warn('[card-policy] 套用失敗（維持現值）:', (e && e.message) || e);
+      }
+    }
+    /** 確保監聽存在；不存在就建一條（已存在時 0 次讀取、立刻回）。 */
+    async function _syncCardPolicy() {
+      try {
+        if (_cpUnsub) return;
+        if (!TENG || typeof TENG.setCardPolicy !== 'function') return;   // 舊 bundle
+        const _fa = (await import('firebase-admin')).default;
+        if (!_fa.apps.length) {                                          // 沒有金鑰／還沒 initializeApp
+          // ⚠ 開機時錦標賽 IIFE 很可能跑在 firebase-admin 的 initializeApp 之前
+          //   ⇒ 第一次會靜默略過。出個聲，免得以為政策有生效。
+          console.warn('[card-policy] firebase-admin 尚未就緒，這一輪略過（下一輪會再試）');
+          return;
+        }
+        if (_cpUnsub) return;                                            // await 期間另一輪已經建好
+        let unsub = null;
+        unsub = _fa.firestore().collection('config').doc('cardPolicy').onSnapshot(
+          (snap) => {
+            _applyCardPolicySnap(snap);
+            if (_cpFirstWait) { const r = _cpFirstWait; _cpFirstWait = null; r(); }
+          },
+          (err) => {
+            // 監聽已經被 SDK 終止 ⇒ 清掉，計時器下一輪重建；政策維持現值
+            console.warn('[card-policy] 監聽中斷（維持現值，下一輪重建）:', (err && err.message) || err);
+            if (_cpUnsub === unsub) _cpUnsub = null;
+            try { if (unsub) unsub(); } catch (e2) { /* noop */ }
+            if (_cpFirstWait) { const r = _cpFirstWait; _cpFirstWait = null; r(); }
+          },
+        );
+        _cpUnsub = unsub;
+      } catch (e) {
+        console.warn('[card-policy] 建立監聽失敗（維持現值）:', (e && e.message) || e);
       }
     }
     // ⚠⚠ 不可以無條件 await：這一段在錦標賽 IIFE 的最前面，後面才註冊 /api/tournament 的路由。
-    //   Firestore 若不通，firebase-admin 會退避重試（總時間可到分鐘級）⇒ 整組錦標賽路由
-    //   在那段時間都是 404（Fable 5.1 對抗性審查抓到）。給它 5 秒，逾時就先走、讓計時器接手。
+    //   Firestore 若不通，整組錦標賽路由會一直是 404（Fable 5.1 對抗性審查抓到）。給它 5 秒，逾時就先走。
     await Promise.race([
-      _syncCardPolicy(),
+      new Promise((r) => { _cpFirstWait = r; void _syncCardPolicy().then(() => { if (!_cpUnsub && _cpFirstWait) { _cpFirstWait = null; r(); } }); }),
       new Promise((r) => { const _t0 = setTimeout(r, 5000); if (_t0 && _t0.unref) _t0.unref(); }),
     ]);
+    _cpFirstWait = null;
     try { const _t = setInterval(_syncCardPolicy, CARD_POLICY_POLL_MS); if (_t && _t.unref) _t.unref(); } catch (e) { /* noop */ }
-    console.log('[card-policy] v6.340 已啟動：每 ' + (CARD_POLICY_POLL_MS / 1000) + ' 秒同步一次 config/cardPolicy');
+    console.log('[card-policy] v2.00 已啟動：監聽 config/cardPolicy（計時器每 ' + (CARD_POLICY_POLL_MS / 1000) + ' 秒只檢查監聽在不在）');
+    // <<< v200-card-policy-watch
     // <<< v6340-card-policy
     const TPOOL = new Map(Object.entries(poolObj));
     const TROOMS = db.collection('tournamentRooms');

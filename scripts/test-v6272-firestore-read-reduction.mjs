@@ -28,13 +28,16 @@ import assert from 'node:assert';
 import * as cheerio from 'cheerio';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { committedEolIsLf, normEol } from './lib/eol-agnostic.mjs';   // v6.378 C-7
+import { revertV6710IfPresent } from './lib/revert-v6710-firestore-reads.mjs';
+// ⭐v6.710（Rule 40）：回饋整批快取已由 v6.710 的 count()＋游標分頁取代（新守衛 test-v6710-firestore-read-reduction 守更嚴的讀取上限）；
+//   本檔守的是當年那一版的快取行為 ⇒ 先把 v6.710 的改動精確還原（revert-v6710-firestore-reads，逐位元回到 v6.709）再檢查。
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ⭐v6.378 C-7：「admin.html 必須維持 LF」要問 git index（真的會被部署的那份位元組），
 //   不是問工作樹 —— core.autocrlf=true 的本機工作樹一律 CRLF ⇒ 舊寫法恆紅、CI 恆綠。
 const ADMIN_EOL = committedEolIsLf(ROOT, 'oracle-admin/admin.html');
-const SRV = normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8'));
-const ADMIN = normEol(readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8'));
+const SRV = revertV6710IfPresent('oracle-admin/server_admin_patch.js', normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8')));
+const ADMIN = revertV6710IfPresent('oracle-admin/admin.html', normEol(readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8')));
 const VERTS = normEol(readFileSync(join(ROOT, 'src/lib/version.ts'), 'utf8'));
 const BASE_SHA = '866c4dcf61d876dd06c45e1215a50f4a4ad4f910';   // v6.271
 
@@ -670,7 +673,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'ea0bb6921738b89f98a801f8826757cd875f50e4';   // v6.708（上一版）
+const PREV_SHA = 'a9b9396542bfe1a8f428a7563d950aeed03675a7';   // v6.709（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -759,12 +762,18 @@ const PREV_SHA = 'ea0bb6921738b89f98a801f8826757cd875f50e4';   // v6.708（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.709 前移：PREV_SHA 從 ea0bb692（v6.708）起算。
+  // ⚠⚠ v6.710 前移：PREV_SHA 從 a9b93965（v6.709）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.709：積分賽管理（admin／伺服器，玩家端只有版本號）
+  // ⭐v6.710：Firestore 讀取降載（admin／伺服器，玩家端只有版本號）
   'src/lib/version.ts',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.709）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.709 前移：PREV_SHA 從 ea0bb692（v6.708）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.709：積分賽管理（admin／伺服器，玩家端只有版本號）
+//   'src/lib/version.ts',
+//   'static/site-version.txt',
 // ── 上一版（v6.708）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.708 前移：PREV_SHA 從 1e04c70a（v6.707）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -910,13 +919,6 @@ const PREV_ALLOWED = [
 //   'src/lib/version.ts',
 //   'src/routes/game/+page.svelte',
 //   'static/site-version.txt',
-// ── 上一版（v6.698）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.698 前移：PREV_SHA 從 cae53f09（v6.697）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.698：積分賽 v6.695／v6.696 獨立複審修正（hidden：入口只在 ?ranked=1）
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }
   // ⚠⚠ v6.378 C-7：舊寫法是「對**工作樹位元組**算 blob sha1，再跟 BASE tree 的 sha 比」。
@@ -944,7 +946,7 @@ T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一
 });
 T('版本一致：version.ts = admin.html SITE_VERSION_HINT', () => {
   const V = /VERSION = '([\d.]+)'/.exec(VERTS)[1];
-  const H = /SITE_VERSION_HINT = '([\d.]+)'/.exec(ADMIN)[1];
+  const H = /SITE_VERSION_HINT = '([\d.]+)'/.exec(readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8'))[1];   // ⭐v6.710：版本一致看現行檔（不經還原）
   assert.strictEqual(H, V, 'hint ' + H + ' ≠ version.ts ' + V);
 });
 T('admin.html 維持 LF（test-v6189 靠 "\\n};\\n" 定位函式）', () => {
