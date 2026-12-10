@@ -25,7 +25,7 @@
   import { downloadDeckImage, renderDeckImage } from '$lib/decks/deck-image';
   import { buildDetailGroups, zoomableItems, stepZoomKey, loadDetailView, saveDetailView, type DetailView, type DetailItem } from '$lib/deck-posts/detail-view';
   // <<< v6594-deck-post-thumbs
-  import { migrateDeck, migrateCardId } from '$lib/decks/cardIdMigration';
+  import { migrateDeck, migrateCardId, repairLegacyStadiumRightIds } from '$lib/decks/cardIdMigration';
   import { newDeck, upsertDeck, loadDecks } from '$lib/decks/storage';
   import { syncDeckToCloud, readLocalDecksRevUid, bumpCloudDecksRev, markDecksRevBumpPending } from '$lib/decks/cloud';   // ⭐v6.711 匯入後更新 rev
   import {
@@ -88,6 +88,8 @@
     downloadedByMe?: boolean;
     mine?: boolean;
   };
+  // 只復原能確定在 v6.328／v6.329 換號前形成的牌表。舊右半卡號現在屬於正式寶可夢。
+  const LEGACY_STADIUM_POST_CUTOFF = Date.parse('2026-09-08T00:00:00+08:00');
   type MyPost = PostSummary & { status: 'published' | 'hidden' | 'deleted' };
   /** 一則留言。⚠ 伺服器不回 uid：`mine` 是伺服器比對後的布林值。 */
   type PostComment = {
@@ -481,7 +483,12 @@
     try {
       const r = await api('/' + encodeURIComponent(id), { headers: await authHeaders() });
       if (seq !== detailSeq) return;           // 玩家已關閉或改點別篇 ⇒ 不得把 modal 彈回來
-      const post: PostDetail = r.post;
+      const stored: PostDetail = r.post;
+      // 一般投稿採建檔時間；賽事牌表採伺服器歸檔時間，可能多年後才投稿。
+      const sourceAt = stored.tournament ? stored.tournament.finishedAt : stored.createdAt;
+      const post = Number.isFinite(sourceAt) && sourceAt > 0 && sourceAt < LEGACY_STADIUM_POST_CUTOFF
+        ? repairLegacyStadiumRightIds(stored)
+        : stored;
       const { cards, missingIds, failedSets } = await loadDeckSets(post.entries.map((e) => e.cardId));
       if (seq !== detailSeq) return;
       // ⭐v6.677 loadDeckSets 改成個別卡包失敗不丟錯 ⇒ 這裡要自己當成錯誤（不可以無聲缺卡）
@@ -1326,7 +1333,7 @@
                   {#if it.imageUrl}
                     <button type="button" class="dpv-tile" onclick={() => openZoom(it.key)} aria-label={`${it.name}${it.sub ? '（' + it.sub + '）' : ''} ${it.count} 張，看大圖`}>
                       <span class="dpv-img">
-                        <img src={cardThumb(it.imageUrl)} use:retryImg={it.imageUrl} alt={it.name} loading="lazy" decoding="async" width="245" height="342" />
+                        <img src={cardThumb(it.imageUrl)} use:retryImg={it.imageUrl} alt={it.name} loading="lazy" decoding="async" width="245" height="342" data-stadium-side={it.stadiumSide} />
                         <span class="dpv-cnt">×{it.count}</span>
                       </span>
                       <span class="dpv-nm">{it.name}</span>
@@ -1548,7 +1555,7 @@
     <div class="dpz" role="dialog" aria-modal="true" aria-label={`卡片大圖：${zoomItem.name}`} onclick={(e) => e.stopPropagation()}>
       <div class="dpz-img">
         <!-- 圖片模式已載縮圖；文字模式只載這張大圖。 -->
-        <img src={zoomItem.imageUrl} use:retryImg={{ url: zoomItem.imageUrl, width: 900 }} alt={zoomItem.name} decoding="async" style:background-image={detailView !== 'text' ? `url("${cardThumb(zoomItem.imageUrl)}")` : null} />
+        <img src={zoomItem.imageUrl} use:retryImg={{ url: zoomItem.imageUrl, width: 900 }} alt={zoomItem.name} decoding="async" data-stadium-side={zoomItem.stadiumSide} style:background-image={detailView !== 'text' ? `url("${cardThumb(zoomItem.imageUrl)}")` : null} />
       </div>
       <div class="dpz-info">
         <b class="dpz-name">{zoomItem.name}</b>
@@ -1988,6 +1995,10 @@
   .dpz-img img { display: block; height: auto; aspect-ratio: 63 / 88; object-fit: contain; border-radius: 10px; background: center / contain no-repeat;
     width: min(100%, calc((100vh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 150px) * 63 / 88));
     width: min(100%, calc((100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 150px) * 63 / 88)); }
+  /* 傳說競技場的左右編號共用橫圖；縮圖、放大原圖與放大時的縮圖底圖都只顯示對應半張。 */
+  .dpv-img img[data-stadium-side], .dpz-img img[data-stadium-side] { object-fit: cover; background-size: cover; }
+  .dpv-img img[data-stadium-side="0"], .dpz-img img[data-stadium-side="0"] { object-position: left center; background-position: left center; }
+  .dpv-img img[data-stadium-side="1"], .dpz-img img[data-stadium-side="1"] { object-position: right center; background-position: right center; }
   .dpz-info { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 10px; font-size: .88rem; text-align: center; }
   .dpz-name { font-size: .98rem; overflow-wrap: anywhere; }
   .dpz-sub, .dpz-pos { font-size: .76rem; opacity: .7; }

@@ -2,6 +2,7 @@ export interface DeckImageCard {
   name: string;
   imageUrl: string;
   count: number;
+  stadiumSide?: 0 | 1;
 }
 
 const CARD_WIDTH = 245;
@@ -50,7 +51,7 @@ function loadExportImage(url: string, signal?: AbortSignal): Promise<HTMLImageEl
 /** 供牌組編輯器與公布欄共用，依傳入的顯示順序畫卡圖與實際張數。 */
 export async function renderDeckImage(cards: readonly DeckImageCard[], signal?: AbortSignal): Promise<Blob> {
   if (cards.length === 0) throw new Error('牌組沒有卡片。');
-  const snapshot = cards.map(({ name, imageUrl, count }) => ({ name, imageUrl, count }));
+  const snapshot = cards.map(({ name, imageUrl, count, stadiumSide }) => ({ name, imageUrl, count, stadiumSide }));
   const { columns, width, height } = deckImageLayout(snapshot.length);
   const requests = new Map<string, Promise<HTMLImageElement>>();
   const images = await Promise.all(snapshot.map(card => {
@@ -76,7 +77,12 @@ export async function renderDeckImage(cards: readonly DeckImageCard[], signal?: 
     const y = GAP + Math.floor(i / columns) * (CARD_HEIGHT + GAP);
     const image = images[i];
     if (image) {
-      ctx.drawImage(image, x, y, CARD_WIDTH, CARD_HEIGHT);
+      if (card.stadiumSide === undefined) {
+        ctx.drawImage(image, x, y, CARD_WIDTH, CARD_HEIGHT);
+      } else {
+        const halfWidth = image.naturalWidth / 2;
+        ctx.drawImage(image, card.stadiumSide * halfWidth, 0, halfWidth, image.naturalHeight, x, y, CARD_WIDTH, CARD_HEIGHT);
+      }
     } else {
       ctx.fillStyle = '#3c4240';
       ctx.fillRect(x, y, CARD_WIDTH, CARD_HEIGHT);

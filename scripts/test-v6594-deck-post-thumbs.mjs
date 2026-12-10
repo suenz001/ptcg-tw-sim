@@ -254,6 +254,18 @@ else if (chromium) {
 
     // v6.707：獨立下載案例保留舊印刷與未知卡片，排除專門測失敗流程的卡圖。
     POSTS.dp_png = mkPost('dp_png', ENTRIES.filter(e => String(e.cardId) !== String(FIX.item[0].id)), '可下載的牌組');
+    const halves = ['19621', '19621-1', '19622', '19622-1', '19623', '19623-1'];
+    const legacyHalves = ['19621', '19624', '19622', '19625', '19623', '19626'];
+    POSTS.dp_stadium = mkPost('dp_stadium', [...halves.map(cardId => ({ cardId, count: 2 })),
+      { cardId: '19625', count: 1 }], '傳說競技場');
+    const beforeCollision = Date.parse('2026-09-07T12:00:00+08:00');
+    const afterCollision = Date.parse('2026-10-07T12:00:00+08:00');
+    const archive = finishedAt => ({ eventId: 'old-event', eventName: '測試賽', finishedAt, placementLabel: '冠軍' });
+    POSTS.dp_stadium.createdAt = afterCollision;
+    const oldStadium = mkPost('dp_stadium_old', legacyHalves.map(cardId => ({ cardId, count: 2 })), '舊版競技場');
+    POSTS.dp_stadium_old = { ...oldStadium, createdAt: beforeCollision };
+    POSTS.dp_stadium_archive = { ...oldStadium, id: 'dp_stadium_archive', createdAt: afterCollision, tournament: archive(beforeCollision) };
+    POSTS.dp_stadium_recent = { ...oldStadium, id: 'dp_stadium_recent', createdAt: afterCollision, tournament: archive(afterCollision) };
     const setReq = [];
     const srv = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://x');
@@ -539,6 +551,58 @@ else if (chromium) {
           releaseExport();
           await ctx.close();
         }
+      }
+      // v6.713：正式建置驗證左右裁切、舊卡號與現行正式卡同號時的相容。
+      {
+        const expectedFits = ['0', '1', '0', '1', '0', '1'].map(
+          side => [side, 'cover', side === '0' ? '0% 50%' : '100% 50%']);
+        const halfFits = tiles => tiles.locator('img').evaluateAll(images => images.map(img => {
+          const css = getComputedStyle(img);
+          return [img.dataset.stadiumSide ?? '', css.objectFit, css.objectPosition];
+        }));
+        const { ctx, pg } = await open({ width: 390, height: 844 }, { mobile: true, post: 'dp_stadium' });
+        try {
+          const thumbs = pg.locator('.dpv-tile').filter({ hasText: '傳說的' });
+          const fits = await halfFits(thumbs);
+          ok('★★ B19a 競技場六張縮圖各取正確半邊，現行同編號寶可夢保留',
+            JSON.stringify(fits) === JSON.stringify(expectedFits)
+              && await pg.locator('.dpv-tile').filter({ hasText: '超級米立龍ex' }).count() === 1,
+            JSON.stringify(fits));
+          const zooms = [];
+          for (const i of [0, 1]) {
+            const thumb = await thumbs.nth(i).locator('img').getAttribute('src');
+            await thumbs.nth(i).click();
+            const image = pg.locator('.dpz-img img');
+            await image.waitFor();
+            zooms.push(await image.evaluate((img, thumbUrl) => {
+              const css = getComputedStyle(img);
+              return [img.dataset.stadiumSide ?? '', css.objectFit, css.objectPosition, css.backgroundSize,
+                css.backgroundPosition, !!thumbUrl && css.backgroundImage.includes(thumbUrl)];
+            }, thumb));
+            await pg.keyboard.press('Escape');
+            await image.waitFor({ state: 'detached' });
+          }
+          ok('★★ B19b 放大原圖與等待載入時的縮圖皆裁成指定半張',
+            JSON.stringify(zooms) === JSON.stringify(expectedFits.slice(0, 2).map(
+              fit => [...fit, 'cover', fit[2], true])), JSON.stringify(zooms));
+        } finally { await ctx.close(); }
+        for (const post of ['dp_stadium_old', 'dp_stadium_archive']) {
+          const { ctx: oldCtx, pg: oldPage } = await open(D, { post });
+          try {
+            const oldFits = await halfFits(oldPage.locator('.dpv-tile'));
+            ok('★★ B19c 依牌表來源日期復原六張競技場 ' + post,
+              JSON.stringify(oldFits) === JSON.stringify(expectedFits), JSON.stringify(oldFits));
+          } finally { await oldCtx.close(); }
+        }
+        const { ctx: recentCtx, pg: recentPage } = await open(D, { post: 'dp_stadium_recent' });
+        try {
+          const recent = recentPage.locator('.dpv-tile');
+          const fits = await halfFits(recent.filter({ hasText: '傳說的' }));
+          ok('★★ B19d 當代賽事歸檔只有左半時，仍須保留實際參賽的同號寶可夢',
+            JSON.stringify(fits) === JSON.stringify(expectedFits.filter(fit => fit[0] === '0'))
+              && await recent.filter({ hasText: '超級米立龍ex' }).count() === 1,
+            JSON.stringify(fits));
+        } finally { await recentCtx.close(); }
       }
       // B12 既有功能還在：匯入、複製連結、留言區、按讚
       { const { ctx, pg } = await open(D);

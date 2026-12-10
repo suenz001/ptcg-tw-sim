@@ -162,7 +162,7 @@ const LEGACY_STADIUM_RIGHT_ID: Readonly<Record<string, string>> = {
   '19626': '19623-1',   // 傳說的熔岩洞（19626 ＝ 官方「麻麻小魚」211/M-P）
 };
 
-export function repairLegacyStadiumRightIds(d: Deck): Deck {
+export function repairLegacyStadiumRightIds<T extends Pick<Deck, 'entries'>>(d: T): T {
   const has = (id: string) => d.entries.some((x) => x.cardId === id && x.count > 0);
   // 舊右半 id → 左半 id（由 TWO_CARD_STADIUM_SPLIT 反查，避免第三份清單漂移）
   const leftOf: Record<string, string> = {};

@@ -11,6 +11,7 @@
 
 import type { Card } from '$lib/cards/types';
 import { compareDeckCards, deckCardRank, DECK_RANK } from '$lib/decks/deck-order';
+import { twoCardStadiumSide } from '$lib/decks/validation';
 
 export type DetailGroupName = '寶可夢' | '訓練家' | '能量' | '未知卡片';
 export interface DetailItem {
@@ -23,6 +24,7 @@ export interface DetailItem {
   count: number;
   /** 官方卡圖網址；空字串＝沒有圖（未知卡片或資料缺圖）⇒ 只顯示文字、不能開大圖 */
   imageUrl: string;
+  stadiumSide?: 0 | 1;
 }
 export type DetailSubName = '物品' | '寶可夢道具' | '支援者' | '競技場';
 export interface DetailSub { name: DetailSubName; total: number; items: DetailItem[] }
@@ -54,7 +56,8 @@ export function buildDetailGroups(
       return;
     }
     known.push({ card: c, item: { key, cardId: e.cardId, name: c.name, sub: [c.setCode, c.collectorNumber].filter(Boolean).join(' '),
-      count: e.count, imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : '' } });
+      count: e.count, imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : '',
+      stadiumSide: twoCardStadiumSide(c.id) ?? undefined } });
   });
   // Array.prototype.sort 是穩定排序 ⇒ 同類同名（不同印刷）維持投稿裡的先後
   known.sort((a, b) => compareDeckCards(a.card, b.card));

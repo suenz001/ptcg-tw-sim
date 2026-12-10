@@ -1657,6 +1657,7 @@
     const name = active.name;
     const cards = activeEntries.map(({ card, entry }) => ({
       name: card.name, imageUrl: card.imageUrl, count: entry.count,
+      stadiumSide: twoCardStadiumSide(card.id) ?? undefined,
     }));
     exportingImage = true;
     exportImageError = '';

@@ -27,8 +27,8 @@ const changes = {
   default: ['pref', "  return 'image';", "  return 'thumb';"],
   blankCard: ['grid', '<span class="name">{card.name}</span>', '<span class="name"></span>'],
   qty: ['grid', '{card.count}</span>', '1</span>'],
-  order: ['exporter', 'const snapshot = cards.map(({ name, imageUrl, count }) => ({ name, imageUrl, count }));',
-    'const snapshot = cards.map(({ name, imageUrl, count }) => ({ name, imageUrl, count })).reverse();'],
+  order: ['exporter', 'const snapshot = cards.map(({ name, imageUrl, count, stadiumSide }) => ({ name, imageUrl, count, stadiumSide }));',
+    'const snapshot = cards.map(({ name, imageUrl, count, stadiumSide }) => ({ name, imageUrl, count, stadiumSide })).reverse();'],
   badge: ['exporter', 'String(card.count)', "'1'"],
   badImage: ['exporter', 'reject(new Error(', 'resolve(img); return; reject(new Error('],
 };

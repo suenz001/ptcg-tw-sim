@@ -14,7 +14,7 @@
     <li>
       {#if card.imageUrl}
         <button type="button" onclick={() => onZoom(card.key)} aria-label={card.name + '，' + card.count + ' 張，看大圖'}>
-          <img src={cardThumb(card.imageUrl)} use:retryImg={card.imageUrl} alt={card.name} loading="lazy" decoding="async" width="245" height="342" />
+          <img src={cardThumb(card.imageUrl)} use:retryImg={card.imageUrl} alt={card.name} loading="lazy" decoding="async" width="245" height="342" data-stadium-side={card.stadiumSide} />
           <span class="count" aria-hidden="true">{card.count}</span>
         </button>
       {:else}
@@ -58,6 +58,9 @@
   button { cursor: pointer; }
   button:focus-visible { outline: 2px solid #236447; outline-offset: 1px; z-index: 1; }
   img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+  img[data-stadium-side] { object-fit: cover; }
+  img[data-stadium-side="0"] { object-position: left center; }
+  img[data-stadium-side="1"] { object-position: right center; }
   .count {
     position: absolute;
     right: 3.3%;

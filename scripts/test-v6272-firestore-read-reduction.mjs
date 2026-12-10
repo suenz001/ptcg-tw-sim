@@ -673,7 +673,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '76c901c841fc26893eab99522b85b2d308e1c108';   // v6.711（上一版）
+const PREV_SHA = 'b6085b8a5fccbde924fdbd3b4884534329e4ccfd';   // v6.712（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -762,12 +762,27 @@ const PREV_SHA = '76c901c841fc26893eab99522b85b2d308e1c108';   // v6.711（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.712 前移：PREV_SHA 從 76c901c8（v6.711）起算。
+  // ⚠⚠ v6.713 前移：PREV_SHA 從 b6085b8a（v6.712）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.712：積分賽後台：手動開始的賽季、刪除賽季（玩家端只有版本號）
+  // ⭐v6.713：公布欄及牌組 PNG 依既有卡號判準裁切競技場左右半張。
+  'src/lib/deck-posts/DeckImageGrid.svelte',
+  'src/lib/deck-posts/detail-view.ts',
+  'src/lib/decks/cardIdMigration.ts',
+  'src/lib/decks/deck-image.ts',
   'src/lib/version.ts',
+  'src/routes/deck-posts/+page.svelte',
+  'src/routes/decks/+page.svelte',
+  'static/changelog-archive.html',
+  'static/changelog-bodies.html',
+  'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.712）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.712 前移：PREV_SHA 從 76c901c8（v6.711）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.712：積分賽後台：手動開始的賽季、刪除賽季（玩家端只有版本號）
+//   'src/lib/version.ts',
+//   'static/site-version.txt',
 // ── 上一版（v6.711）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.711 前移：PREV_SHA 從 d7486f32（v6.710）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -912,13 +927,6 @@ const PREV_ALLOWED = [
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.701）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.701 前移：PREV_SHA 從 713430e4（v6.700）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.701：積分賽伺服器修正及隱藏版版本標記；審查補上「座位與開局時不同」的不計分文字（積分賽結果畫面，入口只在 ?ranked=1）。
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/version.ts',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }
