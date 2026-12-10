@@ -532,9 +532,10 @@ await T('C7 連點翻頁：較早送出、較晚回來的那一頁不可以蓋�
   assert.ok(pending2 >= 1);
   assert.deepEqual(p.m.list.map((f) => f.id), truth.slice(0, 10), '晚到的第二頁蓋掉了第一頁');
 });
-await T('C5 admin 頁版本 v1.95（標題與頁首）', () => {
-  assert.ok(HTML.includes('<title>PTCG Oracle Admin v1.95</title>'));
-  assert.ok(HTML.includes('PTCG Oracle Admin <span class="small">v1.95</span>'));
+await T('C5 admin 頁版本 ≥ v1.95，且標題與頁首一致（v6.712 起不釘死版本號，Rule 40）', () => {
+  const t = /<title>PTCG Oracle Admin v1\.(\d+)<\/title>/.exec(HTML), h = /PTCG Oracle Admin <span class="small">v1\.(\d+)<\/span>/.exec(HTML);
+  assert.ok(t && h, '找不到版本');
+  assert.ok(Number(t[1]) >= 95 && t[1] === h[1], '標題 v1.' + (t && t[1]) + '、頁首 v1.' + (h && h[1]));
 });
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));

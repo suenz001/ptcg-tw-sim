@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG Oracle Admin v1.95</title>
+<title>PTCG Oracle Admin v1.96</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -523,7 +523,7 @@ body.admin-workspace-ready { line-height:1.5; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.95</span></h1>
+    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.96</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -1078,6 +1078,11 @@ window.loadRankedAdmin = async function() {
         <label>結束 <input id="rk-new-end" type="datetime-local"></label>
         <button onclick="rkSeasonCreate()">建立賽季</button>
       </div>
+      <!-- v196-ranked-season-manual：不指定時間，按了立刻開始，按「結束賽季」才結束（server v2.01） -->
+      <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+        <button onclick="rkSeasonStartNow()">▶ 立即開始（不設時間，手動結束）</button>
+        <span class="small">只用上面的賽季名稱，開始與結束時間不必填。</span>
+      </div>
       <div id="rk-standings"></div>
     </div>
     <div class="card"><h2>⚖️ 衝突待處置</h2>
@@ -1189,10 +1194,14 @@ function rkRenderSeasons() {
     const st = rkSeasonState(s, now), id = escapeHtml(s._id);
     const ended = s.endedEarly || s.endAt <= now;
     const btns = [`<button data-id="${id}" onclick="rkSeasonRename(this.dataset.id)">改名</button>`];
-    if (!ended && s.startAt <= now) btns.push(`<button data-id="${id}" onclick="rkSeasonEnd(this.dataset.id)">提早結束</button>`);
+    // ⭐v1.96 手動結束的賽季按鈕叫「結束賽季」（同一個 end 動作）
+    if (!ended && s.startAt <= now) btns.push(`<button data-id="${id}" onclick="rkSeasonEnd(this.dataset.id)">${s.openEnded ? '■ 結束賽季' : '提早結束'}</button>`);
     if (ended && !s.settled) btns.push(`<button data-id="${id}" onclick="rkSeasonSettle(this.dataset.id)">結算本季…</button>`);
     if (s.settled) btns.push(`<button data-id="${id}" onclick="rkSeasonStandings(this.dataset.id)">最終排名</button>`);
-    return `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(rkTime(s.startAt))}<br>～ ${escapeHtml(rkTime(s.endAt))}</td><td>${escapeHtml(st)}${s.settled ? '<br><span class="small">' + escapeHtml(rkTime(s.settledAt)) + '</span>' : ''}</td><td>${btns.join(' ')}</td></tr>`;
+    // ⭐v1.96 刪除：進行中的不顯示（要先結束）；伺服器還會再檢查一次
+    if (ended || s.startAt > now) btns.push(`<button data-id="${id}" onclick="rkSeasonDelete(this.dataset.id)" style="color:#b91c1c">刪除…</button>`);
+    const endTxt = s.openEnded && !ended ? '手動結束' : rkTime(s.endAt);
+    return `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(rkTime(s.startAt))}<br>～ ${escapeHtml(endTxt)}</td><td>${escapeHtml(st)}${s.settled ? '<br><span class="small">' + escapeHtml(rkTime(s.settledAt)) + '</span>' : ''}</td><td>${btns.join(' ')}</td></tr>`;
   }).join('');
   rkEl('seasons').innerHTML = rkAdm.seasons.length ? `<table><thead><tr><th>名稱</th><th>起訖（台灣時間）</th><th>狀態</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>還沒有賽季。</p>';
 }
@@ -1211,6 +1220,30 @@ window.rkSeasonCreate = async function() {
   if (!confirm('建立賽季「' + name + '」？\n' + rkTime(startAt) + ' ～ ' + rkTime(endAt) + '（台灣時間）')) return;
   await rkSeasonPost({ action:'create', name, startAt, endAt }, '已建立賽季「' + name + '」。');
 };
+// >>> v196-ranked-season-manual
+window.rkSeasonStartNow = async function() {
+  if (rkAdm.busy) return;
+  const name = rkEl('new-name').value.trim();
+  if (!name) { rkMsg('season-msg', '請填賽季名稱'); return; }
+  if (!confirm('立即開始賽季「' + name + '」？\n・現在就開始，沒有預定的結束時間\n・要結束時按這一季的「■ 結束賽季」，之後再「結算本季」')) return;
+  await rkSeasonPost({ action:'create', name, openEnded: true }, '已開始賽季「' + name + '」。');
+};
+window.rkSeasonDelete = async function(id) {
+  if (rkAdm.busy) return;
+  const s = rkAdm.seasons.find(x => x._id === id); if (!s) return;
+  const typed = prompt('⚠ 刪除賽季「' + s.name + '」\n會一起刪掉本季所有配對、對局、玩家積分（含調分紀錄、最終排名），無法復原。\n禁賽名單不受影響。\n\n確定要刪除的話，請輸入賽季名稱：');
+  if (typed === null) return;
+  if (typed !== s.name) { rkMsg('season-msg', '輸入的名稱不符，沒有刪除。'); return; }
+  rkBusy(true); rkMsg('season-msg', '刪除中…');
+  try {
+    const d = rkCheck(await api('/api/admin/ranked/seasons', { method:'POST', body: JSON.stringify({ action:'delete', id, confirmName: typed }) }));
+    const c = d.counts || {};
+    rkMsg('season-msg', '已刪除賽季「' + s.name + '」：玩家 ' + (c.players || 0) + '、對局 ' + (c.matches || 0) + '、配對 ' + (c.pairings || 0) + ' 筆。');
+  } catch (e) { rkMsg('season-msg', '刪除失敗：' + e.message); }
+  finally { rkBusy(false); }
+  await window.rkLoadSeasons();
+};
+// <<< v196-ranked-season-manual
 window.rkSeasonRename = async function(id) {
   if (rkAdm.busy) return;
   const s = rkAdm.seasons.find(x => x._id === id); if (!s) return;
@@ -5091,7 +5124,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.711';
+window.SITE_VERSION_HINT = '6.712';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。

@@ -10275,6 +10275,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const RK_PLAYER_COLL = 'rankedPlayers';
     const RK_MATCH_COLL = 'rankedMatches';
     const RK_PAIR_COLL = 'rankedPairings';
+    const RK_OPEN_END = Date.UTC(9999, 11, 31);   // ⭐v2.01 手動結束的賽季先放這個結束時間（遠到不會到）
+    const RK_PAIR_DONE = ['done', 'void'];          // ⭐v2.01 配對的終結狀態（刪除賽季時，其餘狀態都算「還沒結束」）
     const RK_BAN_COLL = 'rankedBans';   // ⭐v1.99 禁賽（跨賽季，以 Email 為 _id，直到管理員解除）
     const RK_TZ_OFFSET_MIN = 480;   // 台北 UTC+8（VM 是 UTC）
     // 頭像外框 id 白名單：直接引用玩家名片區塊的 PROF_VALID_FRAMES（判準只有一份，Rule 38）
@@ -11457,7 +11459,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     });
     let _rkSeasonBusy = false;
     app.post('/api/admin/ranked/seasons', async (req, res) => {
-      if (!(await _rkAdmin(req, res))) return;
+      const adm = await _rkAdmin(req, res); if (!adm) return;   // ⭐v2.01 記下是誰（刪除紀錄用）
       if (_rkSeasonBusy) return res.status(409).json({ rankedApi: 1, error: '另一個賽季操作正在進行，請稍後再試' });
       _rkSeasonBusy = true;
       try {
@@ -11466,7 +11468,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const now = Date.now();
         if (b.action === 'create') {
           const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 40) : '';
-          const startAt = Number(b.startAt), endAt = Number(b.endAt);
+          // >>> v201-ranked-season-manual
+          // ⭐v2.01（v6.712）站長要求（2026-12-10）：「不指定開始和結束時間」的賽季——按一下立刻開始，按「結束賽季」才結束。
+          //   開始＝現在；結束先放 RK_OPEN_END（遠到不會到），由既有的 end 動作改成結束當下（endedEarly）。
+          //   其餘檢查（重疊、更早的賽季都要已結算）與一般建立完全相同。玩家端不顯示結束時間，不受影響。
+          const openEnded = b.openEnded === true;
+          const startAt = openEnded ? now : Number(b.startAt), endAt = openEnded ? RK_OPEN_END : Number(b.endAt);
+          // <<< v201-ranked-season-manual
           if (!name) return res.status(400).json({ rankedApi: 1, error: '請填賽季名稱' });
           if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) return res.status(400).json({ rankedApi: 1, error: '賽季起訖時間不正確' });
           if (endAt <= now) return res.status(400).json({ rankedApi: 1, error: '結束時間已經過了' });
@@ -11479,7 +11487,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const sid = 'rs_' + now.toString(36);
           // ⭐v1.93 賽季查詢都依 startAt 排序 ⇒ 建賽季時順便建索引（集合只有幾十筆；admin 操作才會走到）
           try { await db.collection(RK_SEASON_COLL).createIndex({ startAt: -1 }); } catch (e) { console.warn('[ranked] season index failed:', e && e.message); }
-          await db.collection(RK_SEASON_COLL).insertOne({ _id: sid, name, startAt, endAt, createdAt: now, endedEarly: false, settled: false });
+          await db.collection(RK_SEASON_COLL).insertOne({ _id: sid, name, startAt, endAt, createdAt: now, endedEarly: false, settled: false, ...(openEnded ? { openEnded: true } : {}) });
           _rkSeasonCache.at = 0; _rkSeasonGen++; _rkSeasonInFlight = null;
           return res.json({ rankedApi: 1, ok: true, id: sid });
         }
@@ -11491,6 +11499,34 @@ import('firebase-admin').then(async ({ default: admin }) => {
           _rkSeasonCache.at = 0; _rkSeasonGen++; _rkSeasonInFlight = null;
           return res.json({ rankedApi: 1, ok: true });
         }
+        // >>> v201-ranked-season-delete
+        // ⭐v2.01（v6.712）站長裁定（2026-12-10）：賽季可以刪除，打過的也可以（連同本季所有配對、對局、玩家積分一起刪，無法復原）。
+        //   ・管理員必須輸入完全相同的賽季名稱（confirmName）才會刪；進行中的賽季要先「結束賽季」。
+        //   ・本季還有沒結束的配對（排隊確認中、對戰中、結算中）⇒ 拒絕：那些流程之後還會寫回本季資料。
+        //   ・刪除順序：玩家 → 對局 → 配對 → 賽季本身（最後才刪賽季；中途失敗重按會把剩下的刪完）。
+        //   ・禁賽名單跨賽季，不動；刪除紀錄留在 rankedConfig.deletedSeasons（最多 50 筆）。
+        //   ⚠ 配對與對局沒有 seasonId 索引 ⇒ 這兩次 deleteMany 會掃整個集合；只有管理員手動刪除時才會走到（集合只有積分賽資料）。
+        if (b.action === 'delete') {
+          if (_rkManageBusy) return res.status(409).json({ rankedApi: 1, error: '另一個管理操作正在進行，請稍後再試' });
+          const s = await db.collection(RK_SEASON_COLL).findOne({ _id: String(b.id || '') });
+          if (!s) return res.status(404).json({ rankedApi: 1, error: '找不到賽季' });
+          if (typeof b.confirmName !== 'string' || b.confirmName !== s.name) return res.status(400).json({ rankedApi: 1, error: '確認用的賽季名稱不符，未刪除' });
+          if (s.startAt <= now && s.endAt > now && s.endedEarly !== true) return res.status(409).json({ rankedApi: 1, error: '賽季還在進行中，請先按「結束賽季」再刪除' });
+          const live = await db.collection(RK_PAIR_COLL).find({ seasonId: s._id, status: { $nin: RK_PAIR_DONE } }, { projection: { _id: 1, roomCode: 1, status: 1 } }).limit(20).toArray();
+          if (live.length) return res.status(409).json({ rankedApi: 1, error: '本季還有 ' + live.length + ' 場配對沒有結束（' + live.map((p) => p.roomCode || p._id).join('、') + '），請等它們結束或先結算本季' });
+          const counts = {};
+          counts.players = (await db.collection(RK_PLAYER_COLL).deleteMany({ seasonId: s._id })).deletedCount || 0;
+          counts.matches = (await db.collection(RK_MATCH_COLL).deleteMany({ seasonId: s._id })).deletedCount || 0;
+          counts.pairings = (await db.collection(RK_PAIR_COLL).deleteMany({ seasonId: s._id })).deletedCount || 0;
+          await db.collection(RK_SEASON_COLL).deleteOne({ _id: s._id });
+          _rkSeasonCache.at = 0; _rkSeasonGen++; _rkSeasonInFlight = null;
+          try {
+            await db.collection(RK_CFG_COLL).updateOne({ _id: 'main' }, { $push: { deletedSeasons: { $each: [{ id: s._id, name: s.name, startAt: s.startAt, endAt: s.endAt,
+              settled: s.settled === true, at: now, by: adm.email || null, counts }], $slice: -50 } } });
+          } catch (e) { console.warn('[ranked] 刪除紀錄寫入失敗（賽季已刪除）:', e && e.message); }
+          return res.json({ rankedApi: 1, ok: true, counts });
+        }
+        // <<< v201-ranked-season-delete
         if (b.action === 'rename') {
           const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 40) : '';
           if (!name) return res.status(400).json({ rankedApi: 1, error: '請填賽季名稱' });
