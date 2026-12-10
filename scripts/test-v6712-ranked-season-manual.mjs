@@ -181,8 +181,15 @@ await T('B7 ★後面已經有賽季 ⇒ 不准刪（站長裁定：要先刪後
 await T('B8 配對停在 conflict、但比賽其實已經處置完（封存中途中斷）⇒ 先補封存再刪，不會卡死', async () => {
   const seed = seedFull({ settled: true });
   seed.rankedPairings.push({ _id: 'q8', seasonId: 's1', status: 'conflict', roomCode: 'RK88' });
-  seed.rankedMatches.push({ _id: 'q8', seasonId: 's1', status: 'reverted', resolveAction: 'revert', a: { email: 'p1@x.com' }, b: { email: 'p2@x.com' } });
+  seed.rankedMatches.push({ _id: 'q8', seasonId: 's1', status: 'reverted', resolveAction: 'revert', a: 'p1@x.com', b: 'p2@x.com' });
+  seed.rankedPlayers = seed.rankedPlayers.map((p) => (p.seasonId === 's1' && p.email !== 'p3@x.com' ? { ...p, holds: ['q8'] } : p));
+  seed.rankedPairings.push({ _id: 'q7', seasonId: 's1', status: 'playing', roomCode: 'RK77' });   // 另一場還在打 ⇒ 刪除被拒，但補封存要留著
   const x = loadX(seed);
+  const r0 = await seasons(x, { action: 'delete', id: 's1', confirmName: '測試季' });
+  assert.equal(r0.code, 409); assert.ok(/RK77/.test(r0.body.error) && !/RK88/.test(r0.body.error), r0.body.error);
+  assert.equal(x.data.rankedPairings.find((d) => d._id === 'q8').status, 'void', '補封存沒有生效');
+  for (const p of x.data.rankedPlayers.filter((d) => d.seasonId === 's1')) { assert.ok(!(p.holds || []).includes('q8'), '保留沒解除'); assert.equal(p.rating, 1600, '補封存動到分數'); }
+  x.data.rankedPairings = x.data.rankedPairings.filter((d) => d._id !== 'q7');
   const r = await seasons(x, { action: 'delete', id: 's1', confirmName: '測試季' });
   assert.equal(r.code, 200, JSON.stringify(r.body));
   assert.ok(!x.data.rankedPairings.some((d) => d.seasonId === 's1'));
@@ -201,6 +208,29 @@ await T('B9 刪除期間占用管理鎖：作廢／調分在刪除進行中會�
   assert.equal(r1.code, 200, JSON.stringify(r1.body));
   assert.equal(r2.code, 409, '刪除進行中，管理操作應被擋下：' + JSON.stringify(r2.body));
   assert.ok(/另一個管理操作正在進行/.test(r2.body.error), '409 的原因不是管理鎖：' + r2.body.error);
+});
+
+await T('B10 ★管理鎖從刪除一開始就占用（查詢期間的調分也被擋）；被拒或 404 之後鎖會釋放', async () => {
+  let gate; const hold = new Promise((r) => { gate = r; });
+  let pausing = true;
+  const x = loadRanked(source, seedFull(), { identity: async () => ({ uid: 'ad', email: ADMIN.email, verified: true, emailVerified: true }),
+    fault: async (name, op) => { if (pausing && name === 'rankedSeasons' && op === 'findOne') await hold; } });
+  const res = () => ({ code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } });
+  const call = (key, body) => { const r = res(); return x.routes[key]({ body, headers: { authorization: 'Bearer x' } }, r).then(() => r); };
+  const p = call('POST /api/admin/ranked/seasons', { action: 'delete', id: 's1', confirmName: '錯的名稱' });
+  await new Promise((r) => setTimeout(r, 5));
+  const r2 = await call('POST /api/admin/ranked/manage', { action: 'unban', email: 'p9@x.com', reason: '測試' });
+  pausing = false; gate();
+  const r1 = await p;
+  assert.equal(r1.code, 400, '名稱不符應 400');
+  assert.equal(r2.code, 409, '刪除查詢期間的管理操作應被擋：' + JSON.stringify(r2.body));
+  assert.ok(/另一個管理操作正在進行/.test(r2.body.error), r2.body.error);
+  const r3 = await call('POST /api/admin/ranked/manage', { action: 'unban', email: 'p9@x.com', reason: '測試' });
+  assert.notEqual(r3.code, 409, '刪除被拒之後鎖沒有釋放：' + JSON.stringify(r3.body));
+  const r4 = await call('POST /api/admin/ranked/seasons', { action: 'delete', id: 'nope', confirmName: 'x' });
+  assert.equal(r4.code, 404);
+  const r5 = await call('POST /api/admin/ranked/manage', { action: 'unban', email: 'p9@x.com', reason: '測試' });
+  assert.notEqual(r5.code, 409, '404 之後鎖沒有釋放');
 });
 
 console.log('【C】admin 頁');
@@ -245,7 +275,7 @@ await T('C3 賽季列表：手動結束的賽季顯示「手動結束」與「�
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));
 if (headFail) {
-  const MUST = ['A1', 'A2', 'B1', 'B3', 'B4', 'B6', 'B7', 'B8', 'B9', 'C1', 'C2', 'C3'];
+  const MUST = ['A1', 'A2', 'B1', 'B3', 'B4', 'B6', 'B7', 'B8', 'B9', 'B10', 'C1', 'C2', 'C3'];
   const green = MUST.filter((k) => !failed.includes(k));
   console.log('HEAD-FAIL 模式（v6.711）：' + (green.length ? '⚠ 應紅卻綠：' + green.join('、') : '應紅的 ' + MUST.length + ' 條全紅'));
   process.exit(green.length ? 1 : 0);

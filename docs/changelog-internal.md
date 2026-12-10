@@ -9,7 +9,8 @@
 - admin v1.96 v196-ranked-season-manual：「▶ 立即開始（不設時間，手動結束）」鈕；列表上手動賽季顯示「～ 手動結束」、按鈕「■ 結束賽季」；結束後或未開始的賽季多「刪除…」鈕，要輸入完全相同的賽季名稱。
 - 配對在資料庫裡只有 playing／settling／done／void／conflict 五種；排隊確認中（accept／create／verifying）只在記憶體。結算只檢查 conflict 的比賽，不檢查配對。
 - Opus 獨立審查：無 P1；P2（刪掉上一季的承接）經站長裁定改成拒絕；P3 全修（刪除占用管理鎖、conflict 配對與補封存、快取清除放 finally、檢查走 status 索引、提示分開、刪除紀錄 upsert、結束確認文字、守衛 B4／B6 修正、假 Mongo $slice 與 deleteOne hook）。
-- 守衛 test-v6712-ranked-season-manual（16 項；--src-base 對 v6.711 12 條必紅）；突變 9 個紅、1 個等價（刪除後清目前賽季快取：被刪的賽季不可能是目前賽季，且後面沒有賽季時上一季快取不受影響，屬防禦性）。ranked 假 Mongo 補 deleteMany／deleteOne／$push（$each／$slice）。
+- 複審（無 P1）P2：刪除一進來就同步取得管理鎖（檢查與設定之間沒有 await，查詢、補封存、刪除都在鎖內；只釋放自己的鎖），避免蓋掉或提前釋放作廢／調分的鎖。P3：補封存條件改成 RK_MATCH_FINAL 且不是 conflict（與排隊補結算同一判準）；補封存即使刪除被拒也會留著（本來就該修好）；B8 測資改真實形狀並斷言保留解除、分數不變；補 B10（查詢期間被擋、被拒或 404 後鎖釋放）。
+- 守衛 test-v6712-ranked-season-manual（17 項；--src-base 對 v6.711 13 條必紅）；突變 10 個紅、1 個等價（刪除後清目前賽季快取：被刪的賽季不可能是目前賽季，且後面沒有賽季時上一季快取不受影響，屬防禦性）。ranked 假 Mongo 補 deleteMany／deleteOne／$push（$each／$slice）。
 
 ## v6.711 — Firestore 讀取降載第二版：對戰頁補回老會員的「牌組沒變就不重拉」（2026-12-09，hidden）
 

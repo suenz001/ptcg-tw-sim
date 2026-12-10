@@ -11507,45 +11507,51 @@ import('firebase-admin').then(async ({ default: admin }) => {
         //   ・本季還有沒結束的配對（對戰中 playing、結算中 settling、衝突待處置 conflict）⇒ 拒絕：那些流程之後還會寫回本季資料。
         //     配對在資料庫裡只有 playing／settling／done／void／conflict 五種；排隊確認中只在記憶體，不會進資料庫。
         //     例外：配對停在 conflict、但對應的比賽其實已經處置完（封存中途中斷）⇒ 先補封存再重查，免得卡死。
-        //   ・刪除期間占用 _rkManageBusy（作廢／調分／禁賽等不能同時進行）；與結算共用 _rkSeasonBusy。
+        //   ・從一進來就占用 _rkManageBusy（作廢／調分／禁賽等不能同時進行）；與結算共用 _rkSeasonBusy。
         //   ・刪除順序：玩家 → 對局 → 配對 → 賽季本身（最後才刪賽季；中途失敗重按會把剩下的刪完）；
         //     不論成功失敗，開始刪之後都清掉目前賽季與上一季快取。
         //   ・禁賽名單跨賽季，不動；刪除紀錄留在 rankedConfig.deletedSeasons（最多 50 筆）。
         //   ⚠ 負擔：沒結束配對的檢查走 status 索引；rankedPlayers 走 seasonId 索引；對局與配對沒有 seasonId 索引 ⇒
         //     這兩次 deleteMany 會掃整個集合。只有管理員手動刪除時才走到。
         if (b.action === 'delete') {
+          // ⭐ 一進來就同步取得管理鎖（檢查與設定之間不可有 await，否則會蓋掉、提前釋放別人的鎖；複審 P2）；
+          //   查詢、補封存、刪除都在鎖內，只釋放自己拿到的鎖。
           if (_rkManageBusy) return res.status(409).json({ rankedApi: 1, error: '另一個管理操作正在進行，請稍後再試' });
-          const s = await db.collection(RK_SEASON_COLL).findOne({ _id: String(b.id || '') });
-          if (!s) return res.status(404).json({ rankedApi: 1, error: '找不到賽季' });
-          if (typeof b.confirmName !== 'string' || b.confirmName !== s.name) return res.status(400).json({ rankedApi: 1, error: '確認用的賽季名稱不符，未刪除' });
-          if (s.startAt <= now && s.endAt > now && s.endedEarly !== true) return res.status(409).json({ rankedApi: 1, error: '賽季還在進行中，請先按「結束賽季」再刪除' });
-          const later = await db.collection(RK_SEASON_COLL).find({ startAt: { $gt: s.startAt } }, { projection: { name: 1 } }).sort({ startAt: 1 }).limit(1).toArray();
-          if (later.length) return res.status(409).json({ rankedApi: 1, error: '後面已經有賽季「' + later[0].name + '」（它的起始分承接這一季），請先刪除後面的賽季' });
-          const liveOf = () => db.collection(RK_PAIR_COLL).find({ status: { $in: RK_PAIR_OPEN }, seasonId: s._id }, { projection: { _id: 1, roomCode: 1, status: 1 } }).limit(100).toArray();
-          let live = await liveOf();
-          // 配對停在 conflict、比賽其實已經處置完 ⇒ 補封存（_rkSealMatch 只改配對狀態與解除保留）再重查
-          let sealed = 0;
-          for (const p of live.filter((x) => x.status === 'conflict')) {
-            const m = await db.collection(RK_MATCH_COLL).findOne({ _id: p._id });
-            if (m && m.status !== 'conflict' && m.status !== 'pending') { await _rkSealMatch(m, now); sealed++; }
-          }
-          if (sealed) live = await liveOf();
-          if (live.length) {
-            const conf = live.filter((x) => x.status === 'conflict'), act = live.filter((x) => x.status !== 'conflict');
-            const n = (L) => (L.length >= 100 ? '100 場以上' : L.length + ' 場') + '（' + L.slice(0, 20).map((p) => p.roomCode || p._id).join('、') + (L.length > 20 ? '…' : '') + '）';
-            const msg = [act.length ? '還有 ' + n(act) + '在對戰或結算中，請等它們結束或先結算本季' : '', conf.length ? '有 ' + n(conf) + '是衝突待處置，請先到「⚖️ 衝突待處置」處理' : ''].filter(Boolean).join('；');
-            return res.status(409).json({ rankedApi: 1, error: msg });
-          }
-          const counts = {};
           _rkManageBusy = true;
+          let started = false;
+          const counts = {};
+          let s;
           try {
+            s = await db.collection(RK_SEASON_COLL).findOne({ _id: String(b.id || '') });
+            if (!s) return res.status(404).json({ rankedApi: 1, error: '找不到賽季' });
+            if (typeof b.confirmName !== 'string' || b.confirmName !== s.name) return res.status(400).json({ rankedApi: 1, error: '確認用的賽季名稱不符，未刪除' });
+            if (s.startAt <= now && s.endAt > now && s.endedEarly !== true) return res.status(409).json({ rankedApi: 1, error: '賽季還在進行中，請先按「結束賽季」再刪除' });
+            const later = await db.collection(RK_SEASON_COLL).find({ startAt: { $gt: s.startAt } }, { projection: { name: 1 } }).sort({ startAt: 1 }).limit(1).toArray();
+            if (later.length) return res.status(409).json({ rankedApi: 1, error: '後面已經有賽季「' + later[0].name + '」（它的起始分承接這一季），請先刪除後面的賽季' });
+            const liveOf = () => db.collection(RK_PAIR_COLL).find({ status: { $in: RK_PAIR_OPEN }, seasonId: s._id }, { projection: { _id: 1, roomCode: 1, status: 1 } }).limit(100).toArray();
+            let live = await liveOf();
+            // 配對停在 conflict、比賽其實已經處置完（終態且不是 conflict；與排隊補結算同一判準）⇒ 補封存再重查。
+            //   補封存只改配對狀態、解除保留，不動分數；即使之後因為別的配對而拒絕刪除，補封存也會留著（本來就該修好）。
+            let sealed = 0;
+            for (const p of live.filter((x) => x.status === 'conflict')) {
+              const m = await db.collection(RK_MATCH_COLL).findOne({ _id: p._id });
+              if (m && RK_MATCH_FINAL.includes(m.status) && m.status !== 'conflict') { await _rkSealMatch(m, now); sealed++; }
+            }
+            if (sealed) live = await liveOf();
+            if (live.length) {
+              const conf = live.filter((x) => x.status === 'conflict'), act = live.filter((x) => x.status !== 'conflict');
+              const n = (L) => (L.length >= 100 ? '100 場以上' : L.length + ' 場') + '（' + L.slice(0, 20).map((p) => p.roomCode || p._id).join('、') + (L.length > 20 ? '…' : '') + '）';
+              const msg = [act.length ? '還有 ' + n(act) + '在對戰或結算中，請等它們結束或先結算本季' : '', conf.length ? '有 ' + n(conf) + '是衝突待處置，請先到「⚖️ 衝突待處置」處理' : ''].filter(Boolean).join('；');
+              return res.status(409).json({ rankedApi: 1, error: msg });
+            }
+            started = true;
             counts.players = (await db.collection(RK_PLAYER_COLL).deleteMany({ seasonId: s._id })).deletedCount || 0;
             counts.matches = (await db.collection(RK_MATCH_COLL).deleteMany({ seasonId: s._id })).deletedCount || 0;
             counts.pairings = (await db.collection(RK_PAIR_COLL).deleteMany({ seasonId: s._id })).deletedCount || 0;
             await db.collection(RK_SEASON_COLL).deleteOne({ _id: s._id });
           } finally {
             _rkManageBusy = false;
-            _rkSeasonCache.at = 0; _rkSeasonGen++; _rkSeasonInFlight = null;   // 刪到一半失敗也清（上一季快取不可指向已刪的賽季）
+            if (started) { _rkSeasonCache.at = 0; _rkSeasonGen++; _rkSeasonInFlight = null; }   // 刪到一半失敗也清（上一季快取不可指向已刪的賽季）
           }
           try {
             await db.collection(RK_CFG_COLL).updateOne({ _id: 'main' }, { $push: { deletedSeasons: { $each: [{ id: s._id, name: s.name, startAt: s.startAt, endAt: s.endAt,
