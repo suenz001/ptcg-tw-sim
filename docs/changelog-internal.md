@@ -5,10 +5,11 @@
 - 基準 `76c901c8`（v6.711）。站長要求（2026-12-10）：「增加一個不指定開始和結束的時間選擇，在 admin 我按下按鈕的時候開啟，按下另一個按鈕的時候結束」；賽季要能刪除。
 - 站長裁定（2026-12-10 AskUserQuestion）：①手動賽季＝按一下立刻開始（不另做「未開始」狀態），結束沿用既有的提早結束（列表上叫「■ 結束賽季」）；②刪除允許打過的賽季，連同本季資料一起刪。
 - 伺服器 v201-ranked-season-manual：create 帶 openEnded:true ⇒ startAt＝現在、endAt＝RK_OPEN_END（9999-12-31）、存 openEnded:true；重疊與「更早的賽季都要已結算」檢查照舊。玩家端不顯示結束時間（狀態頁的 season.endAt 前端沒用到）。
-- 伺服器 v201-ranked-season-delete：action:'delete'，confirmName 必須與賽季名稱完全相同；進行中（startAt≤now<endAt 且未提早結束）拒絕，要先結束；本季還有不是 done／void 的配對 ⇒ 拒絕並列房號；與管理操作（作廢／調分／禁賽）互斥。依序刪 rankedPlayers → rankedMatches → rankedPairings（seasonId）→ 賽季本身，清目前賽季快取與上一季快取（_rkSeasonGen++）；紀錄寫在 rankedConfig.deletedSeasons（最多 50 筆，含刪除數量與管理員）。禁賽名單不動。⚠ 配對與對局沒有 seasonId 索引 ⇒ 這兩次 deleteMany 會掃整個集合，只有管理員手動刪除時才走到。
+- 伺服器 v201-ranked-season-delete：action:'delete'，confirmName 必須與賽季名稱完全相同；進行中（startAt≤now<endAt 且未提早結束）拒絕，要先結束；**後面已經有賽季 ⇒ 拒絕，要先刪後面那季**（站長裁定 2026-12-10：起始分與保留外框承接上一季，刪中間那季會讓同一季兩種起點）；本季還有 playing／settling／conflict 配對（RK_PAIR_OPEN，走 status 索引）⇒ 拒絕並分開提示（對戰／結算中請等或先結算；衝突請到衝突處置），配對停在 conflict 但比賽已處置完 ⇒ 先 _rkSealMatch 補封存再重查。刪除期間占用 _rkManageBusy（作廢／調分／禁賽不能同時進行），與結算共用 _rkSeasonBusy。依序刪 rankedPlayers → rankedMatches → rankedPairings（seasonId）→ 賽季本身；finally 一律清目前賽季與上一季快取。紀錄寫在 rankedConfig.deletedSeasons（upsert，最多 50 筆）。禁賽名單不動。⚠ 對局與配對沒有 seasonId 索引 ⇒ 這兩次 deleteMany 掃整個集合，只有管理員手動刪除時才走到。
 - admin v1.96 v196-ranked-season-manual：「▶ 立即開始（不設時間，手動結束）」鈕；列表上手動賽季顯示「～ 手動結束」、按鈕「■ 結束賽季」；結束後或未開始的賽季多「刪除…」鈕，要輸入完全相同的賽季名稱。
-- 注意：刪掉「上一季」後，目前賽季的上一季改認更早的那一季（承接起始分、保留外框都跟著改）；已經建立的本季玩家資料不受影響。
-- 守衛 test-v6712-ranked-season-manual（14 項；--src-base 對 v6.711 10 條必紅）；突變 8 個全紅（含上一季快取）。ranked 假 Mongo 補 deleteMany／deleteOne／$push。
+- 配對在資料庫裡只有 playing／settling／done／void／conflict 五種；排隊確認中（accept／create／verifying）只在記憶體。結算只檢查 conflict 的比賽，不檢查配對。
+- Opus 獨立審查：無 P1；P2（刪掉上一季的承接）經站長裁定改成拒絕；P3 全修（刪除占用管理鎖、conflict 配對與補封存、快取清除放 finally、檢查走 status 索引、提示分開、刪除紀錄 upsert、結束確認文字、守衛 B4／B6 修正、假 Mongo $slice 與 deleteOne hook）。
+- 守衛 test-v6712-ranked-season-manual（16 項；--src-base 對 v6.711 12 條必紅）；突變 9 個紅、1 個等價（刪除後清目前賽季快取：被刪的賽季不可能是目前賽季，且後面沒有賽季時上一季快取不受影響，屬防禦性）。ranked 假 Mongo 補 deleteMany／deleteOne／$push（$each／$slice）。
 
 ## v6.711 — Firestore 讀取降載第二版：對戰頁補回老會員的「牌組沒變就不重拉」（2026-12-09，hidden）
 

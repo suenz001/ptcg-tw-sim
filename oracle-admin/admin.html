@@ -1231,7 +1231,7 @@ window.rkSeasonStartNow = async function() {
 window.rkSeasonDelete = async function(id) {
   if (rkAdm.busy) return;
   const s = rkAdm.seasons.find(x => x._id === id); if (!s) return;
-  const typed = prompt('⚠ 刪除賽季「' + s.name + '」\n會一起刪掉本季所有配對、對局、玩家積分（含調分紀錄、最終排名），無法復原。\n禁賽名單不受影響。\n\n確定要刪除的話，請輸入賽季名稱：');
+  const typed = prompt('⚠ 刪除賽季「' + s.name + '」\n會一起刪掉本季所有配對、對局、玩家積分（含調分紀錄、最終排名），無法復原。\n禁賽名單不受影響。後面已經有賽季時不能刪（要先刪後面那季）。\n\n確定要刪除的話，請輸入賽季名稱：');
   if (typed === null) return;
   if (typed !== s.name) { rkMsg('season-msg', '輸入的名稱不符，沒有刪除。'); return; }
   rkBusy(true); rkMsg('season-msg', '刪除中…');
@@ -1253,7 +1253,7 @@ window.rkSeasonRename = async function(id) {
 window.rkSeasonEnd = async function(id) {
   if (rkAdm.busy) return;
   const s = rkAdm.seasons.find(x => x._id === id); if (!s) return;
-  if (!confirm('確定要現在提早結束賽季「' + s.name + '」？\n結束後玩家不能再排隊；已開打的對局照常結算。之後可以按「結算本季」。')) return;
+  if (!confirm('確定要現在' + (s.openEnded ? '結束' : '提早結束') + '賽季「' + s.name + '」？\n結束後玩家不能再排隊；已開打的對局照常結算。之後可以按「結算本季」。')) return;
   await rkSeasonPost({ action:'end', id }, '已結束賽季。');
 };
 window.rkSeasonSettle = async function(id) {

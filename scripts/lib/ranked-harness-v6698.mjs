@@ -65,13 +65,13 @@ export function makeDb(seed = {}, opt = {}) {
         for (const [k, x] of Object.entries(upd.$addToSet || {})) { d[k] = Array.isArray(d[k]) ? d[k] : []; if (!d[k].includes(x)) d[k].push(x); }
         for (const [k, x] of Object.entries(upd.$pull || {})) { if (Array.isArray(d[k])) d[k] = d[k].filter((y) => y !== x); }
         // ⭐v6.712 $push（含 $each／$slice）：刪除賽季的紀錄用
-        for (const [k, x] of Object.entries(upd.$push || {})) { d[k] = Array.isArray(d[k]) ? d[k] : []; const add = x && x.$each ? x.$each : [x]; d[k].push(...structuredClone(add)); if (x && Number.isInteger(x.$slice) && x.$slice < 0) d[k] = d[k].slice(x.$slice); }
+        for (const [k, x] of Object.entries(upd.$push || {})) { d[k] = Array.isArray(d[k]) ? d[k] : []; const add = x && x.$each ? x.$each : [x]; d[k].push(...structuredClone(add)); if (x && Number.isInteger(x.$slice)) d[k] = x.$slice < 0 ? d[k].slice(x.$slice) : d[k].slice(0, x.$slice); }
         await hook('updateOne', f, 'after', upd);
         return { matchedCount: 1 };
       },
       // ⭐v6.712 刪除（刪除賽季用）
       async deleteMany(f) { calls.push(name + '.deleteMany'); await hook('deleteMany', f); const before = arr().length; data[name] = arr().filter((d) => !matchOne(d, f)); await hook('deleteMany', f, 'after'); return { deletedCount: before - data[name].length }; },
-      async deleteOne(f) { calls.push(name + '.deleteOne'); await hook('deleteOne', f); const i = arr().findIndex((d) => matchOne(d, f)); if (i >= 0) arr().splice(i, 1); return { deletedCount: i >= 0 ? 1 : 0 }; },
+      async deleteOne(f) { calls.push(name + '.deleteOne'); await hook('deleteOne', f); const i = arr().findIndex((d) => matchOne(d, f)); if (i >= 0) arr().splice(i, 1); await hook('deleteOne', f, 'after'); return { deletedCount: i >= 0 ? 1 : 0 }; },
       async countDocuments(f, o) { calls.push(name + '.countDocuments'); return 0; },
       // ⭐v6.699 opt.indexGate：可暫停的建索引替身（驗證依賴查詢真的等到索引建好才發）
       createIndex(k, o) { calls.push(name + '.createIndex'); return opt.indexGate ? opt.indexGate.then(() => o && o.name) : Promise.resolve(o && o.name); },

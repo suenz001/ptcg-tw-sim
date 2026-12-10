@@ -135,13 +135,14 @@ await T('B3 ★進行中的賽季不能刪（要先結束）；未開始的可�
   const y = loadX({ rankedConfig: [CFG], rankedSeasons: [S0, fut] });
   assert.equal((await seasons(y, { action: 'delete', id: 'sf', confirmName: '下一季' })).code, 200);
 });
-await T('B4 ★本季還有沒結束的配對（確認中、對戰中、結算中）⇒ 拒絕並列出房號，什麼都不刪', async () => {
-  for (const st of ['pending', 'accepted', 'playing', 'settling']) {
+await T('B4 ★本季還有沒結束的配對（對戰中、結算中、衝突待處置）⇒ 拒絕並列出房號，什麼都不刪', async () => {
+  for (const st of ['playing', 'settling', 'conflict']) {
     const seed = seedFull();
     seed.rankedPairings.push({ _id: 'q9', seasonId: 's1', status: st, roomCode: 'RK99' });
     const x = loadX(seed);
     const r = await seasons(x, { action: 'delete', id: 's1', confirmName: '測試季' });
     assert.equal(r.code, 409, st); assert.ok(/RK99/.test(r.body.error), r.body.error);
+    if (st === 'conflict') assert.ok(/衝突待處置/.test(r.body.error), '衝突要指引到衝突處置：' + r.body.error);
     assert.equal(x.data.rankedPlayers.length, 5, st + '：不可以先刪一部分');
   }
 });
@@ -151,7 +152,7 @@ await T('B5 非管理員不能刪；找不到賽季 404', async () => {
   assert.equal((await seasons(x, { action: 'delete', id: 'nope', confirmName: 'x' })).code, 404);
   assert.equal(x.data.rankedSeasons.length, 2);
 });
-await T('B6 刪掉後可以重新建立同名賽季，目前賽季快取也跟著清掉', async () => {
+await T('B6 刪掉後可以重新建立同名賽季，狀態頁不再有它', async () => {
   const x = loadX({ rankedConfig: [CFG], rankedSeasons: [S0] });
   await seasons(x, { action: 'create', name: '測試季', openEnded: true });
   const sid = x.data.rankedSeasons.find((d) => d.name === '測試季')._id;
@@ -163,16 +164,43 @@ await T('B6 刪掉後可以重新建立同名賽季，目前賽季快取也跟�
   assert.equal((await seasons(x, { action: 'create', name: '測試季', openEnded: true })).code, 200);
 });
 
-await T('B7 ★刪掉的是「上一季」⇒ 目前賽季改認更早的那一季當上一季（承接與外框用的上一季快取要清掉）', async () => {
+await T('B7 ★後面已經有賽季 ⇒ 不准刪（站長裁定：要先刪後面那季）；刪掉後面那季之後就可以刪', async () => {
   const SA = { _id: 'sa', name: 'A季', startAt: NOW - 86400000 * 90, endAt: NOW - 86400000 * 60, endedEarly: false, settled: true };
   const SB = { _id: 'sb', name: 'B季', startAt: NOW - 86400000 * 50, endAt: NOW - 86400000 * 10, endedEarly: false, settled: true };
-  const SC = { _id: 'sc', name: 'C季', startAt: NOW - 86400000, endAt: NOW + 86400000 * 30, endedEarly: false, settled: false };
-  const x = loadX({ rankedConfig: [{ ...CFG, config: { ...CFG.config, keepPrevSeasonFrames: true } }], rankedSeasons: [SA, SB, SC],
-    rankedPlayers: [{ ...PL('sa', 1), peakTier: 5 }, { ...PL('sb', 1), peakTier: 0 }, { ...PL('sc', 1), peakTier: -1, games: 0 }] });
-  const before = (await x.call(U(1), 'GET /api/ranked/status')).body.frames;
+  const SC = { _id: 'sc', name: 'C季', startAt: NOW - 86400000 * 5, endAt: NOW - 86400000, endedEarly: false, settled: true };
+  const x = loadX({ rankedConfig: [CFG], rankedSeasons: [SA, SB, SC], rankedPlayers: [PL('sa', 1), PL('sb', 1), PL('sc', 1)] });
+  for (const [id, name] of [['sa', 'A季'], ['sb', 'B季']]) {
+    const r = await seasons(x, { action: 'delete', id, confirmName: name });
+    assert.equal(r.code, 409, name); assert.ok(/後面已經有賽季/.test(r.body.error), r.body.error);
+  }
+  assert.equal(x.data.rankedPlayers.length, 3, '被擋下時不可以刪任何東西');
+  assert.equal((await seasons(x, { action: 'delete', id: 'sc', confirmName: 'C季' })).code, 200);
   assert.equal((await seasons(x, { action: 'delete', id: 'sb', confirmName: 'B季' })).code, 200);
-  const after = (await x.call(U(1), 'GET /api/ranked/status')).body.frames;
-  assert.ok(Array.isArray(after) && after.length > before.length, '刪掉上一季後沒有改認更早的一季：' + JSON.stringify({ before, after }));
+  assert.deepEqual(x.data.rankedSeasons.map((d) => d._id), ['sa']);
+});
+await T('B8 配對停在 conflict、但比賽其實已經處置完（封存中途中斷）⇒ 先補封存再刪，不會卡死', async () => {
+  const seed = seedFull({ settled: true });
+  seed.rankedPairings.push({ _id: 'q8', seasonId: 's1', status: 'conflict', roomCode: 'RK88' });
+  seed.rankedMatches.push({ _id: 'q8', seasonId: 's1', status: 'reverted', resolveAction: 'revert', a: { email: 'p1@x.com' }, b: { email: 'p2@x.com' } });
+  const x = loadX(seed);
+  const r = await seasons(x, { action: 'delete', id: 's1', confirmName: '測試季' });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.ok(!x.data.rankedPairings.some((d) => d.seasonId === 's1'));
+});
+await T('B9 刪除期間占用管理鎖：作廢／調分在刪除進行中會被擋下（409）', async () => {
+  let gate; const hold = new Promise((r) => { gate = r; });
+  let x;
+  x = loadRanked(source, seedFull(), { identity: async () => ({ uid: 'ad', email: ADMIN.email, verified: true, emailVerified: true }),
+    fault: async (name, op, f, phase) => { if (name === 'rankedPlayers' && op === 'deleteMany' && phase === 'before') await hold; } });
+  const res = () => ({ code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } });
+  const r1 = res(), r2 = res();
+  const p = x.routes['POST /api/admin/ranked/seasons']({ body: { action: 'delete', id: 's1', confirmName: '測試季' }, headers: { authorization: 'Bearer x' } }, r1);
+  await new Promise((r) => setTimeout(r, 5));
+  await x.routes['POST /api/admin/ranked/manage']({ body: { action: 'adjust', email: 'p1@x.com', seasonId: 's0', rating: 1700, reason: '測試', ver: 1 }, headers: { authorization: 'Bearer x' } }, r2);
+  gate(); await p;
+  assert.equal(r1.code, 200, JSON.stringify(r1.body));
+  assert.equal(r2.code, 409, '刪除進行中，管理操作應被擋下：' + JSON.stringify(r2.body));
+  assert.ok(/另一個管理操作正在進行/.test(r2.body.error), '409 的原因不是管理鎖：' + r2.body.error);
 });
 
 console.log('【C】admin 頁');
@@ -217,7 +245,7 @@ await T('C3 賽季列表：手動結束的賽季顯示「手動結束」與「�
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));
 if (headFail) {
-  const MUST = ['A1', 'A2', 'B1', 'B3', 'B4', 'B6', 'B7', 'C1', 'C2', 'C3'];
+  const MUST = ['A1', 'A2', 'B1', 'B3', 'B4', 'B6', 'B7', 'B8', 'B9', 'C1', 'C2', 'C3'];
   const green = MUST.filter((k) => !failed.includes(k));
   console.log('HEAD-FAIL 模式（v6.711）：' + (green.length ? '⚠ 應紅卻綠：' + green.join('、') : '應紅的 ' + MUST.length + ' 條全紅'));
   process.exit(green.length ? 1 : 0);
