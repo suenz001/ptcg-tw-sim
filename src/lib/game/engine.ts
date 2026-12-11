@@ -3031,7 +3031,9 @@ function handleSetup(
     const newConfirmed = [...state.mulliganRevealConfirmed] as [boolean, boolean];
     newConfirmed[senderIdx] = true;
     let next: GameState = { ...state, mulliganRevealConfirmed: newConfirmed };
-    next = addLog(next, `${state.players[senderIdx].name} 已確認對方的 mulligan 揭示`, senderIdx);
+    // >>> v6716-mulligan-log-zh：對戰紀錄不夾英文（站外審查 2026-12-11）：mulligan ⇒ 重抽（只改字，行為不變）
+    next = addLog(next, `${state.players[senderIdx].name} 已確認對方重抽時公開的手牌`, senderIdx);
+    // <<< v6716-mulligan-log-zh
     next = tryAdvanceToPlaying(next);
     return next;
   }

@@ -167,7 +167,7 @@ chk('A5c 掃描器自驗①：把亂數塞回**程式碼**（不是註解）⇒ 
   randCount(REGION.replace('      const msg = entry.message;',
     "      const msg = entry.message;\n      if (Math.random() < 0.5) continue;")) === randCount(REGION) + 1);
 chk('A5d 掃描器自驗②：剝註解沒有把程式碼吃掉（區間剝完仍看得到 enqueueCoinFlip 呼叫）',
-  stripCommentsBlank(REGION).includes('enqueueCoinFlip(event.result, event.label)'));
+  stripCommentsBlank(REGION).includes('enqueueCoinFlip(event.result, event.label'));   // v6.716（Rule 40）：多了第三個引數（擲幣那一行的 hold key），前兩個引數不變
 // ⭐ 全站網：每一個 enqueueCoinFlip( 呼叫的引數裡都不得有亂數
 const callArgs = [];
 {

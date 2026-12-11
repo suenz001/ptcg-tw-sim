@@ -1,5 +1,16 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.716 — 站外審查採納六項＋擲硬幣結果不先出現在對戰紀錄（2026-12-11）
+
+- 基準 `bd868f5a`（v6.715）。站長 2026-12-11 看過站外 agent（muse）審查後裁定：採納六項＋擲幣；滑鼠預覽擋牌桌（刻意設計）、新手教學、FAQ、條款頁、回饋分類、首頁主按鈕一律不做。
+- 擲幣：引擎在動畫前就擲完 ⇒ 「— 正面／反面」那一行比動畫先出現。中央 coinAnimation.ts 的 coinLogHoldKeyFor／coinLogHoldIndex（時間戳＋訊息＋同時同訊息第幾行；不用索引，log 會截尾）；+page.svelte 哨兵 v6716-coin-log-hold 的 battleLogView＝藏起正在播／排隊那一枚擲幣那一行與之後所有行；桌機紀錄欄與手機直式（新 prop logView）共用。只影響畫面上的紀錄，盤面、引擎、伺服器、匯出 log 不變；觀戰與第一次載入不播動畫 ⇒ 不延後；那一行被截掉 ⇒ 不藏（不會卡住）。
+- 分頁標題：新 src/lib/route-titles.ts（ROUTE_TITLES＋routeTitleFor），+layout afterNavigate 設 document.title，只管首頁／decks／game／tournament（其餘頁自己的 svelte:head 不動）；標題與 seo-prerender-meta 逐字一致。不用 svelte:head（首頁預先產生，會多一個 title、seo 取代對不上）。
+- 文案：本機雙人卡片「同一台裝置輪流操作，或和 AI 練習」（維持兩顆按鈕）；勝負標題 勝利！／落敗／平手；引擎 log「已確認對方重抽時公開的手牌」（哨兵 v6716-mulligan-log-zh，只改字）；選 0 張提示「一張都不選請按『…』」（與按鈕同一支 selectionAllowsSkip，標籤同按鈕）。
+- 卡片頁主圖拿掉 loading=lazy、加 fetchpriority=high。
+- ⚠ 動到 engine.ts（只改 log 字）⇒ 錦標賽伺服器打包引擎，部署要加 update-tournament.bat。
+- 守衛 test-v6716-site-review-fixes（HEAD-FAIL 對 v6.715 9 條必紅）。
+- 獨立審查（Opus 5.5）：P1＝兩支既有守衛照 Rule 40（v6364 A5d 認第三個引數、v6649 F4 認 battleLogView）。P3：「不選」鈕文字抽成 selectionSkipLabel，按鈕與提示共用一份，提示排除 reorder-deck-top；/game 在 seo 腳本沒有對應項（第一次打開會先閃首頁標題）寫明在守衛說明；對手回合面板與盤面仍會先反映擲幣結果（站長要求只限對戰紀錄），不改。
+
 ## v6.715 — 原生 alert／confirm 全部換成頁內視窗＋對戰中提示條收進浮動提醒堆疊（2026-12-11）
 
 - 基準 `27ee20ef`（v6.714）。依據：「對戰視窗風格盤點」，站長裁定第 4 項「原生灰框要全部換掉」；建議第 3 步提示條收進堆疊。

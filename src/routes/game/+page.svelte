@@ -291,7 +291,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
            describePushStage, getNotifyCommunity, saveNotifyCommunity } from '$lib/notify';
   // ⭐v6.185 「輪到我需要操作」的需求計算（純函式、有單元測試）
   import { buildActNeed } from '$lib/notify-core';
-  import { parseCoinFlipAnimationEvents } from '$lib/game/coinAnimation';
+  import { parseCoinFlipAnimationEvents, coinLogHoldKeyFor, coinLogHoldIndex, type CoinLogHoldKey } from '$lib/game/coinAnimation';
   import {
     loadAudioPrefs, saveVolume, saveMuted, isMuted as isAudioMuted, getMasterVolume as getAudioVolume,
     // v4.928 sub-bus 音量
@@ -3356,8 +3356,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // queue 機制：機關槍合擊、滾球、奔進 等「擲到反面前」類招式會連續擲多次硬幣，
   // 每次擲幣 log 一行（格式『… — 正面』/『… — 反面』），UI 解析後逐個 push 到
   // queue 排隊播放（每個 1.4s），玩家能完整看到每次擲幣結果。
-  let coinFlip = $state<null | { result: 'heads' | 'tails'; label: string; id: number }>(null);
-  let coinFlipQueue = $state<Array<{ result: 'heads' | 'tails'; label: string; id: number }>>([]);
+  // ⭐v6.716 hold：這一次擲幣對應的那一行對戰紀錄（動畫播完才顯示，見下方 battleLogView）
+  let coinFlip = $state<null | { result: 'heads' | 'tails'; label: string; id: number; hold: CoinLogHoldKey | null }>(null);
+  let coinFlipQueue = $state<Array<{ result: 'heads' | 'tails'; label: string; id: number; hold: CoinLogHoldKey | null }>>([]);
   let coinTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLogProcessed = 0;
   let coinFlipIdCounter = 0; // 每次擲幣獨立 id，讓 {#key} 強制重建 DOM、重播 CSS 動畫
@@ -3380,8 +3381,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     coinTimer = setTimeout(processCoinQueue, COIN_FLIP_MS);
   }
 
-  function enqueueCoinFlip(result: 'heads' | 'tails', label: string) {
-    coinFlipQueue = [...coinFlipQueue, { result, label, id: coinFlipIdCounter++ }];
+  function enqueueCoinFlip(result: 'heads' | 'tails', label: string, hold: CoinLogHoldKey | null = null) {
+    coinFlipQueue = [...coinFlipQueue, { result, label, id: coinFlipIdCounter++, hold }];
     if (!coinFlip) processCoinQueue();
   }
 
@@ -3415,10 +3416,27 @@ function _setupSelfPending(g: any, seat: number): string | null {
       //   ⇒ v6.364 移除，不「修好」它（引擎的 setup log 根本沒寫出正反面）。
       // <<< v6364-setup-coin
       for (const event of parseCoinFlipAnimationEvents(msg)) {
-        enqueueCoinFlip(event.result, event.label);
+        enqueueCoinFlip(event.result, event.label, coinLogHoldKeyFor(logs, entry));
       }
     }
   });
+
+  // ⭐v6.716「一張都不選」那顆鈕的文字：按鈕與選擇視窗上方的提示共用這一份（審查 P3）
+  function selectionSkipLabel(effectKey: string | undefined): string {
+    return effectKey === 'attach-tool' ? '取消（道具退回手牌）' : effectKey === 'sakura-crescendo-attach' ? '不附能量（直接造成傷害）' : '不選（跳過）';
+  }
+
+  // >>> v6716-coin-log-hold
+  // ⭐v6.716 站長回報（一直以來的問題）：引擎在動畫之前就擲完了 ⇒ 結果「— 正面／反面」的那一行會比硬幣動畫先出現在對戰紀錄。
+  //   作法：還在排隊或播放中的擲幣，它那一行（以及之後的所有行，例如傷害、昏厥）在對戰紀錄裡先不顯示；
+  //   那一枚硬幣動畫播完（換下一枚或結束）那一刻才出現。只影響「畫面上的對戰紀錄」，
+  //   盤面、引擎、伺服器、匯出的 log 一律不變；觀戰與第一次載入（不播動畫）也不會延後。
+  //   判準唯一一份：$lib/game/coinAnimation 的 coinLogHoldIndex（桌機紀錄欄與手機直式紀錄共用）。
+  const coinLogHold = $derived(coinFlip?.hold ?? coinFlipQueue[0]?.hold ?? null);
+  const battleLogView = $derived(coinLogHoldIndex(game?.log ?? [], coinLogHold) >= 0
+    ? (game?.log ?? []).slice(0, coinLogHoldIndex(game?.log ?? [], coinLogHold))
+    : (game?.log ?? []));
+  // <<< v6716-coin-log-hold
 
   // ── 拖曳交互（v1.03 擴增 trainer 類） ─────────────────────────────────────
   // ⭐v6.200：DragKind 不再在這裡自己列舉一份 —— 與「可用操作」同源（hand-card-ops.ts）。
@@ -13070,7 +13088,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <button class="mode-card" onclick={() => mode='local'} disabled={!poolReady || replayLoading}>
         <div class="mode-icon">🖥️</div>
         <div class="mode-title">本機雙人對戰</div>
-        <div class="mode-desc">同一台裝置輪流操作</div>
+        <div class="mode-desc">同一台裝置輪流操作，或和 AI 練習</div>
       </button>
       <button class="mode-card online" onclick={onClickOnlineMode} disabled={!poolReady || replayLoading}>
         <div class="mode-icon">🌐</div>
@@ -13969,6 +13987,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   {#if isPortraitMobile && game}
     <MobilePortraitBattle
       {game}
+      logView={battleLogView}
       {pool}
       {myIdx}
       {oppIdx}
@@ -14684,7 +14703,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <!-- <<< v6649-replay-loghead -->
         <!-- v5.724：用原始 log index 當 each key，避免新動作時整個列表 DOM 重建→捲動位置被重置(玩家回顧被跳掉) -->
         <!-- ⭐v6.649 回放：📜 整局紀錄打開時改列整份紀錄（之後的行變淡）；其他時候照舊只列到這一步 -->
-        {#each [...((isTReplay && replayLogFull && tReplay?.finalLog ? tReplay.finalLog : game.log)??[]).entries()].reverse() as [origIdx, entry], i (origIdx)}
+        {#each [...((isTReplay && replayLogFull && tReplay?.finalLog ? tReplay.finalLog : battleLogView)??[]).entries()].reverse() as [origIdx, entry], i (origIdx)}
           <!-- v2.130：privateMessage 只給 entry.playerIndex 本人看（對手 / 系統 fallback 到 message） -->
           <!-- v2.88：tokenize 後依類別套色 + 整行類別（turn-marker / victory）-->
           {@const _isPrivate = !!(entry.privateMessage && entry.playerIndex === myIdx)}
@@ -15131,6 +15150,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
               {:else if pendingSelection.filter&&pendingSelection.filter!=='TOP6'&&!pendingSelection.filter.startsWith('Supporter')}（{describeFilter(pendingSelection.filter)}）{/if}
               · 已選 {selectionPicked.size}{#if selectedNamesLabel}：<b class="sel-picked-names">{selectedNamesLabel}</b>{/if}
               {#if isPokePicker}· 點放大鏡 🔍 查看詳情{/if}
+              <!-- ⭐v6.716 選 0 張要按另一顆鈕（確定鈕至少 1 張，v5.424 防誤按）⇒ 還沒選時講清楚；判準與下方按鈕同一支 selectionAllowsSkip -->
+              {#if selectionPicked.size === 0 && pendingSelection.minCount === 0 && pendingSelection.type !== 'reorder-deck-top' && selectionAllowsSkip({ type: pendingSelection.type, actorIdx: pendingSelection.actorIdx, sourcePlayerIdx: pendingSelection.sourcePlayerIdx, effectKey: pendingSelection.effectKey, minCount: pendingSelection.minCount, allowSkipZero: pendingSelection.params?.allowSkipZero === true })}<span class="sel-skip-hint">· 一張都不選請按「{selectionSkipLabel(pendingSelection.effectKey)}」</span>{/if}
             </p>
             <!-- v5.147：撤退能量 picker 加能量需求進度顯示 (Wilson 要求 X/Y 格式) -->
             {#if pendingSelection.type === 'active-energy-discard' && pendingSelection.effectKey === 'retreat-energy-discard'}
@@ -15666,7 +15687,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             <!-- v6.108：確認鈕直接寫出要拿／要處理的是哪幾張，讓誤選在按下去之前就看得見 -->
             <button class="btn-act primary" disabled={actionBusy||!selectionValid} onclick={confirmSelection}>{selectedNamesLabel ? '確定 ' + selectedNamesLabel : '確定（' + selectionPicked.size + '張）'}</button>
             {#if selectionAllowsSkip({ type: pendingSelection.type, actorIdx: pendingSelection.actorIdx, sourcePlayerIdx: pendingSelection.sourcePlayerIdx, effectKey: pendingSelection.effectKey, minCount: pendingSelection.minCount, allowSkipZero: pendingSelection.params?.allowSkipZero === true })}
-              <button class="btn-act secondary" disabled={actionBusy} onclick={abandonSelection}>{pendingSelection.effectKey === 'attach-tool' ? '取消（道具退回手牌）' : pendingSelection.effectKey === 'sakura-crescendo-attach' ? '不附能量（直接造成傷害）' : '不選（跳過）'}</button>
+              <button class="btn-act secondary" disabled={actionBusy} onclick={abandonSelection}>{selectionSkipLabel(pendingSelection.effectKey)}</button>
             {:else if selectionAllowsCancel({ effectKey: pendingSelection.effectKey, allowCancel: pendingSelection.params?.allowCancel === true })}
               <!-- ⭐ v6.175 站長裁定：寶可夢道具可以反悔。這顆鈕過去被 minCount>=1 短路吃掉，
                    resolver 早就寫好的「道具退回手牌」分支因此是永遠走不到的死碼。
@@ -17537,7 +17558,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       </div>
       <div class="gameover-modal-body">
         <div class="gameover-icon">🤝</div>
-        <h1 class="gameover-title" style="color:#e8d9a0;">Draw</h1>
+        <h1 class="gameover-title" style="color:#e8d9a0;">平手</h1>
         <p class="winner-text">本局平手！</p>
         <p class="muted">{game.winReason}</p>
         {#if rkResultText && rkRoomCode && roomCode === rkRoomCode && (!rkResultGameId || String(game.id ?? '') === rkResultGameId)}<p class="rk-result">{rkResultText}</p>{/if}<!-- ⭐v6.693 積分賽結算 -->
@@ -17588,7 +17609,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {isWin ? '🏆' : '💔'}
         </div>
         <h1 class="gameover-title {isWin ? 'win' : 'lose'}">
-          {isWin ? 'Victory!' : 'Defeat'}
+          {isWin ? '勝利！' : '落敗'}
         </h1>
         <p class="winner-text">
           {game.players[game.winner!].name} 獲勝！

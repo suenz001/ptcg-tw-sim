@@ -224,7 +224,7 @@ async function checkF(pageRaw, M, tag) {
   const lineTag = (logBlk.match(/<div class="log-line \{_lineCls\}"[\s\S]*?>\n/) || [''])[0];
   const locBtn = (logBlk.match(/<button type="button" class="log-locate"(?:=>|[^>])*>↗<\/button>/) || [''])[0];
   ok(`★★★ F4${tag} 紀錄：整局紀錄改列 finalLog；每行 data-log-idx、log-step-new（＝這一步）、log-future（＝之後的步）；定位鈕呼叫 replayLocateLine(origIdx)，且在卡名連結的迴圈之外`,
-    /\{#each \[\.\.\.\(\(isTReplay && replayLogFull && tReplay\?\.finalLog \? tReplay\.finalLog : game\.log\)\?\?\[\]\)\.entries\(\)\]\.reverse\(\) as \[origIdx, entry\], i \(origIdx\)\}/.test(logBlk)
+    /\{#each \[\.\.\.\(\(isTReplay && replayLogFull && tReplay\?\.finalLog \? tReplay\.finalLog : (?:game\.log|battleLogView)\)\?\?\[\]\)\.entries\(\)\]\.reverse\(\) as \[origIdx, entry\], i \(origIdx\)\}/.test(logBlk)
       && /class:log-step-new=\{_rIdxL !== null && _rStepL === tReplayStep\}/.test(lineTag) && /class:log-future=\{_rIdxL !== null && _rStepL > tReplayStep\}/.test(lineTag) && /data-log-idx=\{origIdx\}/.test(lineTag)
       && /onclick=\{\(\) => replayLocateLine\(origIdx\)\}/.test(locBtn) && logBlk.indexOf(locBtn) < logBlk.indexOf('{#each _tokens as tok}') && logBlk.indexOf(locBtn) > logBlk.indexOf(lineTag),
     JSON.stringify({ lineTag: lineTag.slice(0, 200), locBtn }));

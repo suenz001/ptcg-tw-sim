@@ -81,6 +81,8 @@
 
   interface Props {
     game: GameState;
+    /** ⭐v6.716 畫面上要顯示的對戰紀錄（擲硬幣動畫播完前先不含結果那一行）；沒傳 ⇒ 整份 game.log */
+    logView?: GameState['log'];
     pool: Map<string, Card>;
     myIdx: 0 | 1;
     oppIdx: 0 | 1;
@@ -145,7 +147,7 @@
   }
 
   let {
-    game, pool, myIdx, oppIdx,
+    game, logView, pool, myIdx, oppIdx,
     stadiumCard, pendingSelection,
     aiThinking, isSyncing, version,
     roomCode = '',
@@ -979,13 +981,14 @@
   <!-- v3.02：套 +page.svelte 同款 tokenize + 卡名可點 -->
   <!-- v5.194：log 改為正序顯示（最舊在上、最新在下）+ 顯示 timestamp [mm:ss]，鏡射桌面版 -->
   <section class="mp-log" use:followBattleLog>
-    {#each (game.log ?? []) as entry, i (i + (entry.message ?? ''))}
+    <!-- ⭐v6.716 logView：擲硬幣動畫播完前先不顯示結果那一行（父層 battleLogView；沒傳就是整份 game.log） -->
+    {#each (logView ?? game.log ?? []) as entry, i (i + (entry.message ?? ''))}
       {@const _isPrivate = !!(entry.privateMessage && entry.playerIndex === myIdx)}
       {@const _msgText = _isPrivate ? entry.privateMessage : entry.message}
       {@const _lineCls = logLineClass(_msgText ?? '')}
       {@const _tokens = tokenizeLogMessage(_msgText ?? '', cardNamesSorted, [game?.players?.[0]?.name, game?.players?.[1]?.name])}
       {@const _ts = formatLogTimeShort(entry, game?.gameStartTime)}
-      <div class="mp-log-line {_lineCls}" class:latest={i === ((game.log ?? []).length - 1)} class:sys={entry.playerIndex === null} class:private={_isPrivate}>
+      <div class="mp-log-line {_lineCls}" class:latest={i === ((logView ?? game.log ?? []).length - 1)} class:sys={entry.playerIndex === null} class:private={_isPrivate}>
         {#if _ts}<span class="log-time">{_ts}</span>{/if}
         {#if _isPrivate}<span class="log-private-icon" title="只有你看得到">🔒</span>{/if}
         {#each _tokens as tok}{#if tok.cls === 'log-card-link'}<button type="button" class="log-card-link" title="點擊查看 {tok.text} 卡片詳情" onclick={() => openZoomByName(tok.text, tok.iid ?? entry.sourceIid, entry.playerIndex)}>{tok.text}</button>{:else}<span class={tok.cls}>{tok.text}</span>{/if}{/each}
