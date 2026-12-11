@@ -59,7 +59,8 @@ function staticChecks(s) {
     'DP:async function dprRemove(': /await uiConfirm\('確定要移除這份對戰紀錄[^\n]*\n\s*if \(dprBusy \|\| openPost !== post\) return;/,
     'DP:async function deleteMine(': /await uiConfirm\('確定要刪除「'[\s\S]*?\n\s*if \(!canPost \|\| deleteBusy\) return;/,
     'DP:async function deleteComment(': /await uiConfirm\('確定要刪除這則留言[^\n]*\n\s*if \(!canPost \|\| commentDeleteBusy\) return;/,
-    'H:async function hardRefresh(': /await uiConfirm\('將清除瀏覽器快取[^\n]*\n\s*if \(!ok \|\| hardRefreshing\) return;/,
+    // v6.718（Rule 40）：只改說明文字（避免玩家誤會成清掉整個瀏覽器），重新檢查的判準不變
+    'H:async function hardRefresh(': /await uiConfirm\('將清除(?:瀏覽器|本網站的)快取[^\n]*\n\s*if \(!ok \|\| hardRefreshing\) return;/,
   };
   const bad = [];
   for (const [key, re] of Object.entries(RE)) { const [k, sig] = key.split(':'); const src = s[k]; const b = fnBody(src, sig); if (!b || !re.test(b)) bad.push(key); }

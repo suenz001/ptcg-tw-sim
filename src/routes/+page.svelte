@@ -358,7 +358,7 @@
   let hardRefreshing = $state(false);
   async function hardRefresh() {
     if (hardRefreshing) return;
-    const ok = await uiConfirm('將清除瀏覽器快取並重新載入網頁，取得最新版本。\n\n✅ 您的牌組與帳號資料會保留\n❌ 暫存的網頁 / 程式 / 圖檔會清除\n\n確定要強制更新嗎？', { title: '強制更新', okText: '清除並重新載入' });
+    const ok = await uiConfirm('將清除本網站的快取並重新載入網頁，取得最新版本。\n\n✅ 您的牌組與帳號資料會保留\n❌ 本網站暫存的版本 / 對戰程式 / 圖檔會清除並且更新\n\n確定要強制更新嗎？', { title: '強制更新', okText: '清除並重新載入' });
     if (!ok || hardRefreshing) return;   // ⭐v6.717 頁內視窗不凍結頁面 ⇒ 確定時再檢查一次
     hardRefreshing = true;
     await hardRefreshNow();
