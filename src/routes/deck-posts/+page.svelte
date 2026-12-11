@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageHeader from '$lib/ui/PageHeader.svelte';   // ⭐v6.507 全站頁首統一
+  import { uiConfirm } from '$lib/game/battle-dialog';   // ⭐v6.717 原生 confirm 換成頁內視窗
   import { pageScrollLock } from '$lib/page-scroll-lock'; // ⭐v6.457 彈出視窗開著時手機不捲到背景（中央）
   // 牌組公布欄（v6.139 批次 2：讀 ＋ 匯入）。
   //
@@ -357,7 +358,8 @@
   }
   async function dprRemove(id: string) {
     const post = openPost; if (!post || dprBusy) return;
-    if (!confirm('確定要移除這份對戰紀錄嗎？移除後其他玩家就看不到了。')) return;
+    if (!(await uiConfirm('確定要移除這份對戰紀錄嗎？移除後其他玩家就看不到了。', { okText: '刪除', danger: true }))) return;
+    if (dprBusy || openPost !== post) return;   // ⭐v6.717 視窗開著時換了牌組或已在處理 ⇒ 不送
     dprBusy = id; dprMsg = '';
     try {
       await dprFetch('/remove', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ id }) });
@@ -704,8 +706,9 @@
   async function deleteMine(id: string) {
     if (!canPost || deleteBusy) return;
     const target = myPosts.find((x) => x.id === id);
-    if (!confirm('確定要刪除「' + (target ? target.deckName : '這篇投稿') + '」嗎？\n\n'
-      + '刪除後其他玩家就看不到了，讚數與收藏數也會歸零。重新投稿會從零開始計算，無法復原。')) return;
+    if (!(await uiConfirm('確定要刪除「' + (target ? target.deckName : '這篇投稿') + '」嗎？\n\n'
+      + '刪除後其他玩家就看不到了，讚數與收藏數也會歸零。重新投稿會從零開始計算，無法復原。', { okText: '刪除投稿', danger: true }))) return;
+    if (!canPost || deleteBusy) return;   // ⭐v6.717 視窗開著時已登出或正在刪別篇 ⇒ 不送
     deleteBusy = id;
     mineSeq++;   // 讓還在飛的 fetchMine 回應作廢，否則會把「已刪除」蓋回去
     myError = '';
@@ -930,7 +933,8 @@
    */
   async function deleteComment(cid: string) {
     if (!canPost || commentDeleteBusy) return;
-    if (!confirm('確定要刪除這則留言嗎？刪除後無法復原。')) return;
+    if (!(await uiConfirm('確定要刪除這則留言嗎？刪除後無法復原。', { okText: '刪除', danger: true }))) return;
+    if (!canPost || commentDeleteBusy) return;   // ⭐v6.717 視窗開著時已登出或正在刪別則 ⇒ 不送
     const p = openPost;
     const seq = commentSeq;
     commentDeleteBusy = cid; commentError = '';

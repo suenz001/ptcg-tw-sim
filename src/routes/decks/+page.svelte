@@ -84,6 +84,8 @@
   import { VERSION } from '$lib/version';
   import GoogleAuthButton from '$lib/auth/GoogleAuthButton.svelte';
   import { authUiState, createAuthGeneration, googleAuthBusy, googleAuthRevision } from '$lib/auth/google-auth';
+  // ⭐v6.717 原生 alert／confirm／prompt 全部換成頁內視窗（佇列唯一一份；畫面由 +layout 掛）
+  import { uiAlert, uiConfirm, uiPrompt } from '$lib/game/battle-dialog';
   import { auth } from '$lib/firebase';
   import {
     signInAnonymously,
@@ -137,9 +139,10 @@
   // >>> v6658-sync-safety
   const enqueueCloudTask = createCloudTaskQueue(() => auth.currentUser?.uid ?? null);
   let recoveryCount = $state(0);
-  function downloadLocalRecovery() {
+  async function downloadLocalRecovery() {
+    if (!(await uiConfirm('請確認這是自己的裝置與牌組。下載保留的本機牌組備份？', { okText: '下載' }))) return;
+    // ⭐v6.717 確定之後才讀（視窗開著時可能換了帳號）
     const records = readLocalRecovery().filter((r) => !r.memberOnly || r.sourceUid === firebaseUser?.uid);
-    if (!confirm('請確認這是自己的裝置與牌組。下載保留的本機牌組備份？')) return;
     const blob = new Blob([JSON.stringify({ recoveryVersion: 1, records }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = '保留牌組備份.json'; a.click();
@@ -908,11 +911,11 @@
     const favSaved = persistFavoriteLocalEdit();
     // <<< v6704-favorite-write-reduction
     if (!deckSaved || !favSaved) {
-      alert(localSaveError || '本機儲存失敗'); return;
+      void uiAlert(localSaveError || '本機儲存失敗'); return;
     }
     if (!isMemberUser(firebaseUser)) {
       syncStatus = 'idle'; syncError = null;
-      alert('已保存於此瀏覽器本機；登入或建立帳號後可同步跨裝置使用。'); return;
+      void uiAlert('已保存於此瀏覽器本機；登入或建立帳號後可同步跨裝置使用。'); return;
     }
     const uid = firebaseUser.uid, epoch = _authSessionEpoch;
     const before = cloneDecks(loadDecks()), favBefore = readLocalFavoriteSnapshot();
@@ -976,15 +979,16 @@
     syncError = pending ? '仍有未同步的修改，已保留於本機，請再存檔或重試。'
       : needsFavoriteReload ? '收藏尚未從雲端讀取，請使用讀取功能重試。' : null;
     // >>> v6704-favorite-write-reduction
-    if (syncError || localSaveError) alert(syncError || localSaveError);
-    else alert(uploaded.length || deleted.length || favoritesUploaded ? '已將本次修改存檔至雲端。' : '沒有需要存檔的變更。');
+    if (syncError || localSaveError) void uiAlert(syncError || localSaveError);
+    else void uiAlert(uploaded.length || deleted.length || favoritesUploaded ? '已將本次修改存檔至雲端。' : '沒有需要存檔的變更。');
     // <<< v6704-favorite-write-reduction
   }
 
   /** Force reload all decks from Firebase (discard local changes). */
   async function loadAllDecksFromCloud() {
-    if (!isMemberUser(firebaseUser)) { alert('請先登入或建立帳號再從雲端讀取。'); return; }
-    if (!confirm('從雲端重新比對牌組？本機尚未同步的修改會保留並一起同步。')) return;
+    if (!isMemberUser(firebaseUser)) { void uiAlert('請先登入或建立帳號再從雲端讀取。'); return; }
+    if (!(await uiConfirm('從雲端重新比對牌組？本機尚未同步的修改會保留並一起同步。', { okText: '從雲端讀取' }))) return;
+    if (!isMemberUser(firebaseUser)) return;   // ⭐v6.717 視窗開著時登出了 ⇒ 不讀
     await retryMemberSync();
   }
 
@@ -1388,8 +1392,9 @@
     setDirty(d.id);  // v5.114
   }
 
-  function removeDeck(id: string) {
-    if (!confirm('確定要刪除這個牌組嗎？')) return;
+  async function removeDeck(id: string) {
+    if (!(await uiConfirm('確定要刪除這個牌組嗎？', { okText: '刪除', danger: true }))) return;
+    if (!decks.some((d) => d.id === id)) return;   // ⭐v6.717 視窗開著時這副已經不在（雲端同步、別的分頁）⇒ 不動
     const res = deleteDeckChecked(id);
     recordLocalSaveResult(res.save, 'decks');
     decks = res.save.ok ? res.decks : decks.filter((d) => d.id !== id);
@@ -1473,12 +1478,12 @@
     const remaining = remainingCapacity(active, card, poolById);
     if (remaining <= 0) {
       if (isAceSpec(card)) {
-        alert('一副牌最多只能放 1 張 ACE SPEC 卡。');
+        void uiAlert('一副牌最多只能放 1 張 ACE SPEC 卡。');
       } else if (!isBasicEnergy(card)) {
         const total = sameNameTotal(active, card.name, poolById);
         // v6.192：括號冠名的藝術版本與本名共用額度 ⇒ 訊息用 sameNameKey 顯示的本名，
         //   玩家才看得懂「我明明只放了 1 張（烏羽）為什麼滿了」。
-        alert(`同名卡片「${sameNameKey(card.name)}」已達 4 張上限（目前 ${total} 張，跨版本/招式/藝術版本累計）`);
+        void uiAlert(`同名卡片「${sameNameKey(card.name)}」已達 4 張上限（目前 ${total} 張，跨版本/招式/藝術版本累計）`);
       }
       return;
     }
@@ -1486,7 +1491,7 @@
     //   按任何一半都是「左右各 +1」（一次佔 2 張容量）。容量不足 2 時不給加。
     const partnerId = twoCardStadiumPartnerCardId(card.id);
     if (partnerId && remaining < 2) {
-      alert(`「${card.name}」的左右兩張要成套加入（一次 2 張），目前剩餘容量不足。`);
+      void uiAlert(`「${card.name}」的左右兩張要成套加入（一次 2 張），目前剩餘容量不足。`);
       return;
     }
     const entries = [...active.entries];
@@ -1515,9 +1520,11 @@
     setDirty(updated.id);  // v5.114
   }
 
-  function clearDeck() {
+  async function clearDeck() {
     if (!active || isPresetActive) return;
-    if (!confirm('清空此牌組？')) return;
+    const targetId = active.id;
+    if (!(await uiConfirm('清空此牌組？', { okText: '清空', danger: true }))) return;
+    if (!active || isPresetActive || active.id !== targetId) return;   // ⭐v6.717 視窗開著時換了牌組 ⇒ 不清別副
     const updated = { ...active, entries: [] };
     decks = persistSingleDeckLocally(updated);
     setDirty(updated.id);  // v5.114
@@ -1581,12 +1588,12 @@
       if (parsed?.recoveryVersion === 1 && Array.isArray(parsed.records)) {
         const saved = parsed.records.flatMap((x: any) => Array.isArray(x.decks) ? x.decks : []);
         if (!saved.every((d: any) => typeof d?.name === 'string' && Array.isArray(d.entries))) throw new Error('備份格式不正確');
-        if (!confirm(`將備份中的 ${saved.length} 副牌組複製至目前帳號／本機？請確認這些牌組屬於自己。`)) return;
+        if (!(await uiConfirm(`將備份中的 ${saved.length} 副牌組複製至目前帳號／本機？請確認這些牌組屬於自己。`, { okText: '複製進來' }))) return;
         for (const d of saved) { const incoming = { ...newDeck(d.name), entries: d.entries, notes: d.notes, ...(normalizeDeckCoinPref(d.coinPref) ? { coinPref: normalizeDeckCoinPref(d.coinPref) } : {}) }; addDeckOnTop(incoming); setDirty(incoming.id); }
         return;
       }
       if (!parsed || !Array.isArray(parsed.entries) || typeof parsed.name !== 'string') {
-        alert('檔案格式不正確');
+        void uiAlert('檔案格式不正確');
         return;
       }
       const incoming: Deck = {
@@ -1599,7 +1606,7 @@
       activeId = incoming.id;
       setDirty(incoming.id);  // v5.114
     } catch (e) {
-      alert(`匯入失敗：${e instanceof Error ? e.message : String(e)}`);
+      void uiAlert(`匯入失敗：${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -1636,9 +1643,9 @@
   async function copyToClipboard() {
     try {
       await navigator.clipboard.writeText(textExportContent);
-      alert('已複製到剪貼簿！');
+      void uiAlert('已複製到剪貼簿！');
     } catch {
-      alert('複製失敗，請手動選取文字複製。');
+      void uiAlert('複製失敗，請手動選取文字複製。');
     }
   }
 
@@ -1676,17 +1683,18 @@
   //   → client 用 cardId 對應，fallback setCode+collectorNumber
   async function importFromTwOfficialCode(): Promise<void> {
     if (twCodeImportLoading) return;
-    if (!active) { alert('請先建立或選擇一個牌組'); return; }
-    if (active.preset) { alert('內建牌組不可覆寫，請先複製到我的牌組再匯入'); return; }
-    const code = (window.prompt('貼上台灣官網牌組代碼\n（格式：XXXXXX-XXXXXX-XXXXXX，例如 BYkvfk-zjikXf-SGtfpc）') ?? '').trim();
+    if (!active) { void uiAlert('請先建立或選擇一個牌組'); return; }
+    if (active.preset) { void uiAlert('內建牌組不可覆寫，請先複製到我的牌組再匯入'); return; }
+    const code = ((await uiPrompt('貼上台灣官網牌組代碼\n（格式：XXXXXX-XXXXXX-XXXXXX，例如 BYkvfk-zjikXf-SGtfpc）', { title: '從官網代碼匯入', okText: '匯入', placeholder: 'XXXXXX-XXXXXX-XXXXXX' })) ?? '').trim();
     if (!code) return;
+    if (twCodeImportLoading || !active || active.preset) return;   // ⭐v6.717 視窗開著時已在匯入、或換成內建牌組 ⇒ 不做
     if (!/^[A-Za-z0-9]{6}-[A-Za-z0-9]{6}-[A-Za-z0-9]{6}$/.test(code)) {
-      alert('代碼格式錯誤！正確格式：XXXXXX-XXXXXX-XXXXXX（3 段，每段 6 個英數字）');
+      void uiAlert('代碼格式錯誤！正確格式：XXXXXX-XXXXXX-XXXXXX（3 段，每段 6 個英數字）');
       return;
     }
     const apiUrl = (((import.meta as unknown) as { env?: { VITE_ORACLE_API_URL?: string } }).env?.VITE_ORACLE_API_URL) || '';
     if (!apiUrl) {
-      alert('Oracle API 未設定 — 此功能僅在 Oracle 站台 (www.ptcg-tw-sim.com) 可用');
+      void uiAlert('Oracle API 未設定 — 此功能僅在 Oracle 站台 (www.ptcg-tw-sim.com) 可用');
       return;
     }
     twCodeImportLoading = true;
@@ -1698,12 +1706,12 @@
       const r = await fetch(`${apiUrl}/api/decode-tw-deck/${code}`, { signal: twImportAbort.signal });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ error: r.statusText }));
-        alert(`匯入失敗：${err.error || r.statusText}`);
+        void uiAlert(`匯入失敗：${err.error || r.statusText}`);
         return;
       }
       const data = await r.json() as { code: string; entries: Array<{ cardId: string; name: string; setCode: string | null; collectorNumber: string | null; count: number }>; cached?: boolean };
       if (!data.entries || data.entries.length === 0) {
-        alert('官網回傳空牌組，代碼可能無效');
+        void uiAlert('官網回傳空牌組，代碼可能無效');
         return;
       }
       // 對應到本地 pool — 先 cardId direct match，再 setCode+collectorNumber fallback
@@ -1734,10 +1742,10 @@
         }
       }
       if (matched.length === 0) {
-        alert('全部卡片都無法對應到本站資料庫，可能官網收錄但我們未爬到的版本');
+        void uiAlert('全部卡片都無法對應到本站資料庫，可能官網收錄但我們未爬到的版本');
         return;
       }
-      const proceed = unmatched.length === 0 || window.confirm(
+      const proceed = unmatched.length === 0 || await uiConfirm(
         `成功對應 ${matched.length} 種，但有 ${unmatched.length} 種未對應：\n\n${unmatched.slice(0, 8).join('\n')}${unmatched.length > 8 ? `\n…（共 ${unmatched.length} 種）` : ''}\n\n是否繼續匯入已對應的部分？`
       );
       if (!proceed) return;
@@ -1762,14 +1770,14 @@
       const subNote = substitutedList.length > 0
         ? `\n\n🔄 自動替換 ${substitutedList.length} 種為本站合法版：\n${substitutedList.slice(0, 10).join('\n')}${substitutedList.length > 10 ? `\n…（共 ${substitutedList.length} 種）` : ''}`
         : '';
-      alert(`✅ 從官網代碼 ${code} 匯入 ${mergedEntries.length} 種卡 / 共 ${totalCards} 張 ${cachedNote}${subNote}`);
+      void uiAlert(`✅ 從官網代碼 ${code} 匯入 ${mergedEntries.length} 種卡 / 共 ${totalCards} 張 ${cachedNote}${subNote}`);
     } catch (e) {
       // v6.224：逾時被中止時給玩家看得懂的訊息，不顯示 AbortError 原文
       if (e instanceof DOMException && e.name === 'AbortError') {
-        alert('匯入失敗：官網回應太慢，請稍後再試');
+        void uiAlert('匯入失敗：官網回應太慢，請稍後再試');
         return;
       }
-      alert(`匯入失敗：${e instanceof Error ? e.message : String(e)}`);
+      void uiAlert(`匯入失敗：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       clearTimeout(twImportTimer);
       twCodeImportLoading = false;
@@ -1783,8 +1791,8 @@
   //   且 client 端先 confirm 警告玩家「會在官網永久留下這份牌組紀錄」。
   async function exportToTwOfficialCode(): Promise<void> {
     if (twCodeExportLoading) return;
-    if (!active) { alert('請先選擇要匯出的牌組'); return; }
-    if (activeEntries.length === 0) { alert('牌組空白，無法匯出'); return; }
+    if (!active) { void uiAlert('請先選擇要匯出的牌組'); return; }
+    if (activeEntries.length === 0) { void uiAlert('牌組空白，無法匯出'); return; }
     const totalCards = activeEntries.reduce((s, x) => s + x.entry.count, 0);
     // 構造 entries — cardId 用我們系統的 id（= 官網 cardId，v4.970 已驗證），cardName 用繁中卡名
     const entriesRaw = activeEntries.map(({ entry, card }) => ({
@@ -1804,10 +1812,11 @@
     const warnMsg = totalCards < 60
       ? `牌組目前 ${totalCards} 張（未滿 60），官網實測仍可發行但屬「非正規」狀態。\n\n按確定後會把此牌組永久發行到台灣官網，並回傳代碼。確定繼續嗎？`
       : `按確定後會把此牌組（${totalCards} 張）永久發行到台灣官網（每次匯出會產生新代碼），並回傳給你。\n\n確定繼續嗎？`;
-    if (!window.confirm(warnMsg)) return;
+    if (!(await uiConfirm(warnMsg, { okText: '發行到官網' }))) return;
+    if (twCodeExportLoading || !active) return;   // ⭐v6.717 視窗開著時已在匯出 ⇒ 不重送
     const apiUrl = (((import.meta as unknown) as { env?: { VITE_ORACLE_API_URL?: string } }).env?.VITE_ORACLE_API_URL) || '';
     if (!apiUrl) {
-      alert('Oracle API 未設定 — 此功能僅在 Oracle 站台 (www.ptcg-tw-sim.com) 可用');
+      void uiAlert('Oracle API 未設定 — 此功能僅在 Oracle 站台 (www.ptcg-tw-sim.com) 可用');
       return;
     }
     twCodeExportLoading = true;
@@ -1824,7 +1833,7 @@
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({ error: r.statusText }));
-        alert(`匯出失敗：${err.error || r.statusText}`);
+        void uiAlert(`匯出失敗：${err.error || r.statusText}`);
         return;
       }
       const data = await r.json() as { deckCode: string; totalKinds: number; totalCards: number };
@@ -1845,10 +1854,10 @@
       // v6.230：逾時被中止時給玩家看得懂的訊息，不顯示 AbortError 原文。
       //   走到這裡代表連後端的分段訊息都沒收到；發行是否已在官網完成無法確認，一併提醒。
       if (e instanceof DOMException && e.name === 'AbortError') {
-        alert('匯出失敗：官網或伺服器回應太慢，請稍後再試。\n（若官網當時其實已完成發行，重試會多產生一份新的官網牌組紀錄）');
+        void uiAlert('匯出失敗：官網或伺服器回應太慢，請稍後再試。\n（若官網當時其實已完成發行，重試會多產生一份新的官網牌組紀錄）');
         return;
       }
-      alert(`匯出失敗：${e instanceof Error ? e.message : String(e)}`);
+      void uiAlert(`匯出失敗：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       clearTimeout(twExportTimer);
       twCodeExportLoading = false;
@@ -1885,7 +1894,7 @@
     showExportCodeModal = false;
   }
 
-  function importFromText() {
+  async function importFromText() {
     if (!importTextInput.trim()) return;
 
     const lines = importTextInput.split('\n');
@@ -2061,14 +2070,14 @@
             `• ${a.name}\n   使用：${a.used}\n   其他版本：${a.alternatives.join(', ')}`
           ).join('\n\n')
         + `\n\n若要使用特定版本，請改用「卡名 #cardId」格式（建議從官方網站透過書籤列匯入，會自動帶 cardId）。\n\n要繼續匯入嗎？`;
-      if (!confirm(msg)) return;
+      if (!(await uiConfirm(msg, { okText: '繼續匯入' }))) return;
     }
 
     if (errors.length > 0) {
       const msg = `以下 ${errors.length} 張卡片找不到，是否繼續匯入其餘卡片？\n\n${errors.slice(0, 10).join('\n')}${errors.length > 10 ? `\n…（共 ${errors.length} 筆）` : ''}`;
-      if (!confirm(msg)) return;
+      if (!(await uiConfirm(msg, { okText: '匯入其餘卡片' }))) return;
     }
-    if (entries.length === 0) { alert('沒有找到任何可匯入的卡片'); return; }
+    if (entries.length === 0) { void uiAlert('沒有找到任何可匯入的卡片'); return; }
 
     // v6.094：匯入的來源（卡名／setCode+編號／官方書籤 cardId）都只會對到左半那張 →
     //   直接存會變成「左 4 右 0」，玩家一匯入就看到「左右要成套」的紅字。這裡先攤成左右各半（冪等）。
@@ -2128,7 +2137,8 @@
     const msg = dirtyDeckIds.size > 0
       ? `尚有 ${dirtyDeckIds.size} 個牌組尚未同步至雲端，確定要登出嗎？登出後將改回匿名本機模式。`
       : '確定登出？登出後將以匿名模式繼續使用。';
-    if (!confirm(msg)) return;
+    if (!(await uiConfirm(msg, { okText: '登出' }))) return;
+    if ($googleAuthBusy) return;   // ⭐v6.717 視窗開著時已經在登入／登出中
     _authSessionEpoch++;
     authGeneration.invalidate();
     for (const timer of pushTimers.values()) clearTimeout(timer);
@@ -2140,7 +2150,7 @@
     _lastManualMemberSync = { uid: '', at: 0 };
     // 登出後隔離前帳號的本機快取（僅保留匿名自建牌組與匿名常用清單），避免共用瀏覽器殘留或跨帳號誤認
     const iso = isolateCrossAccountLocalStorage(null);
-    if (!iso.save.ok) { recordLocalSaveResult(iso.save, 'all'); alert(iso.save.error); return; }
+    if (!iso.save.ok) { recordLocalSaveResult(iso.save, 'all'); void uiAlert(iso.save.error); return; }
     decks = iso.isolatedDecks;
     activeId = decks[0]?.id ?? null;
     if (iso.clearedFavorites) favorites = new Set();
@@ -3140,9 +3150,10 @@
             <ol>
               <li>顯示瀏覽器書籤列：Firefox 按 <kbd>Ctrl+B</kbd> 或 Chrome 按 <kbd>Ctrl+Shift+B</kbd></li>
               <li>把下面這個藍色按鈕<strong>用滑鼠拖曳到書籤列</strong>放開</li>
-              <li class="bm-drag-wrapper">
+              <!-- ⭐v6.717 誤點書籤按鈕的提醒改用頁內視窗：{@html} 裡的按鈕發出 bmclickhint 事件，這裡接住（原本是原生 alert） -->
+              <li class="bm-drag-wrapper" onbmclickhint={() => void uiAlert('請將此按鈕用滑鼠拖到瀏覽器書籤列，不是點擊')}>
                 <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-                {@html `<a class="bm-drag-btn" href="javascript:(function(){const cs=document.querySelectorAll('%23decklistZoneCardContainer > .card');if(!cs.length){alert('找不到牌組，請在官方牌組構築頁執行');return;}const lines=[];cs.forEach(c=>{const n=c.dataset.cardName||'';const id=c.dataset.cardId||'';const k=c.children[1]%3F.innerText%3F.trim()||'1';lines.push(k+' '+n+(id%3F' %23'+id:''));});const text=lines.join('\\n');function done(ok){const w=document.createElement('div');w.style.cssText='position:fixed;top:20px;left:20px;right:20px;z-index:99999;background:%23fff;border:3px solid '+(ok%3F'%23228a3a':'%232a5aa0')+';padding:15px;box-shadow:0 8px 24px rgba(0,0,0,.3);font-family:system-ui;';w.innerHTML='<div style=%22font-weight:bold;margin-bottom:8px;color:'+(ok%3F'%23228a3a':'%232a5aa0')+';%22>'+(ok%3F'✅ 已自動複製 ':'⚠ 自動複製失敗，請手動 Ctrl%2BC — 共 ')+cs.length+' 種卡</div>';const ta=document.createElement('textarea');ta.value=text;ta.rows=Math.min(20,lines.length%2B1);ta.style.cssText='width:100%25;font-family:monospace;font-size:13px;padding:8px;border:1px solid %23aaa;box-sizing:border-box;';w.appendChild(ta);const btn=document.createElement('button');btn.innerText='關閉';btn.style.cssText='margin-top:8px;padding:6px 14px;cursor:pointer;';btn.onclick=function(){w.remove();};w.appendChild(btn);document.body.appendChild(w);setTimeout(function(){ta.focus();ta.select();if(!ok){try{document.execCommand('copy');}catch(e){}}},100);if(ok)setTimeout(function(){w.remove();},2500);}if(navigator.clipboard%26%26navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){done(true);}).catch(function(){done(false);});}else{done(false);}})();" onclick="event.preventDefault(); alert('請將此按鈕用滑鼠拖到瀏覽器書籤列，不是點擊');" draggable="true">🔖 PTCG 匯入</a>`}
+                {@html `<a class="bm-drag-btn" href="javascript:(function(){const cs=document.querySelectorAll('%23decklistZoneCardContainer > .card');if(!cs.length){alert('找不到牌組，請在官方牌組構築頁執行');return;}const lines=[];cs.forEach(c=>{const n=c.dataset.cardName||'';const id=c.dataset.cardId||'';const k=c.children[1]%3F.innerText%3F.trim()||'1';lines.push(k+' '+n+(id%3F' %23'+id:''));});const text=lines.join('\\n');function done(ok){const w=document.createElement('div');w.style.cssText='position:fixed;top:20px;left:20px;right:20px;z-index:99999;background:%23fff;border:3px solid '+(ok%3F'%23228a3a':'%232a5aa0')+';padding:15px;box-shadow:0 8px 24px rgba(0,0,0,.3);font-family:system-ui;';w.innerHTML='<div style=%22font-weight:bold;margin-bottom:8px;color:'+(ok%3F'%23228a3a':'%232a5aa0')+';%22>'+(ok%3F'✅ 已自動複製 ':'⚠ 自動複製失敗，請手動 Ctrl%2BC — 共 ')+cs.length+' 種卡</div>';const ta=document.createElement('textarea');ta.value=text;ta.rows=Math.min(20,lines.length%2B1);ta.style.cssText='width:100%25;font-family:monospace;font-size:13px;padding:8px;border:1px solid %23aaa;box-sizing:border-box;';w.appendChild(ta);const btn=document.createElement('button');btn.innerText='關閉';btn.style.cssText='margin-top:8px;padding:6px 14px;cursor:pointer;';btn.onclick=function(){w.remove();};w.appendChild(btn);document.body.appendChild(w);setTimeout(function(){ta.focus();ta.select();if(!ok){try{document.execCommand('copy');}catch(e){}}},100);if(ok)setTimeout(function(){w.remove();},2500);}if(navigator.clipboard%26%26navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){done(true);}).catch(function(){done(false);});}else{done(false);}})();" onclick="event.preventDefault(); this.dispatchEvent(new CustomEvent('bmclickhint',{bubbles:true}));" draggable="true">🔖 PTCG 匯入</a>`}
               </li>
             </ol>
             <p><strong>📥 之後每次匯入牌組</strong>：</p>

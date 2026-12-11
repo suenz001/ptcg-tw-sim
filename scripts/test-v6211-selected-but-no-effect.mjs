@@ -348,7 +348,8 @@ T('確認元件分類負對照：混入卡牌動作判準必須被拒', () => {
 const dialogOnly = (raw) => {
   const src = stripComments(raw);
   const imports = [...src.matchAll(/import[\s\S]*?from\s*['"]([^'"]+)['"]/g)].map(m => m[1]);
-  return imports.length === 1 && imports[0] === '$lib/game/battle-dialog' && src.includes('settleBattleDialog(cur.id, true)')
+  // v6.717（Rule 40）：多 import svelte 的 onMount（登記畫面元件）；除此之外仍只能讀中央佇列
+  return imports.includes('$lib/game/battle-dialog') && imports.every((m) => m === '$lib/game/battle-dialog' || m === 'svelte') && src.includes('settleBattleDialog(cur.id, true)')
     && !/\b(?:GameState|GameAction|GameActions|applyAction|dispatch|tournamentDispatch)\b/.test(src)
     && GATES.every(([, , names]) => names.every((name) => !new RegExp('\\b' + name + '\\b').test(src)));
 };

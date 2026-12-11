@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { uiConfirm } from '$lib/game/battle-dialog';   // ⭐v6.717 原生 confirm 換成頁內視窗（畫面由 +layout 掛）
   import { pageScrollLock } from '$lib/page-scroll-lock'; // ⭐v6.457 彈出視窗開著時手機不捲到背景（中央）
   import { onMount } from 'svelte';
   import { changelogTitlesOnly } from '$lib/changelog-titles';   // ⭐v6.567 首頁更新記錄只顯示大標題
@@ -357,8 +358,8 @@
   let hardRefreshing = $state(false);
   async function hardRefresh() {
     if (hardRefreshing) return;
-    const ok = confirm('將清除瀏覽器快取並重新載入網頁，取得最新版本。\n\n✅ 您的牌組與帳號資料會保留\n❌ 暫存的網頁 / 程式 / 圖檔會清除\n\n確定要強制更新嗎？');
-    if (!ok) return;
+    const ok = await uiConfirm('將清除瀏覽器快取並重新載入網頁，取得最新版本。\n\n✅ 您的牌組與帳號資料會保留\n❌ 暫存的網頁 / 程式 / 圖檔會清除\n\n確定要強制更新嗎？', { title: '強制更新', okText: '清除並重新載入' });
+    if (!ok || hardRefreshing) return;   // ⭐v6.717 頁內視窗不凍結頁面 ⇒ 確定時再檢查一次
     hardRefreshing = true;
     await hardRefreshNow();
   }

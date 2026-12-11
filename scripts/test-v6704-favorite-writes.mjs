@@ -49,7 +49,8 @@ const tree = ts.createSourceFile('page.ts', bodies[0][1], ts.ScriptTarget.Latest
 assert.deepEqual(tree.parseDiagnostics, []);
 const required = ['trackSessionUid', 'isOpAlive', 'recordLocalSaveResult', 'toggleFavorite', 'saveAllDecksToCloud', 'saveAllDecksToCloudNow', 'syncMemberAccount'];
 const optional = ['currentFavoriteLocalEdit', 'canEditLocalFavorites', 'persistFavoriteLocalEdit', 'favoriteSnapshotMatches'];
-const mocked = ['alert', 'syncDeckToCloud', 'removeDeckFromCloud', 'loadFavoritesFromCloud', 'saveFavoritesToCloud',
+const mocked = ['alert', 'uiAlert', 'uiConfirm', 'uiPrompt',   // v6.717（Rule 40）：原生視窗換成頁內視窗
+  'syncDeckToCloud', 'removeDeckFromCloud', 'loadFavoritesFromCloud', 'saveFavoritesToCloud',
   'bumpCloudDecksRev', 'readLocalDecksRevUid', 'loadDecksFromCloud', 'cloudDecksUnchanged', 'recordCloudDecksRev', 'clearLocalDecksRev',
   // ⭐v6.711（Rule 40）：牌組頁改呼叫 checkCloudDecksRev／revBeforeFullPull／retryPendingDecksRevBump（rev 與牌組快照一致）；
   //   替身沿用舊語意（checkCloudDecksRev＝cloudDecksUnchanged、不讀 rev），本檔守的收藏寫入行為不受影響。
@@ -135,6 +136,7 @@ try {
     const api = {
       auth: { currentUser: user },
       alert: () => {},
+      uiAlert: async () => {}, uiConfirm: async () => true, uiPrompt: async () => null,
       readLocalDecksRevUid: () => legacyUid,
       loadDecksFromCloud: async () => [],
       loadFavoritesFromCloud: async () => new Set(),

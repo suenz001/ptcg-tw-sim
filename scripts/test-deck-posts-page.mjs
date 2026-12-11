@@ -188,7 +188,7 @@ console.log('\n④-2 投稿／按讚／我的投稿（v6.140 批次3）');
 
 T('⭐⭐⭐ 刪除必須有確認與 busy 防護（不可逆，且連點會顯示假錯誤）', () => {
   const fn = P.slice(P.indexOf('async function deleteMine'), P.indexOf('function openPostModal'));
-  ok(/confirm\(/.test(fn), '刪除沒有確認 —— 手機上緊貼統計數字，一 tap 就永久毀損且無復原路徑');
+  ok(/(?:^|[^\w])(?:confirm|await uiConfirm)\(/.test(fn),   /* v6.717（Rule 40）：原生 confirm 換成頁內視窗 await uiConfirm，確認仍必須存在 */ '刪除沒有確認 —— 手機上緊貼統計數字，一 tap 就永久毀損且無復原路徑');
   ok(/deleteBusy/.test(fn),
     '沒有 busy 防護 —— 連點第二下會撞伺服器的 status:{$ne:deleted} 回 404，刪除成功卻對玩家報錯');
   ok(/mineSeq\+\+/.test(fn), '刪除後沒讓還在飛的 fetchMine 作廢 —— 遲到的回應會把「已刪除」蓋回去');

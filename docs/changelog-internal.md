@@ -1,5 +1,15 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.717 — 牌組構築、牌組公布欄、首頁的原生 alert／confirm／prompt 換成全站頁內視窗（2026-12-11）
+
+- 基準 `22241cea`（v6.716）。站外審查採納第 1 項：/decks 43 處、/deck-posts 3 處、首頁強制更新 1 處。
+- 佇列 battle-dialog.ts 加 uiPrompt（確定回文字、取消／Esc／清除／重複請求回 null）；BattleDialog 加輸入框（Enter＝確定、IME 組字中不送出），樣式後備改成 var(--bt-*, var(--ui-*, 墨綠)) ⇒ 不在對戰頁時跟網站主題。
+- 掛載：對戰頁自己掛；其他頁由 +layout 掛（route-titles.ts 的 isBattleDialogHostedByPage 互斥 ⇒ 同時只有一份）；換頁（路徑變、查詢字串不算）時 clearBattleDialogs。
+- await 之後重新檢查：刪除牌組（還在不在）、清空（同一副、不是內建）、雲端讀取（仍是會員）、官網代碼匯入（不在匯入中、仍有可寫牌組）、匯出（不在匯出中）、登出（googleAuthBusy）、下載備份（確定後才讀，避免換帳號）、公布欄三處（busy、同一篇、仍可投稿）、強制更新（hardRefreshing）。
+- 書籤小工具：貼到官網執行的程式碼字串裡的 alert 保留（在官網跑）；本站按鈕誤點的提醒改成自訂事件 bmclickhint 由外層接住後用頁內視窗。
+- 守衛 test-v6717-site-dialogs（靜態 8、佇列 8、瀏覽器 prompt 2；HEAD-FAIL 對 v6.716 6 條必紅）。
+- 獨立審查（Opus 5.5）：P1＝三支既有守衛照 Rule 40（deck-posts-page 認 await uiConfirm；v6627 importFromText 錨點去 async、改 AsyncFunction 注入 uiConfirm／uiAlert；v6704 mocked 加 uiAlert／uiConfirm／uiPrompt）；v6211 dialogOnly 允許 import svelte。P2：錦標賽頁就是 GamePage ⇒ /tournament 也由頁面自己掛（否則疊兩份）。P3 全修：沒有畫面元件掛著（registerBattleDialogView 計數為 0）時退回原生視窗、舊瀏覽器沒有 showModal 用 open 屬性（強制更新自救鈕不可以按了沒反應）；換頁清除改在 beforeNavigate（新頁一進來就跳的視窗不被誤清）；不在牌桌畫面時 dialog.bd 自己把 --bt-* 對到 --ui-*（進過對戰頁後殘留的色票不影響其他頁）。
+
 ## v6.716 — 站外審查採納六項＋擲硬幣結果不先出現在對戰紀錄（2026-12-11）
 
 - 基準 `bd868f5a`（v6.715）。站長 2026-12-11 看過站外 agent（muse）審查後裁定：採納六項＋擲幣；滑鼠預覽擋牌桌（刻意設計）、新手教學、FAQ、條款頁、回饋分類、首頁主按鈕一律不做。

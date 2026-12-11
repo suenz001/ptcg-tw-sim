@@ -21,3 +21,12 @@ export function routeTitleFor(pathname: string, basePath: string): string | null
   p = p.replace(/\/index\.html$/, '').replace(/\.html$/, '').replace(/\/+$/, '');
   return Object.prototype.hasOwnProperty.call(ROUTE_TITLES, p) ? ROUTE_TITLES[p] : null;
 }
+
+/** ⭐v6.717 頁內確認視窗由頁面自己掛的路由：對戰頁 /game，以及錦標賽 /tournament（它就是 <GamePage tournamentMode />）；
+ *  其餘由 +layout 掛一份。兩者互斥 ⇒ 同時只有一份（審查 P2：漏掉 /tournament 會疊兩個視窗）。 */
+export function isBattleDialogHostedByPage(pathname: string, basePath: string): boolean {
+  let p = String(pathname || '');
+  if (basePath && p.startsWith(basePath)) p = p.slice(basePath.length);
+  p = p.replace(/\.html$/, '').replace(/\/+$/, '');
+  return p === '/game' || p.startsWith('/game/') || p === '/tournament' || p.startsWith('/tournament/');
+}

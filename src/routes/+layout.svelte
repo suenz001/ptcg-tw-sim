@@ -2,13 +2,17 @@
   import { onMount } from 'svelte';
   import { initTracking } from '$lib/tracking';
   import { isChunkLoadError } from '$lib/sw-policy';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { base } from '$app/paths';
   import { applyViewportFor } from '$lib/viewport-zoom';   // ⭐v6.469 只在對戰畫面禁止雙指放大（規則見該檔）
   import SiteTopBar from '$lib/SiteTopBar.svelte';          // ⭐v6.474 網頁版（≥1024px）全站頂端列
   import SiteBottomNav from '$lib/SiteBottomNav.svelte';    // ⭐v6.497 手機／平板（<1024px）全站底部導覽列
   import { VERSION } from '$lib/version';
-  import { routeTitleFor } from '$lib/route-titles';   // ⭐v6.716 沒有自己設標題的頁面，換頁時統一設定分頁標題
+  import { routeTitleFor } from '$lib/route-titles';
+  // ⭐v6.717 頁內確認／提示視窗全站共用（取代原生 alert／confirm／prompt）：對戰頁自己掛一份，其他頁由這裡掛（依路由互斥）
+  import BattleDialog from './game/BattleDialog.svelte';
+  import { clearBattleDialogs } from '$lib/game/battle-dialog';
+  import { isBattleDialogHostedByPage } from '$lib/route-titles';   // ⭐v6.716 沒有自己設標題的頁面，換頁時統一設定分頁標題
   import { showTopBar, isThemedRoute, isLobbyRoute, applyTheme, setTheme, followSystemTheme, trackWideAttr, type UiTheme } from '$lib/site-theme';
 
   // ⭐v6.474：主題在 layout 初始化時（hydrate 之前、載入畫面還蓋著）就寫到 <html data-theme>，
@@ -40,6 +44,10 @@
   afterNavigate((nav) => { try { applyViewportFor((nav.to && nav.to.url && nav.to.url.pathname) || location.pathname, base); } catch { /* 套不了就維持 app.html 原樣 */ } });
   // ⭐v6.474：頂端列的「目前所在頁」與要不要顯示，跟著導頁更新。
   afterNavigate((nav) => { try { curPath = (nav.to && nav.to.url && nav.to.url.pathname) || location.pathname; } catch { /* 維持原值 */ } });
+  // ⭐v6.717 要換到別的頁面（路徑變了；同一頁只改查詢字串不算）⇒ 還沒回答的確認視窗一律當取消，不會跟到下一頁。
+  //   在 beforeNavigate 清（離開之前）：新頁面一進來就跳的視窗不會被誤清（審查 P3）。
+  //   ⚠ 將來若有頁面在 beforeNavigate 取消導覽：被清掉的視窗等同按了取消，玩家重按一次即可，不會誤執行動作。
+  beforeNavigate((nav) => { try { const p = nav.to && nav.to.url && nav.to.url.pathname; if (p && p !== location.pathname) clearBattleDialogs(); } catch { /* 清不掉不影響頁面 */ } });
   afterNavigate((nav) => { try { const t = routeTitleFor((nav.to && nav.to.url && nav.to.url.pathname) || location.pathname, base); if (t) document.title = t; } catch { /* 標題設不了不影響頁面 */ } });
 
   let { children } = $props();
@@ -151,6 +159,7 @@
 {/if}
 
 {@render children()}
+{#if !isBattleDialogHostedByPage(curPath, base)}<BattleDialog />{/if}
 
 <style>
   /*

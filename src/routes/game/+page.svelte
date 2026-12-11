@@ -23936,7 +23936,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .battle-notice-stack > .opp-inactive-banner .opp-inactive-btn{ min-height:44px; padding:.3rem .8rem; border-radius:4px; font:inherit; font-weight:700; }
   .battle-notice-stack > .opp-inactive-banner .opp-inactive-text{ font-size:inherit; }
   /* ⭐v6.715 大廳（不在牌桌畫面）選了淺色主題時，頁內確認視窗跟著網站淺色色票（牌桌畫面一律跟版面，見 v6714-battle-tokens）。
-     深色主題的大廳本來就是墨綠 ⇒ 沿用預設的墨綠色票。 */
+     ⭐v6.717 起頁內確認視窗（dialog.bd）在非牌桌畫面一律跟網站主題（見 BattleDialog.svelte），深淺色都是 --ui-*。 */
   :global(html[data-ui-themed][data-theme='light']:not([data-battle-view])){
     --bt-surface:var(--ui-bg-elev); --bt-border:var(--ui-border); --bt-text:var(--ui-text); --bt-title:var(--ui-text); --bt-muted:var(--ui-text-muted);
     --bt-primary:var(--ui-accent); --bt-primary-hover:var(--ui-accent); --bt-primary-border:var(--ui-accent); --bt-primary-text:var(--ui-accent-contrast);
