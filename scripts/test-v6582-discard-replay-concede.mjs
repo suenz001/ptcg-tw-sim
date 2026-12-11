@@ -263,7 +263,7 @@ function pageChecks(pg, rf, ro) {
   s.S2 = /return \(\) => clearTimeout\(t\)/.test(eff) && /if \(!isTReplay\) replayPlaying = false/.test(eff) && /at >= n - 1\) \{ replayPlaying = false/.test(eff)
     && (pg.match(/class="treplay-range"/g) || []).length === 2 && /class="treplay-timeline"/.test(pg) && /class="treplay-mob-mid"/.test(pg);
   const h = (pg.match(/\/\/ >>> v6582-concede-restart\n[\s\S]*?\/\/ <<< v6582-concede-restart/) || [''])[0];
-  s.S3 = /concedeAndProposeRestart\(roomCode\)/.test(h) && /buildConcededGame\(game, \(1 - aiPlayerIndex\)/.test(h) && /fireMatchRecord\(conceded/.test(h)
+  s.S3 = /concedeAndProposeRestart\((?:roomCode|rc)\)/.test(h)   /* v6.715（Rule 40）：送出前鎖住確認當下的房號 rc */ && /buildConcededGame\(game, \(1 - aiPlayerIndex\)/.test(h) && /fireMatchRecord\(conceded/.test(h)
     && /!isTournament && !isTReplay && !isSpectator/.test(h) && /aiPlayerIndex !== null/.test(h)
     && /\{#if !isTournament && !isTReplay && !isSpectator\}\s*<button class="toggle-btn restart-game-btn concede-restart-btn"/.test(pg)
     && /roomData\?\.restartConcededBy === 1 - mySeatIdx && game\?\.phase === 'game-over'/.test(pg) && /game\.phase === 'playing' && !isTournament/.test(h);

@@ -114,7 +114,10 @@ function staticChecks(PAGE) {
     && /const attackGateReady = \$derived\(!!game && gateFieldCardsLoaded\(game, game\.activePlayerIndex, \(id\) => pool\.has\(id\)\)\);/.test(p)
     && /if \(!game \|\| !gateFieldCardsLoaded\(game, game\.activePlayerIndex, \(id\) => _pool\.has\(id\)\)\) return;/.test(p)
     && (p.match(/\{#if attackGateLocked && !attackGatePickerOpen\}/g) || []).length === 1
-    && PAGE.indexOf('<!-- <<< v6596-gate-banner-markup -->') > 0 && /^\s*$/.test(gapTxt);
+    && PAGE.indexOf('<!-- <<< v6596-gate-banner-markup -->') > 0
+    // v6.715（Rule 40，意圖不變）：提示列搬進浮動提醒堆疊（v6715-notice-move），堆疊在手機直式版面分支之前 ⇒ 仍在分支外
+    && (/^\s*$/.test(gapTxt) || (PAGE.indexOf('<div class="battle-notice-stack"') > 0 && PAGE.indexOf('<!-- >>> v6596-gate-banner-markup') > PAGE.indexOf('<div class="battle-notice-stack"')
+      && PAGE.indexOf('<!-- >>> v6596-gate-banner-markup') < PAGE.indexOf('{#if isPortraitMobile && game}')));
   // S5 旋轉提示：新版桌墊不顯示（站長 2026-10-24 裁定）；S6 從沒選過版面 ⇒ 寬度改變時重算預設、不寫回 localStorage
   r.S5 = p.includes("{#if game && game.phase !== 'game-over' && !isSpectator && !isPortraitMobile && battleLayout !== 'blue'}") && (p.match(/<div class="rotate-prompt">/g) || []).length === 1;
   const rz = p.slice(p.indexOf('const onResize = () => {'), p.indexOf('window.addEventListener(\'resize\', onResize);'));

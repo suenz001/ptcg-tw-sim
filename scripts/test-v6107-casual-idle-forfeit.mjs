@@ -122,7 +122,8 @@ T('⭐ banner 與確認視窗在版面分支之外（手機／桌機共用同一
   assert.ok(start >= 0 && end > start, '找不到手機／桌機版面分支');
   const bi = lines.findIndex((l) => l.includes('opp-inactive-banner'));
   const mi = lines.findIndex((l) => l.includes('{#if showForfeitConfirm}'));
-  assert.ok(bi > end, `宣告 banner 在版面分支內（第 ${bi + 1} 行）→ 手機版看不到`);
+  // v6.715（Rule 40，意圖不變）：banner 搬進浮動提醒堆疊，位置在版面分支「之前」——仍在分支外 ⇒ 前後都算
+  assert.ok(bi > end || (bi >= 0 && bi < start), `宣告 banner 在版面分支內（第 ${bi + 1} 行）→ 手機版看不到`);
   assert.ok(mi > end, `確認視窗在版面分支內（第 ${mi + 1} 行）→ 手機版按了沒反應`);
 });
 T('正對照：把行號挪進分支內的假樣本會被抓出來', () => {

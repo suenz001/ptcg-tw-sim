@@ -78,7 +78,8 @@ const extractMarkup = (src, a, b) => extractFirstBranchMarkup(src, a, b).replace
 function fixtures(s) {
   return {
     forfeit: extractMarkup(s.G, '<div class="forfeit-modal-backdrop"', '{/if}'),
-    restart: extractMarkup(s.G, '<div class="zoom-overlay restart-proposal-overlay">', '<!-- v4.60 我方等待 strip -->'),
+    // v6.715（Rule 40）：「我方等待 strip」搬進提醒堆疊、那行註解跟著移走 ⇒ 結尾錨點改用兩版都有的「v5.180 提議返回房間」註解（抽到的仍是同一個提議視窗）
+    restart: extractMarkup(s.G, '<div class="zoom-overlay restart-proposal-overlay">', '<!-- v5.180 提議返回房間 modal/strip/toast -->'),
     undo: extractMarkup(s.G, '<div class="modal-overlay undo-modal-overlay"', '<!-- >>> v6361-draw-modal -->'),
     coin: '<div class="coin-flip-overlay"><div class="coin-flip-box"><div class="coin">🪙</div><div class="coin-text">擲硬幣決定先後…</div></div></div>',
     // 審查 P3-3：揭曉狀態（先手名字＋重抽資訊），名字刻意用沒有空格的長英文

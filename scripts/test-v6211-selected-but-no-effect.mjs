@@ -307,7 +307,7 @@ function checkSameSource(srcs) {
 // ⚠ 用 glob 取檔（寫死檔名的話，日後新增第三個版面分支＝零偵測）。
 const UI_FILES = readdirSync(join(ROOT, 'src/routes/game')).filter((f) => f.endsWith('.svelte')).sort();
 T('⭐⭐ 對戰版面與顯示元件的檔名清單凍結（新增檔仍必須評估）', () => {
-  eq(JSON.stringify(UI_FILES), JSON.stringify(['+page.svelte', 'EndTurnConfirmation.svelte', 'MobilePortraitBattle.svelte', 'PlayerClockNotice.svelte']),
+  eq(JSON.stringify(UI_FILES), JSON.stringify(['+page.svelte', 'BattleDialog.svelte', 'EndTurnConfirmation.svelte', 'MobilePortraitBattle.svelte', 'PlayerClockNotice.svelte']),
     '對戰版面檔清單變了 —— 新版面也必須讀同一批中央述詞，請把它加進來一起檢查');
 });
 // 時計只讀秒數並提供拖曳，不能成為另一份卡牌動作判準；任何新頁面仍會觸發清單凍結。
@@ -344,7 +344,21 @@ T('結束回合確認不含盤面或卡牌動作判準', () => {
 T('確認元件分類負對照：混入卡牌動作判準必須被拒', () => {
   ok(!confirmationOnly(confirmationSource + '\n<script>function canRetreat(){return true;}</script>'), '放過本地撤退判準');
 });
-const displayOnly = new Set(['EndTurnConfirmation.svelte', 'PlayerClockNotice.svelte']);
+// v6.715（Rule 40）：頁內確認／提示視窗只讀中央佇列 $lib/game/battle-dialog，回報「確定／取消」，不含任何盤面或卡牌動作判準
+const dialogOnly = (raw) => {
+  const src = stripComments(raw);
+  const imports = [...src.matchAll(/import[\s\S]*?from\s*['"]([^'"]+)['"]/g)].map(m => m[1]);
+  return imports.length === 1 && imports[0] === '$lib/game/battle-dialog' && src.includes('settleBattleDialog(cur.id, true)')
+    && !/\b(?:GameState|GameAction|GameActions|applyAction|dispatch|tournamentDispatch)\b/.test(src)
+    && GATES.every(([, , names]) => names.every((name) => !new RegExp('\\b' + name + '\\b').test(src)));
+};
+const dialogSource = readFileSync(join(ROOT, 'src/routes/game/BattleDialog.svelte'), 'utf8');
+T('頁內確認視窗只讀中央佇列、不含盤面或卡牌動作判準', () => { ok(dialogOnly(dialogSource), '頁內確認視窗不再只是顯示'); });
+T('頁內確認視窗分類負對照：混入動作判準或改 import 引擎必須被拒', () => {
+  ok(!dialogOnly(dialogSource + '\n<script>function canRetreat(){return true;}</script>'), '放過本地撤退判準');
+  ok(!dialogOnly(dialogSource.replace("<script lang=\"ts\">", "<script lang=\"ts\">\n  import { applyAction } from '$lib/game/engine';")), '放過 import 引擎');
+});
+const displayOnly = new Set(['BattleDialog.svelte', 'EndTurnConfirmation.svelte', 'PlayerClockNotice.svelte']);
 const UI_SRCS = UI_FILES.filter(f => !displayOnly.has(f)).map((f) => [f, readFileSync(join(ROOT, 'src/routes/game', f), 'utf8')]);
 const GOOD_PROBE = "import { getAvailableAttacks, getEffectiveAttacks, canRetreat, getUsableAbilities, getEvolvableTargets } from '$lib/game/engine';\n"
   + "import { getHandCardOps } from '$lib/game/hand-card-ops';\n"

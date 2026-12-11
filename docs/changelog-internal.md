@@ -1,5 +1,16 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.715 — 原生 alert／confirm 全部換成頁內視窗＋對戰中提示條收進浮動提醒堆疊（2026-12-11）
+
+- 基準 `27ee20ef`（v6.714）。依據：「對戰視窗風格盤點」，站長裁定第 4 項「原生灰框要全部換掉」；建議第 3 步提示條收進堆疊。
+- 中央：src/lib/game/battle-dialog.ts（uiConfirm／uiAlert／settleBattleDialog／clearBattleDialogs，svelte/store 佇列，先進先出、錯 id 不誤答、清除＝取消）；畫面唯一一份 src/routes/game/BattleDialog.svelte（原生 <dialog> showModal、讀 --bt-*、次要在左主要在右、預設焦點在「取消」）。掛在對戰頁最外層（大廳、錦標賽大廳也用），onDestroy 清除。
+- 33 處原生視窗：12 處 confirm 改 await uiConfirm、21 處 alert 改 void uiAlert。視窗不會凍結頁面 ⇒ 提議重開／返回房間／認輸重開／解散殭屍房／投降離開／本機重開與返回，await 之後都重新檢查（換房、換局、局已結束、對方先提議 ⇒ 不做）；本機認輸重開改在 await 之後才算認輸結果（視窗開著時 AI 照常行動）。登出 await 之後再檢查 googleAuthBusy。
+- 大廳淺色主題（data-ui-themed＋light、非牌桌）時 --bt-* 對到 --ui-*，頁內視窗跟網站淺色；牌桌一律跟版面。
+- 提示條：opp-inactive-banner、gate-pending-strip、restart-waiting-strip×2、restart-rejected-toast×2 搬進 battle-notice-stack（仍在版面分支之外），不再各自 fixed；三級配色（注意橘／一般藍／拒絕紅），拒絕 toast 改只淡入淡出（原動畫含 translate(-50%)）。
+- Rule 40：test-v6441 尾端白名單加 v6715-notice-css；test-v6714 restart fixture 的結尾錨點改用兩版都有的「v5.180 提議返回房間」註解。
+- 守衛 test-v6715-battle-dialogs-notices（靜態 9、佇列行為 10、Playwright 提示條 2＋BattleDialog 元件實跑 3；HEAD-FAIL 對 v6.714 靜態 7 條、量測 1 條必紅；C2 正對照）；突變 12 個全紅。
+- 獨立審查（Opus 5.5）：P1＝8 支既有守衛照 Rule 40 改判準（v6107 ④ banner 在分支前也算分支外、v6582 S3 認 rc、v6197 5b 改 AsyncFunction 並注入 uiConfirm、v6211 檔名清單加 BattleDialog 並補「只讀中央佇列」分類與負對照、v6679／v6680 A3 認 void uiAlert、v6596 S4 改以堆疊區間判斷）。P3 全修：測試房重置鎖住確認當下的房間；解散殭屍房 await 後再確認對手仍離線；重新檢查擋下時告知「沒有送出」（notifyStaleConfirm）；佇列去重（alert 共用結果、重複 confirm 當取消，避免一次確定讓兩個呼叫端都執行）；堆疊按鈕維持 44px；A5 改成全檔列舉 await uiConfirm（每處都要登記重新檢查或豁免理由）；BattleDialog 補瀏覽器實跑（預設焦點在取消、Esc＝false、確定＝true、393 寬留白）。棄權橫幅層級 100000→9500（被 ≥9500 的決定型遮罩蓋住），接受。複審：通過；P3 掃描盲點一併補上（uiConfirm 一律在 script 的 async function 裡 await，不准 .then、不准寫在標記或箭頭函式）。
+
 ## v6.714 — 對戰頁色票（--bt-*）＋決定型視窗共用外觀＋擲硬幣視窗不超出手機（2026-12-11）
 
 - 基準 `b518b20d`（v6.713）。依據：「對戰視窗風格盤點」報告（project doc claude/對戰視窗風格盤點-2026-12-11.md），站長裁定 1 配色跟著版面、2 網站主題不影響牌桌視窗、3 拒絕在左同意在右。

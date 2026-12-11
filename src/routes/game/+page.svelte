@@ -304,6 +304,11 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   // v2.284 Phase 1：手機直式 layout 元件 — 用條件 render 切換
   import MobilePortraitBattle from './MobilePortraitBattle.svelte';
   import EndTurnConfirmation from './EndTurnConfirmation.svelte';
+  // ⭐v6.715 原生 alert／confirm 全部換成頁內視窗（站長 2026-12-11 裁定）；佇列與判準唯一一份在 battle-dialog.ts
+  import BattleDialog from './BattleDialog.svelte';
+  import { uiAlert, uiConfirm, clearBattleDialogs } from '$lib/game/battle-dialog';
+  // ⭐v6.715（審查 P3）：按了確定、但重新檢查時局面已經變了 ⇒ 告訴玩家「沒有送出」，不要什麼都沒發生
+  const notifyStaleConfirm = () => void uiAlert('沒有送出：視窗開著的時候局面已經變了（例如對方先提出了提議、這一局已經結束，或換了房間）。');
   import { hasTakenTurnAction } from '$lib/game/turn-activity';
   // ⭐v6.233 預估傷害（只在休閒對戰）——計算全部收斂在 damage-estimate.ts，
   //   手機直式（MobilePortraitBattle）與桌機（本檔）兩套 UI 各自渲染，**但只有這一份計算**。
@@ -1235,6 +1240,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ⚠ 刻意寫成不帶大括號的箭頭函式：test-v6297 用「檔案裡第一個 `onDestroy(() => {…});`」當私聊接線區塊的結尾錨點，
   //   這一行在它前面，若寫成 `{ … }` 形式就會被誤抓成錨點（v6.475 全套當場踩到）。
   onDestroy(() => setBattleViewAttr(false));
+  // ⭐v6.715 離開對戰頁：還沒回答的確認視窗一律當「取消」結束（不留 pending 的 Promise、不在別頁跳出來）
+  onDestroy(() => clearBattleDialogs());
 
   // ⭐⭐⭐v6.214【①】「我剛剛在看的那一局」——用來分辨「重整後想看終局盤」與「跳回舊局」。
   //   站長回報：早就結束的對局會突然跳回去。真因是 sync-guards 第 9 步無條件 adopt
@@ -3594,7 +3601,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         });
         const extraCount = target.extraTools?.length ?? 0;
         if (!(isLotomFam && hasMultiRelay && extraCount < 1)) {
-          alert(`「${targetCard?.name ?? '該寶可夢'}」已附有道具，無法再附加（一隻寶可夢只能附加一個道具）。`);
+          void uiAlert(`「${targetCard?.name ?? '該寶可夢'}」已附有道具，無法再附加（一隻寶可夢只能附加一個道具）。`);
           return;
         }
       }
@@ -5635,9 +5642,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** 登出（回到匿名狀態） */
   async function handleSignOut() {
     if ($googleAuthBusy) return;
-    if (!confirm('確定登出？登出後將以匿名模式繼續使用。')) return;
+    if (!(await uiConfirm('確定登出？登出後將以匿名模式繼續使用。', { okText: '登出' }))) return;
+    if ($googleAuthBusy) return;   // ⭐v6.715 視窗開著時可能已經在登入／登出中
     const iso = isolateCrossAccountLocalStorage(null);
-    if (!iso.save.ok) { alert(iso.save.error); return; }
+    if (!iso.save.ok) { void uiAlert(iso.save.error); return; }
     decks = iso.isolatedDecks;
     await signOut(auth);
   }
@@ -6146,7 +6154,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // <<< v6642-bracket-version
     _profileBootUid = ''; profileSelf = null; profileModalTarget = null; profileModalPreview = null; battleSeatAvatars = [null, null]; battleSeatFrames = [null, null]; _battleAvRoomKey = '';
     const iso = isolateCrossAccountLocalStorage(null);
-    if (!iso.save.ok) { alert(iso.save.error); return; }
+    if (!iso.save.ok) { void uiAlert(iso.save.error); return; }
     decks = iso.isolatedDecks;
     try { await signOut(auth); } catch { /* ignore */ }
   }
@@ -7225,13 +7233,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } catch { /* 同上 */ }
   }
   async function tournUnregister(eventId: string) {
-    if (!confirm('確定退賽？')) return;
+    if (!(await uiConfirm('確定退賽？', { okText: '退賽', danger: true }))) return;
     tBusy = true; tError = '';
     try { await tApi('/unregister', { eventId }); await tournLoadEvent(); } catch (e: any) { tError = String(e?.message ?? e); } finally { tBusy = false; }
   }
   // v5.635 發起者取消自己發起的社群賽（伺服器再 gate：本人/報名階段/未達門檻）
   async function tCancelProposal(eventId: string) {
-    if (!confirm('確定要取消這場你發起的社群賽嗎？取消後所有已報名者都會解除報名。')) return;
+    if (!(await uiConfirm('確定要取消這場你發起的社群賽嗎？取消後所有已報名者都會解除報名。', { okText: '取消這場賽事', cancelText: '保留', danger: true }))) return;
     tBusy = true; tError = '';
     try { await tApi('/cancel-proposal', { eventId }); await tournLoadEvent(); } catch (e: any) { tError = String(e?.message ?? e); } finally { tBusy = false; }
   }
@@ -8646,9 +8654,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
     await _tActAttempt(ctx);
   }
   async function tournamentReset() {
-    if (!confirm('重置測試房？會清空目前對局，雙方需重新選牌組進場。')) return;
+    const room = tActiveRoom;
+    if (!(await uiConfirm('重置測試房？會清空目前對局，雙方需重新選牌組進場。', { okText: '重置', danger: true }))) return;
+    if (tActiveRoom !== room) { notifyStaleConfirm(); return; }   // ⭐v6.715（審查 P3）視窗開著時換了房 ⇒ 不重置別間
     tBusy = true; tError = '';
-    try { await tApi('/reset', { room: tActiveRoom, playerId: tPlayerId() }); }
+    try { await tApi('/reset', { room, playerId: tPlayerId() }); }
     catch (e: any) { tError = String(e?.message ?? e); }
     finally { tBusy = false; }
     tActAbortAll('房間已重置');   // ⭐v6.172 同 tLeaveMatch
@@ -8730,9 +8740,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
         // ⭐v6.679 盤面上有這個網頁不認得的卡 ⇒ 多半是卡片資料比較舊：改請玩家更新網站；否則維持原訊息並馬上再補載一次
         if (poolUnknownCardIds.length > 0) {
           poolStaleCollapsed = false;
-          try { alert('這場有網頁還不認得的卡（可能是新卡包），所以這個動作做不了。請按畫面上方的「🔄 更新網站」' + (mode === 'online' ? '，更新後在線上大廳按「回到房間」。' : '。') + '\n\n' + poolDiagText(game, err, (action as { type?: string })?.type)); } catch { /* ignore */ }
+          try { void uiAlert('這場有網頁還不認得的卡（可能是新卡包），所以這個動作做不了。請按畫面上方的「🔄 更新網站」' + (mode === 'online' ? '，更新後在線上大廳按「回到房間」。' : '。') + '\n\n' + poolDiagText(game, err, (action as { type?: string })?.type)); } catch { /* ignore */ }
         } else {
-          try { alert('這個動作發生錯誤，已略過。若持續卡住，請按「投降」結束本局，或重新整理頁面。\n\n' + poolDiagText(game, err, (action as { type?: string })?.type)); } catch { /* ignore */ }
+          try { void uiAlert('這個動作發生錯誤，已略過。若持續卡住，請按「投降」結束本局，或重新整理頁面。\n\n' + poolDiagText(game, err, (action as { type?: string })?.type)); } catch { /* ignore */ }
           void ensurePoolForStateIds(game);
         }
       }
@@ -9661,19 +9671,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // <<< v6596-gate-banner
 
   // v4.60 propose-restart handlers
-  function handleProposeRestartButton() {
+  async function handleProposeRestartButton() {
     showSettingsModal = false;
     if (!game) return;
     if (mode === 'online') {
-      if (rkRoomCode && roomCode === rkRoomCode) { alert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
+      if (rkRoomCode && roomCode === rkRoomCode) { void uiAlert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
       if (!roomCode) return;
       if (!canProposeRestart) return;
-      if (!confirm('向對手提議重新開局？\n對方收到後會被詢問是否同意（30 秒回應時間）。')) return;
-      proposeRestart(roomCode).catch((e: any) => {
-        alert('提議重新開局失敗：' + (e?.message ?? e));
+      const rc = roomCode;
+      if (!(await uiConfirm('向對手提議重新開局？\n對方收到後會被詢問是否同意（30 秒回應時間）。', { okText: '提議重新開局' }))) return;
+      // ⭐v6.715 視窗不會凍結頁面 ⇒ 等待期間房間、提議狀態都可能變了：重新檢查（換房間、對方先提議、局已結束 ⇒ 不送）
+      if (!game || mode !== 'online' || roomCode !== rc || !canProposeRestart) { notifyStaleConfirm(); return; }
+      proposeRestart(rc).catch((e: any) => {
+        void uiAlert('提議重新開局失敗：' + (e?.message ?? e));
       });
     } else {
-      if (!confirm('確定要重新開局嗎？目前盤面將清空，從擲硬幣決定先攻重新開始。')) return;
+      const gid = game.id;
+      if (!(await uiConfirm('確定要重新開局嗎？目前盤面將清空，從擲硬幣決定先攻重新開始。', { okText: '重新開局' }))) return;
+      if (!game || game.id !== gid || mode === 'online') { notifyStaleConfirm(); return; }   // ⭐v6.715 等待期間這一局已經被換掉 ⇒ 不再重開
       aiThinking = false;
       if (aiTimer !== null) { clearTimeout(aiTimer); aiTimer = null; }
       startLocalGame();
@@ -9681,12 +9696,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function handleAcceptOppRestart() {
     if (!roomCode) return;
-    if (rkRoomCode && roomCode === rkRoomCode) { respondRestart(roomCode, false).catch(() => { /* noop */ }); alert('積分賽對局不能重新開局，已自動拒絕。'); return; }   // ⭐v6.693
-    respondRestart(roomCode, true).catch((e: any) => alert('接受失敗：' + (e?.message ?? e)));
+    if (rkRoomCode && roomCode === rkRoomCode) { respondRestart(roomCode, false).catch(() => { /* noop */ }); void uiAlert('積分賽對局不能重新開局，已自動拒絕。'); return; }   // ⭐v6.693
+    respondRestart(roomCode, true).catch((e: any) => void uiAlert('接受失敗：' + (e?.message ?? e)));
   }
   function handleRejectOppRestart() {
     if (!roomCode) return;
-    respondRestart(roomCode, false).catch((e: any) => alert('拒絕失敗：' + (e?.message ?? e)));
+    respondRestart(roomCode, false).catch((e: any) => void uiAlert('拒絕失敗：' + (e?.message ?? e)));
   }
   // >>> v6582-concede-restart
   // ⭐v6.582 認輸並提議重新開局（站長 2026-10-17）：我方算敗、對方獲勝，同時提議重開。
@@ -9699,17 +9714,20 @@ function _setupSelfPending(g: any, seat: number): string | null {
     !!game && game.phase === 'playing' && !isTournament && !isTReplay && !isSpectator   // 開局（setup）還沒有勝負可言 ⇒ 不提供（審查 P3-3）
       && (mode === 'online' ? (canAct && (mySeatIdx === 0 || mySeatIdx === 1) && !!roomCode) : aiPlayerIndex !== null)
   );
-  function handleConcedeRestartButton() {
+  async function handleConcedeRestartButton() {
     showSettingsModal = false;
     if (!game || !concedeRestartAvailable) return;
     if (mode === 'online') {
-      if (rkRoomCode && roomCode === rkRoomCode) { alert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
+      if (rkRoomCode && roomCode === rkRoomCode) { void uiAlert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
       if (!roomCode || !canProposeRestart) return;
-      if (!confirm('確定要認輸並提議重新開局嗎？\n\n・這一局會立刻判你落敗、對手獲勝（記入戰績）。\n・同時向對手提議用同一副牌組重新開局（30 秒回應時間）。\n・對手不同意時，這一局仍然維持你認輸。')) return;
-      concedeAndProposeRestart(roomCode).catch((e: any) => {
+      const rc = roomCode;
+      if (!(await uiConfirm('確定要認輸並提議重新開局嗎？\n\n・這一局會立刻判你落敗、對手獲勝（記入戰績）。\n・同時向對手提議用同一副牌組重新開局（30 秒回應時間）。\n・對手不同意時，這一局仍然維持你認輸。', { okText: '認輸並提議重開', danger: true }))) return;
+      // ⭐v6.715 等待期間局可能已經結束、對方可能先提議 ⇒ 重新檢查（伺服器端另有同樣的拒絕，這裡是不讓玩家看到英文錯誤）
+      if (!game || roomCode !== rc || !concedeRestartAvailable || !canProposeRestart) { notifyStaleConfirm(); return; }
+      concedeAndProposeRestart(rc).catch((e: any) => {
         // ⭐審查 P3-4：同時有人提議、局剛好結束等競態 ⇒ 給看得懂的說明（房間 API 的錯誤字串是英文）
         const m = String(e?.message ?? e);
-        alert(/proposal already in progress/.test(m) ? '認輸沒有送出：對方剛好也提出了重新開局（或返回房間）的提議，請先回應對方。'
+        void uiAlert(/proposal already in progress/.test(m) ? '認輸沒有送出：對方剛好也提出了重新開局（或返回房間）的提議，請先回應對方。'
           : /game not in progress|game already over/.test(m) ? '認輸沒有送出：這一局已經結束了。'
           : '認輸失敗：' + m);
       });
@@ -9717,9 +9735,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     }
     // 本機 vs AI
     if (aiPlayerIndex === null) return;
+    if (!buildConcededGame(game, (1 - aiPlayerIndex) as 0 | 1, gameClockNow())) return;
+    const gid = game.id;
+    if (!(await uiConfirm('確定要認輸並重新開局嗎？\n\n這一局會判你落敗、AI 獲勝（記入戰績），然後從擲硬幣重新開始。', { okText: '認輸並重開', danger: true }))) return;
+    // ⭐v6.715 視窗開著時 AI 照常行動 ⇒ 用「按下確定當下」的盤面重算認輸結果；局已換掉或已結束 ⇒ 不做
+    if (!game || game.id !== gid || aiPlayerIndex === null || !concedeRestartAvailable) { notifyStaleConfirm(); return; }
     const conceded = buildConcededGame(game, (1 - aiPlayerIndex) as 0 | 1, gameClockNow());
     if (!conceded) return;
-    if (!confirm('確定要認輸並重新開局嗎？\n\n這一局會判你落敗、AI 獲勝（記入戰績），然後從擲硬幣重新開始。')) return;
     aiThinking = false;
     if (aiTimer !== null) { clearTimeout(aiTimer); aiTimer = null; }
     // 直接記錄（不等 game-over 的 $effect：新局一開就換掉盤面，effect 看不到這個終局）。
@@ -9735,21 +9757,25 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // <<< v6582-concede-restart
   // v5.180 提議返回房間 handlers
-  function handleProposeReturnRoomButton() {
+  async function handleProposeReturnRoomButton() {
     showSettingsModal = false;
     if (!game) return;
     if (mode === 'online') {
-      if (rkRoomCode && roomCode === rkRoomCode) { alert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
+      if (rkRoomCode && roomCode === rkRoomCode) { void uiAlert('積分賽對局不能重新開局或返回房間；要結束請使用投降。'); return; }   // ⭐v6.693 一場配對只計一局
       if (!roomCode) return;
       if (!canProposeReturnRoom) return;
-      if (!confirm('向對手提議返回房間？\n雙方同意後將回到房間選牌組介面 (30 秒回應時間)。')) return;
-      proposeReturnToRoom(roomCode).catch((e: any) => {
-        alert('提議返回房間失敗：' + (e?.message ?? e));
+      const rc = roomCode;
+      if (!(await uiConfirm('向對手提議返回房間？\n雙方同意後將回到房間選牌組介面 (30 秒回應時間)。', { okText: '提議返回房間' }))) return;
+      if (!game || mode !== 'online' || roomCode !== rc || !canProposeReturnRoom) { notifyStaleConfirm(); return; }   // ⭐v6.715 等待期間狀態可能變了
+      proposeReturnToRoom(rc).catch((e: any) => {
+        void uiAlert('提議返回房間失敗：' + (e?.message ?? e));
       });
     } else {
       // v5.183: 本機/AI 改 game=null 讓 game route 自動顯示對應 lobby (本機雙人選牌組 / AI lobby)
       //   而非 navigate 回首頁。Wilson 要求回到「本機雙人對戰 選牌組」介面。
-      if (!confirm('確定要返回對戰模式選擇介面嗎？目前對戰將結束，可重新選擇牌組。')) return;
+      const gid = game.id;
+      if (!(await uiConfirm('確定要返回對戰模式選擇介面嗎？目前對戰將結束，可重新選擇牌組。', { okText: '返回', danger: true }))) return;
+      if (!game || game.id !== gid || mode === 'online') { notifyStaleConfirm(); return; }   // ⭐v6.715 這一局已經被換掉 ⇒ 不再結束它
       aiThinking = false;
       if (aiTimer !== null) { clearTimeout(aiTimer); aiTimer = null; }
       game = null;
@@ -9757,16 +9783,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function handleAcceptOppReturnRoom() {
     if (!roomCode) return;
-    if (rkRoomCode && roomCode === rkRoomCode) { respondReturnToRoom(roomCode, false).catch(() => { /* noop */ }); alert('積分賽對局不能返回房間，已自動拒絕。'); return; }   // ⭐v6.693
-    respondReturnToRoom(roomCode, true).catch((e: any) => alert('接受失敗：' + (e?.message ?? e)));
+    if (rkRoomCode && roomCode === rkRoomCode) { respondReturnToRoom(roomCode, false).catch(() => { /* noop */ }); void uiAlert('積分賽對局不能返回房間，已自動拒絕。'); return; }   // ⭐v6.693
+    respondReturnToRoom(roomCode, true).catch((e: any) => void uiAlert('接受失敗：' + (e?.message ?? e)));
   }
   function handleRejectOppReturnRoom() {
     if (!roomCode) return;
-    respondReturnToRoom(roomCode, false).catch((e: any) => alert('拒絕失敗：' + (e?.message ?? e)));
+    respondReturnToRoom(roomCode, false).catch((e: any) => void uiAlert('拒絕失敗：' + (e?.message ?? e)));
   }
   function handleCancelMyReturnRoom() {
     if (!roomCode) return;
-    cancelReturnToRoom(roomCode).catch((e: any) => alert('取消失敗：' + (e?.message ?? e)));
+    cancelReturnToRoom(roomCode).catch((e: any) => void uiAlert('取消失敗：' + (e?.message ?? e)));
   }
   function handleCancelMyRestart() {
     if (!roomCode) return;
@@ -9797,7 +9823,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       lines.push('');
       lines.push(`玩家 2（${c2} 張）：`);
       if (v2.issues.length === 0) lines.push('  ✓ 合法'); else v2.issues.forEach(s => lines.push(`  • ${s}`));
-      alert(lines.join('\n'));
+      void uiAlert(lines.join('\n'), { title: '無法開始對戰' });
       return;
     }
     aiThinking = false;
@@ -10846,7 +10872,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         _forceAdoptNext = true;
         _lastActionAt = Date.now();
         try { unsubRoom?.(); unsubRoom = subscribeRoom(roomCode, handleRoomUpdate, () => myPlayerIndex === null, casualWaitingSelfInput); } catch { /* ignore */ }
-        alert('對手其實已經行動了，現在輪到你！畫面已為你重新同步。');
+        void uiAlert('對手其實已經行動了，現在輪到你！畫面已為你重新同步。');
       }
     } catch (e) {
       console.warn('[claimOpponentForfeit] failed:', e);
@@ -10855,7 +10881,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   async function dismissZombieRoom() {
     if (!roomCode || !roomData) return;
-    if (!confirm('確定要解散此房間嗎？\n\n偵測到對方已離線超過 5 分鐘，房間將被刪除，雙方都會回到大廳。')) return;
+    const rc = roomCode;
+    if (!(await uiConfirm('確定要解散此房間嗎？\n\n偵測到對方已離線超過 5 分鐘，房間將被刪除，雙方都會回到大廳。', { okText: '解散房間', danger: true }))) return;
+    // ⭐v6.715 等待期間已經離開／換房 ⇒ 不刪；對手在這段時間回來了（不再是離線房）⇒ 也不刪（審查 P3）
+    if (!roomCode || !roomData || roomCode !== rc || !oppStale) { notifyStaleConfirm(); return; }
     onlineLoading = true;
     try {
       // v3.34 Fix #5：先 unsub + stopHeartbeat，再 await deleteRoom；對齊 leaveOnlineGame 順序
@@ -11510,7 +11539,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function resolveDeckSelection(val: string): string {
     if (val !== '__random__') return val;
     if (decks.length === 0) {
-      alert('「我的牌組」是空的，請先到牌組頁建立至少一個牌組，或從內建預組挑選。');
+      void uiAlert('「我的牌組」是空的，請先到牌組頁建立至少一個牌組，或從內建預組挑選。');
       return '';
     }
     const pick = decks[Math.floor(Math.random() * decks.length)];
@@ -11558,11 +11587,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
 
   // v5.560：對戰中「投降離開」前先確認，減少順手中離影響對手體驗
-  function surrenderLeave() {
+  async function surrenderLeave() {
     // ⭐⭐⭐v6.197 投降是「玩家專屬」的動作：不能操作的人連確認視窗都不該看到。
     //   玩家回報「觀戰按離開卻冒出投降」就是走到這裡；上層 onLeave 已分流，這裡是第二道。
     if (!canAct) { if (mode === 'online' && isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); return; }
-    if (!confirm('中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？')) return;
+    const gid = game?.id;
+    if (!(await uiConfirm('中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？', { okText: '投降離開', cancelText: '繼續對戰', danger: true }))) return;
+    // ⭐v6.715 等待期間這一局可能已經結束或換掉：已經離開對戰就不再動作；局已結束（不能操作）⇒ 照一般離開
+    if (!game || game.id !== gid) return;
+    if (!canAct) { if (mode === 'online' && isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); return; }
     // v5.568：錦標賽模式投降 → 伺服器即時判對手勝+晉級，再返回賽事大廳(不走一般 leaveOnlineGame)
     if (isTournament) { tForfeitAndLeave(); return; }
     if (game?.id) leaveOnlineGame(game.id);
@@ -12192,6 +12225,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
 <svelte:window onkeydown={onGlobalKey} onpointermove={onWindowPointerMove} onpointerup={onWindowPointerUp} />
 <PresetCatalog onupdate={(items) => { PRESET_DECKS = items; }} />
+<!-- ⭐v6.715 頁內確認／提示視窗（取代原生 alert／confirm）：放在最外層 ⇒ 大廳、錦標賽大廳、牌桌都用同一個 -->
+<BattleDialog />
 
 {#if isTournament && !isTournSpectator && game?.phase === "playing" && tPlayerClock && tPlayerClock.gameStart === game.gameStartTime && (mySeatIdx === 0 || mySeatIdx === 1)}
   <PlayerClockNotice clock={tPlayerClock} seat={mySeatIdx} now={tNow} />
@@ -13879,6 +13914,44 @@ function _setupSelfPending(g: any, seat: number): string | null {
     </div>
   {/if}
   <!-- >>> v6576-notice-stack-end -->
+  <!-- >>> v6715-notice-move：⭐v6.715 原本各自 position:fixed 浮在不同位置（頂端全寬黃條、上方琥珀膠囊、下方紅色 toast…）的對戰中提示，
+       收進這個浮動提醒堆疊：位置、字級、可拖曳都跟其他提醒一致；顏色照三級（注意＝橘、一般＝藍、拒絕＝紅）。
+       ⚠ 這個堆疊在版面分支之外 ⇒ 手機直式與桌機共用同一份（v6.107／v6.596 的教訓：不可搬回任何一個版面分支）。 -->
+  {#if oppInactivityWarn && (game?.phase === 'playing' || game?.phase === 'setup') && (mySeatIdx === 0 || mySeatIdx === 1)}
+    <div class="opp-inactive-banner" role="alert">
+      <span class="opp-inactive-text">⚠️ 對手長時間無回應</span>
+      <button class="opp-inactive-btn" onclick={onClickClaimForfeit}>宣告對手棄權獲勝</button>
+    </div>
+  {/if}
+  <!-- >>> v6596-gate-banner-markup：已擲完硬幣、選擇視窗沒開著時的提示（版面分支之外 ⇒ 手機與桌機共用） -->
+  {#if attackGateLocked && !attackGatePickerOpen}
+    {#key gateNudgeAt}
+    <div class="gate-pending-strip" class:nudged={gateNudgeAt > 0} role="status">
+      <span>🎲 已通過出招前的擲硬幣：請先完成「{attackGateName}」的選擇（宣告了就要出招）</span>
+      <button class="restart-cancel-btn gate-reopen-btn" disabled={!attackGateReady} onclick={reopenGatePicker}>{attackGateReady ? '打開選擇視窗' : '載入卡片中…'}</button>
+    </div>
+    {/key}
+  {/if}
+  <!-- <<< v6596-gate-banner-markup -->
+  {#if myRestartProposed && mode === 'online'}
+    <div class="restart-waiting-strip" role="status">
+      <span>⏳ 等待對方同意重新開局... ({restartCountdown}s)</span>
+      <button class="restart-cancel-btn" onclick={handleCancelMyRestart}>取消</button>
+    </div>
+  {/if}
+  {#if restartRejectedToast}
+    <div class="restart-rejected-toast" role="status">❌ 對方拒絕了重新開局的提議</div>
+  {/if}
+  {#if myReturnRoomProposed && mode === 'online'}
+    <div class="restart-waiting-strip" role="status">
+      <span>⏳ 等待對方同意返回房間... ({returnRoomCountdown}s)</span>
+      <button class="restart-cancel-btn" onclick={handleCancelMyReturnRoom}>取消</button>
+    </div>
+  {/if}
+  {#if returnRoomRejectedToast}
+    <div class="restart-rejected-toast" role="status">❌ 對方拒絕了返回房間的提議</div>
+  {/if}
+  <!-- <<< v6715-notice-move -->
   {#if abilityRegBroken}
     <div class="ability-broken-banner" role="alert">
       <span>⚠ 偵測到版本載入異常（部分卡牌特性未正確載入，可能導致特性按鈕無法顯示）。請點此重新整理以取得完整版本：</span>
@@ -14973,18 +15046,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     </div>
   </div>
   {/if}<!-- /isPortraitMobile && playing -->
-
-<!-- ⭐ v6.107：「對手長時間無回應 → 宣告棄權」banner 與確認視窗原本寫在上面那個
-     {#if isPortraitMobile}…{:else}…{/if} 的**桌機分支內**，手機直式版完全看不到 ——
-     計時邏輯照跑、oppInactivityWarn 照樣變 true，但沒有任何 UI 消費它
-     （與 v6.098「黃框會亮但按鈕不存在」同型）。移到區塊外，兩種版面共用同一份。
-     ⚠ 不要再把它搬回任何一個版面分支裡。 -->
-{#if oppInactivityWarn && (game?.phase === 'playing' || game?.phase === 'setup') && (mySeatIdx === 0 || mySeatIdx === 1)}
-  <div class="opp-inactive-banner">
-    <span class="opp-inactive-text">⚠️ 對手長時間無回應</span>
-    <button class="opp-inactive-btn" onclick={onClickClaimForfeit}>宣告對手棄權獲勝</button>
-  </div>
-{/if}
 {#if showForfeitConfirm}
   <!-- ⭐v6.453：宣告對手棄權是「要做決定」的視窗 ⇒ 點遮罩不關閉（用「再等等」關；UI 統一化關閉規則） -->
   <div class="forfeit-modal-backdrop" role="presentation">
@@ -17120,21 +17181,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     </div>
   {/if}
 
-  <!-- v4.60 我方等待 strip -->
-  {#if myRestartProposed && mode === 'online'}
-    <div class="restart-waiting-strip">
-      <span>⏳ 等待對方同意重新開局... ({restartCountdown}s)</span>
-      <button class="restart-cancel-btn" onclick={handleCancelMyRestart}>取消</button>
-    </div>
-  {/if}
-
-  <!-- v4.60 拒絕 toast -->
-  {#if restartRejectedToast}
-    <div class="restart-rejected-toast">
-      ❌ 對方拒絕了重新開局的提議
-    </div>
-  {/if}
-
   <!-- v5.180 提議返回房間 modal/strip/toast -->
   {#if oppReturnRoomProposed && mode === 'online'}
     <div class="zoom-overlay restart-proposal-overlay">
@@ -17149,27 +17195,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
       </div>
     </div>
   {/if}
-  {#if myReturnRoomProposed && mode === 'online'}
-    <div class="restart-waiting-strip">
-      <span>⏳ 等待對方同意返回房間... ({returnRoomCountdown}s)</span>
-      <button class="restart-cancel-btn" onclick={handleCancelMyReturnRoom}>取消</button>
-    </div>
-  {/if}
-  {#if returnRoomRejectedToast}
-    <div class="restart-rejected-toast">
-      ❌ 對方拒絕了返回房間的提議
-    </div>
-  {/if}
-  <!-- >>> v6596-gate-banner-markup：已擲完硬幣、選擇視窗沒開著時的提示（版面分支之外 ⇒ 手機與桌機共用） -->
-  {#if attackGateLocked && !attackGatePickerOpen}
-    {#key gateNudgeAt}
-    <div class="gate-pending-strip" class:nudged={gateNudgeAt > 0} role="status">
-      <span>🎲 已通過出招前的擲硬幣：請先完成「{attackGateName}」的選擇（宣告了就要出招）</span>
-      <button class="restart-cancel-btn gate-reopen-btn" disabled={!attackGateReady} onclick={reopenGatePicker}>{attackGateReady ? '打開選擇視窗' : '載入卡片中…'}</button>
-    </div>
-    {/key}
-  {/if}
-  <!-- <<< v6596-gate-banner-markup -->
 
   <!-- ⭐⭐⭐v6.190 獎賞卡檢視（回放限定） —— 位置刻意放在
        `{#if isPortraitMobile && game}` … `{:else}` … `{/if}` 這組版面分支**之外**，
@@ -23863,4 +23888,39 @@ function _setupSelfPending(g: any, seat: number): string | null {
      對手「認輸並提議重新開局」時勝負視窗（9999）同時出現，提議必須蓋在它上面，否則兩顆鈕都點不到（複審 P1） */
   .zoom-overlay.restart-proposal-overlay{ align-items:center; z-index:10000; }
   /* <<< v6714-battle-tokens */
+  /* >>> v6715-notice-css */
+  /* ⭐v6.715 收進浮動提醒堆疊的對戰中提示：不再各自 fixed；外觀比照堆疊裡的其他提醒（6px 圓角、細框、同字級），三級配色：
+     注意（橘，同「自動重送中」）＝對手長時間無回應、出招前擲幣後還沒選；一般（藍，同「對手連線不穩」）＝等待對方同意；拒絕（紅）＝對方拒絕了提議。 */
+  .battle-notice-stack > .opp-inactive-banner,
+  .battle-notice-stack > .gate-pending-strip,
+  .battle-notice-stack > .restart-waiting-strip,
+  .battle-notice-stack > .restart-rejected-toast{
+    position:static; inset:auto; transform:none; z-index:auto; max-width:none; box-sizing:border-box;
+    display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; justify-content:center; text-align:center;
+    border-radius:6px; font-weight:600;
+  }
+  .battle-notice-stack > .opp-inactive-banner,
+  .battle-notice-stack > .gate-pending-strip{ background:#5a3a12; color:#ffe9c9; border:1px solid #b8791f; }
+  .battle-notice-stack > .restart-waiting-strip{ background:#16324a; color:#cfe6ff; border:1px solid #2f6d9e; }
+  .battle-notice-stack > .restart-rejected-toast{ background:#5a1f1f; color:#ffdede; border:1px solid #a34; animation:noticeStackFade 4s ease forwards; }
+  @keyframes noticeStackFade { 0% { opacity:0; } 8% { opacity:1; } 85% { opacity:1; } 100% { opacity:0; } }
+  .battle-notice-stack > .gate-pending-strip.nudged{ animation:noticeStackNudge .6s ease 2; }
+  @keyframes noticeStackNudge { 50% { background:#8a5410; border-color:#fbbf24; } }
+  /* 堆疊裡的按鈕：比照 .net-warn-btn（白底），觸控維持 44px 高（v6.187／v6.596 的觸控目標）；宣告棄權維持紅色（會立刻判勝） */
+  .battle-notice-stack > .restart-waiting-strip .restart-cancel-btn,
+  .battle-notice-stack > .gate-pending-strip .restart-cancel-btn{ background:#fff; color:#1f2a3a; border:none; border-radius:4px; padding:.3rem .8rem; min-height:44px; font:inherit; font-weight:700; cursor:pointer; }
+  .battle-notice-stack > .restart-waiting-strip .restart-cancel-btn:hover:not(:disabled),
+  .battle-notice-stack > .gate-pending-strip .restart-cancel-btn:hover:not(:disabled){ background:#e6ecf5; }
+  .battle-notice-stack > .gate-pending-strip .restart-cancel-btn:disabled{ opacity:.6; cursor:default; }
+  .battle-notice-stack > .opp-inactive-banner .opp-inactive-btn{ min-height:44px; padding:.3rem .8rem; border-radius:4px; font:inherit; font-weight:700; }
+  .battle-notice-stack > .opp-inactive-banner .opp-inactive-text{ font-size:inherit; }
+  /* ⭐v6.715 大廳（不在牌桌畫面）選了淺色主題時，頁內確認視窗跟著網站淺色色票（牌桌畫面一律跟版面，見 v6714-battle-tokens）。
+     深色主題的大廳本來就是墨綠 ⇒ 沿用預設的墨綠色票。 */
+  :global(html[data-ui-themed][data-theme='light']:not([data-battle-view])){
+    --bt-surface:var(--ui-bg-elev); --bt-border:var(--ui-border); --bt-text:var(--ui-text); --bt-title:var(--ui-text); --bt-muted:var(--ui-text-muted);
+    --bt-primary:var(--ui-accent); --bt-primary-hover:var(--ui-accent); --bt-primary-border:var(--ui-accent); --bt-primary-text:var(--ui-accent-contrast);
+    --bt-secondary:var(--ui-bg); --bt-secondary-hover:var(--ui-bg-sunken); --bt-secondary-border:var(--ui-border); --bt-secondary-text:var(--ui-text);
+    --bt-danger:var(--ui-danger); --bt-danger-hover:var(--ui-danger); --bt-focus:var(--ui-accent); --bt-shadow:var(--ui-shadow);
+  }
+  /* <<< v6715-notice-css */
 </style>

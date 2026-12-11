@@ -68,9 +68,9 @@ async function judge(pgRaw) {
   r.A2 = /\{#if game && !isTReplay && game\.phase !== 'game-over' && poolUnknownCardIds\.length > 0\}[\s\S]{0,300}?<div class="pool-stale-banner" role="alert">[\s\S]{0,500}?onclick=\{poolStaleUpdateNow\}/.test(pg)
     && /async function poolStaleUpdateNow\(\) \{[\s\S]{0,900}?await hardRefreshNow\(\);/.test(pg);
   const d = fnOf(pg, 'async function dispatch(');
-  r.A3 = /if \(poolUnknownCardIds\.length > 0\) \{\s*poolStaleCollapsed = false;\s*try \{ alert\('這場有網頁還不認得的卡/.test(d)
+  r.A3 = /if \(poolUnknownCardIds\.length > 0\) \{\s*poolStaleCollapsed = false;\s*try \{ (?:alert|void uiAlert)\('這場有網頁還不認得的卡/.test(d)
     // ⭐v6.680（Rule 40）：訊息後面多接診斷碼（+ '\n\n' + poolDiagText(game, err)）；意圖（原訊息＋馬上再補載）不變
-    && /\} else \{\s*try \{ alert\('這個動作發生錯誤，已略過。[^']*'(?: \+ poolDiagText\(game, err(?:, \(action as \{ type\?: string \}\)\?\.type)?\))?\); \} catch \{ \/\* ignore \*\/ \}\s*void ensurePoolForStateIds\(game\);/.test(d);
+    && /\} else \{\s*try \{ (?:alert|void uiAlert)\('這個動作發生錯誤，已略過。[^']*'(?: \+ poolDiagText\(game, err(?:, \(action as \{ type\?: string \}\)\?\.type)?\))?\); \} catch \{ \/\* ignore \*\/ \}\s*void ensurePoolForStateIds\(game\);/.test(d);
   // ⭐v6.680（Rule 40）：換局時多清一個重試計時器 ⇒ 區塊改成多行；意圖（換局清掉提示與收合）不變
   r.A4 = /if \(gid !== _poolStaleGameId\) \{\s*_poolStaleGameId = gid; poolUnknownCardIds = \[\]; poolStaleCollapsed = false;/.test(pg)
     && /\{#if game && !isTReplay && game\.phase !== 'game-over' && poolUnknownCardIds\.length > 0\}\s*\{#if poolStaleCollapsed\}/.test(pg)

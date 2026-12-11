@@ -79,7 +79,7 @@ async function judge(srcRoot, pgRaw) {
   const pdt = (() => { const a = pg.indexOf('function poolDiagText('); return a < 0 ? '' : pg.slice(a, pg.indexOf('\n  }\n', a)); })();
   r.A3 = /const ids = collectStateCardIds\(state\);/.test(eps) && !/pushInst/.test(eps)
     && /collectStateCardIds\(state\)\.filter\(\(id\) => !pool\.has\(id\)\)/.test(pdt) && /cardDataDiag\(/.test(pdt) && /'卡池 ' \+ pool\.size/.test(pdt) && /'v' \+ VERSION/.test(pdt)
-    && (pg.match(/try \{ alert\('[^\n]*\\n\\n'? \+ poolDiagText\(game, err, \(action as \{ type\?: string \}\)\?\.type\)\); \} catch \{ \/\* ignore \*\/ \}/g) || []).length === 2
+    && (pg.match(/try \{ (?:alert|void uiAlert)\('[^\n]*\\n\\n'? \+ poolDiagText\(game, err, \(action as \{ type\?: string \}\)\?\.type\)\); \} catch \{ \/\* ignore \*\/ \}/g) || []).length === 2
     && /parts\.push\(isTournament \? \(isSpectator \? '錦標賽觀戰' : '錦標賽'\) : mode === 'online'/.test(pdt)
     && /\/Card not found in pool: \(\\S\+\)\/\.exec\(m\)/.test(pdt)
     && /if \(named && !miss\.includes\(named\) && !pool\.has\(named\)\) miss\.unshift\(named\);/.test(pdt)

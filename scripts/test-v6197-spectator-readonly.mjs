@@ -216,23 +216,28 @@ T('5a 按「離開」時：觀戰／認不出座位一律不進投降流程', ()
   assert.deepEqual(run(S_P1), ['surrenderLeave'], '正對照：真玩家按離開應走投降確認');
   assert.deepEqual(run(S_LOCAL), ['localReset'], '正對照：本機雙人按離開應直接回大廳');
 });
-T('5b surrenderLeave 第二道閘：不可操作的人連 confirm 都不該看到', () => {
+// v6.715（Rule 40，意圖不變）：投降確認改成頁內視窗（await uiConfirm）⇒ 用 AsyncFunction 跑，原生 confirm 與 uiConfirm 都注入同一個記錄器
+await TA('5b surrenderLeave 第二道閘：不可操作的人連 confirm 都不該看到', async () => {
   const fn = slice(PAGE, 'function surrenderLeave() {', "leaveOnlineGame(game.id);\n  }", 'surrenderLeave');
   const body = fn.slice(fn.indexOf('{') + 1, fn.lastIndexOf('}'));
-  const run = (st) => {
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const run = async (st) => {
     const calls = [];
-    new Function('canAct', 'mode', 'isTournSpectator', 'confirm', 'isTournament', 'tForfeitAndLeave',
+    await new AsyncFunction('canAct', 'mode', 'isTournSpectator', 'confirm', 'uiConfirm', 'isTournament', 'tForfeitAndLeave',
       'leaveOnlineGame', 'tLeaveSpectate', 'game', body)(
       PACT(st), st.mode, !!st.isTournSpectator,
       () => { calls.push('confirm'); return true; },
+      async () => { calls.push('confirm'); return true; },
       false, () => calls.push('tForfeitAndLeave'),
       () => calls.push('leaveOnlineGame'), () => calls.push('tLeaveSpectate'), { id: 'GAME' });
     return calls;
   };
-  assert.equal(run(S_CASUAL_SPEC).includes('confirm'), false, '觀戰者看到了投降確認');
-  assert.equal(run(S_SEAT_UNKNOWN).includes('confirm'), false, '⭐認不出座位看到了投降確認');
-  assert.equal(run(S_TOURN_SPEC).includes('confirm'), false);
-  assert.equal(run(S_P1)[0], 'confirm', '正對照：真玩家投降的確認視窗不見了');
+  assert.equal((await run(S_CASUAL_SPEC)).includes('confirm'), false, '觀戰者看到了投降確認');
+  assert.equal((await run(S_SEAT_UNKNOWN)).includes('confirm'), false, '⭐認不出座位看到了投降確認');
+  assert.equal((await run(S_TOURN_SPEC)).includes('confirm'), false);
+  const p1 = await run(S_P1);
+  assert.equal(p1[0], 'confirm', '正對照：真玩家投降的確認視窗不見了');
+  assert.ok(p1.includes('leaveOnlineGame'), '正對照：真玩家按確定後要真的離開');
 });
 
 // ── 6) leaveOnlineGame：離開的過程中不可以還停在對戰頁 ───────────────
