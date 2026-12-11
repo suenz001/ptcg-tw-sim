@@ -14992,8 +14992,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <h3 class="forfeit-title modal-drag-handle">確定宣告對手棄權？</h3>
       <p class="forfeit-desc">對手已超過 {fmtMMSS(Math.min(300, Math.max(60, roomData?.idleTimeoutSec ?? 180)))} 無回應。確認後系統會立刻判定你獲勝，無法撤回。</p>
       <div class="forfeit-actions">
-        <button class="forfeit-confirm" onclick={confirmClaimForfeit}>確定獲勝</button>
         <button class="forfeit-cancel" onclick={() => showForfeitConfirm = false}>再等等</button>
+        <button class="forfeit-confirm" onclick={confirmClaimForfeit}>確定獲勝</button>
       </div>
     </div>
   </div>
@@ -16514,8 +16514,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
         {#if notifyIOSNeedsInstall}
           <button class="btn-primary" onclick={() => notifyPromptDecline()}>我知道了</button>
         {:else}
-          <button class="btn-primary" onclick={() => notifyPromptAccept()}>開啟通知</button>
           <button class="btn-secondary" onclick={() => notifyPromptDecline()}>不用了</button>
+          <button class="btn-primary" onclick={() => notifyPromptAccept()}>開啟通知</button>
         {/if}
       </div>
     </div>
@@ -17104,16 +17104,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
           <p>對手已經認輸，這一局由你獲勝（已記入戰績）。<br/>要用同一副牌組從擲硬幣重新開局嗎？</p>
           <p class="restart-countdown-text">倒數 {restartCountdown}s 後自動婉拒（勝負不受影響）</p>
           <div class="restart-proposal-actions">
-            <button class="restart-btn-accept" onclick={handleAcceptOppRestart}>✅ 重新開局</button>
             <button class="restart-btn-reject" onclick={handleRejectOppRestart}>❌ 不用了</button>
+            <button class="restart-btn-accept" onclick={handleAcceptOppRestart}>✅ 重新開局</button>
           </div>
         {:else}
         <h3 class="modal-drag-handle">🔄 對手提議重新開局</h3>
         <p>對方希望從擲硬幣重新開始這場對戰。是否同意？</p>
         <p class="restart-countdown-text">倒數 {restartCountdown}s 後自動拒絕</p>
         <div class="restart-proposal-actions">
-          <button class="restart-btn-accept" onclick={handleAcceptOppRestart}>✅ 同意</button>
           <button class="restart-btn-reject" onclick={handleRejectOppRestart}>❌ 拒絕</button>
+          <button class="restart-btn-accept" onclick={handleAcceptOppRestart}>✅ 同意</button>
         </div>
         {/if}
       </div>
@@ -17143,8 +17143,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <p>對方希望結束目前對戰返回房間，雙方可重新選擇牌組。是否同意？</p>
         <p class="restart-countdown-text">倒數 {returnRoomCountdown}s 後自動拒絕</p>
         <div class="restart-proposal-actions">
-          <button class="restart-btn-accept" onclick={handleAcceptOppReturnRoom}>✅ 同意</button>
           <button class="restart-btn-reject" onclick={handleRejectOppReturnRoom}>❌ 拒絕</button>
+          <button class="restart-btn-accept" onclick={handleAcceptOppReturnRoom}>✅ 同意</button>
         </div>
       </div>
     </div>
@@ -17490,8 +17490,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <p class="undo-action-desc">對方上一手：<b>{roomData.undoRequest.actionDesc}</b></p>
         <p class="muted">同意後雙方回到對方做這個動作之前的狀態。<br>不同意則此手悔棋按鈕消失，對方需做新動作才能再次請求。</p>
         <div class="undo-modal-btns">
-          <button class="btn-primary undo-agree-btn" onclick={handleAgreeUndo}>✓ 同意悔棋</button>
           <button class="btn-secondary undo-reject-btn" onclick={handleRejectUndo}>✗ 拒絕</button>
+          <button class="btn-primary undo-agree-btn" onclick={handleAgreeUndo}>✓ 同意悔棋</button>
         </div>
       </div>
     </div>
@@ -23761,4 +23761,106 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .battle-root:has(.playmat.layout-fable) .battle-header .hand-count-chip{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .battle-root:has(.playmat.layout-fable) .battle-header .res-item.res-used .res-lb{ text-decoration:line-through; }
   /* <<< v6470-fable-ipad */
+  /* >>> v6714-battle-tokens */
+  /* ⭐v6.714 對戰頁色票（站長 2026-12-11 裁定：視窗配色跟著版面走；網站淺色／深色主題不影響牌桌上的視窗）。
+     ・唯一來源：下面兩組 --bt-*。新版桌墊（.playmat.layout-blue）＝深藍；其他版面（經典、tabletop、fable，牌桌都是墨綠）＝墨綠。
+     ・掛在 html 上（不是 .battle-root）：結束回合確認、個人計時這些元件不在 .battle-root 裡面，也要讀得到。
+     ・值沿用 v6.449 選擇視窗已定案的兩套配色（墨綠＝原本的 .selection-modal；深藍＝藍桌墊第 13 節）。
+     ・決定型視窗（宣告棄權、重新開局／返回房間提議、悔棋請求、賽事通知）共用同一個外觀：S 480 寬、按鈕等寬、次要在左主要在右。 */
+  :global(html){
+    --bt-surface:#1a2a1a; --bt-surface-2:#223a22; --bt-border:#4a8a4a; --bt-border-w:1px;
+    --bt-text:#f0f0f0; --bt-title:#ffffff; --bt-muted:#aebfae; --bt-accent:#fbbf24;
+    --bt-primary:#2a7a2a; --bt-primary-hover:#3a9a3a; --bt-primary-border:#2a7a2a; --bt-primary-text:#ffffff;
+    --bt-secondary:#2a3a5a; --bt-secondary-hover:#34487a; --bt-secondary-border:#4a5a8a; --bt-secondary-text:#ccddff;
+    --bt-danger:#c62828; --bt-danger-hover:#dc3a3a; --bt-danger-text:#ffffff;
+    --bt-btn-radius:6px; --bt-radius:12px; --bt-scrim:rgba(0,0,0,.82); --bt-shadow:0 8px 32px rgba(0,0,0,.6);
+    --bt-glow:rgba(90,170,90,.5); --bt-focus:#9fe09f;
+  }
+  :global(html:has(.playmat.layout-blue)){
+    --bt-surface:#0f2250; --bt-surface-2:#14306f; --bt-border:rgba(255,255,255,.55); --bt-border-w:1.5px;
+    --bt-text:#eef3ff; --bt-title:#ffffff; --bt-muted:#cfe0ff;
+    --bt-primary:#2f9e6e; --bt-primary-hover:#38b27d; --bt-primary-border:#9ff0c9; --bt-primary-text:#ffffff;
+    --bt-secondary:rgba(255,255,255,.1); --bt-secondary-hover:rgba(255,255,255,.2); --bt-secondary-border:rgba(255,255,255,.62); --bt-secondary-text:#ffffff;
+    --bt-danger:#d93636; --bt-danger-hover:#ea4a4a;
+    --bt-btn-radius:999px; --bt-shadow:0 18px 50px rgba(0,0,0,.6); --bt-glow:rgba(122,164,255,.45); --bt-focus:#ffd83d;
+  }
+  /* 決定型視窗：遮罩 */
+  .forfeit-modal-backdrop,
+  .restart-proposal-overlay,
+  .notify-prompt-overlay,
+  .undo-modal-overlay{ background:var(--bt-scrim); }
+  /* 決定型視窗：外框（S 480；手機兩側各留 16px） */
+  .forfeit-modal,
+  .restart-proposal-modal,
+  .notify-prompt-modal,
+  .undo-request-modal{
+    box-sizing:border-box; width:min(480px, calc(100vw - 32px)); min-width:0; max-width:none;
+    padding:20px 22px; text-align:left; color:var(--bt-text);
+    background:var(--bt-surface); border:var(--bt-border-w) solid var(--bt-border); border-radius:var(--bt-radius);
+    box-shadow:var(--bt-shadow);
+  }
+  .forfeit-title,
+  .restart-proposal-modal h3,
+  .notify-prompt-modal h3,
+  .undo-request-modal h3{ margin:0 0 10px; font-size:18px; color:var(--bt-title); }
+  .forfeit-desc,
+  .notify-prompt-modal .muted,
+  .undo-request-modal .muted{ color:var(--bt-muted); }
+  .restart-countdown-text{ color:var(--bt-accent); }
+  .undo-action-desc{ background:rgba(255,255,255,.06); border-left-color:var(--bt-accent); }
+  .undo-action-desc b{ color:var(--bt-accent); }
+  /* 決定型視窗：按鈕列（等寬、次要在左、主要在右；順序由標記決定，不用 order 倒排 ⇒ 鍵盤 Tab 順序與畫面一致） */
+  .forfeit-actions,
+  .restart-proposal-actions,
+  .notify-prompt-btns,
+  .undo-modal-btns{ display:flex; flex-wrap:wrap; gap:10px; justify-content:stretch; margin-top:16px; }
+  .forfeit-actions > button,
+  .restart-proposal-actions > button,
+  .notify-prompt-btns > button,
+  .undo-modal-btns > button{
+    flex:1 1 120px; min-height:44px; order:0; margin:0; padding:.55rem 1rem; box-sizing:border-box;
+    font-size:1rem; font-weight:600; cursor:pointer; border-radius:var(--bt-btn-radius);
+    background:var(--bt-secondary); color:var(--bt-secondary-text); border:1px solid var(--bt-secondary-border);
+  }
+  .forfeit-actions > button:hover:not(:disabled),
+  .restart-proposal-actions > button:hover:not(:disabled),
+  .notify-prompt-btns > button:hover:not(:disabled),
+  .undo-modal-btns > button:hover:not(:disabled){ background:var(--bt-secondary-hover); }
+  .restart-proposal-actions > .restart-btn-accept,
+  .notify-prompt-btns > .btn-primary,
+  .undo-modal-btns > .undo-agree-btn{ background:var(--bt-primary); color:var(--bt-primary-text); border-color:var(--bt-primary-border); }
+  .restart-proposal-actions > .restart-btn-accept:hover:not(:disabled),
+  .notify-prompt-btns > .btn-primary:hover:not(:disabled),
+  .undo-modal-btns > .undo-agree-btn:hover:not(:disabled){ background:var(--bt-primary-hover); }
+  .forfeit-actions > .forfeit-confirm{ background:var(--bt-danger); color:var(--bt-danger-text); border-color:var(--bt-danger); }
+  .forfeit-actions > .forfeit-confirm:hover:not(:disabled){ background:var(--bt-danger-hover); }
+  .forfeit-actions > button:focus-visible,
+  .restart-proposal-actions > button:focus-visible,
+  .notify-prompt-btns > button:focus-visible,
+  .undo-modal-btns > button:focus-visible{ outline:2px solid var(--bt-focus); outline-offset:2px; }
+  /* 勝負／平手視窗：外框與按鈕跟著色票（勝負的金色字與圖示不變） */
+  .gameover-modal{ background:var(--bt-surface); border:var(--bt-border-w) solid var(--bt-border); box-shadow:var(--bt-shadow), 0 0 0 1px rgba(255,212,74,.2); }
+  .gameover-modal-header{ background:var(--bt-surface-2); border-bottom-color:var(--bt-border); }
+  .gameover-modal-body{ color:var(--bt-text); }
+  .gameover-modal-body .lobby-btns > .btn-primary{ background:var(--bt-primary); color:var(--bt-primary-text); border:1px solid var(--bt-primary-border); border-radius:var(--bt-btn-radius); }
+  .gameover-modal-body .lobby-btns > .btn-primary:hover:not(:disabled){ background:var(--bt-primary-hover); }
+  /* 「✓ 已準備」維持跟一般主要鈕分得出來（審查 P3-1：上一條特異度較高，會把舊的 .btn-primary.rematch-ready 蓋掉） */
+  .gameover-modal-body .lobby-btns > .btn-primary.rematch-ready{ background:#2a8a3a; border-color:#3aaa4a; box-shadow:inset 0 0 0 2px rgba(255,255,255,.35); }
+  .gameover-modal-body .lobby-btns > .btn-primary.rematch-ready:hover:not(:disabled){ background:#3a9a4a; }
+  .gameover-modal-body .lobby-btns > .btn-secondary{ background:var(--bt-secondary); color:var(--bt-secondary-text); border:1px solid var(--bt-secondary-border); border-radius:var(--bt-btn-radius); }
+  .gameover-modal-body .lobby-btns > .btn-secondary:hover:not(:disabled){ background:var(--bt-secondary-hover); }
+  /* 擲硬幣決定先後：跟著色票；寬度不再超出手機畫面（原本 content-box＋min-width 360＋左右內距 56 ⇒ 476px，比 390 寬的手機還寬） */
+  .coin-flip-box{
+    box-sizing:border-box; min-width:min(360px, calc(100vw - 32px)); max-width:calc(100vw - 32px);
+    padding:clamp(1.5rem, 6vw, 2.5rem) clamp(1.25rem, 8vw, 3.5rem);
+    background:var(--bt-surface); border:2px solid var(--bt-border); border-radius:16px; box-shadow:0 0 60px var(--bt-glow);
+  }
+  /* 沒有空格的長英文名字也要換行，不可撐出框外（審查 P3-2） */
+  .coin-flip-box .coin-text,
+  .coin-flip-box .coin-sub{ max-width:100%; overflow-wrap:anywhere; }
+  /* 重新開局／返回房間提議：外層同時是 .zoom-overlay，後面那條 .zoom-overlay 規則（靠上對齊、層級 200）把它貼到頂端（審查 P3-4）
+     ⇒ 跟其他決定型視窗一樣置中；層級 10000（與賽事通知、悔棋請求同層）：
+     對手「認輸並提議重新開局」時勝負視窗（9999）同時出現，提議必須蓋在它上面，否則兩顆鈕都點不到（複審 P1） */
+  .zoom-overlay.restart-proposal-overlay{ align-items:center; z-index:10000; }
+  /* <<< v6714-battle-tokens */
 </style>

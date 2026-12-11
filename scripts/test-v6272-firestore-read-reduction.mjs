@@ -673,7 +673,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'b6085b8a5fccbde924fdbd3b4884534329e4ccfd';   // v6.712（上一版）
+const PREV_SHA = 'b518b20dfc6c0ec3a6e5084ce0521c2277c03c84';   // v6.713（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -762,21 +762,33 @@ const PREV_SHA = 'b6085b8a5fccbde924fdbd3b4884534329e4ccfd';   // v6.712（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.713 前移：PREV_SHA 從 b6085b8a（v6.712）起算。
+  // ⚠⚠ v6.714 前移：PREV_SHA 從 b518b20d（v6.713）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.713：公布欄及牌組 PNG 依既有卡號判準裁切競技場左右半張。
-  'src/lib/deck-posts/DeckImageGrid.svelte',
-  'src/lib/deck-posts/detail-view.ts',
-  'src/lib/decks/cardIdMigration.ts',
-  'src/lib/decks/deck-image.ts',
+  // ⭐v6.714：對戰頁色票與決定型視窗外觀、擲硬幣視窗寬度
   'src/lib/version.ts',
-  'src/routes/deck-posts/+page.svelte',
-  'src/routes/decks/+page.svelte',
+  'src/routes/game/+page.svelte',
+  'src/routes/game/EndTurnConfirmation.svelte',
+  'src/routes/game/PlayerClockNotice.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.713）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.713 前移：PREV_SHA 從 b6085b8a（v6.712）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.713：公布欄及牌組 PNG 依既有卡號判準裁切競技場左右半張。
+//   'src/lib/deck-posts/DeckImageGrid.svelte',
+//   'src/lib/deck-posts/detail-view.ts',
+//   'src/lib/decks/cardIdMigration.ts',
+//   'src/lib/decks/deck-image.ts',
+//   'src/lib/version.ts',
+//   'src/routes/deck-posts/+page.svelte',
+//   'src/routes/decks/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.712）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.712 前移：PREV_SHA 從 76c901c8（v6.711）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -896,33 +908,6 @@ const PREV_ALLOWED = [
 //   'src/lib/game/effects/cards/v3700_audit_orphans.ts',   // Claude 審查 P2-2
 //   'src/lib/game/engine.ts',
 //   'src/lib/game/types.ts',
-//   'src/lib/version.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.702）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.702 前移：PREV_SHA 從 b8ee5a97（v6.701）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.702：多重屬性：場上寶可夢的屬性條件一律走中央有效屬性
-//   'src/lib/game/defense.ts',
-//   'src/lib/game/effects.ts',
-//   'src/lib/game/effects/_shared.ts',
-//   'src/lib/game/effects/cards/items_misc.ts',
-//   'src/lib/game/effects/cards/m2_dragon_charizard_batch.ts',
-//   'src/lib/game/effects/cards/m5_preview.ts',
-//   'src/lib/game/effects/cards/m6_wave14.ts',
-//   'src/lib/game/effects/cards/mega_decks.ts',
-//   'src/lib/game/effects/cards/six_decks.ts',
-//   'src/lib/game/effects/cards/v2354_j_mark_batch.ts',
-//   'src/lib/game/effects/cards/v2590_i_wave9_misc3.ts',
-//   'src/lib/game/effects/cards/v2630_i_wave13_misc6.ts',
-//   'src/lib/game/effects/cards/v2650_i_wave15_misc8.ts',
-//   'src/lib/game/effects/cards/v2660_i_wave16_misc9.ts',
-//   'src/lib/game/effects/cards/v2995_g4_wave1.ts',
-//   'src/lib/game/effects/cards/v2999_g3_wave1.ts',
-//   'src/lib/game/effects/cards/v3000_g3_wave2.ts',
-//   'src/lib/game/engine.ts',
 //   'src/lib/version.ts',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',

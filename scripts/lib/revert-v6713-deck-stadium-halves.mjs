@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6714IfPresent } from './revert-v6714-battle-dialogs.mjs';
 
 export const V6713_PAIRS = {
   "src/lib/deck-posts/detail-view.ts": [
@@ -99,7 +100,7 @@ export const V6713_PAIRS = {
 };
 
 export function revertV6713IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6714IfPresent(path, normEol(String(source)));   // ⭐v6.714 由新到舊：先還原 v6.714
   const pairs = V6713_PAIRS[path];
   if (!pairs || !pairs.some(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

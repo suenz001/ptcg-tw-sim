@@ -79,7 +79,7 @@
 
 <style>
   .clock-notice { position:fixed; right:12px; top:calc(var(--safe-top, 0px) + 172px); z-index:10010;
-    width:210px; max-width:62vw; border:2px solid #55725d; border-radius:12px; background:#15271e;
+    width:210px; max-width:62vw; border:2px solid var(--bt-border, #55725d); border-radius:12px; background:var(--bt-surface, #15271e);
     color:#fff; box-shadow:0 3px 14px #0006; text-align:center; pointer-events:none; padding:0 8px 8px; }
   .handle { width:100%; border:0; background:transparent; color:inherit; font-weight:700; padding:8px 0;
     cursor:move; touch-action:none; pointer-events:auto; font-size:13px; }
@@ -93,7 +93,7 @@
   .quick .min-btn:hover { background:#0000001a; }
   /* ⭐v6.619 縮小後的氣泡：大小、位置比照聊天 💬 氣泡（54px 圓、陰影、可拖曳），預設停在原本視窗的右上角位置 */
   .clock-fab { position:fixed; right:calc(12px + var(--safe-right, 0px)); top:calc(var(--safe-top, 0px) + 172px); z-index:10010;
-    width:54px; height:54px; border-radius:50%; border:2px solid #55725d; background:#15271e; color:#fff;
+    width:54px; height:54px; border-radius:50%; border:2px solid var(--bt-border, #55725d); background:var(--bt-surface, #15271e); color:#fff;
     box-shadow:0 4px 12px rgba(0,0,0,.4); display:flex; align-items:center; justify-content:center;
     gap:0; padding:0; cursor:grab; touch-action:none; user-select:none; font-variant-numeric:tabular-nums; }
   .clock-fab:active { cursor:grabbing; }

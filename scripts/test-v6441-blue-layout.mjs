@@ -480,7 +480,9 @@ if (m) {
   const iEnd = styleEndIndex(SRC, REL);
   ok('★[順序] 藍桌墊 CSS 在 Fable 規則之後、樣式區塊最尾端（同特異度後者勝）',
     // v6.466（Rule 40，意圖不變）：尾端之後只允許再接一段同樣只作用在新版桌墊的 v6466-blue-ipad 哨兵區塊（內容由 test-v6466 鎖）
-    iBlue > SRC.indexOf('.playmat.layout-fable{') && SRC.slice(SRC.indexOf('/* <<< v6441-blue-css */'), iEnd).replace(/  \/\* >>> v6466-blue-ipad \*\/[\s\S]*?  \/\* <<< v6466-blue-ipad \*\/\n/, '').replace(/  \/\* >>> v6470-fable-ipad \*\/[\s\S]*?  \/\* <<< v6470-fable-ipad \*\/\n/, '').trim() === '/* <<< v6441-blue-css */');
+    iBlue > SRC.indexOf('.playmat.layout-fable{') && SRC.slice(SRC.indexOf('/* <<< v6441-blue-css */'), iEnd).replace(/  \/\* >>> v6466-blue-ipad \*\/[\s\S]*?  \/\* <<< v6466-blue-ipad \*\/\n/, '').replace(/  \/\* >>> v6470-fable-ipad \*\/[\s\S]*?  \/\* <<< v6470-fable-ipad \*\/\n/, '')
+      // v6.714（Rule 40，意圖不變）：再允許對戰頁色票 v6714-battle-tokens 哨兵（只碰決定型視窗、擲硬幣框與 --bt-* 色票，不含任何藍桌墊選擇器；內容由 test-v6714 鎖）
+      .replace(/  \/\* >>> v6714-battle-tokens \*\/[\s\S]*?  \/\* <<< v6714-battle-tokens \*\/\n/, '').trim() === '/* <<< v6441-blue-css */');
     // v6.470（Rule 40）：再允許一段 Fable 版頁首的 v6470-fable-ipad 哨兵區塊（只宣告 .battle-root:has(.playmat.layout-fable) 的頁首容器，內容由 test-v6470 鎖）
 }
 const calls = SRC.match(/\{@render blueDeco\([^)]*\)\}/g) || [];
