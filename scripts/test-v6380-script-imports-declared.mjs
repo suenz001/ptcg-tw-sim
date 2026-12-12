@@ -299,7 +299,9 @@ if (!hasBaseCommit(ROOT, BASE_SHA)) {
   chk('★★★ D1 用 BASE 的 package.json 當宣告表，現行 scripts 會掃出「未宣告」⇒ 本守衛在 BASE 上必紅',
     missingOnBase.length > 0, 'BASE 上未宣告的：' + missingOnBase.join(', '));
   chk('★★★ D2 而且那一組恰好是 acorn／acorn-walk／esbuild（本版新增的三個宣告）',
-    JSON.stringify(missingOnBase) === JSON.stringify(['acorn', 'acorn-walk', 'esbuild']),
+    // ⭐v6.720（Rule 40）：之後的版本合法新增宣告（express：test-v6720 用真的 Express 跑出貨碼原端點，lock 裡本來就有 4.22.1）。
+    //   意圖（BASE 上缺的恰好是 v6.380 那三個）不變 ⇒ 扣掉 v6.380 之後才宣告的再比。
+    JSON.stringify(missingOnBase.filter((n) => !['express'].includes(n))) === JSON.stringify(['acorn', 'acorn-walk', 'esbuild']),
     '實際：' + JSON.stringify(missingOnBase));
   const baseLockRaw = readBaseBlob(ROOT, BASE_SHA, 'package-lock.json');
   const baseLock = JSON.parse(normEol(typeof baseLockRaw === 'string' ? baseLockRaw : baseLockRaw.out));

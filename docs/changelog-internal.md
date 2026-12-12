@@ -1,5 +1,25 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.720＋server v2.03 — 錦標賽回放鎖補強（sol 6.2 獨立審查）（2026-12-13）
+
+- 基準 `1cf7109a`（v6.719）。站長請 sol 6.2 獨立審查 v6.719，依其提示逐項重現後同版修正。站長裁定不變（未歸檔要 email 登入、只鎖同一賽事本輪對手的場次、觀戰照常、遮蔽維持 v6.153、對戰中 /state 零新增查詢與驗證）。
+- 重現（守衛 test-v6720 用真的 Express＋出貨碼本尊的四支原端點，把區塊換成 v6.719 跑同一組情境）：
+  - P1-1 場次已 done、房間還是 playing（強制結束兩次更新之間、房間更新失敗）⇒ v6.719 的盤面閘只看 phase，把不遮的完整盤面送給沒登入的人。重現成立（H1）。
+  - P1-2 房間查不到對應場次（未歸檔賽事刪除後殘留）⇒ v6.719 回 missing 被當成放行，終局盤面公開。重現成立（H2）。
+  - P1-3 POST /api/tournament/reset 沒有身分驗證、接受任意房號 ⇒ 任何人可把正式賽房清空。⚠ 這是 v6.718 以前就有的問題（不是 v6.719 造成的）。重現成立（H3）。
+  - P2 「本輪」條件少了 running＋currentRound（與 /match/enter 不同）、已寫入 dropped 的退賽玩家沒豁免、登入但沒有 email 沒擋（H4）、觀戰終局重複驗證身分（H5）、終局每次重查、500 沒有退避、鎖頭純提示會誤擋同名／參賽中的管理員／配對還沒更新的情況。
+- 伺服器 v2.03（全部在區塊外，錦標賽區塊逐位元未動 ⇒ 28 把鎖不重釘；守衛 Z1 比對四支原端點逐字相同）：
+  - v202-replay-opp-lock 區塊改寫：tournReplayAccess 改成與 /match/enter 同條件（賽事 running、round === currentRound、未結束、雙方已排定），鎖住時再查報名 dropped（豁免），未歸檔一律要 verified＋email；判定分段快取 5 秒並合併同時請求、失敗快取 3 秒（退避）。
+  - 盤面閘：需要檢查的條件＝mr_ 房且回應帶盤面且（phase 是 game-over，或場次在背景「已結束名單」裡，或名單還沒查好）。背景名單每 10 秒：running 賽事（主鍵小集合）＋ 這些賽事 status done 的場次 _id（{eventId,status} 索引、只取 _id）；服務啟動立刻查一次，查好之前一律檢查。房間查不到場次 ⇒ 從房號解析賽事 id，能確認已歸檔才公開，否則 404 replay-match-missing。回應只送一次（已送出、用戶斷線不送；送出例外吞掉）。
+  - 名單一直查不好（資料庫長時間出問題）時：「還沒查好就一律檢查」只在啟動後 60 秒內有效，之後退回只看盤面 phase（不讓對戰中每一發都驗身分、查資料庫），查詢失敗每 5 分鐘最多記一次 log（複審 P3）。曾經查好、之後連續失敗 6 次（約 1 分鐘）⇒ 清空名單退回只看 phase（再複審 P3：避免重賽改回 playing 的場次在故障期間每一發都去查）。
+  - v203-tid-memo：tournIdentity 以請求物件為鍵（WeakMap 掛在函式身上）同請求只驗一次，前置 handler 與原端點共用。
+  - /reset 前置 handler：房號 mr_ 開頭、或房間綁了 matchId／eventId ⇒ 403 reset-test-only；測試房照常。正式賽重賽沿用管理員端點。
+- 成本上界：對戰中（live 完整回應、精簡回應、測試房）零查詢零驗證（F1～F3 實測）；對局結束後每個請求 1 次身分驗證，快取命中 0 次查詢、未命中最多 6 次（場次、歸檔、賽事、本輪、退賽；房間模式查不到場次時改查歸檔），三個同時進來的終局觀戰實測 5 次查詢、3 次驗證（合併後）；背景名單每 10 秒 1～2 次（沒有進行中賽事時 1 次）。⚠ 正式 MongoDB 的查詢計畫未在正式機驗證（待確認：tournamentMatches {eventId,status} 與 {eventId,round} 索引、tournamentEvents status 查詢的實際計畫）。
+- 前端：鎖頭按鈕照樣送請求由伺服器判定（名字比對只是提示）；下載復盤依代碼區分對手鎖、要登入、紀錄尚未就緒（tournReplayDownloadFailText）；回放失敗文字認得新代碼 replay-match-missing／replay-check-failed；觀戰被 404 replay-match-missing 擋也會離開並說明。
+- 守衛 test-v6720-replay-lock-hardening（48 項，含 G2～G5 名單查詢失敗的 60 秒保守期、之後零負擔、連續失敗清空名單；Z 抽取與原端點未動、A～G 真 HTTP 端到端含 HEAD、H 對 v6.719 HEAD-FAIL 重現五項＋正對照、R 還原表逐檔還原成 v6.719）。test-v6719 依 Rule 40 調整：假 Mongo 補 events／registrations／find、E5 改用真的進行中場次、A16 上限 3→5、D6 改守「鎖頭走伺服器判定」、B4 剝除 v203-tid-memo 哨兵。突變 13 個：11 個行為端紅；reset 的 mr_ 前綴檢查與「賽事非 running」兩個是等價突變（分別被「房間綁場次」與「本輪查詢只找未結束場次」擋住，屬縱深防護，刻意保留）。正式 MongoDB 待站長以 explain() 確認上述查詢命中索引。
+- package.json devDependencies 補宣告 express ^4.22.1（lock 本來就有 4.22.1，僅 root 宣告多一行；test-v6380 B1 要求 scripts 直接 import 的套件都要宣告，D2 依 Rule 40 扣掉 v6.380 之後的合法新增）。
+- 部署：update-tournament.bat（伺服器 v2.03）＋ redeploy-oracle.bat（前端）。
+
 ## v6.719＋server v2.02 — 錦標賽回放：本輪對手的場次上鎖、賽事進行中看回放要登入（2026-12-12）
 
 - 基準 `0f69733a`（v6.718）。玩家反應：下一輪開始前回看前一輪的回放，就能把下一輪對手的牌組看光。

@@ -12,6 +12,10 @@
 export const REPLAY_LOGIN_CODE = 'replay-login-required';
 export const REPLAY_OPP_LOCK_CODE = 'replay-opponent-locked';
 export const REPLAY_OPP_LOCK_TEXT = '這是你本輪對手打過的場次，你們這一輪打完後就可以看回放';
+// ⭐v6.720（sol 審查）伺服器 v2.03 另外兩種代碼：房間查不到可信的場次、判定時資料庫失敗
+export const REPLAY_MISSING_CODE = 'replay-match-missing';
+export const REPLAY_CHECK_FAILED_CODE = 'replay-check-failed';
+export const REPLAY_CHECK_FAILED_TEXT = '伺服器忙碌，請稍後再試一次';
 
 /** 取 token 的最小介面（Firebase Auth 的子集，方便守衛替換） */
 export interface ReplayAuthLike {
@@ -48,12 +52,26 @@ export function makeTournReplayFetch(getAuth: () => ReplayAuthLike | null, fetch
 /** 回放載入失敗時給玩家看的文字：伺服器的鎖／要登入 ⇒ 直接用伺服器的說明；其他維持原本的「回放載入失敗（狀態碼）」。 */
 export function tournReplayFailText(status: number, body: unknown): string {
   const b = body as { code?: unknown; error?: unknown } | null;
-  if (b && (b.code === REPLAY_OPP_LOCK_CODE || b.code === REPLAY_LOGIN_CODE) && typeof b.error === 'string' && b.error) return b.error;
+  if (b && (b.code === REPLAY_OPP_LOCK_CODE || b.code === REPLAY_LOGIN_CODE || b.code === REPLAY_MISSING_CODE) && typeof b.error === 'string' && b.error) return b.error;
+  if (b && b.code === REPLAY_CHECK_FAILED_CODE) return REPLAY_CHECK_FAILED_TEXT;
   return '回放載入失敗（' + status + '）';
 }
 
 /**
+ * ⭐v6.720（sol 審查）對局結束時「下載復盤」失敗的說明：依回應代碼區分對手鎖、要登入、紀錄尚未就緒。
+ *   沒有代碼的 403 ＝ 原端點的「此對戰尚未結束」（伺服器還在寫結束紀錄）⇒ 維持原本「請幾秒後再按一次」。
+ */
+export function tournReplayDownloadFailText(status: number, body: unknown): string {
+  const b = body as { code?: unknown; error?: unknown } | null;
+  if (b && (b.code === REPLAY_OPP_LOCK_CODE || b.code === REPLAY_LOGIN_CODE || b.code === REPLAY_MISSING_CODE) && typeof b.error === 'string' && b.error) return b.error;
+  if (b && b.code === REPLAY_CHECK_FAILED_CODE) return REPLAY_CHECK_FAILED_TEXT;
+  if (status === 403) return '伺服器還在整理這場的紀錄，請幾秒後再按一次';
+  return '下載失敗：' + ((b && typeof b.error === 'string' && b.error) || ('HTTP ' + status));
+}
+
+/**
  * 賽程表上這一場的回放要不要標成上鎖（只是提示）。
+ *   ⭐v6.720（sol 審查）鎖頭按鈕照樣送出請求，由伺服器判定（同名玩家、參賽中的管理員、配對畫面還沒更新時，提示可能不準）。
  *   myMatch：/event 回的「我本輪可進行的對戰」{ eventId, round, oppName }；沒有 ⇒ 不鎖（已淘汰、輪空、這輪打完）。
  *   myRoundDone：賽程表已經顯示我這一輪打完了（myMatch 可能還是上一次輪詢的舊值）⇒ 不鎖。
  */
@@ -71,16 +89,17 @@ export function tournReplayOppLocked(
   return m.p1name === opp || m.p2name === opp;
 }
 
-export const REPLAY_LOGIN_TEXT = '賽事進行中，看已結束的對局要先用 email 帳號登入';
+export const REPLAY_LOGIN_TEXT = '賽事進行中，看回放要先用 email 帳號登入';
 /**
  * ⭐v6.719（複審 P3-1）觀戰輪詢被伺服器的已結束房間閘擋下（tApi 丟出的錯誤：status＋「狀態碼: 回應前 160 字」）⇒ 回給玩家看的說明；不是這兩種 ⇒ null。
  *   觀戰輪詢的單次失敗本來就忽略；但被鎖住會永遠拿不到新版本（每 2 秒全量重打、畫面停在終局前一格），所以要離開觀戰並說明。
  */
 export function tournRoomLockText(e: unknown): string | null {
   const o = e as { status?: unknown; message?: unknown } | null;
-  if (!o || (o.status !== 401 && o.status !== 403)) return null;
+  if (!o || (o.status !== 401 && o.status !== 403 && o.status !== 404)) return null;
   const msg = typeof o.message === 'string' ? o.message : '';
-  if (msg.includes(REPLAY_OPP_LOCK_CODE)) return REPLAY_OPP_LOCK_TEXT;
-  if (msg.includes(REPLAY_LOGIN_CODE)) return REPLAY_LOGIN_TEXT;
+  if (o.status === 403 && msg.includes(REPLAY_OPP_LOCK_CODE)) return REPLAY_OPP_LOCK_TEXT;
+  if (o.status === 401 && msg.includes(REPLAY_LOGIN_CODE)) return REPLAY_LOGIN_TEXT;
+  if (o.status === 404 && msg.includes(REPLAY_MISSING_CODE)) return '找不到這場對戰';   // ⭐v6.720 房間查不到可信的場次
   return null;
 }

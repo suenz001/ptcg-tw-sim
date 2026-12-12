@@ -41,6 +41,7 @@ function matchFilter(doc, f) {
   for (const [k, v] of Object.entries(f)) {
     if (k === '$or') { if (!v.some((sub) => matchFilter(doc, sub))) return false; continue; }
     const dv = doc[k] === undefined ? null : doc[k];
+    if (v && typeof v === 'object' && '$in' in v) { if (!v.$in.includes(dv)) return false; continue; }
     if (v && typeof v === 'object' && '$ne' in v) { if (dv === v.$ne) return false; continue; }
     if (dv !== v) return false;
   }
@@ -56,6 +57,8 @@ function fakeColl(docs, counter, opts = {}) {
       if (o && o.projection) { const r = { _id: d._id }; for (const k of Object.keys(o.projection)) if (o.projection[k] && k in d) r[k] = d[k]; return r; }
       return d;
     },
+    // ⭐v6.720（Rule 40）server v2.03 的背景「已結束場次」名單用 find；不計入 counter（counter 量的是請求路徑上的查詢）
+    find(f) { const res = docs.filter((x) => matchFilter(x, f)); return { async toArray() { return res; } }; },
   };
 }
 function runGate(BLK, { matches, archives, identity, admin = false, throwOn, query }) {
@@ -63,14 +66,18 @@ function runGate(BLK, { matches, archives, identity, admin = false, throwOn, que
   const colls = {
     tournamentMatches: fakeColl(matches, counter, { throwOn }),
     tournamentArchives: fakeColl(archives, counter),
+    // ⭐v6.720（Rule 40）server v2.03：本輪條件與 /match/enter 一致（賽事 running＋currentRound）、退賽豁免查報名
+    tournamentEvents: fakeColl([{ _id: 'E', status: 'running', currentRound: 2 }, { _id: 'G', status: 'running', currentRound: 1 }], counter),
+    tournamentRegistrations: fakeColl([], counter),
   };
   const routes = [];
-  const app = { get: (p, h) => routes.push([p, h]) };
+  const app = { get: (p, h) => routes.push([p, h]), post: (p, h) => routes.push(['POST ' + p, h]) };   // ⭐v6.720 同區塊多了 /reset 前置 handler（由 test-v6720 守）
   const db = { collection: (n) => { if (!colls[n]) throw new Error('未預期的 collection ' + n); return colls[n]; } };
   const tournIdentity = async () => { idCalls.n++; return identity; };
   const isTournAdmin = () => admin;
   new Function('app', 'db', 'tournIdentity', 'isTournAdmin', BLK)(app, db, tournIdentity, isTournAdmin);
   return { routes, counter, idCalls, async call(path) {
+    await new Promise((ok) => setTimeout(ok, 0));   // ⭐v6.720 讓背景名單第一次查詢跑完（還沒查好時盤面閘一律檢查）
     const r = routes.find((x) => x[0] === path);
     if (!r) return { missingRoute: true };
     const out = { status: 200, body: null, next: false };
@@ -141,7 +148,8 @@ if (BLOCK) {
   // 查詢次數（負擔）：歸檔 2 次、進行中最多 3 次
   const g1 = runGate(BLOCK, { matches: BASE_MATCHES, archives: ARCH, identity: U_ID, query: { matchId: 'E_r1_m1' } });
   await g1.call('/api/tournament/replay');
-  chk('A16 進行中的賽事：最多 3 次查詢、1 次身分驗證', g1.counter.n <= 3 && g1.idCalls.n === 1, 'n=' + g1.counter.n + ' id=' + g1.idCalls.n);
+  // ⭐v6.720（Rule 40）本輪條件改成與 /match/enter 一致（多查賽事），鎖住時再查退賽 ⇒ 上限 3 → 5
+  chk('A16 進行中的賽事：最多 5 次查詢、1 次身分驗證', g1.counter.n <= 5 && g1.idCalls.n === 1, 'n=' + g1.counter.n + ' id=' + g1.idCalls.n);
   const g2 = runGate(BLOCK, { matches: BASE_MATCHES, archives: ARCH, identity: U_ID, query: {} });
   const r2 = await g2.call('/api/tournament/replay');
   chk('A17 沒帶 matchId ⇒ 不查資料庫，交給原端點', r2.next === true && g2.counter.n === 0, JSON.stringify(r2));
@@ -164,6 +172,7 @@ if (BLOCK) {
 console.log('E. 已結束房間的盤面閘（審查 P1-1／P2-1）');
 async function callRoom(path, room, body, o = {}) {
   const g = runGate(BLOCK, { matches: o.matches || BASE_MATCHES, archives: ARCH, identity: o.identity === undefined ? U_ID : o.identity, throwOn: o.throwOn, query: { room } });
+  await new Promise((ok) => setTimeout(ok, 0));   // ⭐v6.720 同上
   const r = g.routes.find((x) => x[0] === path);
   if (!r) return { missingRoute: true };
   const out = { status: 200, body: undefined, sent: 0 };
@@ -186,7 +195,8 @@ if (BLOCK) {
     chk(`E3 ${path}：無關的已結束房間 ⇒ 原樣送出`, r.status === 200 && r.body === over, JSON.stringify(r));
     r = await callRoom(path, 'mr_E_r2_m0', { gameState: { phase: 'game-over' }, version: 5 });
     chk(`E4 ${path}：自己這一場打完（當事人）⇒ 原樣送出`, r.status === 200 && r.body && r.body.version === 5, JSON.stringify(r));
-    r = await callRoom(path, 'mr_E_r1_m1', live);
+    // ⭐v6.720（Rule 40，sol 審查 P1-1）：場次已 done 的房間就算盤面還不是 game-over 也要檢查 ⇒ 「進行中」改用真的進行中場次 E_r2_m1
+    r = await callRoom(path, 'mr_E_r2_m1', live);
     chk(`E5 ${path}：進行中的盤面 ⇒ 原樣送出，零查詢、不驗身分（對戰中零負擔）`, r.status === 200 && r.body === live && r.q === 0 && r.id === 0, JSON.stringify(r));
     r = await callRoom(path, 'mr_E_r1_m1', { version: 9, unchanged: true });
     chk(`E6 ${path}：版本相符的精簡回應 ⇒ 原樣送出，零查詢`, r.status === 200 && r.body.unchanged === true && r.q === 0, JSON.stringify(r));
@@ -230,7 +240,9 @@ try {
 if (BASE_SAP == null) {
   console.log('  ⏭  B4 SHALLOW-SKIP：沒有 git 歷史可取 BASE');
 } else {
-  const strip = (t) => (BLOCK ? t.replace(BLOCK, '') : t);
+  // ⭐v6.720（Rule 40）server v2.03 在 tournIdentity 加了同請求只驗一次（哨兵 v203-tid-memo／v203-tid-memo-end，區塊外）⇒ 一併剝掉；意圖（原端點與錦標賽區塊都沒動）不變
+  const stripMemo = (t) => t.replace(/ *\/\/ >>> v203-tid-memo\n[\s\S]*? *\/\/ <<< v203-tid-memo\n/, '').replace(/ *\/\/ >>> v203-tid-memo-end\n[\s\S]*? *\/\/ <<< v203-tid-memo-end\n/, '');
+  const strip = (t) => stripMemo(BLOCK ? t.replace(BLOCK, '') : t);
   chk('B4 拿掉本版區塊後，伺服器補丁逐字等於 BASE（原端點與錦標賽區塊都沒動）', strip(SAP) === BASE_SAP);
 }
 
@@ -312,7 +324,8 @@ const iLock = PAGE.indexOf("tournReplayOppLocked(m, brk.event._id, tMyMatch, tMa
 const iReplayBtn = PAGE.indexOf(`onclick={() => tStartReplay(_mid)} disabled={tBusy}>▶回放</button>`);
 chk('D5 上鎖按鈕的分支排在一般回放按鈕之前（同一個條件區塊）', iLock > 0 && iReplayBtn > iLock && iReplayBtn - iLock < 800, `${iLock} / ${iReplayBtn}`);
 const lockBtn = iLock > 0 ? PAGE.slice(iLock, iReplayBtn) : '';
-chk('D6 上鎖按鈕不送請求（不呼叫 tStartReplay），點了說明原因', lockBtn.includes('🔒回放') && !lockBtn.includes('tStartReplay') && lockBtn.includes('uiAlert(REPLAY_OPP_LOCK_TEXT)'));
+// ⭐v6.720（Rule 40，sol 審查）：鎖頭只是名字比對的提示（同名、參賽中的管理員、配對還沒更新時會誤擋）⇒ 照樣送請求由伺服器判定。原意「看得出上鎖、被鎖時有說明」改由伺服器回應的說明（D7）達成
+chk('D6 上鎖按鈕仍顯示鎖頭，點了走 tStartReplay 由伺服器判定（不只跳提示）', lockBtn.includes('🔒回放') && lockBtn.includes('onclick={() => tStartReplay(_mid)}') && !lockBtn.includes('uiAlert('));
 chk('D7 回放失敗時顯示伺服器的說明（鎖住／要登入）', /tReplayFail\(tournReplayFailText\(res\.status, _eb\)\)/.test(PAGE));
 {
   const i0 = PAGE.indexOf('function tReplayFail(msg: string) {');

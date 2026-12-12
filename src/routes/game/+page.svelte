@@ -169,7 +169,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { handOverlapPx, handFanPose, fanOvershootPx, borderBoxSize } from '$lib/game/hand-layout';
   // ⭐v6.560 一般對戰復盤（記錄／遮蔽／跳回合 與 瀏覽器儲存／檔案）
   import { withTournPerActionSteps, tournReplayToData, matchIdOfTournRoom } from '$lib/game/replay-tourn';   // v6.561 錦標賽回放逐動作
-  import { makeTournReplayFetch, tournReplayFailText, tournReplayOppLocked, tournRoomLockText, REPLAY_OPP_LOCK_TEXT } from '$lib/tournament/replay-lock';   // v6.719 本輪對手的回放上鎖＋看回放帶登入憑證
+  import { makeTournReplayFetch, tournReplayFailText, tournReplayDownloadFailText, tournReplayOppLocked, tournRoomLockText, REPLAY_OPP_LOCK_TEXT } from '$lib/tournament/replay-lock';   // v6.719 本輪對手的回放上鎖＋看回放帶登入憑證
   import { computeTimerView } from '$lib/game/game-timer';   // ⭐v6.565 計時器四個數字的唯一一份
   import { getServerClockOffsetMs, gameClockNow } from '$lib/game/server-clock';   // ⭐v6.565 休閒／本機的「現在」跟 engine 寫時間戳用同一個時鐘
   import { loadReplayFold, saveReplayFold, toggleReplayFoldState, type ReplayFoldSection } from '$lib/game/replay-fold';   // v6.564 復盤清單收合
@@ -6925,7 +6925,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const res = await fetchTournReplay(mid);
       const j = await res.json().catch(() => null);
       if (!res.ok || !j || j.error) {
-        tournReplayDl = { busy: false, mid, msg: res.status === 403 ? '伺服器還在整理這場的紀錄，請幾秒後再按一次' : ('下載失敗：' + ((j && j.error) || ('HTTP ' + res.status))) };
+        tournReplayDl = { busy: false, mid, msg: tournReplayDownloadFailText(res.status, j) };   // ⭐v6.720（sol 審查）依代碼區分對手鎖、要登入、紀錄尚未就緒
         return;
       }
       j.snapshots = await withTournPerActionSteps(mid, j.snapshots || [], tournReplayFetch);
@@ -12697,8 +12697,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     {:else if m.status === 'playing' && (m.viewers ?? 0) > 0}
                       <span class="tm-vs" title="目前 {m.viewers} 人觀戰中">VS 👁{m.viewers}</span>
                     {:else if m.status === 'done' && !m.bye && tournReplayOppLocked(m, brk.event._id, tMyMatch, tMatchAlreadyDone(brk, tMyMatch))}
-                      <!-- ⭐v6.719 本輪對手打過的場次：只是提示（真正的鎖在伺服器），點了說明原因、不送請求 -->
-                      <button class="tm-vs tm-vs-replay tm-vs-locked" title={REPLAY_OPP_LOCK_TEXT} onclick={() => void uiAlert(REPLAY_OPP_LOCK_TEXT)}>🔒回放</button>
+                      <!-- ⭐v6.719 本輪對手打過的場次：鎖頭只是提示（用名字比對，同名、參賽中的管理員、配對畫面還沒更新時可能不準）。
+                           ⭐v6.720（sol 審查）點了照樣送請求，由伺服器判定；被鎖住會顯示伺服器的說明 -->
+                      <button class="tm-vs tm-vs-replay tm-vs-locked" title={REPLAY_OPP_LOCK_TEXT} onclick={() => tStartReplay(_mid)} disabled={tBusy}>🔒回放</button>
                     {:else if m.status === 'done' && !m.bye}
                       <button class="tm-vs tm-vs-replay" title="🎬 觀看這場對戰回放" onclick={() => tStartReplay(_mid)} disabled={tBusy}>▶回放</button>
                     {:else}
