@@ -253,7 +253,8 @@ async function clientScenarios(C, pageSrc, srvSrc) {
   // C6：對戰頁 tStartReplay：拿到 /replay 之後先合併逐動作格，再進共用入口 openReplayData
   const fn = pageSrc.match(/async function tStartReplay\(matchId: string\)[\s\S]*?\n  \}/);
   const body = fn ? fn[0] : '';
-  const iMerge = body.indexOf('data.snapshots = await withTournPerActionSteps(matchId, data.snapshots || [])');
+  // v6.719（Rule 40）：多傳第三個參數（帶登入憑證的 fetch，逐動作端點也上了同一道鎖），意圖（先合併再進 openReplayData）不變
+  const iMerge = Math.max(body.indexOf('data.snapshots = await withTournPerActionSteps(matchId, data.snapshots || [])'), body.indexOf('data.snapshots = await withTournPerActionSteps(matchId, data.snapshots || [], tournReplayFetch)'));
   const iOpen = body.indexOf("await openReplayData(data, 'tournament')");
   r.C6 = iMerge > 0 && iOpen > iMerge && /import \{ withTournPerActionSteps(, [\w, ]+)? \} from '\$lib\/game\/replay-tourn'/.test(pageSrc)   // v6.595（Rule 40）：同一行多 import 下載用的函式，意圖（對戰頁從 replay-tourn 取合併函式）不變;
   return r;

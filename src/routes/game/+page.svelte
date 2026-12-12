@@ -169,6 +169,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { handOverlapPx, handFanPose, fanOvershootPx, borderBoxSize } from '$lib/game/hand-layout';
   // ⭐v6.560 一般對戰復盤（記錄／遮蔽／跳回合 與 瀏覽器儲存／檔案）
   import { withTournPerActionSteps, tournReplayToData, matchIdOfTournRoom } from '$lib/game/replay-tourn';   // v6.561 錦標賽回放逐動作
+  import { makeTournReplayFetch, tournReplayFailText, tournReplayOppLocked, tournRoomLockText, REPLAY_OPP_LOCK_TEXT } from '$lib/tournament/replay-lock';   // v6.719 本輪對手的回放上鎖＋看回放帶登入憑證
   import { computeTimerView } from '$lib/game/game-timer';   // ⭐v6.565 計時器四個數字的唯一一份
   import { getServerClockOffsetMs, gameClockNow } from '$lib/game/server-clock';   // ⭐v6.565 休閒／本機的「現在」跟 engine 寫時間戳用同一個時鐘
   import { loadReplayFold, saveReplayFold, toggleReplayFoldState, type ReplayFoldSection } from '$lib/game/replay-fold';   // v6.564 復盤清單收合
@@ -6726,19 +6727,29 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (k >= 0) void tick().then(() => replayScrollLogLine(k));
   });
   // <<< v6649-replay-index-keys
+  // ⭐v6.719（審查 P2-2／複審 P3-3）回放失敗的唯一出口：tError 只在錦標賽大廳顯示；
+  //   從分享連結／牌組公布欄打開（不在錦標賽畫面、也不是開始對戰頁的清單）⇒ 另外用頁內視窗告知
+  function tReplayFail(msg: string) {
+    tError = msg;
+    if (!isTournament && !replayFromCasualLobby) void uiAlert(msg);
+  }
   async function tStartReplay(matchId: string) {
     if (!matchId) return;
     tError = '';
     try {
       const res = await fetchTournReplay(matchId);
-      if (!res.ok) { tError = '回放載入失敗（' + res.status + '）'; return; }
+      if (!res.ok) {
+        const _eb = await res.json().catch(() => null);
+        tReplayFail(tournReplayFailText(res.status, _eb));   // ⭐v6.719 鎖住／要登入 ⇒ 顯示伺服器的說明
+        return;
+      }
       const data = await res.json();
-      if (data.error) { tError = data.error; return; }
-      if ((!data.snapshots || data.snapshots.length === 0) && !data.finalState) { tError = '這場沒有可回放的資料（可能是部署回放功能之前的舊對戰）'; return; }
+      if (data.error) { tReplayFail(data.error); return; }
+      if ((!data.snapshots || data.snapshots.length === 0) && !data.finalState) { tReplayFail('這場沒有可回放的資料（可能是部署回放功能之前的舊對戰）'); return; }
       // ⭐v6.561 每個動作一格：伺服器 v1.64 起另存逐動作資料；拿得到就取代對應的半回合格，拿不到（舊對局／舊伺服器）照用半回合格
-      data.snapshots = await withTournPerActionSteps(matchId, data.snapshots || []);
+      data.snapshots = await withTournPerActionSteps(matchId, data.snapshots || [], tournReplayFetch);   // ⭐v6.719 逐動作端點同一道鎖，也要帶憑證
       await openReplayData(data, 'tournament');
-    } catch (e: any) { tError = '回放載入失敗：' + (e?.message ?? e); }
+    } catch (e: any) { tReplayFail('回放載入失敗：' + (e?.message ?? e)); }
   }
   // ⭐v6.560 回放的共用入口（錦標賽 /replay 與一般對戰的復盤檔都走這裡，畫面只有一套）。
   async function openReplayData(data: any, kind: 'tournament' | 'casual') {
@@ -6917,7 +6928,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         tournReplayDl = { busy: false, mid, msg: res.status === 403 ? '伺服器還在整理這場的紀錄，請幾秒後再按一次' : ('下載失敗：' + ((j && j.error) || ('HTTP ' + res.status))) };
         return;
       }
-      j.snapshots = await withTournPerActionSteps(mid, j.snapshots || []);
+      j.snapshots = await withTournPerActionSteps(mid, j.snapshots || [], tournReplayFetch);
       const seat = (mySeatIdx === 0 || mySeatIdx === 1) ? mySeatIdx : null;
       const _evId = j && j.meta && typeof j.meta.eventId === 'string' ? j.meta.eventId : null;   // ⭐v6.600 自己報名鎖定的牌組名稱
       const data = tournReplayToData(j, { matchId: mid, viewerSeat: seat, appVersion: VERSION, now: gameClockNow(),
@@ -6928,8 +6939,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } catch (e: any) { tournReplayDl = { busy: false, mid, msg: '下載失敗：' + (e?.message ?? e) }; }
   }
   // 錦標賽 /replay 的唯一取用點（回放與結束時下載共用；不多一個網路呼叫點）
+  // ⭐v6.719 賽事進行中看回放要登入（伺服器 v2.02）⇒ 一律帶 Firebase 憑證（email 帳號才帶；等登入狀態、取 token 各有 6 秒上限）
+  const tournReplayFetch = makeTournReplayFetch(() => auth);
   function fetchTournReplay(matchId: string): Promise<Response> {
-    return fetch(T_API + '/replay?matchId=' + encodeURIComponent(matchId));
+    return tournReplayFetch(T_API + '/replay?matchId=' + encodeURIComponent(matchId));
   }
   // <<< v6595-tourn-replay-download
   async function refreshReplayList() {
@@ -7043,7 +7056,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (sst && sst.names) tSyntheticRoom(sst.seats, sst.names);
       if (sst && sst.gameState) tAdopt(sst.gameState, sst.version);
       startSpectatePoll();
-    } catch (e: any) { tError = '觀戰失敗：' + (e?.message ?? e); isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0; tStep = 'lobby'; }
+    } catch (e: any) { tError = tournRoomLockText(e) ?? ('觀戰失敗：' + (e?.message ?? e)); isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0; tStep = 'lobby'; }
     finally { tBusy = false; }
   }
   function startSpectatePoll() {
@@ -7069,7 +7082,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
         //   觀戰者沒有 tForceResync／看門狗可以自救，萬一 tVersion 被污染就是永久停格
         //   ⇒ `client-ahead` 這條逃生口對觀戰者特別重要。
         if (r && typeof r.version === 'number' && r.version !== tVersion && r.gameState) tAdopt(r.gameState, r.version, { expectV: reqV, reason: 'spectate' });
-      } catch { /* 忽略單次失敗 */ }
+      } catch (e: any) {
+        // ⭐v6.719（複審 P3-1）被已結束房間閘擋下（本輪對手的場次／要登入）⇒ 永遠拿不到新版本 ⇒ 離開觀戰並說明；其他單次失敗照舊忽略
+        const _lk = gen === tPollGen ? tournRoomLockText(e) : null;
+        if (_lk) { tLeaveSpectate(); void uiAlert(_lk); }
+      }
       finally { _spBusy = false; }
     }, 400);
   }
@@ -12679,6 +12696,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
                       <button class="tm-vs tm-vs-spec" title="👁 點此觀戰這場對戰（目前 {m.viewers ?? 0} 人觀戰中）" onclick={() => tSpectate(m.roomId)} disabled={tBusy}>VS👁{(m.viewers ?? 0) > 0 ? '(' + m.viewers + ')' : ''}</button>
                     {:else if m.status === 'playing' && (m.viewers ?? 0) > 0}
                       <span class="tm-vs" title="目前 {m.viewers} 人觀戰中">VS 👁{m.viewers}</span>
+                    {:else if m.status === 'done' && !m.bye && tournReplayOppLocked(m, brk.event._id, tMyMatch, tMatchAlreadyDone(brk, tMyMatch))}
+                      <!-- ⭐v6.719 本輪對手打過的場次：只是提示（真正的鎖在伺服器），點了說明原因、不送請求 -->
+                      <button class="tm-vs tm-vs-replay tm-vs-locked" title={REPLAY_OPP_LOCK_TEXT} onclick={() => void uiAlert(REPLAY_OPP_LOCK_TEXT)}>🔒回放</button>
                     {:else if m.status === 'done' && !m.bye}
                       <button class="tm-vs tm-vs-replay" title="🎬 觀看這場對戰回放" onclick={() => tStartReplay(_mid)} disabled={tBusy}>▶回放</button>
                     {:else}
@@ -18084,6 +18104,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .tourn-match .tm-vs-spec:disabled { opacity: .5; cursor: default; }
   .tourn-match .tm-vs-replay { cursor: pointer; color: #ffcf6b; background: #2e2410; border-color: #6a5a2e; font-family: inherit; line-height: 1.2; }
   .tourn-match .tm-vs-replay:hover { background: #4a3a1a; color: #ffe0a0; }
+  /* ⭐v6.719 本輪對手的場次：回放上鎖（灰色） */
+  .tourn-match .tm-vs-replay.tm-vs-locked, .tourn-match .tm-vs-replay.tm-vs-locked:hover { color: #9a9a9a; background: #2a2a2a; border-color: #555; }
   /* ⭐v6.576 回放控制列改成浮動、可拖曳的小視窗（不佔版面 ⇒ 進回放時盤面不會被往下推）：外層固定在頁首正上方置中、不攔滑鼠；
      控制列本身可點、可拖（use:modalDrag clamp:'contain'）。 */
   .treplay-float-wrap { position: fixed; top: calc(var(--safe-top, 0px) + 2px); left: 0; right: 0; display: flex; justify-content: center; z-index: 500; pointer-events: none; }
@@ -23040,6 +23062,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-match .tm-vs-spec:hover { background: #ecf4ef; color: #0d530f; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-match .tm-vs-replay { color: #7a5300; background: #f8f6f3; border-color: #d2c293; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-match .tm-vs-replay:hover { background: #f4f1ec; color: #5f4000; }
+    :global(html[data-theme='light']:not([data-battle-view])) .tourn-match .tm-vs-replay.tm-vs-locked, :global(html[data-theme='light']:not([data-battle-view])) .tourn-match .tm-vs-replay.tm-vs-locked:hover { color: #5b5b5b; background: #f2f2f2; border-color: #aaaaaa; }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby { color: #0f0f0f; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-cdbox { border: 2px solid #ffc525; background: rgba(237,223,201,0.10); }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-cdbox-label { color: #5f3900; }

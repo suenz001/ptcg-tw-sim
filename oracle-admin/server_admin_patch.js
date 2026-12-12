@@ -7948,6 +7948,87 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return { kind: 'applied', gs: newGs, version: nv, prevGs: doc.gameState };
     }
     // ── v6.170 CONNECTION RESILIENCE BLOCK END ──
+    // >>> v202-replay-opp-lock
+    // ⭐server v2.02（v6.719，站長 2026-12-12）：玩家反應「下一輪開始前回看前一輪的回放，就把對手牌組看光了」。
+    //   站長裁定：① 賽事進行中（尚未歸檔）看錦標賽回放一律要登入（email 帳號）；賽事歸檔後維持免登入公開。
+    //           ② 下一輪對手公布後，不讓玩家看「本輪對手」打過的場次（只鎖那些場次）；兩人這一輪打完就自動解開。
+    //           ③ 觀戰不受影響（單淘汰「贏家會是我下一場對手」的那場正在打，照樣可以觀戰）。
+    //   判準（唯一一份，回放與逐動作兩支端點共用）：
+    //     ・本輪對手＝我在同一場賽事裡「還沒結束、雙方都已排定」的那一場的另一方（與進場端點 /match/enter 同一個條件）。
+    //     ・要看的這場有本輪對手、而我不在這場 ⇒ 403。我自己的場次、已淘汰／已退賽（沒有未結束的場）、輪空 ⇒ 不受限。
+    //     ・系統管理員不受限（裁判需要看）。
+    //   ⚠ 刻意做成「同路徑、先註冊」的前置 handler，放在 /api/replay/tourn-steps 與錦標賽區塊（TAIL_ANCHOR）之前
+    //     ⇒ 原本兩支端點一個字都不動（28 把鎖不必重釘）。Express 依註冊順序執行：放行就呼叫 next() 交給原端點。
+    //   ⚠ 伺服器負擔：只有玩家按「回放」時才跑（不是輪詢）；已歸檔的賽事多兩次主鍵查詢，進行中的賽事再多一次身分驗證
+    //     ＋一次查詢（eventId 有索引，projection 只取兩個 uid）。不新增任何輪詢、計時器或索引。
+    //   ⚠ 查不到這場（matchId 不存在）⇒ next() 交給原端點回 404；資料庫例外 ⇒ 回 500（鎖不可以因為出錯就放行）。
+    //   ⚠ 擋不住的（已向站長說明）：鎖之前就看過的、用其他帳號看的。已結束房間的盤面（/state、/spectate/state）見下方 tournFinishedRoomGate。
+    const _rlMatches = db.collection('tournamentMatches');    // ＝錦標賽區塊的 TMATCH（那裡的 const 在註冊當下還在 TDZ）
+    const _rlArchives = db.collection('tournamentArchives');  // ＝錦標賽區塊的 TARCHIVE
+    /**
+     * 看錦標賽回放的權限判定（不碰 res）。getId：取身分的函式，只有「賽事進行中」才會呼叫（歸檔的賽事免驗身分）。
+     * 回傳 'open'（放行）／'login'（要先登入）／'opp-locked'（本輪對手的場次）／'missing'（沒有這場，交給原端點）。
+     */
+    async function tournReplayAccess(matchId, getId) {
+      const m = await _rlMatches.findOne({ _id: matchId }, { projection: { eventId: 1, p1uid: 1, p2uid: 1 } });
+      if (!m) return 'missing';
+      const arch = await _rlArchives.findOne({ _id: 'arch_' + m.eventId }, { projection: { _id: 1 } });
+      if (arch) return 'open';
+      const id = await getId();
+      if (!id || id.error || !id.uid || id.verified !== true) return 'login';
+      if (isTournAdmin(id)) return 'open';
+      const uid = id.uid;
+      if (m.p1uid === uid || m.p2uid === uid) return 'open';
+      const cur = await _rlMatches.findOne(
+        { eventId: m.eventId, status: { $ne: 'done' }, p1uid: { $ne: null }, p2uid: { $ne: null }, $or: [{ p1uid: uid }, { p2uid: uid }] },
+        { projection: { p1uid: 1, p2uid: 1 } });
+      if (!cur) return 'open';
+      const opp = cur.p1uid === uid ? cur.p2uid : cur.p1uid;
+      if (opp && (m.p1uid === opp || m.p2uid === opp)) return 'opp-locked';
+      return 'open';
+    }
+    async function tournReplayGate(req, res, next) {
+      try {
+        const matchId = String((req.query && req.query.matchId) || '').slice(0, 200);
+        if (!matchId) return next();
+        const st = await tournReplayAccess(matchId, () => tournIdentity(req));
+        if (st === 'login') return res.status(401).json({ error: '賽事進行中，看回放要先用 email 帳號登入', code: 'replay-login-required' });
+        if (st === 'opp-locked') return res.status(403).json({ error: '這是你本輪對手打過的場次，你們這一輪打完後就可以看回放', code: 'replay-opponent-locked' });
+        return next();
+      } catch (e) { return res.status(500).json({ error: 'unavailable' }); }
+    }
+    // ⚠ 路徑寫在陣列裡、不寫成「註冊 GET＋錦標賽路徑」的字面：錦標賽區塊的起點（TAIL_ANCHOR）就是那段字面的第一次出現，
+    //   寫在這裡會把起點往前拉、28 把鎖全部失效。
+    const TOURN_REPLAY_GATED_PATHS = ['/api/tournament/replay', '/api/replay/tourn-steps'];
+    for (const _p of TOURN_REPLAY_GATED_PATHS) app.get(_p, tournReplayGate);
+    // ⭐審查 P1-1／P2-1（同版補上）：已結束的錦標賽房間，盤面也拿得到 ——
+    //   /api/tournament/state 在遮蔽關閉（預設）時不驗身分、回不遮的完整盤面；/api/tournament/spectate/state 會給場上、棄牌與 log。
+    //   房號是 'mr_' + matchId（可由公開的賽程表拼出）⇒ 不擋的話，回放的鎖用開發者工具就能繞過。
+    //   做法：同路徑先註冊的前置 handler，只把 res.json 包一層；**只有**「完整回應裡的盤面已經是 game-over、而且是 mr_ 房」
+    //   才跑同一份判準 tournReplayAccess（matchId＝房號去掉 'mr_'）。
+    //   ⚠ 對戰中的負擔：零查詢。版本相符的精簡回應沒有 gameState、進行中的完整回應 phase 不是 game-over ⇒ 原樣送出（同步，不多 await）。
+    //     只有對局結束後的那一次完整回應會多一次身分驗證＋最多三次查詢（每位玩家每場約一次）。
+    //   ⚠ 當事人自己（座位上的兩位）一律放行；觀戰輪詢被擋只會停在上一格（前端單次失敗本來就忽略），不影響觀戰正在打的對局（裁定③）。
+    //   ⚠ 擋不住：強制結束（_forceGameOver／forceRoomGameOverV183，盡力而為）重試全失敗、房間停在非 game-over 的少見情況，以及進行中對局本身（遮蔽關閉是站長 v6.153 的既有裁定）。
+    function tournFinishedRoomGate(req, res, next) {
+      const room = String((req.query && req.query.room) || '');
+      if (!room.startsWith('mr_')) return next();
+      const _json = res.json.bind(res);
+      res.json = (body) => {
+        const gs = body && body.gameState;
+        if (!gs || gs.phase !== 'game-over') return _json(body);   // 精簡回應、進行中、錯誤回應都沒有 game-over 盤面 ⇒ 原樣送出
+        tournReplayAccess(room.slice(3, 203), () => tournIdentity(req)).then((st) => {
+          if (st === 'login') { res.status(401); return _json({ error: '賽事進行中，看已結束的對局要先用 email 帳號登入', code: 'replay-login-required' }); }
+          if (st === 'opp-locked') { res.status(403); return _json({ error: '這是你本輪對手打過的場次，你們這一輪打完後就可以看', code: 'replay-opponent-locked' }); }
+          return _json(body);
+        }, () => { res.status(500); return _json({ error: 'unavailable' }); });
+        return res;
+      };
+      return next();
+    }
+    const TOURN_FINISHED_ROOM_PATHS = ['/api/tournament/state', '/api/tournament/spectate/state'];
+    for (const _p of TOURN_FINISHED_ROOM_PATHS) app.get(_p, tournFinishedRoomGate);
+    // <<< v202-replay-opp-lock
     // >>> v164-replay-steps
     // ⭐server v1.64（v6.561，站長 2026-10-13：「也請你順便把錦標賽復盤也改成每個動作一格」）：錦標賽回放的逐動作資料。
     //   以前只有 snapshotTurn（錦標賽區塊內，每半回合一份完整盤面）⇒ 回放一格就是半個回合。

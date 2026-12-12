@@ -1,5 +1,20 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.719＋server v2.02 — 錦標賽回放：本輪對手的場次上鎖、賽事進行中看回放要登入（2026-12-12）
+
+- 基準 `0f69733a`（v6.718）。玩家反應：下一輪開始前回看前一輪的回放，就能把下一輪對手的牌組看光。
+- 站長裁定（2026-12-12）：①賽事進行中（未歸檔）看回放一律要登入；歸檔後維持公開。②下一輪對手公布後，不給看本輪對手打過的場次（只鎖那些場次），這一輪打完解開。③觀戰不受影響（單淘汰「贏家會是我下一場對手」的那場照樣可以觀戰）。
+- 伺服器（哨兵 v202-replay-opp-lock，放在 /api/replay/tourn-steps 與錦標賽區塊之前 ⇒ 28 把鎖不動，原端點逐字未動）：同路徑先註冊的前置 handler tournReplayGate，/api/tournament/replay 與 /api/replay/tourn-steps 共用一份判準 tournReplayAccess。本輪對手＝同一賽事裡我「未結束、雙方都已排定」那一場的另一方（與 /match/enter 同條件）。已歸檔 ⇒ 放行且不驗身分；未登入或只帶 playerId ⇒ 401 replay-login-required；系統管理員、自己的場次放行；這場有本輪對手而我不在 ⇒ 403 replay-opponent-locked；資料庫例外 ⇒ 500（不放行）。路徑寫在陣列裡，避免「註冊 GET＋錦標賽路徑」字面把 TAIL_ANCHOR 往前拉。
+- 審查（Opus）P1-1／P2-1 同版補上：/api/tournament/state 在遮蔽關閉（預設）時不驗身分、回不遮的完整盤面；/spectate/state 也給場上、棄牌與 log。房號 'mr_'＋matchId 可由賽程表拼出 ⇒ 回放的鎖可被繞過。新增同區塊的前置 handler tournFinishedRoomGate：只包 res.json，只有 mr_ 房且回應盤面已是 game-over 時才跑同一份 tournReplayAccess（當事人放行、本輪對手 403、未登入 401、例外 500）。對戰中零查詢（精簡回應沒有 gameState、進行中 phase 不是 game-over 原樣同步送出）；每位玩家每場結束時約一次身分驗證＋最多三次查詢。觀戰被擋只會停在上一格（前端單次失敗本來就忽略）。
+- 審查 P2-2：從分享連結／牌組公布欄打開回放失敗（不在錦標賽畫面、也不是開始對戰頁清單）⇒ 用頁內視窗告知原因。
+- 審查 P3：pending-admin（等站長裁定的僵局）仍算本輪對戰 ⇒ 鎖維持到該輪真正結束（守衛 A19）；另一場同時進行的賽事裡的場次不鎖（只鎖本輪對手在本賽事的場次，A21）。
+- 複審 P3 同版補上：觀戰輪詢被已結束房間閘擋下（403 對手鎖／401 要登入）⇒ 離開觀戰並用頁內視窗說明（tournRoomLockText；原本單次失敗全忽略，會每 2 秒全量重打、停在終局前一格）；一開始觀戰就被擋也顯示說明；tStartReplay 的所有失敗改走 tReplayFail 唯一出口（不在錦標賽畫面時也跳頁內視窗）。終局那一發 token 剛好逾時 ⇒ 401 會自動恢復，不另處理。
+- 負擔：只在玩家按回放時跑；歸檔賽事多 2 次主鍵查詢，進行中多 1 次身分驗證＋1 次查詢（eventId 索引、projection 兩個 uid）。無新輪詢、計時器、索引。
+- 前端：src/lib/tournament/replay-lock.ts（tournReplayHeaders 等 Firebase authStateReady 與 getIdToken 各 6 秒上限；makeTournReplayFetch；tournReplayFailText；tournReplayOppLocked 用 /event 的 myMatch.oppName 比對名字，只是提示）。對戰頁 fetchTournReplay 與兩處 withTournPerActionSteps 改帶憑證；賽程表本輪對手的場次顯示「🔒回放」，點了用頁內視窗說明、不送請求；回放失敗顯示伺服器的說明。
+- 已知擋不住：上鎖前已看過的、其他帳號、進行中對局本身（遮蔽關閉是 v6.153 既有裁定）、強制結束重試全失敗而房間停在非 game-over 的少見情況、同名玩家時提示可能標錯（以伺服器為準）。
+- 守衛 test-v6719-tourn-replay-opp-lock：A 前置 handler 實跑（兩支端點各 16 情境＋查詢次數、pending-admin、跨賽事）、E 已結束房間閘（/state、/spectate/state 各 10 情境，含對戰中零查詢）、B 註冊順序與拿掉區塊後逐字等於 BASE、C 前端 lib、D 對戰頁接線、F 還原表逐檔還原成 v6.718（複審 P1：錨點過期時 every 會靜默放棄，改由本守衛直接驗）（102 項）。突變 13 個全殺。
+- 部署：update-tournament.bat（伺服器 v2.02）＋ redeploy-oracle.bat（前端）。
+
 ## v6.718 — 強制更新確認視窗的說明文字（2026-12-12）
 
 - 基準 `2da38ecb`（v6.717）。站長回報：原文「將清除瀏覽器快取…❌ 暫存的網頁 / 程式 / 圖檔會清除」會讓玩家以為整個瀏覽器被清掉。

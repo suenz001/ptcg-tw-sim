@@ -220,7 +220,8 @@ function staticChecks(ENG, PAGE, TO) {
     && /initiateAttack\(t\.attackIndex\);\s*\n[^\n]*\n\s*if \(game !== _g0 \|\| preAttackDiscard[^\n]*\) _gateOpenedFor = t\.tag;/.test(eff)
     && !/_gateOpenedFor = t\.tag;\s*\n\s*untrack/.test(eff);
   // S7：錦標賽 /replay 只有一個網路呼叫點（回放與下載共用）
-  r.S7 = (p.match(/fetch\(T_API \+ '\/replay\?matchId='/g) || []).length === 1 && (p.match(/await fetchTournReplay\(/g) || []).length === 2;
+  // v6.719（Rule 40）：/replay 改走帶登入憑證的 tournReplayFetch（同一個呼叫點），意圖（只有一個網路呼叫點、兩處共用）不變
+  r.S7 = (p.match(/\b(?:fetch|tournReplayFetch)\(T_API \+ '\/replay\?matchId='/g) || []).length === 1 && (p.match(/await fetchTournReplay\(/g) || []).length === 2;
   r.S5 = /attackGatePendingFor\(g, seat\)/.test(stripCommentsBlank(TO)) && stripCommentsBlank(TO).indexOf('attackGatePendingFor(g, seat)') < stripCommentsBlank(TO).lastIndexOf("{ type: 'END_TURN' }");
   return r;
 }
