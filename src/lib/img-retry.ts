@@ -47,7 +47,7 @@
  *        「不管你以後作任何改版，都不可以加重伺服器的負擔」）。
  *   ② 額度用完的圖，切回前景時再給一輪額度（原本只有 `online` 事件會歸零 ⇒ 弱網下用完 4 次就永遠空白）；
  *      每張圖 REGRANT_COOLDOWN_MS（60 秒）內最多一次、最多 REGRANT_MAX 輪 ⇒ 反覆切 App 不會無限重抓。
- *   ⚠ 測試站（suenz001.github.io）上縮圖與網站同網域 ⇒ 被當成本站檔案、不受看門狗監看；要在正式站驗收。
+ * v6.722：單張圖等滿 45 秒後不再被同主機其他圖片的進度延後；測試站同源的指定縮圖也有退路。
  */
 
 import { isCardThumb } from './cards/thumb';
@@ -92,6 +92,8 @@ function bindGlobalOnce() {
 
 /** v6.631 卡住看門狗：載入中超過這麼久（畫面在前景的時間）就當成失敗換路徑。 */
 export const STALL_MS = 15000;
+// 先讓同主機上仍在傳輸的圖完成，但抽牌等後續請求的進度不能讓先卡住的圖無限等待。
+const MAX_STALL_MS = STALL_MS * 3;
 /** 看門狗多久巡一次（只在有圖片載入中時才跑）。 */
 const SWEEP_MS = 5000;
 /** 每一輪最多把幾張卡住的圖換路徑（避免一次大量重抓）。 */
@@ -159,13 +161,15 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   // v6.631 卡住看門狗：startedAt＝這一次載入開始的時間（只累計前景時間）；loading=false 代表目前沒在看
   let startedAt = 0, loading = false;
   let regrants = 0, lastRegrantAt = -Infinity;
+  // 卡圖以 src 換來源。在新請求完成前，currentSrc 可能仍指向已顯示的上一張圖。
+  const requestedUrl = () => node.src || node.currentSrc;
   const check = (now: number, hidden: boolean): boolean => {
     if (disposed || !loading) { loading = false; return true; }
     if (node.complete) { loading = false; return true; }           // 已載完或已失敗（事件會處理）
     if (hidden) { startedAt = now; return false; }                // 背景不計時（回前景重新起算）
-    // 從「這一張開始載」與「整頁最後一次有圖完成」兩者較晚的那一刻起算：別張還在陸續完成 ⇒ 是慢，不是卡
-    const hostAt = progressByHost.get(hostOf(node.currentSrc || node.src)) ?? 0;
-    if (now - Math.max(startedAt, hostAt) < STALL_MS) return false;
+    // 有其他圖完成時先保留這次請求，單張的等待上限仍以這次載入的開始時間為準。
+    const hostAt = progressByHost.get(hostOf(requestedUrl())) ?? 0;
+    if (now - startedAt < MAX_STALL_MS && now - Math.max(startedAt, hostAt) < STALL_MS) return false;
     if (switchedThisSweep >= STALL_SWITCH_MAX) return false;     // 這一輪換夠了，下一輪再說
     switchedThisSweep++;
     loading = false;
@@ -173,8 +177,9 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     return !loading;                                              // 換成代理後又重新監看 ⇒ 留在名單上（不可被這一輪移除）
   };
   const startWatch = () => {
-    const cur = node.currentSrc || node.src;
-    if (disposed || !cur || !isExternalUrl(cur)) { loading = false; return; }   // 審查 P3-1：換成本站網址時清掉殘留的監看
+    const cur = requestedUrl();
+    // GitHub Pages 測試站的縮圖與網頁同源，但切換後仍只向外部圖源請求。
+    if (disposed || !cur || (!isCardThumb(cur) && !isExternalUrl(cur))) { loading = false; return; }
     if (node.getAttribute('loading') === 'lazy') { loading = false; return; }  // 延遲載入的圖不在畫面上時本來就不會載（舊 Safari 沒有 .loading 屬性）
     if (width > DEFAULT_PROXY_WIDTH) { loading = false; return; }             // 放大檢視的大圖慢是正常的，不監看
     if (node.complete) { loading = false; return; }
@@ -184,10 +189,15 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   /** 卡住：改走小的代理圖（不升級成官方原圖，避免弱網下位元組放大）；代理本身卡住才交給一般失敗流程。 */
   const onStall = () => {
     if (disposed || tries >= MAX_RETRY || !original) return;
-    const cur = node.currentSrc || node.src;
+    const cur = requestedUrl();
     node.setAttribute('data-img-retrying', '1');
     clear();
-    if (cur.startsWith('https://images.weserv.nl/')) { fail(false); return; }   // 卡住不算「有進度」（複審 P3-1）
+    if (cur.startsWith('https://images.weserv.nl/')) {
+      // 瀏覽器可能沿用仍在等待的同一個代理請求。保留退避，下一次改用最後的原圖備援。
+      tries = Math.max(tries, MAX_RETRY - 1);
+      fail(false);
+      return;
+    }
     tries = Math.max(tries, 2);                                   // 等同走到「代理」那一步（之後再壞照原本順序：代理→官方原圖＋cache-buster）
     node.src = proxied(original, width);
     startWatch();
@@ -214,7 +224,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     // v6.464：失敗的是本站縮圖（新卡還沒產生縮圖／GitHub Pages 掛掉）⇒ **立刻**改官方原圖，不等退避；
     //   attempt() 第一次（n=0）設的就是官方原圖（original 永遠是呼叫端傳入的官方網址）。
     //   ⚠ 只在縮圖失敗時 0 延遲：官方原圖本身失敗照舊走退避（不可對官方 CDN 連發）。
-    const failedThumb = isCardThumb(node.currentSrc || node.src) && !isCardThumb(original);
+    const failedThumb = noted && isCardThumb(node.currentSrc || node.src) && !isCardThumb(original);
     timer = setTimeout(attempt, failedThumb ? 0 : BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)]);
   };
   const onLoad = () => {
