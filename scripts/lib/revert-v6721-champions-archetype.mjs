@@ -1,6 +1,7 @@
 // v6721 歷史守衛的精確還原，逐區塊回到 v6720（工具產生：比對 BASE blob 與本版，當場驗證可逐位元還原）。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6723IfPresent } from './revert-v6723-deck-post-author.mjs';
 import { revertV6722IfPresent } from './revert-v6722-card-image-stall.mjs';
 
 export const V6721_PAIRS = {
@@ -31,7 +32,7 @@ export const V6721_PAIRS = {
 };
 
 export function revertV6721IfPresent(path, source) {
-  let text = revertV6722IfPresent(path, normEol(String(source)));
+  let text = revertV6722IfPresent(path, revertV6723IfPresent(path, normEol(String(source))));
   const pairs = V6721_PAIRS[path];
   if (!pairs || !pairs.every(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

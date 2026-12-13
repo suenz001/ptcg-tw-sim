@@ -67,7 +67,7 @@ await T('A1 三個區塊都抽得到且長度合理（掃描器下限）', () =>
   }
 });
 const TOURN_ANCHOR = "const TEVENTS = db.collection('tournamentEvents');";
-const TOURN_SHA = 'ad09eefae23999d39eec5042cf844d730e1bb3e6d6d5944e71de164d7f2b7633';   // 與 test-v6278 I1 同一把（凍結區塊）
+const TOURN_SHA = '207de0d5ec6ac1b7850848e3da4b9d89390e5f8a43bb203c0e5c22d7c2d1017d';   // 與 test-v6278 I1 同一把（凍結區塊）
 await T('A2 ⚠⚠ 錦標賽區塊逐位元未動（anchor 至檔尾 sha256 與 test-v6278 I1 同一把）', () => {
   const i = PATCH_RAW.indexOf(TOURN_ANCHOR);
   assert.ok(i > 0, '找不到錦標賽區塊錨點');

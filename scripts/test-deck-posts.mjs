@@ -326,7 +326,7 @@ T('⭐⭐ 賽事投稿用「報名那場賽事時填的暱稱」，不是帳號�
   ok(/authorName:\s*me\.name/.test(ep),
     '沒有帶歸檔的 players[].name —— 玩家改過帳號暱稱後，公布欄的名字會跟賽程表對不起來');
   const fn = extractFn(DP, 'dpInsert');
-  ok(/authorName \|\| id\.name/.test(fn), 'dpInsert 沒有讓呼叫端覆寫 authorName（或覆寫時沒保留 fallback）');
+  ok(/tournament \? \(authorName \|\| '玩家'\)/.test(fn), 'dpInsert 沒有保留賽事暱稱或缺名備援');
 });
 
 T('⭐⭐⭐ 編輯端點只放行 authorName / notes，**牌組內容永遠不可改**', () => {
@@ -365,11 +365,13 @@ T('⭐⭐⭐ 顯示名稱有中央來源，不得再各自 inline 查 TREGS', ()
   ok(inlineCopies <= 1, '出現 ' + inlineCopies + ' 份 inline 的「最近一次報名暱稱」查詢，應收斂成 1 份');
 });
 
-T('⭐⭐ 一般投稿預設用最近一次報名暱稱，不是 email 前綴', () => {
+// Rule 40：一般投稿的後備仍走同一支報名暱稱查詢；先讀名片的實際行為由 v6.723 守衛負責。
+T('⭐⭐ 一般投稿中央備援仍用最近一次報名暱稱', () => {
+  const helper = section(DP, 'async function dpDefaultAuthorName(', 'function dpHasUnlimitedPosts(');
   const ep = section(DP, "app.post('/api/deck-posts',", "app.post('/api/deck-posts/:id/rename'");
-  ok(/getLastRegisteredNick\(id\.uid\)/.test(ep),
-    '一般投稿沒有取最近一次報名暱稱 —— tournIdentity 的 name 在沒 displayName 時是 email 前綴');
-  ok(/authorName: _defaultNick/.test(ep), '取到了卻沒傳給 dpInsert');
+  ok(/getLastRegisteredNick\(id\.uid\)/.test(helper), '一般投稿沒有接到中央報名暱稱備援');
+  ok(/await dpInsert\(id,/.test(ep) && /await dpDefaultAuthorName\(id\)/.test(DP),
+    '一般投稿沒有透過 dpInsert 共用作者名稱判準');
 });
 
 T('⭐⭐⭐ 回填端點的判準必須精確（只改「等於 email 前綴」的，不得覆蓋玩家手改過的名字）', () => {

@@ -159,7 +159,7 @@ console.log('\n【D】錦標賽區塊鎖（Rule 68）');
   let L = null;
   try { L = await import('./lib/tourn-revert-v188.mjs'); } catch (e) { ok('★★★ D0 讀得到 tourn-revert-v188', false, e.message); }
   if (L) {
-    const { revertV6685 } = await import('./lib/tourn-revert-v6685.mjs');
+    const { revertV6685 } = await import('./lib/tourn-revert-v6723.mjs');
     const historic = revertV6685(SRC);
     const tail = (t) => t.slice(t.indexOf(L.TAIL_ANCHOR));
     const tev = (t) => t.slice(t.indexOf(L.TEV_ANCHOR));

@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
+import { revertV6723IfPresent } from './lib/revert-v6723-deck-post-author.mjs';
+
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SAP_PATH = join(ROOT, 'oracle-admin/server_admin_patch.js');
 const PAGE_PATH = join(ROOT, 'src/routes/game/+page.svelte');
@@ -245,7 +247,7 @@ if (BASE_SAP == null) {
   // ⭐v6.721（Rule 40）server v2.04 在區塊後面新增 v204-champions-archetype（公開冠軍加牌組原型，由 test-v6721 守）⇒ 一併剝掉
   const stripV204 = (t) => t.replace(/ *\/\/ >>> v204-champions-archetype\n[\s\S]*? *\/\/ <<< v204-champions-archetype\n/, '');
   const strip = (t) => stripV204(stripMemo(BLOCK ? t.replace(BLOCK, '') : t));
-  chk('B4 拿掉本版區塊後，伺服器補丁逐字等於 BASE（原端點與錦標賽區塊都沒動）', strip(SAP) === BASE_SAP);
+  chk('B4 拿掉本版區塊後，伺服器補丁逐字等於 BASE（原端點與錦標賽區塊都沒動）', strip(revertV6723IfPresent('oracle-admin/server_admin_patch.js', SAP)) === BASE_SAP);
 }
 
 // ─────────────────────────────────────────────── C 組：前端 lib

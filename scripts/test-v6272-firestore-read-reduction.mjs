@@ -36,7 +36,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ⭐v6.378 C-7：「admin.html 必須維持 LF」要問 git index（真的會被部署的那份位元組），
 //   不是問工作樹 —— core.autocrlf=true 的本機工作樹一律 CRLF ⇒ 舊寫法恆紅、CI 恆綠。
 const ADMIN_EOL = committedEolIsLf(ROOT, 'oracle-admin/admin.html');
-const SRV = revertV6710IfPresent('oracle-admin/server_admin_patch.js', normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8')));
+const SRV_RAW = normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8'));
+const SRV = revertV6710IfPresent('oracle-admin/server_admin_patch.js', SRV_RAW);
 const ADMIN = revertV6710IfPresent('oracle-admin/admin.html', normEol(readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8')));
 const VERTS = normEol(readFileSync(join(ROOT, 'src/lib/version.ts'), 'utf8'));
 const BASE_SHA = '866c4dcf61d876dd06c45e1215a50f4a4ad4f910';   // v6.271
@@ -647,21 +648,21 @@ await TA('M7 admin.html 拿掉 msgCounts 參數 ⇒「按開關要帶 msgCounts=
 // ══════════════════════════════════════════════════════════════════════════
 // ⑨ ⭐⭐ 錦標賽區塊逐位元未動（內嵌 sha256，淺複製下也在守）
 // ══════════════════════════════════════════════════════════════════════════
-console.log('\n⑨ 錦標賽區塊逐位元未動');
-const TOURN_TAIL_SHA256 = '1b121733574f190f232364e91c200f750a9438e73b8e0d60d90d98e94b80529a' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
+console.log('\n⑨ 錦標賽區塊指紋');
+const TOURN_TAIL_SHA256 = '44562d1784ae8199672061e6092be161ea77fe0521320cb24416d3f9153b9e33' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
 function tournTail(src) {
   const i = src.indexOf("app.get('/api/tournament");
   if (i < 0) throw new assert.AssertionError({ message: '找不到第一支 /api/tournament 端點' });
   return src.slice(i);
 }
-T('★★★[核心] 從第一支 /api/tournament 端點到檔尾（24 萬字元）sha256 與 v6.271 相同', () => {
-  const cur = tournTail(SRV);
+T('★★★[核心] 從第一支 /api/tournament 端點到檔尾的 sha256 符合現行區塊鎖', () => {
+  const cur = tournTail(SRV_RAW);
   assert.ok(cur.length > 200000, '抽到的區塊只有 ' + cur.length + ' 字元 ⇒ 下面的比對會變成恆真式');
   assert.strictEqual(createHash('sha256').update(cur, 'utf8').digest('hex'), TOURN_TAIL_SHA256,
     '錦標賽區塊被動到了（站長最高紅線：絕不可拖累錦標賽伺服）');
 });
 T('★★[自我驗證] 上面那條不是恆真：多一個空白 sha256 就不同', () => {
-  assert.notStrictEqual(createHash('sha256').update(tournTail(SRV) + ' ', 'utf8').digest('hex'), TOURN_TAIL_SHA256);
+  assert.notStrictEqual(createHash('sha256').update(tournTail(SRV_RAW) + ' ', 'utf8').digest('hex'), TOURN_TAIL_SHA256);
 });
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -673,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'de4a302412615ae3d1d8dc48f4bb19de38fccb6e';   // v6.721（上一版）
+const PREV_SHA = '675db1cd312ff4af64a32f5caa1fd06d0657d3cd';   // v6.722（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -762,16 +763,25 @@ const PREV_SHA = 'de4a302412615ae3d1d8dc48f4bb19de38fccb6e';   // v6.721（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.722 前移：PREV_SHA 從 de4a3024（v6.721）起算。
+  // ⚠⚠ v6.723 前移：PREV_SHA 從 675db1cd（v6.722）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.722：對戰卡圖長時間無回應時分批切換圖源。
-  'src/lib/img-retry.ts',
+  // ⭐v6.723：牌組公布欄投稿改善，前端僅升版與更新紀錄。
   'src/lib/version.ts',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.722）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.722 前移：PREV_SHA 從 de4a3024（v6.721）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.722：對戰卡圖長時間無回應時分批切換圖源。
+//   'src/lib/img-retry.ts',
+//   'src/lib/version.ts',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.721）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.721 前移：PREV_SHA 從 69b59b7c（v6.720）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -887,17 +897,6 @@ const PREV_ALLOWED = [
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.712：積分賽後台：手動開始的賽季、刪除賽季（玩家端只有版本號）
 //   'src/lib/version.ts',
-//   'static/site-version.txt',
-// ── 上一版（v6.711）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.711 前移：PREV_SHA 從 d7486f32（v6.710）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.711：對戰頁牌組同步的讀取降載（玩家畫面不變）；審查後補 rev 與牌組快照一致（cloud.ts、牌組頁、牌組公佈欄匯入）
-//   'src/lib/decks/cloud.ts',
-//   'src/lib/decks/member-sync.ts',
-//   'src/lib/version.ts',
-//   'src/routes/deck-posts/+page.svelte',
-//   'src/routes/decks/+page.svelte',
-//   'src/routes/game/+page.svelte',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }

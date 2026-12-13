@@ -16014,6 +16014,30 @@ import('firebase-admin').then(async ({ default: admin }) => {
       });
 
       // ════════ 投稿（一般）════════
+      // >>> v205-deck-post-author-and-quota
+      async function dpDefaultAuthorName(id) {
+        const email = _frNormEmail(id.email);
+        if (email) {
+          try {
+            const profile = await db.collection(PROF_COLL).findOne({ _id: email }, { projection: { _id: 0, nick: 1 } });
+            const nick = _profCleanText(profile?.nick, PROF_NICK_MAX);
+            if (nick) return nick;
+          } catch (_e) { /* 名片暫時讀不到，沿用原有的報名暱稱備援。 */ }
+        }
+        // 報名暱稱可能曾以帳號名稱預填，舊資料會保留截短的 Email 前綴。
+        const prefix = email?.split('@')[0] || '';
+        const emailDefaults = new Set([prefix, prefix.slice(0, 16), prefix.slice(0, 24), email?.slice(0, 16), email?.slice(0, 24)]);
+        for (const candidate of [await getLastRegisteredNick(id.uid), id.name]) {
+          if (typeof candidate !== 'string') continue;
+          const name = candidate.trim();
+          if (name && !_frNormEmail(name) && !emailDefaults.has(name.toLowerCase())) return name;
+        }
+        return '玩家';
+      }
+      function dpHasUnlimitedPosts(id) {
+        return id.verified === true && id.emailVerified === true && _frNormEmail(id.email) === 'admin@ptcg-tw-sim.com';
+      }
+      // <<< v205-deck-post-author-and-quota
       async function dpInsert(id, { deckName, entries, notes, tournament, authorName }) {
         const norm = dpNormalizeEntries(entries);
         if (!norm) return { error: '牌組資料格式不正確', code: 400 };
@@ -16033,12 +16057,15 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const dup = await DPOSTS.findOne(dupQ, { projection: { _id: 1 } });
         if (dup) return { error: '你已經投稿過同樣內容的牌組了', code: 409 };
         const now = Date.now();
-        const [dayCount, aliveCount] = await Promise.all([
-          DPOSTS.countDocuments({ uid: id.uid, createdAt: { $gt: now - 86400000 } }),
-          DPOSTS.countDocuments({ uid: id.uid, status: { $ne: 'deleted' } }),
-        ]);
-        if (dayCount >= DP_PER_DAY) return { error: '今天的投稿次數已達上限（每日 ' + DP_PER_DAY + ' 篇）', code: 429 };
-        if (aliveCount >= DP_ALIVE_CAP) return { error: '你的投稿數已達上限（' + DP_ALIVE_CAP + ' 篇），請先刪除舊的', code: 429 };
+        if (!dpHasUnlimitedPosts(id)) {
+          const [dayCount, aliveCount] = await Promise.all([
+            DPOSTS.countDocuments({ uid: id.uid, createdAt: { $gt: now - 86400000 } }),
+            DPOSTS.countDocuments({ uid: id.uid, status: { $ne: 'deleted' } }),
+          ]);
+          if (dayCount >= DP_PER_DAY) return { error: '今天的投稿次數已達上限（每日 ' + DP_PER_DAY + ' 篇）', code: 429 };
+          if (aliveCount >= DP_ALIVE_CAP) return { error: '你的投稿數已達上限（' + DP_ALIVE_CAP + ' 篇），請先刪除舊的', code: 429 };
+        }
+        const postingName = tournament ? (authorName || '玩家') : await dpDefaultAuthorName(id);
         const doc = {
           _id: 'dp_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 10),
           status: 'published',
@@ -16046,9 +16073,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           email: id.email || null,
           // ⚠ 賽事投稿要用「**報名這場賽事時填的暱稱**」（歸檔的 players[].name），
           //   不是帳號當下的顯示名 —— 玩家改過帳號暱稱時，公布欄上的名字才會跟賽程表對得起來。
-          //   一般投稿由呼叫端帶「最近一次報名的暱稱」；都沒有才退回 id.name
-          //   （⚠ 那可能是 email 前綴，是最後手段而不是預設值）。
-          authorName: String(authorName || id.name || '玩家').slice(0, 24),
+          authorName: Array.from(String(postingName)).slice(0, 24).join(''),
           deckName: String(deckName || '牌組').slice(0, DP_MAX_NAME),
           notes: String(notes || '').slice(0, DP_MAX_NOTES),
           entries: norm,
@@ -16079,12 +16104,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (!dpRate('p:' + id.uid, DP_POST_COOLDOWN, 1)) return res.status(429).json({ error: '投稿太頻繁，請稍候再試' });
           const b = req.body || {};
           if (JSON.stringify(b).length > 32768) return res.status(413).json({ error: '資料過大' });
-          // v6.144：一般投稿的顯示名預設用「最近一次報名的暱稱」。
-          //   ⚠ 不能直接用 id.name —— token 沒 displayName 時它是 email 前綴（玩家回報的就是這個）。
-          const _defaultNick = await getLastRegisteredNick(id.uid);
           const r = await dpInsert(id, {
             deckName: b.deckName, entries: b.entries, notes: b.notes, tournament: null,
-            authorName: _defaultNick || undefined,
           });
           if (r.error) {
             // 400 = 內容不合格（牌組不合法／格式錯）⇒ 不該扣冷卻，否則玩家換一副就撞 429。

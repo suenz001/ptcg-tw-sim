@@ -1,3 +1,4 @@
+import { revertV6723IfPresent } from './lib/revert-v6723-deck-post-author.mjs';
 // v6.685 牌組公布欄：投稿含站內已有的非純數字卡號時保留兩個半張的識別。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,7 +15,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE = '4a3e2c9ffc71487542fabfbd293826e39cc5d255';
 const SAP = 'oracle-admin/server_admin_patch.js';
 const fromRoot = name => readFileSync(join(ROOT, name), 'utf8').replace(/\r\n/g, '\n');
-const current = fromRoot(SAP);
+// Rule 40：本守衛重播 v6.685 的牌組格式；投稿暱稱與額度由 v6.723 的端點守衛驗證。
+const current = revertV6723IfPresent(SAP, fromRoot(SAP));
 const cards = JSON.parse(fromRoot('static/cards/index.json'))
   .flatMap(({code}) => JSON.parse(fromRoot('static/cards/' + code + '.json')));
 const pool = new Map(cards.map(c => [String(c.id), c]));
