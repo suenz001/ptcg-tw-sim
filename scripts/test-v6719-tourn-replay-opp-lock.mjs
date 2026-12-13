@@ -242,7 +242,9 @@ if (BASE_SAP == null) {
 } else {
   // ⭐v6.720（Rule 40）server v2.03 在 tournIdentity 加了同請求只驗一次（哨兵 v203-tid-memo／v203-tid-memo-end，區塊外）⇒ 一併剝掉；意圖（原端點與錦標賽區塊都沒動）不變
   const stripMemo = (t) => t.replace(/ *\/\/ >>> v203-tid-memo\n[\s\S]*? *\/\/ <<< v203-tid-memo\n/, '').replace(/ *\/\/ >>> v203-tid-memo-end\n[\s\S]*? *\/\/ <<< v203-tid-memo-end\n/, '');
-  const strip = (t) => stripMemo(BLOCK ? t.replace(BLOCK, '') : t);
+  // ⭐v6.721（Rule 40）server v2.04 在區塊後面新增 v204-champions-archetype（公開冠軍加牌組原型，由 test-v6721 守）⇒ 一併剝掉
+  const stripV204 = (t) => t.replace(/ *\/\/ >>> v204-champions-archetype\n[\s\S]*? *\/\/ <<< v204-champions-archetype\n/, '');
+  const strip = (t) => stripV204(stripMemo(BLOCK ? t.replace(BLOCK, '') : t));
   chk('B4 拿掉本版區塊後，伺服器補丁逐字等於 BASE（原端點與錦標賽區塊都沒動）', strip(SAP) === BASE_SAP);
 }
 

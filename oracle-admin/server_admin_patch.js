@@ -8150,6 +8150,191 @@ import('firebase-admin').then(async ({ default: admin }) => {
       } catch (e) { return res.status(500).json({ error: 'unavailable' }); }
     });
     // <<< v202-replay-opp-lock
+    // >>> v204-champions-archetype
+    // ⭐server v2.04（v6.721，站長 2026-12-13）：網站賽冠軍公布改用「系統判斷的牌組原型」，不用玩家自取的牌組名稱。
+    //   用途：小秘書（自動發文到 Threads／IG）讀公開的 /api/tournament/champions，需要讀者看得懂的牌組類型。
+    //   做法：同路徑先註冊的前置 handler，只把 res.json 包一層，在原本每一筆冠軍資料「加上」兩個欄位（原有欄位一個都不動 ⇒ 向下相容）：
+    //     championArchetype: string | null        冠軍那副牌的原型
+    //     championRepCards: [{ name, cardId, imageUrl }]   原型規則的「必須包含」卡（代表卡，最多 4 張，照規則順序）
+    //     top4: [{ displayName, archetype, repCards }]      四強（含冠軍）的公開名稱＋原型＋代表卡；名次推不出來（純瑞士制、賽程異常）⇒ []
+    //   代表卡：規則的 includes（卡名）依序、再 includeIds；同名只取一次。
+    //     ⭐排序（站長 2026-12-13）：ex 寶可夢優先 → 其他寶可夢 → 其餘（訓練家、能量）；同一類照規則原本的順序。取前 4 張。
+    //     印刷版本優先用該玩家牌組裡實際放的那張，
+    //     牌組裡沒有（includeIds 指定的、或規則用卡名但牌組沒放）⇒ 卡池裡同名的現行標準賽印刷（H／I／J 標優先，同標取編號最大）。
+    //     卡池＝伺服器的 tournament-pool.json（CJS 環境 require 與卡名對照共用同一份快取；ESM 環境沒有 require 時會在第一次建索引時
+    //     另外讀一次並解析，之後不再讀）。原型判斷不到 ⇒ []。
+    //   判斷邏輯完全沿用 admin 的奪冠報告（/api/admin/champion-report）：classifyDeck(deckToSets(deckEntries, nameMap), 啟用中的規則)、
+    //   四強用 _detectCutPlacements。不新增任何分類邏輯。只輸出公開名稱與原型名稱，不輸出 uid、email。
+    //   ⚠ 伺服器負擔：歸檔賽事的結果不會再變 ⇒ 每場賽事算一次就快取 30 分鐘（規則改動最慢 30 分鐘反映）；
+    //     只替「官方賽、社群賽各最近 10 場」計算，更舊的回 null／[]（名人堂舊資料不需要）。
+    //     卡名對照與規則表另外快取 60 秒。同時進來的相同計算合併成一次。快取命中時零查詢。
+    //     歸檔只讀需要的欄位（players 的 uid／name／deckEntries、matches 的輪次與勝負）。
+    //   ⚠ 補欄位失敗（卡名對照還沒載入、資料庫錯誤）⇒ 原樣送出原本的回應，名人堂不受影響。
+    //   ⚠ 放在錦標賽區塊（TAIL_ANCHOR）之前、路徑寫成常數 ⇒ 原端點一個字都不動（28 把鎖不必重釘）。
+    //   ⚠⚠（審查 P1）getCardNameMap／TRULES／deckToSets／classifyDeck 宣告在另一個 IIFE 裡，這個區塊的作用域讀不到
+    //     ⇒ 一律在執行時從 app.locals._deckRuleHelpers 取（與錦標賽區塊的 dpClassify 同一種做法），規則直接讀 deckRules 集合。
+    const _caArchives = db.collection('tournamentArchives');
+    const _caRules = db.collection('deckRules');   // ＝TRULES（admin 奪冠報告用的同一個集合）
+    function _caHelpers() {
+      const H = (app.locals || {})._deckRuleHelpers;
+      if (!H || typeof H.getCardNameMap !== 'function' || typeof H.deckToSets !== 'function' || typeof H.classifyDeck !== 'function') throw new Error('deck rule helpers not ready');
+      return H;
+    }
+    const CA_TTL_MS = 30 * 60000, CA_CTX_TTL_MS = 60000, CA_PER_KIND = 10;
+    const _caCache = new Map();   // eventId → { at, p }（p 解析成 { championArchetype, top4 }）
+    let _caCtx = null;            // { at, p }（p 解析成 { nameMap, rules, pool }）
+    let _caPoolP = null;          // 卡池索引（只建一次）：byId cardId → { name, imageUrl, mark }、byName 卡名 → [cardId]
+    function _caPool() {
+      if (!_caPoolP) {
+        _caPoolP = (async () => {
+          const P = '/opt/ptcg/api/tournament/tournament-pool.json';
+          let poolObj = null;
+          try { poolObj = require(P); }
+          catch (e1) {
+            try { const _fs = await import('fs'); poolObj = JSON.parse(_fs.readFileSync(P, 'utf8')); }
+            catch (e2) { console.warn('[champions-archetype] 卡池載入失敗，代表卡會是空的:', e2 && e2.message); return { byId: new Map(), byName: new Map() }; }
+          }
+          const byId = new Map(), byName = new Map();
+          for (const k of Object.keys(poolObj || {})) {
+            const c = poolObj[k];
+            if (!c || !c.name) continue;
+            const id = String(k);
+            byId.set(id, { name: String(c.name), imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : null, mark: c.regulationMark || null,
+              // 代表卡排序：0＝ex 寶可夢（subtype 'ex'）、1＝其他寶可夢、2＝其餘（訓練家、能量）
+              //   ex 判斷比照前端中央述詞 isPokemonExCard（selection-filter.ts）：subtype 'ex' 或卡名以 ex／EX 結尾
+              rank: c.supertype === 'Pokemon' ? ((c.subtype === 'ex' || /(?:ex|EX)$/.test(String(c.name))) ? 0 : 1) : 2 });
+            if (!byName.has(String(c.name))) byName.set(String(c.name), []);
+            byName.get(String(c.name)).push(id);
+          }
+          return { byId, byName };
+        })();
+        _caPoolP.catch(() => { _caPoolP = null; });
+      }
+      return _caPoolP;
+    }
+    const CA_STD_MARKS = new Set(['H', 'I', 'J']);
+    /** 卡池裡某卡名的代表印刷：標準賽標記優先，同組取編號（數字）最大者；找不到 ⇒ null */
+    function _caPickPrinting(pool, name) {
+      const ids = pool.byName.get(String(name)) || [];
+      let best = null, bestKey = null;
+      for (const id of ids) {
+        const info = pool.byId.get(id);
+        const key = [(info && CA_STD_MARKS.has(info.mark)) ? 1 : 0, Number(id) || 0];
+        if (!best || key[0] > bestKey[0] || (key[0] === bestKey[0] && key[1] > bestKey[1])) { best = id; bestKey = key; }
+      }
+      return best;
+    }
+    /** 規則的代表卡（最多 4 張）。deckIds：該玩家牌組的 cardId 集合（優先用牌組裡實際放的印刷）。
+     *  排序：ex 寶可夢 → 其他寶可夢 → 其餘；同一類照規則順序（includes 再 includeIds）。 */
+    function _caRepCards(rule, deckIds, ctx) {
+      if (!rule) return [];
+      const all = [], seen = new Set();
+      const push = (cardId) => {
+        if (!cardId) return;
+        const info = ctx.pool.byId.get(String(cardId));
+        const name = info ? info.name : (ctx.nameMap.get(String(cardId)) || null);
+        if (!name || seen.has(name)) return;
+        seen.add(name);
+        all.push({ name, cardId: String(cardId), imageUrl: info ? info.imageUrl : null, _rank: info ? info.rank : 2, _ord: all.length });
+      };
+      for (const n of (rule.includes || [])) {
+        let inDeck = null;
+        for (const id of deckIds) if (ctx.nameMap.get(id) === String(n)) { inDeck = id; break; }
+        push(inDeck || _caPickPrinting(ctx.pool, n));
+      }
+      for (const i of (rule.includeIds || [])) push(String(i));
+      all.sort((a, b) => (a._rank - b._rank) || (a._ord - b._ord));
+      return all.slice(0, 4).map((x) => ({ name: x.name, cardId: x.cardId, imageUrl: x.imageUrl }));
+    }
+    function _caContext() {
+      const now = Date.now();
+      if (_caCtx && now - _caCtx.at < CA_CTX_TTL_MS) return _caCtx.p;
+      const ent = { at: now, p: null };
+      ent.p = (async () => {
+        const H = _caHelpers();
+        const nameMap = await H.getCardNameMap();
+        if (!nameMap || !nameMap.size) throw new Error('card name map not ready');
+        const rules = await _caRules.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray();
+        const pool = await _caPool();
+        return { nameMap, rules, pool, deckToSets: H.deckToSets, classifyDeck: H.classifyDeck };
+      })();
+      ent.p.catch(() => { if (_caCtx === ent) _caCtx = null; });   // 失敗不快取
+      _caCtx = ent;
+      return ent.p;
+    }
+    async function _caCompute(eventId, ctx) {
+      const a = await _caArchives.findOne({ _id: 'arch_' + eventId }, { projection: {
+        championUid: 1, 'players.uid': 1, 'players.name': 1, 'players.deckEntries': 1,
+        'matches.round': 1, 'matches.idx': 1, 'matches.p1uid': 1, 'matches.p2uid': 1, 'matches.winnerUid': 1, 'matches.bye': 1, 'matches.status': 1,
+      } });
+      if (!a) return { championArchetype: null, championRepCards: [], top4: [] };
+      const byUid = new Map();
+      for (const p of (a.players || [])) if (p && p.uid) byUid.set(String(p.uid), p);
+      // 回傳 { archetype, repCards }（原型名稱的判斷與 admin 奪冠報告的 archetypeOf 完全相同）
+      const classify = (uid) => {
+        const p = byUid.get(String(uid));
+        const entries = p && p.deckEntries;
+        if (!entries || !entries.length) return { archetype: null, repCards: [] };
+        const sets = ctx.deckToSets(entries, ctx.nameMap);
+        const c = ctx.classifyDeck(sets, ctx.rules);
+        if (!c.rule) return { archetype: null, repCards: [] };
+        return { archetype: c.rule.name || null, repCards: _caRepCards(c.rule, [...sets.ids], ctx) };
+      };
+      const detectCut = (app.locals || {})._detectCutPlacements;
+      const cut = (typeof detectCut === 'function' && a.matches) ? detectCut(a.matches) : { top4: new Set() };
+      const champ = a.championUid ? String(a.championUid) : null;
+      // 四強排序：冠軍在前，其餘照報名順序（穩定）；只給公開名稱與原型
+      const top4Uids = [...(cut.top4 || [])].map(String);
+      top4Uids.sort((x, y) => (x === champ ? -1 : y === champ ? 1 : 0));
+      const ch = champ ? classify(champ) : { archetype: null, repCards: [] };
+      return {
+        championArchetype: ch.archetype,
+        championRepCards: ch.repCards,
+        top4: top4Uids.map((uid) => { const k = classify(uid); return { displayName: (byUid.get(uid) && byUid.get(uid).name) || null, archetype: k.archetype, repCards: k.repCards }; }),
+      };
+    }
+    function _caForEvent(eventId, ctx) {
+      const now = Date.now();
+      const c = _caCache.get(eventId);
+      if (c && now - c.at < CA_TTL_MS) return c.p;
+      const ent = { at: now, p: _caCompute(eventId, ctx) };
+      ent.p.catch(() => { if (_caCache.get(eventId) === ent) _caCache.delete(eventId); });   // 失敗不快取
+      _caCache.set(eventId, ent);
+      if (_caCache.size > 500) { for (const [k, v] of _caCache) if (now - v.at >= CA_TTL_MS) _caCache.delete(k); }
+      return ent.p;
+    }
+    /** 在 champions 陣列每一筆加上 championArchetype／top4（就地加欄位，原欄位不動）。回傳同一個陣列。 */
+    async function enrichChampionsArchetype(champions) {
+      for (const c of champions) { if (c && typeof c === 'object') { c.championArchetype = null; c.championRepCards = []; c.top4 = []; } }
+      const pick = [];
+      let off = 0, com = 0;
+      for (const c of champions) {   // 原端點已依 finishedAt 由新到舊排序（官方在前、社群在後）
+        if (!c || !c.eventId) continue;
+        if (c.communityEvent) { if (com < CA_PER_KIND) { pick.push(c); com++; } }
+        else if (off < CA_PER_KIND) { pick.push(c); off++; }
+      }
+      if (!pick.length) return champions;
+      const ctx = await _caContext();
+      const out = await Promise.all(pick.map((c) => _caForEvent(String(c.eventId), ctx).catch(() => null)));
+      pick.forEach((c, i) => { if (out[i]) { c.championArchetype = out[i].championArchetype; c.championRepCards = out[i].championRepCards; c.top4 = out[i].top4; } });
+      return champions;
+    }
+    const TOURN_CHAMPIONS_PATH = '/api/tournament/champions';   // 寫成常數：不可出現「註冊 GET＋錦標賽路徑」字面（TAIL_ANCHOR）
+    app.get(TOURN_CHAMPIONS_PATH, (req, res, next) => {
+      const _json = res.json.bind(res);
+      res.json = (body) => {
+        if (!body || !Array.isArray(body.champions) || (res.statusCode && res.statusCode !== 200)) return _json(body);
+        enrichChampionsArchetype(body.champions).then(() => {
+          if (!res.headersSent && !res.writableEnded) { try { _json(body); } catch (_e) { /* 連線已斷 */ } }
+        }, () => {
+          // 補欄位失敗 ⇒ 原樣送出（拿掉半成品欄位以外的內容都不動；新欄位維持 null／[]）
+          if (!res.headersSent && !res.writableEnded) { try { _json(body); } catch (_e) { /* 連線已斷 */ } }
+        });
+        return res;
+      };
+      return next();
+    });
+    // <<< v204-champions-archetype
     // >>> v164-replay-steps
     // ⭐server v1.64（v6.561，站長 2026-10-13：「也請你順便把錦標賽復盤也改成每個動作一格」）：錦標賽回放的逐動作資料。
     //   以前只有 snapshotTurn（錦標賽區塊內，每半回合一份完整盤面）⇒ 回放一格就是半個回合。

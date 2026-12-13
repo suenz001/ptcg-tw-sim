@@ -1,5 +1,21 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.721＋server v2.04 — 公開冠軍資料加上系統判斷的牌組原型與代表卡（2026-12-13，hidden）
+
+- 基準 `69b59b7c`（v6.720）。站長需求：網站賽冠軍公布改用系統判斷的牌組原型，不用玩家自取的牌組名稱（小秘書自動發文到 Threads／IG 讀公開 API）。依小秘書提供的規格第 1 項實作；第 2～4 項（版本化結果 API、分享圖、結束通知）待站長決定。
+- 站長裁定（2026-12-13）：代表卡若必放的牌裡有寶可夢，寶可夢優先；有 ex 寶可夢，ex 優先。
+- 伺服器 v2.04（哨兵 v204-champions-archetype，放在 v202 區塊後、錦標賽區塊前 ⇒ 28 把鎖不動，原 champions 端點逐字未動）：GET /api/tournament/champions 同路徑前置 handler 包 res.json，在每筆冠軍「加上」欄位（原欄位不動、向下相容）：
+  - championArchetype: string|null、championRepCards: [{name, cardId, imageUrl}]、top4: [{displayName, archetype, repCards}]。
+  - 原型判斷沿用 admin 奪冠報告同一套（classifyDeck(deckToSets(deckEntries, nameMap), 啟用規則)、_detectCutPlacements），守衛 B1/B2 用真端點比對兩邊結果一致。
+  - 代表卡＝命中規則的 includes（依序）＋includeIds，同名只取一次；排序 ex 寶可夢 → 其他寶可夢 → 其餘，同類照規則順序，取 4 張；印刷優先用該玩家牌組裡實際放的，否則卡池同名的 H/I/J 標、編號最大者；imageUrl 取自卡池（tournament-pool.json，require 快取同一份）。
+  - 只輸出公開名稱、原型名稱與公開卡片資料；不輸出 uid、email（守衛 C1～C3）。
+  - 負擔：只替官方賽、社群賽各最近 10 場計算；每場結果快取 30 分鐘、卡名對照與規則快取 60 秒；同時請求合併；快取命中零查詢；歸檔只讀需要的子欄位。補欄位失敗 ⇒ 原樣送出（新欄位 null／[]）。
+- ⚠ 審查 P1（已修）：第一版直接呼叫 getCardNameMap／TRULES／deckToSets／classifyDeck，它們宣告在另一個 IIFE 裡，正式站會 ReferenceError 被「失敗原樣送出」吞掉、欄位永遠空；守衛當時把這四個名字當參數注入，是安慰劑。修法：執行時從 app.locals._deckRuleHelpers 取（同 dpClassify），規則直接讀 deckRules 集合；守衛只給區塊 app、db、require，並新增 S 組：用 acorn 掃區塊的自由識別字，必須在作用域鏈裡宣告過或是宿主提供（app／db／require），v202 區塊一併檢查；正對照（改回直接呼叫 getCardNameMap）必須被掃出。舊寫法套本版守衛 ⇒ S1、A2～R1 都紅。
+- 審查 P3：ex 判斷比照前端 isPokemonExCard（subtype 'ex' 或卡名以 ex／EX 結尾）；ESM 環境卡池會在第一次建索引時另讀一次（註解寫明）。
+- 複審 P3：S 組掃描器改成區塊作用域正確（沒包住本區塊的 block／for／switch／catch 裡的 let／const／class／函式宣告不算，var 照算整個函式），補 S4（兄弟 if 區塊的 const 必須被掃出）、S5（改成 var 不誤報）。
+- 守衛 test-v6721-champions-archetype（29 項，真 Express＋出貨碼原端點與分類函式；HEAD-FAIL 對 v6.720）。突變 12 個全紅（停用規則、10 場上限、快取、冠軍排序、洩漏 uid、失敗不送、代表卡排序、ex 優先、牌組印刷優先、4 張上限、includeIds）。test-v6719 B4 依 Rule 40 一併剝除 v204 哨兵。
+- 部署：update-tournament.bat（伺服器 v2.04）；redeploy-oracle.bat 只更新版本號（hidden 版，玩家端沒有其他改動）。
+
 ## v6.720＋server v2.03 — 錦標賽回放鎖補強（sol 6.2 獨立審查）（2026-12-13）
 
 - 基準 `1cf7109a`（v6.719）。站長請 sol 6.2 獨立審查 v6.719，依其提示逐項重現後同版修正。站長裁定不變（未歸檔要 email 登入、只鎖同一賽事本輪對手的場次、觀戰照常、遮蔽維持 v6.153、對戰中 /state 零新增查詢與驗證）。
