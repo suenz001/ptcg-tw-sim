@@ -24,8 +24,9 @@ function chk(name, cond, extra) {
   if (cond) { pass++; console.log('  ✅ ' + name); }
   else { fail++; fails.push(name); console.log('  ❌ ' + name + (extra ? '  ' + String(extra).slice(0, 300) : '')); }
 }
-const norm = (s) => s.replace(/\r\n/g, '\n');
-const CUR_SAP = norm(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8'));
+import { normEol } from './lib/eol-agnostic.mjs';
+const norm = normEol;   // 行尾中性（v6.377 C-9 掃描器要求在讀檔處收斂）
+const CUR_SAP = normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8'));
 let BASE_SAP = null;
 try { BASE_SAP = norm(execFileSync('git', ['show', '69b59b7c:oracle-admin/server_admin_patch.js'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 })); } catch { BASE_SAP = null; }
 
