@@ -367,7 +367,7 @@ T('⭐⭐⭐ 顯示名稱有中央來源，不得再各自 inline 查 TREGS', ()
 
 // Rule 40：一般投稿的後備仍走同一支報名暱稱查詢；先讀名片的實際行為由 v6.723 守衛負責。
 T('⭐⭐ 一般投稿中央備援仍用最近一次報名暱稱', () => {
-  const helper = section(DP, 'async function dpDefaultAuthorName(', 'function dpHasUnlimitedPosts(');
+  const helper = section(DP, 'async function dpDefaultAuthorName(', 'function dpIsOfficialPublisher(');
   const ep = section(DP, "app.post('/api/deck-posts',", "app.post('/api/deck-posts/:id/rename'");
   ok(/getLastRegisteredNick\(id\.uid\)/.test(helper), '一般投稿沒有接到中央報名暱稱備援');
   ok(/await dpInsert\(id,/.test(ep) && /await dpDefaultAuthorName\(id\)/.test(DP),
@@ -408,10 +408,10 @@ T('⭐ 寫入路徑都會清列表快取（否則新投稿要等 30 秒才看得
   ok((DP.match(/_dpListCache\.clear\(\)/g) || []).length >= 5, '清快取的呼叫點太少，八成漏了某條寫入路徑');
 });
 
-T('⭐ 投稿有頻率／每日／總量三道上限', () => {
+T('⭐ 投稿維持頻率與每日上限、取消未刪總量上限', () => {
   const fn = extractFn(DP, 'dpInsert');
   ok(/DP_PER_DAY/.test(fn), '沒有每日上限');
-  ok(/DP_ALIVE_CAP/.test(fn), '沒有未刪總量上限');
+  ok(!/DP_ALIVE_CAP/.test(fn), '取消的未刪總量上限仍在阻擋投稿');
   ok(/DP_POST_COOLDOWN/.test(DP), '沒有投稿冷卻');
   ok(/entriesHash/.test(fn), '沒有同內容去重');
 });

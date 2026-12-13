@@ -10169,6 +10169,43 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       return { email: null, fallbackNick: _profCleanText(s.fallbackNick || '', 32), uid: '' };
     }
+    // >>> v206-profile-post-engagement
+    const _profPostEngagementCache = new Map();
+    const _profPostEngagementInFlight = new Map();
+    async function _profReadPostEngagement(uid) {
+      try {
+        const [row] = await db.collection('deckPosts').aggregate([
+          { $match: { uid, status: 'published' } },
+          { $group: { _id: null, likes: { $sum: '$likeCount' }, downloads: { $sum: '$downloadCount' } } },
+        ], { hint: { uid: 1 }, maxTimeMS: 600 }).toArray();
+        return Math.max(0, Number(row?.likes) || 0) + Math.max(0, Number(row?.downloads) || 0);
+      } catch (_e) {
+        // 索引或資料庫暫時無法使用時略過這項統計，不影響名片。
+        return null;
+      }
+    }
+    async function _profLoadPostEngagement(uid) {
+      if (!uid) return null;
+      const cached = _profPostEngagementCache.get(uid);
+      if (cached?.expiresAt > Date.now()) return cached.total;
+      const existing = _profPostEngagementInFlight.get(uid);
+      if (existing) return existing;
+      // 名片開啟時才計算，同一作者共用查詢，避免大量同時開名片吃滿 DB。
+      if (_profPostEngagementInFlight.size >= 6) return null;
+      const pending = _profReadPostEngagement(uid);
+      _profPostEngagementInFlight.set(uid, pending);
+      try {
+        const total = await pending;
+        if (_profPostEngagementCache.size >= 1000) {
+          _profPostEngagementCache.delete(_profPostEngagementCache.keys().next().value);
+        }
+        _profPostEngagementCache.set(uid, { total, expiresAt: Date.now() + (total === null ? 10000 : PROF_TTL_MS) });
+        return total;
+      } finally {
+        _profPostEngagementInFlight.delete(uid);
+      }
+    }
+    // <<< v206-profile-post-engagement
     async function _profBuildPublicCard(targetEmail, fallbackNick, fallbackUid, viewerEmail) {
       const em = _frNormEmail(targetEmail);
       if (!em) {
@@ -10185,6 +10222,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
           champCommunity: 0,
           totalWins: 0,
           showTotalWins: false,
+          showPostEngagement: false,
+          postEngagement: null,
           showOfficialCrowns: false,
           showCommunityCrowns: false,
           pinnedHonors: [],
@@ -10197,7 +10236,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
         _profLoadSummary(em),
       ]);
       const uidForGoogle = (doc && doc.uid) || fallbackUid || summary.lastUid || '';
-      const googleVerified = await _profIsGoogleVerified(uidForGoogle, doc && doc.googleVerified);
+      const showPostEngagement = doc?.showPostEngagement === true;
+      const [googleVerified, postEngagement] = await Promise.all([
+        _profIsGoogleVerified(uidForGoogle, doc && doc.googleVerified),
+        showPostEngagement ? _profLoadPostEngagement(doc.uid) : null,
+      ]);
       const honorByEvent = new Map(summary.honors.map((h) => [h.eventId, h]));
       const pinnedIds = Array.isArray(doc && doc.pinnedHonorIds) ? doc.pinnedHonorIds : [];
       const pinnedHonors = [];
@@ -10246,6 +10289,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         champOfficial: showOfficialCrowns ? summary.champOfficial : 0,
         champCommunity: showCommunityCrowns ? summary.champCommunity : 0,
         totalWins: showTotalWins ? summary.totalWins : 0,
+        showPostEngagement,
+        postEngagement,
         showTotalWins,
         showOfficialCrowns,
         showCommunityCrowns,
@@ -10288,14 +10333,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // GET /api/player-profile/me：讀取本人名片設定＋後端核實的可選代表榮譽清單
     app.get('/api/player-profile/me', async (req, res) => {
       try {
+        res.set('Cache-Control', 'private, no-store');
         const me = await _profVerifyAuth(req, { required: true });
         if (me.error) return res.status(me.code || 401).json({ playerProfileApi: 1, error: me.error });
         const em = me.email;
         const profiles = db.collection(PROF_COLL);
-        let [doc, summary, lastReg] = await Promise.all([
+        const includePostEngagement = req.query?.postEngagement === '1';
+        let [doc, summary, lastReg, postEngagement] = await Promise.all([
           profiles.findOne({ _id: em }),
           _profLoadSummary(em, req.query.refresh === '1'),
           db.collection(FR_REG_COLL).find({ email: em, name: { $nin: ['', null] } }, { projection: { name: 1 } }).sort({ registeredAt: -1 }).limit(1).toArray(),
+          includePostEngagement ? _profLoadPostEngagement(me.uid) : null,
         ]);
         if (!doc?.profileKey) {
           const profileKey = _profKeyForEmail(em);
@@ -10333,6 +10381,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
             tournamentWins: summary.tournamentWins,
             totalWins: summary.totalWins,
             showTotalWins: !(doc && doc.showTotalWins === false),
+            showPostEngagement: doc?.showPostEngagement === true,
+            ...(includePostEngagement ? { postEngagement } : {}),
             showOfficialCrowns: !(doc && doc.showOfficialCrowns === false),
             showCommunityCrowns: !(doc && doc.showCommunityCrowns === false),
             pinnedHonorIds,
@@ -10398,13 +10448,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (typeof b[field] === 'boolean') updateDoc[field] = b[field];
           else onInsert[field] = true;
         }
+        if (typeof b.showPostEngagement === 'boolean') updateDoc.showPostEngagement = b.showPostEngagement;
         const profiles = db.collection(PROF_COLL);
         await profiles.updateOne(
           { _id: em },
           { $set: updateDoc, $setOnInsert: onInsert },
           { upsert: true }
         );
-        const current = await profiles.findOne({ _id: em });
+        const [current, postEngagement] = await Promise.all([
+          profiles.findOne({ _id: em }),
+          _profLoadPostEngagement(me.uid),
+        ]);
         const honorByEvent = new Map(summary.honors.map((h) => [h.eventId, h]));
         return res.json({
           playerProfileApi: 1,
@@ -10422,6 +10476,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
             tournamentWins: summary.tournamentWins,
             totalWins: summary.totalWins,
             showTotalWins: current?.showTotalWins !== false,
+            showPostEngagement: current?.showPostEngagement === true,
+            postEngagement,
             showOfficialCrowns: current?.showOfficialCrowns !== false,
             showCommunityCrowns: current?.showCommunityCrowns !== false,
             pinnedHonorIds,
@@ -10438,6 +10494,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // GET /api/player-profile/view：公開名片檢視（支援多種上下文定位，永不回傳 email）
     app.get('/api/player-profile/view', async (req, res) => {
       try {
+        res.set('Cache-Control', 'private, no-store');
         const viewer = await _profVerifyAuth(req, { required: false });
         const viewerEmail = viewer && viewer.email ? viewer.email : null;
         const resolved = await _profResolveTarget(req.query || {}, viewerEmail);
@@ -15708,6 +15765,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (n) console.log('[deck-posts] lastCommentAt 回填完成：' + n + ' 筆（v6.185 一次性，之後不再執行）');
       }).catch((e) => console.warn('[deck-posts] lastCommentAt 回填失敗（可改用 admin 的 recount 端點）:', e && e.message));
       DPOSTS.createIndex({ uid: 1 }).catch(() => { /* best-effort */ });
+      const DP_OWNER_PAGE_INDEX = { uid: 1, createdAt: -1, _id: -1 };
+      DPOSTS.createIndex(DP_OWNER_PAGE_INDEX).catch(() => { /* 索引就緒前沿用 uid 索引 */ });
       DPOSTS.createIndex({ 'tournament.eventId': 1, uid: 1 }).catch(() => { /* best-effort */ });
       DPLIKES.createIndex({ postId: 1 }).catch(() => { /* best-effort */ });
       DPDOWNS.createIndex({ postId: 1 }).catch(() => { /* best-effort */ });
@@ -15719,7 +15778,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const DP_MAX_NAME = 40;
       const DP_TOURN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;   // 賽後 30 天內可投稿
       const DP_PER_DAY = 3;          // 每人每日投稿上限
-      const DP_ALIVE_CAP = 10;       // 每人未刪投稿總量上限
       const DP_POST_COOLDOWN = 60 * 1000;
       const DP_LIST_TTL = 30 * 1000;
       // v6.182 留言板。⚠ 這三個值是 Wilson 可調的政策參數，改動請一併更新前端的 COMMENT_MAX。
@@ -16034,8 +16092,18 @@ import('firebase-admin').then(async ({ default: admin }) => {
         }
         return '玩家';
       }
-      function dpHasUnlimitedPosts(id) {
-        return id.verified === true && id.emailVerified === true && _frNormEmail(id.email) === 'admin@ptcg-tw-sim.com';
+      function dpIsOfficialPublisher(id) {
+        return id.verified === true && _frNormEmail(id.email) === 'admin@ptcg-tw-sim.com';
+      }
+      async function dpVerifyOfficialPublisher(id) {
+        // 只有官方帳號碰到日額且 token 還沒有驗證標記時，才重查 Firebase Auth。
+        try {
+          const current = await TADMIN.auth().getUser(id.uid);
+          return current.uid === id.uid && !current.disabled && current.emailVerified === true
+            && _frNormEmail(current.email) === _frNormEmail(id.email);
+        } catch (e) {
+          return e?.code === 'auth/user-not-found' ? false : null;
+        }
       }
       // <<< v205-deck-post-author-and-quota
       async function dpInsert(id, { deckName, entries, notes, tournament, authorName }) {
@@ -16057,13 +16125,15 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const dup = await DPOSTS.findOne(dupQ, { projection: { _id: 1 } });
         if (dup) return { error: '你已經投稿過同樣內容的牌組了', code: 409 };
         const now = Date.now();
-        if (!dpHasUnlimitedPosts(id)) {
-          const [dayCount, aliveCount] = await Promise.all([
-            DPOSTS.countDocuments({ uid: id.uid, createdAt: { $gt: now - 86400000 } }),
-            DPOSTS.countDocuments({ uid: id.uid, status: { $ne: 'deleted' } }),
-          ]);
-          if (dayCount >= DP_PER_DAY) return { error: '今天的投稿次數已達上限（每日 ' + DP_PER_DAY + ' 篇）', code: 429 };
-          if (aliveCount >= DP_ALIVE_CAP) return { error: '你的投稿數已達上限（' + DP_ALIVE_CAP + ' 篇），請先刪除舊的', code: 429 };
+        const officialPublisher = dpIsOfficialPublisher(id);
+        if (!officialPublisher || id.emailVerified !== true) {
+          const dayCount = await DPOSTS.countDocuments({ uid: id.uid, createdAt: { $gt: now - 86400000 } });
+          if (dayCount >= DP_PER_DAY) {
+            if (!officialPublisher) return { error: '今天的投稿次數已達上限（每日 ' + DP_PER_DAY + ' 篇）', code: 429 };
+            const verified = await dpVerifyOfficialPublisher(id);
+            if (verified === null) return { error: '暫時無法查核官方帳號的 Email，請稍後再試', code: 503 };
+            if (!verified) return { error: '官方帳號的 Email 驗證未通過，請確認登入帳號與信箱驗證狀態後再試', code: 403 };
+          }
         }
         const postingName = tournament ? (authorName || '玩家') : await dpDefaultAuthorName(id);
         const doc = {
@@ -16455,10 +16525,33 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const id = await dpIdentity(req);
           if (id.error) return res.status(id.code).json({ error: id.error });
           if (!dpRate('m:' + id.uid, 60000, 30)) return res.status(429).json({ error: '請求過於頻繁' });
-          const docs = await DPOSTS.find({ uid: id.uid }, { projection: { entries: 0, email: 0, entriesHash: 0 } })
-            .sort({ createdAt: -1 }).limit(100).toArray();
+          // 用時間和 ID 一起翻頁，避免同一毫秒有多篇時漏掉。
+          const q = { uid: id.uid };
+          const before = req.query?.before;
+          if (before !== undefined) {
+            const match = typeof before === 'string' && before.length <= 96 && /^(\d{1,16}):(dp_[a-z0-9]+_[a-z0-9]+)$/.exec(before);
+            const time = match ? Number(match[1]) : NaN;
+            if (!Number.isSafeInteger(time)) return res.status(400).json({ error: '投稿分頁位置不正確' });
+            q.$or = [{ createdAt: { $lt: time } }, { createdAt: time, _id: { $lt: match[2] } }];
+          }
+          const paged = req.query?.paged === '1' || before !== undefined;
+          const pageSize = paged ? 50 : 100;  // 已開啟的舊頁籤仍顯示原本的 100 筆
+          const loadPage = (hint) => DPOSTS.find(q, { projection: { entries: 0, email: 0, entriesHash: 0 }, hint, maxTimeMS: 1000 })
+            .sort({ createdAt: -1, _id: -1 }).limit(pageSize + (paged ? 1 : 0)).toArray();
+          let docs;
+          try {
+            docs = await loadPage(DP_OWNER_PAGE_INDEX);
+          } catch (e) {
+            if (e?.code !== 2 || !/hint/i.test(e.message)) throw e;
+            docs = await loadPage({ uid: 1 });
+          }
+          const posts = docs.slice(0, pageSize);
+          const last = posts[posts.length - 1];
           // status 是自己的資料，回給本人沒有洩漏問題（dpPublic 白名單不含它，這裡顯式補上）
-          res.json({ posts: docs.map((d) => dpPublic(d, { status: d.status })) });
+          res.json({
+            posts: posts.map((d) => dpPublic(d, { status: d.status })),
+            nextCursor: docs.length > pageSize ? last.createdAt + ':' + last._id : null,
+          });
         } catch (e) { res.status(500).json({ error: e && e.message }); }
       });
 

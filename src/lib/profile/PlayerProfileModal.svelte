@@ -13,6 +13,7 @@
     formatHonorDate,
     buildProfileShareUrl,
     downloadProfileCardPng,
+    visibleProfilePostEngagement,
     type PlayerProfilePublic,
     type ProfileAuthCtx,
     type ProfileLookupTarget,
@@ -48,6 +49,7 @@
   let loadedAuthKey = $state<string | null>(null);
   let loadedTarget = $state.raw<ProfileLookupTarget | null>(null);
 
+  const postEngagement = $derived(visibleProfilePostEngagement(card));
   const isSelfView = $derived(open && card?.friendStatus === 'self' && (
     previewCard ? previewCard.friendStatus === 'self'
       : !!viewerUid && loadedTarget === target && loadedAuthKey === viewerUid
@@ -266,6 +268,13 @@
                   </button>
                 {/if}
               </div>
+              {#if postEngagement !== null}
+                <div class="ppm-post-row">
+                  <span class="ppm-post-badge" title="公開牌組投稿的按讚與下載合計">
+                    <span>投稿互動</span><strong>{postEngagement}</strong>
+                  </span>
+                </div>
+              {/if}
             </div>
           </div>
 
@@ -516,6 +525,31 @@
     background: #e5f3ea;
     color: #185b37;
     border-color: #9ec8ae;
+  }
+  .ppm-post-row {
+    display: flex;
+    margin-top: 9px;
+  }
+  .ppm-post-badge {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    min-width: 0;
+    padding: 4px 10px;
+    border: 1px solid #507e80;
+    border-radius: 999px;
+    background: #15363a;
+    color: #c1edf0;
+    font-size: 0.75rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .ppm-post-badge strong { font-variant-numeric: tabular-nums; }
+  :global(html[data-theme='light']:not([data-battle-view])) .ppm-post-badge {
+    border-color: #83aeb1;
+    background: #e3f3f3;
+    color: #155054;
   }
   .ppm-fr-msg {
     margin-top: 8px;

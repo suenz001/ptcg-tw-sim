@@ -159,6 +159,7 @@
   //   `status: { $ne: 'deleted' }` 條件回 404 ——「刪除明明成功了卻對玩家報錯」。
   let deleteBusy = $state('');
   let mineSeq = 0;
+  let mineAccountSeq = 0;
   // 編輯顯示名稱與說明（⚠ 牌組內容 entries 與 deckName 永遠不可改 —— 換皮繼承讚的
   //   風險在牌組本身，名稱與說明文字不影響「這是哪一副牌」）
   let editId = $state('');
@@ -171,6 +172,7 @@
   let myPosts = $state<MyPost[]>([]);
   let myLoading = $state(false);
   let myError = $state('');
+  let myNextCursor = $state<string | null>(null);
   let eligible = $state<Eligible[]>([]);
 
   let postOpen = $state(false);
@@ -215,6 +217,17 @@
 
   onMount(() => {
     const un = onAuthStateChanged(auth, (u) => {
+      if (firebaseUser?.uid !== u?.uid) {
+        mineAccountSeq++;
+        mineSeq++;
+        deleteBusy = '';
+        editBusy = false;
+        cancelEdit();
+        myPosts = [];
+        myNextCursor = null;
+        myLoading = false;
+        myError = '';
+      }
       firebaseUser = u;
       // ⚠ 登入狀態要等 Firebase 還原完才知道（v6.026 推播的教訓：訂閱 effect 跑得比 auth 還早
       //   → 拿不到 token → 401 被吞掉）。所以這兩支只在拿到「非匿名使用者」後才發。
@@ -681,16 +694,28 @@
   }
 
   // ── 我的投稿 ──────────────────────────────────────────────────────
-  async function fetchMine() {
-    if (!canPost) { myPosts = []; return; }
+  async function fetchMine(append = false) {
+    if (!canPost) { myPosts = []; myNextCursor = null; return; }
+    const cursor = append ? myNextCursor : null;
+    if (append && (!cursor || myLoading || deleteBusy || editBusy)) return;
+    const query = cursor ? '?paged=1&before=' + encodeURIComponent(cursor) : '?paged=1';
     // 代次：auth callback 與切分頁可能同時在飛兩發，而 deleteMine 只改本地狀態 ——
     //   一發遲到的舊回應會把「已刪除」蓋回「published」，刪除鈕重新出現，再點就是假 404。
     const seq = ++mineSeq;
     myLoading = true; myError = '';
     try {
-      const r = await api('-mine', { headers: await authHeaders() });
+      const headers = await authHeaders();
       if (seq !== mineSeq) return;
-      myPosts = r.posts || [];
+      const r = await api('-mine' + query, { headers });
+      if (seq !== mineSeq) return;
+      const rows: MyPost[] = r.posts || [];
+      if (append) {
+        const seen = new Set(myPosts.map((post) => post.id));
+        myPosts = [...myPosts, ...rows.filter((post) => !seen.has(post.id))];
+      } else {
+        myPosts = rows;
+      }
+      myNextCursor = typeof r.nextCursor === 'string' ? r.nextCursor : null;
     } catch (e: any) {
       if (seq !== mineSeq) return;
       if (String(e?.message) !== 'unavailable') myError = String(e?.message ?? e);
@@ -705,21 +730,28 @@
   }
   async function deleteMine(id: string) {
     if (!canPost || deleteBusy) return;
+    const accountSeq = mineAccountSeq;
     const target = myPosts.find((x) => x.id === id);
     if (!(await uiConfirm('確定要刪除「' + (target ? target.deckName : '這篇投稿') + '」嗎？\n\n'
       + '刪除後其他玩家就看不到了，讚數與收藏數也會歸零。重新投稿會從零開始計算，無法復原。', { okText: '刪除投稿', danger: true }))) return;
-    if (!canPost || deleteBusy) return;   // ⭐v6.717 視窗開著時已登出或正在刪別篇 ⇒ 不送
+    if (!canPost || deleteBusy || accountSeq !== mineAccountSeq) return;
     deleteBusy = id;
     mineSeq++;   // 讓還在飛的 fetchMine 回應作廢，否則會把「已刪除」蓋回去
+    myLoading = false;
     myError = '';
     try {
-      await api('/' + encodeURIComponent(id), { method: 'DELETE', headers: await authHeaders() });
+      const headers = await authHeaders();
+      if (accountSeq !== mineAccountSeq) return;
+      await api('/' + encodeURIComponent(id), { method: 'DELETE', headers });
+      if (accountSeq !== mineAccountSeq) return;
+      mineSeq++;
+      myLoading = false;
       myPosts = myPosts.map((x) => (x.id === id ? { ...x, status: 'deleted' as const } : x));
       void fetchList();
     } catch (e: any) {
-      if (String(e?.message) !== 'unavailable') myError = String(e?.message ?? e);
+      if (accountSeq === mineAccountSeq && String(e?.message) !== 'unavailable') myError = String(e?.message ?? e);
     } finally {
-      deleteBusy = '';
+      if (accountSeq === mineAccountSeq) deleteBusy = '';
     }
   }
 
@@ -730,23 +762,32 @@
     const nm = editName.trim();
     if (!editId || editBusy || !nm) return;
     editBusy = true; myError = '';
+    mineSeq++;
+    myLoading = false;
     const id = editId;
+    const notes = editNotes;
+    const accountSeq = mineAccountSeq;
     try {
+      const headers = await authHeaders();
+      if (accountSeq !== mineAccountSeq) return;
       const r = await api('/' + encodeURIComponent(id) + '/rename', {
         method: 'POST',
-        headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
+        headers: { ...headers, 'Content-Type': 'application/json' },
         // ⚠ 只送這兩個欄位。牌組內容不在可編輯範圍內。
-        body: JSON.stringify({ authorName: nm, notes: editNotes }),
+        body: JSON.stringify({ authorName: nm, notes }),
       });
+      if (accountSeq !== mineAccountSeq) return;
+      mineSeq++;
+      myLoading = false;
       myPosts = myPosts.map((x) => (x.id === id
-        ? { ...x, authorName: r.authorName ?? nm, notes: r.notes ?? editNotes }
+        ? { ...x, authorName: r.authorName ?? nm, notes: r.notes ?? notes }
         : x));
       cancelEdit();
       void fetchList();   // 公開列表上的名稱與說明也要跟著換
     } catch (e: any) {
-      if (String(e?.message) !== 'unavailable') myError = String(e?.message ?? e);
+      if (accountSeq === mineAccountSeq && String(e?.message) !== 'unavailable') myError = String(e?.message ?? e);
     } finally {
-      editBusy = false;
+      if (accountSeq === mineAccountSeq) editBusy = false;
     }
   }
 
@@ -1071,9 +1112,9 @@
     {#if tab === 'mine'}
       {#if !canPost}
         <p class="empty">請先登入 email 帳號。</p>
-      {:else if myLoading}
+      {:else if myPosts.length === 0 && myLoading}
         <p class="empty">載入中…</p>
-      {:else if myError}
+      {:else if myPosts.length === 0 && myError}
         <p class="error">{myError}</p>
       {:else if myPosts.length === 0}
         <p class="empty">你還沒有投稿過牌組。</p>
@@ -1106,8 +1147,7 @@
                   <span class="stat">♥ {p.likeCount}</span>
                   <span class="stat">⬇ {p.downloadCount}</span>
                   <span class="stat" title="留言數">💬 {p.commentCount ?? 0}</span>
-                  <!-- hidden 也要能刪：投稿總量上限算的是「未刪除」的，被下架的仍佔名額，
-                       只讓 published 可刪的話，被下架 10 篇的玩家會永遠不能再投稿也無法自救。 -->
+                  <!-- 被下架的投稿仍由本人管理。 -->
                   {#if p.status !== 'deleted'}
                     <button class="small danger" disabled={deleteBusy === p.id}
                             onclick={() => deleteMine(p.id)}>{deleteBusy === p.id ? '刪除中…' : '刪除'}</button>
@@ -1140,9 +1180,15 @@
             </li>
           {/each}
         </ul>
+        {#if myError}<p class="error" role="status">{myError}</p>{/if}
+        {#if myNextCursor}
+          <button class="small more-btn" type="button" disabled={myLoading || !!deleteBusy || editBusy} onclick={() => fetchMine(true)}>
+            {myLoading ? '載入中…' : '載入更多投稿'}
+          </button>
+        {/if}
         <p class="hint small-note">
-          顯示名稱與說明可以隨時修改；<b>牌組內容不能改</b>，要更新請刪除後重新投稿（讚數與收藏數會重新計算）。
-          顯示名稱預設用最近一次報名賽事時填的暱稱。
+          顯示名稱與說明可以隨時修改；<b>牌組內容不能改</b>，要更新請刪除後重新投稿（按讚與下載會重新計算）。
+          一般投稿優先使用玩家名片暱稱。
         </p>
       {/if}
     {:else}

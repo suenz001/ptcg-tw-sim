@@ -133,6 +133,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     fetchMyProfile,
     fetchProfileBatch,
     buildSelfProfilePreview,
+    fetchPlayerProfileView,
     buildLobbyHostProfileTarget,
     buildLobbySeatProfileTarget,
     type AvatarCrop,
@@ -1693,6 +1694,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
       profileModalPreview = buildSelfProfilePreview(profileSelf, {
         nick: profileSelf.nick || fallbackNick || profileSelf.defaultNick || '玩家',
       });
+      // 本機對戰先顯示已載入的名片，只有點開已公開投稿統計的本人名片才補讀。
+      const preview = profileModalPreview;
+      if (preview.showPostEngagement && u && !u.isAnonymous) {
+        const uid = u.uid;
+        void (async () => {
+          const ctx = await friendsCtxFromAuth();
+          if (!ctx || ctx.uid !== uid || profileModalPreview !== preview) return;
+          const res = await fetchPlayerProfileView({ targetUid: uid }, ctx);
+          if (!res.ok || res.data.friendStatus !== 'self' || profileModalPreview !== preview || firebaseUser?.uid !== uid) return;
+          profileModalPreview = { ...preview, showPostEngagement: res.data.showPostEngagement, postEngagement: res.data.postEngagement };
+        })();
+      }
       return;
     }
     if (isHumanSelf && friendsEntryOn && u && !u.isAnonymous) {

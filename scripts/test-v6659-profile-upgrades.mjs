@@ -347,6 +347,7 @@ function buildBackendHarness(srcOverride, friendFeatureOn = true, clock = Date.n
     let statusCode = 200;
     let resBody = null;
     const res = {
+      set() { return res; },
       status(c) { statusCode = c; return res; },
       json(d) { resBody = d; return res; },
     };
@@ -1081,7 +1082,8 @@ if (chromium) {
           });
           await pg.waitForSelector('.ppe-stat-toggle');
 
-          const btns = pg.locator('.ppe-stat-toggle');
+          // Rule 40：本版守原有總勝場與兩種冠數；投稿統計另由 v6724 守衛驗證。
+          const btns = pg.locator('.ppe-stat-toggle.is-wins, .ppe-stat-toggle.is-site, .ppe-stat-toggle.is-comm');
           assert.strictEqual(await btns.count(), 3, '編輯器應有 3 顆可點擊切換的統計徽章');
           assert.strictEqual(await btns.nth(0).getAttribute('aria-pressed'), 'true');
           await btns.nth(0).click();
@@ -1329,7 +1331,11 @@ await T('C3 全站接線與公開／內部紀錄隔離（game ?card=／viewerUid
   assert.ok(gp.includes('pendingSharedCardTarget') && gp.includes('requestLoginFromProfile'), '應有未登入名片＋加好友登入接力機制');
   assert.ok(gp.includes('dismissAuthModal') && gp.includes('viewerUid={firebaseUser && !firebaseUser.isAnonymous ? firebaseUser.uid : \'\'}'), '應有取消登入清除 pending 與 viewerUid 重抓接線');
   assert.ok(gp.includes('battleSeatFrames') && gp.includes('onRequestLogin={requestLoginFromProfile}'), '應傳遞對戰頭像外框與登入接力回呼');
-  assert.ok(gp.includes('fetchProfileBatch(items, ctx)') && !gp.includes('fetchPlayerProfileView'), '進房頭像只走輕量批次');
+  const avEffectStart = gp.indexOf("    const t0 = mode === 'online' && game ? resolveBattleSeatTarget(0) : null;");
+  const avEffectEnd = gp.indexOf('\n  });', avEffectStart);
+  assert.ok(avEffectStart >= 0 && avEffectEnd > avEffectStart, '找不到進房頭像的載入 effect');
+  const avEffect = gp.slice(avEffectStart, avEffectEnd);
+  assert.ok(avEffect.includes('fetchProfileBatch(items, ctx)') && !avEffect.includes('fetchPlayerProfileView'), '進房頭像只走輕量批次');
   assert.match(gp, /history\.replaceState\(window\.history\.state, '', cardUrl\.toString\(\)\)/);
   assert.equal(gp.match(/avatarFrame: seatFrameFor\(seatIdx\)/g)?.length, 2, '兩個 fallback 都需使用同席位外框');
   assert.ok(gp.includes('buildLobbyHostProfileTarget(r)') && gp.includes('buildLobbySeatProfileTarget(r, 0)') && gp.includes('buildLobbySeatProfileTarget(r, 1)'), '線上大廳等待中與對戰中房間玩家名稱必須以正規化查詢目標開啟名片');

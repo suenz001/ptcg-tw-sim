@@ -682,6 +682,8 @@ export interface PlayerProfileSelf {
   champOfficial: number;
   champCommunity: number;
   totalWins?: number;
+  postEngagement?: number | null;
+  showPostEngagement?: boolean;
   casualOnlineWins?: number;
   tournamentWins?: number;
   showTotalWins?: boolean;
@@ -711,6 +713,8 @@ export interface PlayerProfilePublic {
   champOfficial: number;
   champCommunity: number;
   totalWins?: number;
+  postEngagement?: number | null;
+  showPostEngagement?: boolean;
   showTotalWins?: boolean;
   showOfficialCrowns?: boolean;
   showCommunityCrowns?: boolean;
@@ -810,6 +814,7 @@ export function buildSelfProfilePreview(
     avatar?: AvatarCrop | null;
     pinnedHonorIds?: string[];
     showTotalWins?: boolean;
+    showPostEngagement?: boolean;
     showOfficialCrowns?: boolean;
     showCommunityCrowns?: boolean;
   },
@@ -823,6 +828,7 @@ export function buildSelfProfilePreview(
     .slice(0, PROF_MAX_HONORS);
   const rawNick = override?.nick ?? p.nick ?? p.defaultNick ?? '玩家';
   const showTotalWins = override?.showTotalWins ?? (p.showTotalWins !== false);
+  const showPostEngagement = override?.showPostEngagement ?? (p.showPostEngagement === true);
   const showOfficialCrowns = override?.showOfficialCrowns ?? (p.showOfficialCrowns !== false);
   const showCommunityCrowns = override?.showCommunityCrowns ?? (p.showCommunityCrowns !== false);
   return {
@@ -835,6 +841,8 @@ export function buildSelfProfilePreview(
     champOfficial: showOfficialCrowns ? (p.champOfficial ?? 0) : 0,
     champCommunity: showCommunityCrowns ? (p.champCommunity ?? 0) : 0,
     totalWins: showTotalWins ? Math.max(0, Number(p.totalWins) || 0) : 0,
+    showPostEngagement,
+    postEngagement: showPostEngagement ? p.postEngagement ?? null : null,
     showTotalWins,
     showOfficialCrowns,
     showCommunityCrowns,
@@ -874,9 +882,13 @@ async function reqJson<T>(
   }
 }
 
-export async function fetchMyProfile(ctx: ProfileAuthCtx, refresh = false) {
+export async function fetchMyProfile(ctx: ProfileAuthCtx, refresh = false, includePostEngagement = false) {
+  const params = new URLSearchParams();
+  if (refresh) params.set('refresh', '1');
+  if (includePostEngagement) params.set('postEngagement', '1');
+  const query = params.toString();
   const res = await reqJson<{ playerProfileApi: number; profile: PlayerProfileSelf }>(
-    `/api/player-profile/me${refresh ? '?refresh=1' : ''}`,
+    `/api/player-profile/me${query ? '?' + query : ''}`,
     { ctx },
   );
   if (!res.ok) return res;
@@ -888,6 +900,7 @@ export async function fetchMyProfile(ctx: ProfileAuthCtx, refresh = false) {
       avatar: clampAvatarCrop(p.avatar),
       avatarFrame: clampAvatarFrame(p.avatarFrame),
       showTotalWins: p.showTotalWins !== false,
+      showPostEngagement: p.showPostEngagement === true,
       showOfficialCrowns: p.showOfficialCrowns !== false,
       showCommunityCrowns: p.showCommunityCrowns !== false,
     },
@@ -902,6 +915,7 @@ export async function saveMyProfile(
     avatar: AvatarCrop | null;
     pinnedHonorIds: string[];
     showTotalWins?: boolean;
+    showPostEngagement?: boolean;
     showOfficialCrowns?: boolean;
     showCommunityCrowns?: boolean;
   },
@@ -913,6 +927,7 @@ export async function saveMyProfile(
     pinnedHonorIds: [...new Set((payload.pinnedHonorIds || []).map(String).filter(Boolean))].slice(0, PROF_MAX_HONORS),
   };
   if (payload.showTotalWins !== undefined) clean.showTotalWins = !!payload.showTotalWins;
+  if (payload.showPostEngagement !== undefined) clean.showPostEngagement = payload.showPostEngagement;
   if (payload.showOfficialCrowns !== undefined) clean.showOfficialCrowns = !!payload.showOfficialCrowns;
   if (payload.showCommunityCrowns !== undefined) clean.showCommunityCrowns = !!payload.showCommunityCrowns;
   const res = await reqJson<{ playerProfileApi: number; ok: boolean; profile: PlayerProfileSelf & { pinnedHonors?: ProfileHonor[] } }>(
@@ -928,6 +943,7 @@ export async function saveMyProfile(
       avatar: clampAvatarCrop(p.avatar),
       avatarFrame: clampAvatarFrame(p.avatarFrame),
       showTotalWins: p.showTotalWins !== false,
+      showPostEngagement: p.showPostEngagement === true,
       showOfficialCrowns: p.showOfficialCrowns !== false,
       showCommunityCrowns: p.showCommunityCrowns !== false,
     },
@@ -1112,6 +1128,16 @@ async function resolveAvatarCanvasImg(
   return null;
 }
 
+const profileEngagementFormat = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 });
+
+export function formatProfilePostEngagement(count: number | null | undefined): string | null {
+  return typeof count === 'number' && Number.isFinite(count) && count >= 0 ? profileEngagementFormat.format(count) : null;
+}
+
+export function visibleProfilePostEngagement(card: PlayerProfilePublic | null): string | null {
+  return card?.showPostEngagement === true ? formatProfilePostEngagement(card.postEngagement) : null;
+}
+
 /** 將玩家名片繪製成 2× 高解析度 Canvas，供 PNG 下載使用。 */
 export async function renderProfileCardToCanvas(
   card: PlayerProfilePublic,
@@ -1141,9 +1167,13 @@ export async function renderProfileCardToCanvas(
   const honors = (card.pinnedHonors || []).slice(0, PROF_MAX_HONORS);
   const honorsH = honors.length > 0 ? (64 + honors.length * 42) : 0;
 
-  const headBottom = frameSpec
+  const engagement = visibleProfilePostEngagement(card);
+  const engagementY = BANNER_H + (card.googleVerified ? 112 : 64);
+  const engagementH = 48;
+  const identityBottom = frameSpec
     ? Math.max(AV_CY + AV_R + 36, BANNER_H + 114)
     : Math.max(AV_CY + AV_R + 12, BANNER_H + 114);
+  const headBottom = engagement !== null ? Math.max(identityBottom, engagementY + engagementH) : identityBottom;
   const bodyGapTop = bioBoxH > 0 ? 20 : 0;
   const honorsGapTop = honorsH > 0 ? 22 : 0;
   const H = Math.max(360, headBottom + bodyGapTop + bioBoxH + honorsGapTop + honorsH + 66);
@@ -1307,6 +1337,22 @@ export async function renderProfileCardToCanvas(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(gTxt, badgeX + gw / 2, badgeY + 18);
+  }
+
+  if (engagement !== null) {
+    const label = '投稿互動 ' + engagement;
+    ctx.font = `bold 24px ${FONT}`;
+    const width = Math.min(W - PAD_X - idX, ctx.measureText(label).width + 36);
+    drawRoundedRectPath(ctx, idX, engagementY, width, engagementH, engagementH / 2);
+    ctx.fillStyle = '#15363a';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#507e80';
+    ctx.stroke();
+    ctx.fillStyle = '#c1edf0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, idX + width / 2, engagementY + engagementH / 2, width - 30);
   }
 
   let curY = headBottom;

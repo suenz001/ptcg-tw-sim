@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { revertV6724IfPresent } from './lib/revert-v6724-profile-post-engagement.mjs';
 import { V6723_PAIRS, revertV6723IfPresent } from './lib/revert-v6723-deck-post-author.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SAP = 'oracle-admin/server_admin_patch.js';
 const BASE = '675db1cd312ff4af64a32f5caa1fd06d0657d3cd';
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
-const current = read(SAP);
+const current = revertV6724IfPresent(SAP, read(SAP));
 const headFail = process.argv.includes('--src-base');
 const base = () => {
   const blob = readBaseBlob(ROOT, BASE, SAP);

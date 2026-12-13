@@ -199,6 +199,7 @@ function buildBackendHarness(srvSrcOverride) {
     let statusCode = 200;
     let body = null;
     const res = {
+      set() { return res; },
       status(c) { statusCode = c; return res; },
       json(b) { body = b; return res; },
       setHeader() {},

@@ -1,5 +1,6 @@
 // v6.723：供既有守衛精確還原牌組投稿與升版配套。
 import assert from 'node:assert/strict';
+import { revertV6724IfPresent } from './revert-v6724-profile-post-engagement.mjs';
 import { normEol } from './eol-agnostic.mjs';
 
 export const V6723_PAIRS = {
@@ -73,7 +74,7 @@ export const V6723_PAIRS = {
 };
 
 export function revertV6723IfPresent(path, source) {
-  let text = normEol(source);
+  let text = revertV6724IfPresent(path, normEol(source));
   const pairs = V6723_PAIRS[path];
   if (!pairs || !pairs.every(([from]) => text.includes(from))) return text;
   for (const [from, to] of pairs) {

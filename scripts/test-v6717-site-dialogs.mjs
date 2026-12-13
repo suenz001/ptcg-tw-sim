@@ -57,7 +57,8 @@ function staticChecks(s) {
     'D:async function handleSignOut(': /await uiConfirm\(msg, \{ okText: '登出' \}\)\)\) return;\n\s*if \(\$googleAuthBusy\) return;/,
     'D:async function downloadLocalRecovery(': /await uiConfirm\('請確認這是自己的裝置[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*const records = readLocalRecovery\(\)/,
     'DP:async function dprRemove(': /await uiConfirm\('確定要移除這份對戰紀錄[^\n]*\n\s*if \(dprBusy \|\| openPost !== post\) return;/,
-    'DP:async function deleteMine(': /await uiConfirm\('確定要刪除「'[\s\S]*?\n\s*if \(!canPost \|\| deleteBusy\) return;/,
+    // v6.724（Rule 40）：刪除確認後，除了原檢查外也要確認使用者沒有切換帳號。
+    'DP:async function deleteMine(': /await uiConfirm\('確定要刪除「'[\s\S]*?\n\s*if \(!canPost \|\| deleteBusy \|\| accountSeq !== mineAccountSeq\) return;/,
     'DP:async function deleteComment(': /await uiConfirm\('確定要刪除這則留言[^\n]*\n\s*if \(!canPost \|\| commentDeleteBusy\) return;/,
     // v6.718（Rule 40）：只改說明文字（避免玩家誤會成清掉整個瀏覽器），重新檢查的判準不變
     'H:async function hardRefresh(': /await uiConfirm\('將清除(?:瀏覽器|本網站的)快取[^\n]*\n\s*if \(!ok \|\| hardRefreshing\) return;/,

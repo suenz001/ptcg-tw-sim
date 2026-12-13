@@ -20,6 +20,7 @@
     PROF_DEFAULT_CROP,
     clampAvatarCrop,
     buildSelfProfilePreview,
+    formatProfilePostEngagement,
     cardImageUrlFromId,
     formatHonorDate,
     fetchMyProfile,
@@ -67,6 +68,7 @@
   let avatar = $state<AvatarCrop | null>(null);
   let pinnedIds = $state<string[]>([]);
   let showTotalWins = $state(true);
+  let showPostEngagement = $state(false);
   let showOfficialCrowns = $state(true);
   let showCommunityCrowns = $state(true);
 
@@ -114,6 +116,7 @@
       avatar,
       pinnedHonorIds: pinnedIds,
       showTotalWins,
+      showPostEngagement,
       showOfficialCrowns,
       showCommunityCrowns,
     });
@@ -167,7 +170,7 @@
         loadErr = '請先使用 Google 或 Email 帳號登入後編輯個人名片。';
         return;
       }
-      const res = await fetchMyProfile(ctx, refresh);
+      const res = await fetchMyProfile(ctx, refresh, true);
       if (!active) return;
       if (!res.ok) {
         loadErr = res.message;
@@ -180,6 +183,7 @@
       avatar = clampAvatarCrop(p.avatar);
       pinnedIds = [...(p.pinnedHonorIds || [])];
       showTotalWins = p.showTotalWins !== false;
+      showPostEngagement = p.showPostEngagement === true;
       showOfficialCrowns = p.showOfficialCrowns !== false;
       showCommunityCrowns = p.showCommunityCrowns !== false;
       onloaded?.(p);
@@ -206,6 +210,7 @@
         avatar,
         pinnedHonorIds: pinnedIds,
         showTotalWins,
+        showPostEngagement,
         showOfficialCrowns,
         showCommunityCrowns,
       });
@@ -221,6 +226,7 @@
       avatar = clampAvatarCrop(p.avatar);
       pinnedIds = [...(p.pinnedHonorIds || [])];
       showTotalWins = p.showTotalWins !== false;
+      showPostEngagement = p.showPostEngagement === true;
       showOfficialCrowns = p.showOfficialCrowns !== false;
       showCommunityCrowns = p.showCommunityCrowns !== false;
       saveOk = true;
@@ -476,9 +482,19 @@
             title="點一下顯示／再點一下不顯示社群賽奪冠數"
             onclick={() => { showCommunityCrowns = !showCommunityCrowns; saveMsg = ''; }}
           >社群 {serverProfile.champCommunity}冠</button>
+          <button
+            type="button"
+            class="ppe-stat-toggle is-engagement"
+            aria-pressed={showPostEngagement}
+            title="公開牌組投稿的按讚與下載合計"
+            onclick={() => { showPostEngagement = !showPostEngagement; saveMsg = ''; }}
+          >
+            <span>投稿互動 {formatProfilePostEngagement(serverProfile.postEngagement) ?? '—'}</span>
+            <span class="ppe-engagement-state">{showPostEngagement ? '顯示' : '隱藏'}</span>
+          </button>
         </div>
         {#if !collapsible || !collapsed}
-          <div class="ppe-pv-tip">💡 點一下上方戰績徽章即可切換「顯示／不顯示」（按下方儲存後生效）</div>
+          <div class="ppe-pv-tip">💡 點一下上方統計徽章即可切換「顯示／不顯示」（按下方儲存後生效）</div>
         {/if}
       </div>
       <button
@@ -759,6 +775,26 @@
     border-color: rgba(143, 220, 192, 0.45);
     color: #9ae8cb;
   }
+  .ppe-stat-toggle.is-engagement {
+    flex-wrap: wrap;
+    gap: 4px;
+    min-height: 28px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    border-color: #507e80;
+    background: #15363a;
+    color: #c1edf0;
+  }
+  .ppe-engagement-state {
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #286a4c;
+    color: #fff;
+  }
+  .ppe-stat-toggle[aria-pressed='false'] .ppe-engagement-state {
+    background: #3e5148;
+    color: #f2f7f4;
+  }
   .ppe-stat-toggle.is-off {
     opacity: 0.46;
     text-decoration: line-through;
@@ -776,6 +812,11 @@
   :global(html[data-theme='light']:not([data-battle-view])) .ppe-stat-toggle.is-comm {
     color: #165e46;
     border-color: #8bc7ae;
+  }
+  :global(html[data-theme='light']:not([data-battle-view])) .ppe-stat-toggle.is-engagement {
+    border-color: #83aeb1;
+    background: #e3f3f3;
+    color: #155054;
   }
   .ppe-pv-tip {
     margin-top: 4px;

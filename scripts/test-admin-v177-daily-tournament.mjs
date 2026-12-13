@@ -479,7 +479,7 @@ console.log('\n【D】錦標賽區塊的 revert-diff 與 28 把鎖重釘（動�
   const RV165 = await import('./lib/tourn-revert-v165.mjs');   // ⭐v1.65 再先剝一節
   const RV167 = await import('./lib/tourn-revert-v167.mjs');   // ⭐v1.67 再先剝一節（Rule 54）
   const RV171 = await import('./lib/tourn-revert-v171.mjs');
-  const RV173 = await import('./lib/tourn-revert-v188.mjs');   // ⭐v1.86 鏈頭
+  const RV173 = await import('./lib/tourn-revert-v6724.mjs');   // Rule 40：先還原投稿區段，再驗歷史賽事指紋。
   const RV169 = await import('./lib/tourn-revert-v169.mjs');   // ⭐v1.69 再先剝一節（Rule 54）
   const tail = RV152.revertV152(RV153.revertV153(RV154.revertV154(RV165.revertV165(RV167.revertV167(RV169.revertV169(RV171.revertV171(RV173.revertV173(PATCH.slice(PATCH.indexOf(RV.TAIL_ANCHOR))))))))));
   const tev = RV152.revertV152(RV153.revertV153(RV154.revertV154(RV165.revertV165(RV167.revertV167(RV169.revertV169(RV171.revertV171(RV173.revertV173(PATCH.slice(PATCH.indexOf(RV.TEV_ANCHOR))))))))));
@@ -518,7 +518,7 @@ console.log('\n【D】錦標賽區塊的 revert-diff 與 28 把鎖重釘（動�
       'test-v6292-tourn-verified-gate2', 'test-v6303-ui-batch', 'test-v6381-archive-gamedraw-and-swiss-note']) {
       const src = normEol(readFileSync(join(ROOT, 'scripts/' + f + '.mjs'), 'utf8'));
       // ⭐v1.52：消費者改從最新一節（tourn-revert-v152）import，v1.50 那一節由它 re-export；鏈上仍必須呼叫 revertV150(。
-      ok(/from '\.\/lib\/tourn-revert-v(?:1\d\d|6723)\.mjs'/.test(src) && /revertV150\(/.test(src), f + ' 沒有串上 v1.50');
+      ok(/from '\.\/lib\/tourn-revert-v(?:1\d\d|6724)\.mjs'/.test(src) && /revertV150\(/.test(src), f + ' 沒有串上 v1.50');
     }
   });
 }
