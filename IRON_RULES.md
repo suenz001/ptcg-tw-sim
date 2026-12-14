@@ -2824,3 +2824,51 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
    - 全套已經在跑、又要改 src ⇒ 先把這一輪所有已知的修改都做完，再停掉重跑——不要每改一處就重開一次。
    - 下一版開工時，先把上一版 changelog-internal 裡的未修 P3 一起帶進來修。
 3. 仍然不變：每一版都要審查（Rule 82）；src 有動就要重跑全套；push 前全套＋CI 綠。這條規定的是「批次處理」，不是少審或少測。
+
+## Rule 97（2026-12-15）：伺服器補丁的新功能——零成本放行、ESM 宿主、收件碼要有秘密（v6.719～v6.726）
+
+1. **不加重負擔的收件做法**（v6.726 好友邀請進房）：要讓玩家「收到」東西時，**不開新輪詢**，搭既有輪詢的便車。
+   - 例：大廳合併輪詢多帶 `&iv=<收件碼>`；新中介層掛在 `_roomsCombinedMw` 正前方（用 `layer.handle.name` 找、splice 搬移，log 印 `hoisted=true/false`）。
+   - 中介層第一行必須是「記憶體裡一筆都沒有 ⇒ `return next()`」，連 req 的欄位都不讀（守衛用 Proxy 數讀取次數＝0）。
+   - 要讓 204 快取跟著變：h 後面接 `~簽章`；簽章相同就把 h 還原交回（照樣 204），不同就拿掉 h 逼一次 200。過期後舊簽章自然對不上 ⇒ 只多一次 200。
+2. **宿主是 ESM**：補丁裡沒有 `require`。要 crypto／fs 一律在 async 函式裡 `await import('crypto')`、`await import('fs')`；跨 IIFE 的 helper 從 `app.locals` 取。
+   新區塊一律跑共用 `scripts/lib/free-names-check.mjs`（含正對照：塞一個不存在的名稱必須被抓到）。內建全域名單缺了就補進 lib，不要在守衛裡另抄一份。
+3. **新區塊優先放在 `TAIL_ANCHOR`（第一個 `app.get('/api/tournament`）之前**，區塊內與註解都不可出現那個字面，否則 28 把鎖全部要重釘。
+4. **任何「拿來辨識某人」的碼都要有伺服器秘密**：沒有秘密的雜湊（FNV、`_frHash`）只要知道公開的 uid 就能算 ⇒ 可偷看別人的東西（審查 P2-1）。
+   - 改 HMAC-SHA256；秘密存主機檔（例 `/opt/ptcg/api/.room-invite-secret`，`mode 0o600`、`flag:'wx'`，只有 ENOENT 才新建，寫不進去記 log、退回記憶體）。
+   - 碼由**本來就帶身分驗證、而且本來就會打的回應**發給本人（例 `/api/player-profile/me` 回 `roomInviteKey`），client 不自己算。
+5. **三態偏好遇到舊前端**（v6.726 名片投稿互動）：舊版編輯器每次存檔都把預設值寫進 DB ⇒ DB 裡的值分不出「玩家選的」還是「順手寫的」。
+   - 明確選擇另寫時間戳（`…SetAt`），新前端多送 `…Explicit:true` 旗標；伺服器只把「有時間戳的值」當明確選擇，沒旗標的預設值忽略。
+   - 改預設值的版本要在 changelog-internal 寫明過渡期代價（誰的設定會被重設）。
+6. 部署後用唯讀 ssh 驗：`site-version.txt`、`grep -c <哨兵> /opt/ptcg/api/server.js`、`pm2 logs --nostream | grep -F <log 關鍵字>`、秘密檔 `ls -l`（不讀內容）。
+
+## Rule 98（2026-12-15）：舊守衛「抽原文實跑」——新 import／新名稱會讓它們炸掉（v6.726）
+
+1. **`src/lib/game/oracle-client.ts` 不可以多 import**：test-v6245／v6246／v6392 會把整檔轉成 CJS 實跑，多一個 import 就變成 `require` 而炸掉；
+   test-v6217 抽 `oracleListRoomsCombined` 原文、只注入 `oracleApi`。要接新功能 ⇒ 由新模組在載入時掛到 `globalThis`（例 `__ptcgRoomInviteHook`），
+   oracle-client 讀掛勾、沒掛就跟舊版逐字相同；新守衛要補「oracle-client 沒有多 import」「掛勾就是本尊」兩條。
+2. **伺服器 handler 用 `new Function(名單…)` 實跑的守衛**（test-v6659、test-v6724…）：handler 多用一個 helper ⇒ 在該守衛的名單補名稱或替身（Rule 40，不放寬斷言），
+   註解寫明是哪一版、為什麼。
+3. **位元組釘的還原鏈**：`python3 /tmp/gen715.py <repo> <BASE> scripts/lib/revert-vNNNN-xxx.mjs NNNN <上一版>` 產生還原表（`every` 才套用），
+   上一版的 `revertVxxxxIfPresent` 開頭先呼叫新版；test-v6265 F4d 的 oracle-client 鏈與 test-v6371 的探針 prelude 要一起接。**改了 src 之後要重產還原表**。
+4. 樣式區塊一律 `styleBlockOf()`（scripts/lib/svelte-style-block.mjs），不可 `lastIndexOf('<style')`（test-v6392 會擋）。
+5. Svelte 5 的 `{@const}` 只能是區塊（`{#each}`／`{#if}`…）的直接子節點，不能放在元素裡面。
+6. 對外 changelog 不可用第二人稱「你」（test-changelog-size-and-archive ⑫）。bump 時 test-v6272 `PREV_ALLOWED` 要含 `static/changelog-archive.html`、`changelog-bodies.html`、`changelog.html`。
+7. 跑全套的順序：要改 src ⇒ 先停全套（TaskStop）→ 改完、commit／amend → `rm -rf 沙盒` → **再** `git worktree prune` → 重跑。順序反了 run-tests 會因為殘留的 worktree 登記直接失敗。
+8. commit 訊息結尾的 Co-Authored-By／Claude-Session 行不要漏（v6.726 漏了，已推無法補）。
+
+## Rule 99（2026-12-15）：小秘書（muse）的權限清單——只讀、逐項登記，加權限先問站長
+
+站長：「包含小秘書相關的開放權限也要記下來」。小秘書是站長另一個 AI，替官方 Threads／IG 發文；**只讀，要改任何內容都要站長同意**。
+
+| 項目 | 現況 | 版本／日期 |
+|---|---|---|
+| VM 帳號 | `muse`，**無 sudo**；`/home/muse/.ssh/authorized_keys` 只有小秘書公鑰（註解 hatch），前綴 `restrict,command="/usr/local/bin/ptcg-readonly-api"` | 2026-12-13 |
+| ubuntu 帳號 | 已移除 hatch 公鑰（備份 `~/authorized_keys.bak-20261213`） | 2026-12-13 |
+| 唯讀程式 | `/usr/local/bin/ptcg-readonly-api`：六條本機 GET（公開 champions：冠軍／四強／牌組原型＋代表卡；admin 牌組統計三支：使用率與勝率、常用牌組對戰勝率、先攻／後攻勝率）。舊版 `.bak-20261214` | v6.721、v6.725 |
+| 唯讀權杖 | `/opt/ptcg/api/.readonly-stats-token`（ubuntu:muse、640）；server v2.07 `requireFirebaseAdmin` 開頭的閘只放行「本機來源＋權杖＋GET」；從外部帶權杖經 Cloudflare 或 nginx 一律 401 | v6.725 |
+| Firebase | `admin@ptcg-tw-sim.com`（站長 12/14 02:37 自建）只設 `emailVerified=true`，**沒有 admin 權限** | 2026-12-14 |
+
+1. 要加新路徑／新權限：先問站長 → 改唯讀程式（舊版備份 `.bak-YYYYMMDD`）→ 以 `sudo -u muse` 實測新舊路徑 → **外部帶權杖必須 401** → 更新本表與長期記憶。
+2. 權杖、金鑰內容一律不讀、不印、不貼；只用 `ls -l`／`stat` 確認存在與權限。
+3. 改 `requireFirebaseAdmin` 或唯讀閘的版本要補「外部來源帶真權杖仍 401」的守衛（test-v6725）。
