@@ -57,58 +57,8 @@ chk('F2 區塊裡沒有「註冊 GET＋錦標賽路徑」字面（TAIL_ANCHOR �
 
 // ── S：自由識別字掃描（審查 P1：區塊用到別的 IIFE 裡的名稱，正式站會 ReferenceError 而被吞掉）──
 //   區塊裡用到、但沒有在區塊自己宣告的名稱，必須在「包住區塊的那個函式」自己這一層宣告過（不含更深的巢狀函式），或是內建全域。
-function freeNamesCheck(src, tag) {
-  const ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true, allowHashBang: true, locations: false });
-  const bs = src.indexOf('    // >>> ' + tag + '\n'), be = src.indexOf('    // <<< ' + tag + '\n');
-  if (bs < 0 || be < 0) return { ok: false, why: '找不到區塊' };
-  const isFn = (n) => /Function/.test(n.type);
-  // 1) 包住區塊的所有外層函式（作用域鏈）
-  const ancestors = [];
-  walk(ast, (n) => { if (isFn(n) && n.start < bs && n.end > be) ancestors.push(n); });
-  if (!ancestors.length) return { ok: false, why: '找不到外層函式' };
-  // 2) 外層函式「這一層」的宣告（不進入巢狀函式）
-  const outer = new Set();
-  const collectDecl = (n, set) => {
-    if (n.type === 'VariableDeclarator') addPat(n.id, set);
-    if (n.type === 'FunctionDeclaration' && n.id) set.add(n.id.name);
-    if (n.type === 'ClassDeclaration' && n.id) set.add(n.id.name);
-  };
-  function addPat(p, set) { if (!p) return; if (p.type === 'Identifier') set.add(p.name); else if (p.type === 'ObjectPattern') p.properties.forEach((x) => addPat(x.value || x.argument, set)); else if (p.type === 'ArrayPattern') p.elements.forEach((x) => addPat(x, set)); else if (p.type === 'RestElement') addPat(p.argument, set); else if (p.type === 'AssignmentPattern') addPat(p.left, set); }
-  // ⭐（複審 P3）區塊作用域：BlockStatement／for／switch／catch 若「沒有包住本區塊」，裡面的 let／const／class／函式宣告讀不到，只有 var 算整個函式。
-  const BLOCKY = new Set(['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement', 'CatchClause', 'StaticBlock']);
-  for (const encl of ancestors) {
-    (function shallow(n, lexicalOk) {
-      if (!n || typeof n.type !== 'string') return;
-      if (isFn(n)) { if (lexicalOk && n.type === 'FunctionDeclaration' && n.id) outer.add(n.id.name); return; }   // 巢狀函式裡的宣告讀不到
-      if (n !== encl.body && BLOCKY.has(n.type)) lexicalOk = lexicalOk && n.start <= bs && n.end >= be;
-      if (n.type === 'VariableDeclaration') { if (n.kind === 'var' || lexicalOk) n.declarations.forEach((d) => addPat(d.id, outer)); }
-      else if (lexicalOk) collectDecl(n, outer);
-      for (const k of Object.keys(n)) { const v = n[k]; if (Array.isArray(v)) v.forEach((x) => shallow(x, lexicalOk)); else if (v && typeof v.type === 'string') shallow(v, lexicalOk); }
-    })(encl.body, true);
-    for (const p of encl.params || []) addPat(p, outer);
-  }
-  // 外層函式之外更外層（模組層）的宣告也算（例如 require／module 層 const）
-  const top = new Set();
-  for (const st of ast.body) { collectDecl(st, top); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => addPat(d.id, top)); }
-  // 3) 區塊內的宣告與用到的名稱
-  const inner = new Set(), used = new Set();
-  walk(ast, (n) => {
-    if (n.start < bs || n.end > be) return;
-    collectDecl(n, inner);
-    if (isFn(n)) { (n.params || []).forEach((p) => addPat(p, inner)); if (n.id) inner.add(n.id.name); }
-    if (n.type === 'CatchClause' && n.param) addPat(n.param, inner);
-  });
-  walk(ast, (n) => {
-    if (n.start < bs || n.end > be) return;
-    if (n.type === 'MemberExpression' && !n.computed) n.property._skip = true;
-    if (n.type === 'Property' && !n.computed) n.key._skip = true;
-    if (n.type === 'Identifier' && !n._skip) used.add(n.name);
-  });
-  // app、db、require 由宿主 server.js 提供（本補丁是接在宿主檔案後面執行的，全檔各處都直接用 app／db）
-  const GLOBALS = new Set(['app', 'db', 'require', 'console', 'Date', 'Map', 'Set', 'WeakMap', 'Promise', 'Number', 'String', 'Array', 'Object', 'JSON', 'Error', 'Math', 'setInterval', 'setTimeout', 'clearInterval', 'clearTimeout', 'undefined', 'Symbol', 'Boolean', 'RegExp', 'isFinite', 'parseInt', 'encodeURIComponent']);
-  const free = [...used].filter((x) => !inner.has(x) && !GLOBALS.has(x) && !outer.has(x) && !top.has(x));
-  return { ok: free.length === 0, why: '讀不到的名稱：' + free.join(', ') };
-}
+// ⭐v6.725 自由識別字掃描抽成共用 lib（v6.725 的權杖閘也要用；判準只有一份）
+import { freeNamesCheck } from './lib/free-names-check.mjs';
 {
   const r204 = freeNamesCheck(CUR_SAP, 'v204-champions-archetype');
   chk('S1 ⭐ v204 區塊用到的名稱，在正式伺服器的作用域裡都讀得到（沒有別的 IIFE 裡的 helper）', r204.ok, r204.why);

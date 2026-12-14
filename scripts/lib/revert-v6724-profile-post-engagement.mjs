@@ -1,6 +1,7 @@
 // v6.724：歷史守衛用的精確還原表，全部由版本差異產生。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6725IfPresent } from './revert-v6725-readonly-stats.mjs';
 
 export const V6724_PAIRS = {
  "oracle-admin/server_admin_patch.js": [
@@ -271,7 +272,8 @@ function restore(source, pairs, path) {
   return text;
 }
 export function revertV6724IfPresent(path, source) {
-  return restore(source, V6724_PAIRS[path], path);
+  // ⭐v6.725 由新到舊：先還原 v6.725
+  return restore(revertV6725IfPresent(path, normEol(String(source))), V6724_PAIRS[path], path);
 }
 export function revertV6724Tail(source) {
   return restore(source, V6724_PAIRS['oracle-admin/server_admin_patch.js'].slice(9), '錦標賽區塊');

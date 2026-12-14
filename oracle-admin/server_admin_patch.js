@@ -90,7 +90,64 @@ import('firebase-admin').then(async ({ default: admin }) => {
   }
 
   // Firebase ID token auth middleware
+  // >>> v207-readonly-stats-token
+  // ⭐server v2.07（v6.725，站長 2026-12-14）：小秘書（muse 帳號，SSH 強制指令）要定時讀 admin 的牌組統計做宣傳貼文。
+  //   只開放三支「只有彙總數字、不含 uid／email」的統計端點的 GET（白名單），用主機上的唯讀權杖檔驗證，不給任何 Firebase 管理員權限。
+  //   ⚠ 四道條件全部成立才放行（否則照舊走 Firebase 管理員驗證）：
+  //     ① GET／HEAD 而且路徑在白名單；② 請求直接打到本機 node（遠端位址是迴路位址）；
+  //     ③ 沒有任何代理標頭（cf-ray、cf-connecting-ip、x-forwarded-for、x-real-ip）⇒ 經 Cloudflare 隧道／nginx 進來的外部請求一律不認；
+  //     ④ 標頭 x-ptcg-readonly-stats 與權杖檔內容相同（固定時間比對；檔案不存在、太短 ⇒ 整個功能關閉）。
+  //   權杖檔 /opt/ptcg/api/.readonly-stats-token：擁有者 ubuntu、群組 muse、權限 640（node 與 muse 的唯讀程式讀得到，其他人讀不到）。
+  //   檔案內容 60 秒重讀一次（換權杖不必重啟）。
+  const READONLY_STATS_PATHS = new Set(['/api/admin/deck-archetype-stats', '/api/admin/deck-archetype-matchups', '/api/admin/deck-archetype-detail']);
+  const READONLY_STATS_TOKEN_FILE = '/opt/ptcg/api/.readonly-stats-token';
+  let _roTok = { at: 0, v: null, warnedAt: 0 };
+  function _readonlyStatsToken() {
+    const now = Date.now();
+    if (now - _roTok.at < 60000) return _roTok.v;
+    let v = null, problem = null;
+    try {
+      // fs：本 IIFE 開頭已 await import('fs')（宿主是 ESM，沒有 require）
+      const t = String(fs.readFileSync(READONLY_STATS_TOKEN_FILE, 'utf8') || '').trim();
+      v = t.length >= 32 ? t : null;
+      if (!v) problem = '權杖少於 32 字，唯讀統計已關閉';
+    } catch (e) {
+      v = null;
+      // 檔案不存在＝刻意關閉，不記；其他錯誤（權限設錯等）才記（審查 P3）
+      if (!(e && e.code === 'ENOENT')) problem = '讀不到權杖檔（' + String((e && (e.code || e.message)) || e).slice(0, 60) + '），唯讀統計已關閉';
+    }
+    if (problem && now - _roTok.warnedAt >= 10 * 60000) {
+      try { console.warn('[readonly-stats] ' + problem); } catch (_e2) { /* ignore */ }
+      _roTok.warnedAt = now;
+    }
+    _roTok = { at: now, v, warnedAt: _roTok.warnedAt };
+    return v;
+  }
+  function readonlyStatsAllowed(req) {
+    try {
+      const m = String(req.method || '').toUpperCase();
+      if (m !== 'GET' && m !== 'HEAD') return false;
+      if (!READONLY_STATS_PATHS.has(String(req.path || ''))) return false;
+      const h = req.headers || {};
+      if (h['cf-ray'] || h['cf-connecting-ip'] || h['x-forwarded-for'] || h['x-real-ip']) return false;
+      const ra = String((req.socket && req.socket.remoteAddress) || '');
+      if (ra !== '127.0.0.1' && ra !== '::1' && ra !== '::ffff:127.0.0.1') return false;
+      const given = h['x-ptcg-readonly-stats'];
+      if (typeof given !== 'string' || !given) return false;
+      const tok = _readonlyStatsToken();
+      if (!tok) return false;
+      // 固定時間比對（宿主是 ESM、沒有 require('crypto')）：長度不同直接拒絕，相同長度逐字元 XOR 累加
+      if (given.length !== tok.length) return false;
+      let diff = 0;
+      for (let i = 0; i < tok.length; i++) diff |= given.charCodeAt(i) ^ tok.charCodeAt(i);
+      return diff === 0;
+    } catch (_e) { return false; }
+  }
+  // <<< v207-readonly-stats-token
   async function requireFirebaseAdmin(req, res, next) {
+    // >>> v207-readonly-stats-gate
+    if (readonlyStatsAllowed(req)) { req.adminUser = { uid: 'readonly-stats', email: 'readonly-stats@localhost', readonly: true }; return next(); }
+    // <<< v207-readonly-stats-gate
     if (!fbInitialized || !adminAuth) {
       return res.status(503).json({ error: 'firebase admin not initialized' });
     }

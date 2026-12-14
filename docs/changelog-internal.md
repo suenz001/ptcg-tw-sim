@@ -1,5 +1,19 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.725＋server v2.07 — 小秘書唯讀讀取 admin 牌組統計（2026-12-14，hidden）
+
+- 基準 `8bcd7338`（v6.724，sol 6.2 的 v6.722～v6.724 已接上）。站長需求：小秘書（muse 帳號，SSH 強制指令）定時讀 admin 的「📊 牌組使用率與勝率」「⚔️ 常用牌組對戰勝率」「🎲 先攻／後攻勝率」做 IG／Threads 宣傳貼文與圖片。
+- 伺服器 v2.07（第一個 IIFE，錦標賽區塊外 ⇒ 28 把鎖不動）：requireFirebaseAdmin 開頭加哨兵 v207-readonly-stats-gate；判準 readonlyStatsAllowed 在 v207-readonly-stats-token。四道條件全成立才放行並標記 req.adminUser = { uid: 'readonly-stats', readonly: true }：
+  ① GET／HEAD 且路徑在白名單（/api/admin/deck-archetype-stats、/api/admin/deck-archetype-matchups、/api/admin/deck-archetype-detail；三支只回彙總數字，不含 uid／email）；② 遠端位址是迴路位址（直連本機 node）；③ 沒有 cf-ray／cf-connecting-ip／x-forwarded-for／x-real-ip（經 Cloudflare 隧道或 nginx 進來的外部請求一律不認）；④ 標頭 x-ptcg-readonly-stats 與權杖檔相同（固定時間比對；檔案不存在或少於 32 字 ⇒ 功能關閉）。
+  權杖檔 /opt/ptcg/api/.readonly-stats-token（ubuntu:muse 640），60 秒重讀。宿主是 ESM：讀檔用本 IIFE 開頭已 import 的 fs，比對不用 require('crypto')。
+  先攻／後攻勝率的原始計數在 deck-archetype-matchups 回應的 turnOrder（admin 頁面是前端另外算），所以不需要另開端點。
+- 負擔：三支端點本來就有 60 秒結果快取；小秘書每天固定時段讀一次，建議排在離峰（避開錦標賽時段）。
+- 審查 P3：權杖檔讀取失敗（權限設錯、內容太短）每 10 分鐘最多記一次 log；檔案不存在＝刻意關閉，不記。VM 已確認 nginx 的 /api/ 設有 X-Real-IP 與 X-Forwarded-For，node 只綁 127.0.0.1:3000 ⇒ 經 nginx 進來的請求必帶代理標頭，條件③對直連公網 :80 也成立。建議小秘書只用 sampleOk 的原型發文（小樣本的 detail 等於單副牌內容）。
+- 自由識別字掃描抽成共用 scripts/lib/free-names-check.mjs（哨兵縮排不拘），test-v6721 改 import（Rule 38）。
+- 守衛 test-v6725-readonly-stats-token（32 項，真 Express＋出貨碼 requireFirebaseAdmin；requireFirebaseAdmin 去掉哨兵後逐字等於 v6.724；白名單回應不含 uid／email 並有正對照；HEAD-FAIL 對 v6.724）。突變 7 個全紅（代理標頭、迴路、白名單、方法、長度下限、比對恆真、權杖快取）。
+- VM 端（站長同意後由維護 AI 操作）：建立權杖檔；muse 的唯讀程式加上三支統計端點（query 參數逐一白名單），直連 127.0.0.1:3000 並帶權杖標頭。
+- 部署：update-tournament.bat（伺服器 v2.07）；redeploy-oracle.bat 只更新版本號（hidden）。
+
 ## v6.724（2026-12-14）名片投稿互動與公布欄篇數
 
 - 基準：`856ff517`（v6.723），伺服器 v2.06。同一投稿入口取消 10 篇未刪除總量；維持 24 小時額度、原官方帳號例外、驗牌、冷卻與去重。官方帳號達日額、登入憑證未帶信箱已驗證時，才按簽名 UID 查目前 Firebase Auth 狀態，已驗證則放行；未驗證或查核失敗有明確提示。
