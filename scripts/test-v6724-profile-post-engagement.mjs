@@ -53,6 +53,8 @@ function extract(source) {
   visit(parse(source, { ecmaVersion: 'latest' }));
   const functionNames = [
     '_frNormEmail', '_profCleanText', '_profCleanBio', '_profReadPostEngagement', '_profLoadPostEngagement', '_profBuildPublicCard',
+    // v6.726（Rule 40）：投稿互動改成三態（沒設定過 ⇒ 互動 > 0 才顯示），判準在這兩支；/me 多回好友邀請收件碼（替身）
+    '_profEffectiveShowPostEngagement', '_profPostEngagementPref',
     'dpIdentity', 'dpNormalizeEntries', 'dpValidateDeck', 'dpHash', 'dpPublic', 'dpDefaultAuthorName', 'dpHasNoDailyPostLimit',
     'dpHasUnlimitedPosts', 'dpIsOfficialPublisher', 'dpVerifyOfficialPublisher', 'dpInsert',
   ];
@@ -69,6 +71,7 @@ function extract(source) {
     const _profVerifyAuth = profileVerify, _profClampCrop = () => null, _profClampFrame = () => null;
     const _profIsGoogleVerified = async () => false, friendsEnabled = async () => false;
     const _profKeyForEmail = () => 'profile-fixture';
+    const _frRinvKeyFor = async () => 'k'.repeat(24);   // v6.726 /me 的收件碼（替身）
     const _profLoadSummary = async () => ({ honors: [], champOfficial: 0, champCommunity: 0, totalWins: 15 });
     const _profResolveTarget = async () => ({ email: '${email}', uid: 'wrong-fallback', fallbackNick: '備用名' });
     const dpRate = () => true, dpRateRefund = () => {}, dpClassify = async () => '其他';
@@ -213,13 +216,25 @@ const checks = {
     assert.equal(h.calls.length, 1);
   },
   hidden: async register => {
+    // ⭐v6.726（Rule 40，站長 2026-12-14 改成「預設顯示、互動 0 不顯示」）：
+    //   原意「玩家關閉 ⇒ 不顯示、連查都不查」保留，但「明確關閉」現在要帶 showPostEngagementSetAt（v2.08 起玩家真的按過才寫）。
+    const h = harness(register, { profile: { showPostEngagement: false, showPostEngagementSetAt: 1 }, rows: statsRows });
+    const { value } = await h.request('view');
+    assert.equal(value.showPostEngagement, false);
+    assert.equal(value.postEngagement, null);
+    assert.equal(h.calls.length, 0);
+    // 沒設定過（含 v6.724～v6.725 舊編輯器寫進去、沒有 SetAt 的 false）＋互動 > 0 ⇒ 顯示
     for (const profile of [{}, { showPostEngagement: false }]) {
-      const h = harness(register, { profile, rows: statsRows });
-      const { value } = await h.request('view');
-      assert.equal(value.showPostEngagement, false);
-      assert.equal(value.postEngagement, null);
-      assert.equal(h.calls.length, 0);
+      const a = harness(register, { profile, rows: statsRows });
+      const r = (await a.request('view')).value;
+      assert.equal(r.showPostEngagement, true);
+      assert.equal(r.postEngagement, 1248);
     }
+    // 沒設定過＋互動 0 ⇒ 不顯示
+    const z = harness(register, { profile: {}, rows: [] });
+    const rz = (await z.request('view')).value;
+    assert.equal(rz.showPostEngagement, false);
+    assert.equal(rz.postEngagement, null);
   },
   mineStats: async register => {
     const h = harness(register, { rows: statsRows });
@@ -238,8 +253,12 @@ const checks = {
     assert.equal(saved.value.profile.postEngagement, 1248);
     assert.equal((await h.request('view')).value.postEngagement, 1248);
     const off = harness(register, { profile: { showPostEngagement: true }, rows: statsRows });
-    assert.equal((await off.request('save', {}, { showPostEngagement: false })).value.profile.showPostEngagement, false);
-    assert.equal((await off.request('view')).value.postEngagement, null);
+    // ⭐v6.726（Rule 40）：舊版編輯器每次存檔都送 false ⇒ 不帶 postEngagementExplicit 的 false 忽略（維持原設定）；
+    //   新版前端玩家按過切換鈕才送，而且一定帶旗標 ⇒ 照樣關得掉。
+    assert.equal((await off.request('save', {}, { showPostEngagement: false })).value.profile.showPostEngagement, true);
+    const offx = harness(register, { profile: { showPostEngagement: true }, rows: statsRows });   // 另開一份（存檔有頻率限制）
+    assert.equal((await offx.request('save', {}, { showPostEngagement: false, postEngagementExplicit: true })).value.profile.showPostEngagement, false);
+    assert.equal((await offx.request('view')).value.postEngagement, null);
     const legacy = harness(register, { profile: { showPostEngagement: true }, rows: statsRows });
     assert.equal((await legacy.request('save', {}, { showPostEngagement: 'false' })).value.profile.showPostEngagement, true);
   },
@@ -435,9 +454,9 @@ if (!headFail) {
     ['staleOfficial', 'current.uid === id.uid && !current.disabled && current.emailVerified === true', 'current.uid === id.uid && !current.disabled',],
     ['publicSum', "{ $match: { uid, status: 'published' } }", "{ $match: { uid } }"],
     ['publicSum', "+ Math.max(0, Number(row?.downloads) || 0)", ''],
-    ['hidden', 'const showPostEngagement = doc?.showPostEngagement === true;', 'const showPostEngagement = true;'],
+    ['hidden', '(postEngagementPref !== false && doc && doc.uid) ?', '(doc && doc.uid) ?'],   // v6.726 錨點跟著判準移動（Rule 40）
     ['mineStats', 'includePostEngagement ? _profLoadPostEngagement(me.uid) : null,', '_profLoadPostEngagement(me.uid),'],
-    ['save', "typeof b.showPostEngagement === 'boolean'", 'b.showPostEngagement !== undefined'],
+    ['save', '(b.showPostEngagement === false && b.postEngagementExplicit === true)', '(b.showPostEngagement === false)'],   // v6.726 錨點跟著判準移動（Rule 40）
     ['coalesce', 'if (existing) return existing;', 'if (false) return existing;'],
     ['page', "const paged = req.query?.paged === '1' || before !== undefined;", 'const paged = false;'],
   ];

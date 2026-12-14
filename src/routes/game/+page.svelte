@@ -123,7 +123,11 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   //   開戰前一定要先載好，否則會拿舊政策判定。
   import { loadCardPolicyOnce } from '$lib/cards/policy-loader';
   import { friendsEntryVisible, friendsBattleEntryVisible, requestFriendFromBattle, friendsRequestReplyText, type FriendsBattleTarget, type FriendRow } from '$lib/friends/friends-api';   // v6.283 線上大廳「👥 好友」入口（純函式、零請求）；v6.284 賽後／設定「將對手加為好友」
-  import FriendsPanel from '$lib/friends/FriendsPanel.svelte';   // ⭐ v6.296 大廳第二個分頁「👥 好友名單」；與 /friends 頁**共用同一份**（不要兩份漂移）
+  import FriendsPanel from '$lib/friends/FriendsPanel.svelte';
+  // ⭐v6.726 好友邀請進房：等待室的「邀請好友」與被邀請方的確認視窗（收件靠大廳既有的房間列表輪詢，零新請求）
+  import RoomInviteFriends from '$lib/friends/RoomInviteFriends.svelte';
+  import RoomInvitePrompt from '$lib/friends/RoomInvitePrompt.svelte';
+  import { setRoomInviteProbe, subscribeRoomInvites, pickRoomInvite, type RoomInvite } from '$lib/friends/room-invite';   // ⭐ v6.296 大廳第二個分頁「👥 好友名單」；與 /friends 頁**共用同一份**（不要兩份漂移）
   import LobbyUnify from '$lib/LobbyUnify.svelte';   // ⭐v6.505 全站版面統一：大廳頁首與模式卡片（只有樣式，牌桌不受影響）
   import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';   // ⭐ v6.297 私聊內嵌：取身分的中央出口（匿名回 null ⇒ 一發請求都不發）
   import PlayerProfileModal from '$lib/profile/PlayerProfileModal.svelte';
@@ -1747,6 +1751,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const wasBooted = !!_profileBootUid;
       _profileBootUid = '';
       profileSelf = null;
+      myRoomInviteKey = null;   // v6.726
       if (wasBooted) {
         profileModalTarget = null;
         profileModalPreview = null;
@@ -1763,13 +1768,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const bootUid = u.uid;
     if (_profileBootUid) profileModalPreview = null;
     profileSelf = null;
+    myRoomInviteKey = null;   // v6.726
     _profileBootUid = bootUid;
     void (async () => {
       const ctx = await friendsCtxFromAuth();
       if (!ctx || firebaseUser?.uid !== bootUid) return;
       const r = await fetchMyProfile(ctx);
       if (firebaseUser?.uid !== bootUid) return;
-      if (r.ok) syncMyProfileNick(r.data);
+      if (r.ok) {
+        syncMyProfileNick(r.data);
+        // ⭐v6.726 好友邀請進房的收件碼：伺服器用秘密算好發給本人（client 不自己算，別人也算不出來）
+        myRoomInviteKey = typeof r.data.roomInviteKey === 'string' ? r.data.roomInviteKey : null;
+      }
     })();
   });
   $effect(() => {
@@ -2797,6 +2807,22 @@ function _setupSelfPending(g: any, seat: number): string | null {
     return () => document.removeEventListener('visibilitychange', onVis);
   });
   // <<< v6580-anim-live
+  // >>> v6726-coin-sfx
+  // ⭐v6.726 開局擲硬幣音效（站長 2026-12-14）：跟著下方 overlay 的階段走 ——
+  //   進入「旋轉」播硬幣彈起旋轉聲；進入「揭曉」播硬幣落定聲。overlay 只有「我自己正在開局」才會播
+  //   （重新整理、觀戰、回放都不播），音效跟著它走就不會在這些情況亂響。
+  //   ⚠ 寫成獨立的 $effect、放在 overlay 區段外面：那一段 $effect 有逐位元指紋守衛（test-v6364 A6）。
+  let _coinSfxStage: 'flipping' | 'revealing' | 'done' = 'done';
+  $effect(() => {
+    const st = coinFlipStage;
+    if (st === _coinSfxStage) return;
+    _coinSfxStage = st;
+    try {
+      if (st === 'flipping') playSfx('coin-spin');
+      else if (st === 'revealing') playSfx('coin', { force: true });
+    } catch { /* 音效不影響遊戲 */ }
+  });
+  // <<< v6726-coin-sfx
   // ── 擲硬幣動畫（Session 34） ────────────────────────────────────────────────
   // 新遊戲開始時播放 2 秒硬幣旋轉 + 1.5 秒結果揭曉
   let coinFlipStage = $state<'flipping' | 'revealing' | 'done'>('done');
@@ -5769,6 +5795,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           openRooms = rooms; openRoomsErr = '';
           // v6.525：自己的房不套「給別人看」的過濾（死房／過久／私密房），從未過濾的原始列表找
           if (raw) { _openRoomsRaw = raw; myOldRoomsByUid = myRoomsFromList(raw, myUid); }
+          inviteRooms = raw ?? rooms;   // v6.726 邀請進房：私密房也要找得到 ⇒ 用未過濾的列表
           // v6.115：只問「還沒有標籤且 30 秒內沒問過」的對戰中房間 —— 一場對戰內牌組不會變，
           //   所以正常情況每間房只會問一次，不會隨大廳每 2 秒輪詢一起放大。
           void ensureRoomArchetypes(rooms);
@@ -5785,8 +5812,41 @@ function _setupSelfPending(g: any, seat: number): string | null {
       openRooms = [];
       openRoomsErr = '';
       _openRoomsRaw = []; myOldRoomsByUid = [];
+      inviteRooms = [];
     }
   });
+
+  // >>> v6726-room-invite
+  // ⭐v6.726 好友邀請進房（被邀請方）：登入玩家在休閒大廳時，房間列表輪詢多帶收件碼（見 $lib/friends/room-invite.ts）。
+  //   ⚠ 不新增任何請求或計時器：有沒有邀請、邀請是哪一間房，全部從大廳本來就在跑的那一發拿。
+  let roomInvites = $state.raw<RoomInvite[]>([]);
+  let inviteRooms = $state.raw<Room[]>([]);
+  let inviteDismissed = $state.raw<Set<string>>(new Set());
+  /** 伺服器發的收件碼（GET /api/player-profile/me 回應；那一發登入時本來就有）。 */
+  let myRoomInviteKey = $state<string | null>(null);
+  $effect(() => {
+    const u = firebaseUser;
+    const on = !isTournament && !isTReplay && !!u && !u.isAnonymous;
+    setRoomInviteProbe(on ? myRoomInviteKey : null);
+    return () => setRoomInviteProbe(null);
+  });
+  $effect(() => subscribeRoomInvites((l) => { roomInvites = l; }));
+  // inviteRooms 每次大廳列表更新（前景 2 秒）都會換一份 ⇒ 過期判斷跟著重算，不需要另外的計時器
+  const roomInvitePick = $derived(
+    // 正在自動配對（排隊／找到對手／進房中）時不跳邀請，免得兩條進房流程打架
+    !isTournament && !isTReplay && mode === 'online' && onlineStep === 'join' && (cmView?.state ?? 'idle') === 'idle'
+      ? pickRoomInvite(roomInvites, inviteRooms, inviteDismissed, Date.now(), myUid)
+      : null,
+  );
+  function dismissRoomInvite(id: string) { inviteDismissed = new Set([...inviteDismissed, id]); }
+  let _inviteSfxFor = '';
+  $effect(() => {
+    const id = roomInvitePick?.invite.id ?? '';
+    if (!id || id === _inviteSfxFor) return;
+    _inviteSfxFor = id;
+    try { playSfx('match-found'); } catch { /* 音效不影響邀請 */ }
+  });
+  // <<< v6726-room-invite
 
   // >>> v6525-my-old-rooms
   // ⭐v6.525 登入玩家：在大廳時向伺服器問「我的 email 坐在哪一間房」（換瀏覽器／無痕／清過資料也找得到）。
@@ -10260,6 +10320,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     cmView = v;
     // 找到對手時分頁標題提示（切到別的分頁也看得到）；離開這個狀態就還原
     if (v.state === 'found' && prev !== 'found') { try { cmOrigTitle = document.title; document.title = '⚡ 找到對手！'; } catch { /* noop */ } }
+    // ⭐v6.726 配對到對手時播提示音（站長 2026-12-14）；靜音／背景頁籤設定照 playSfx 既有規則
+    if (v.state === 'found' && prev !== 'found') { try { playSfx('match-found'); } catch { /* 音效不影響配對 */ } }
     if (v.state !== 'found' && cmOrigTitle !== null) { try { document.title = cmOrigTitle; } catch { /* noop */ } cmOrigTitle = null; }
     if (v.state === 'idle' && prev && prev !== 'idle') { cmGen++; cmClearTimer(); if (!v.notice) cmNotice = '配對已中斷，請重新開始'; return; }
     if (CM_PRE_ROOM_STATES.includes(v.state) && !cmRoomOverlay) cmShowRoomOverlay(v.opponentNick ?? cmView?.opponentNick ?? '', false);   // ⭐v6.648 雙方都接受了 ⇒ 立刻蓋上「正在進入對戰」
@@ -13608,6 +13670,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </div>
       {/if}
 
+      {#if roomInvitePick}
+        <!-- ⭐v6.726 好友邀請進房：確認視窗（加入走與房間列表同一條 handleJoinFromList） -->
+        <RoomInvitePrompt pick={roomInvitePick}
+          blockedMsg={myName.trim() ? '' : '請先在「🌐 對戰」分頁填寫玩家名稱，才能加入房間。'}
+          onjoin={() => { const p = roomInvitePick; if (!p) return; dismissRoomInvite(p.invite.id); void handleJoinFromList(p.invite.roomId); }}
+          ondismiss={() => { const p = roomInvitePick; if (p) dismissRoomInvite(p.invite.id); }} />
+      {/if}
     {:else if onlineStep === 'room'}
       <!-- 房間等待室（座位制） -->
       <div class="room-lobby">
@@ -13664,6 +13733,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
           <div class="spectator-toggle-row">
             <span class="muted small">⏱️ 對手閒置判定獲勝時間：{fmtMMSS(roomData?.idleTimeoutSec ?? 180)}（由房主決定）</span>
           </div>
+        {/if}
+
+        <!-- ⭐v6.726 邀請好友進房（只有一般對戰、等待中、我坐在對戰位、以 email 登入時才出現） -->
+        {#if !isTournament && roomCode && roomData && roomData.status === 'lobby' && (mySeatIdx === 0 || mySeatIdx === 1) && !isAnonymous && (roomData as { autoMatch?: boolean }).autoMatch !== true}
+          <RoomInviteFriends roomId={roomCode}
+            blockedMsg={roomData.seats.slice(0, 2).every((s) => !!s?.uid) ? '房間的兩個對戰位都已經有人了。' : ''} />
         {/if}
 
         <!-- v2.73 殭屍房警示 + 解散按鈕 -->

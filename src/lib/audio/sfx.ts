@@ -37,6 +37,9 @@ export type SfxName =
   | 'game-lose'        // 對局失敗
   // v6.048 新增
   | 'attack-nodamage'  // 純效果招式（卡面沒有傷害、或這次實際造成 0 傷害）
+  // v6.726 新增（站長 2026-12-14）
+  | 'match-found'      // 自動配對找到對手／好友邀請進房（上揚琶音＋亮音）
+  | 'coin-spin'        // 開局擲硬幣：硬幣彈起旋轉（揭曉時另播 coin）
   | `attack-${EnergyType}`;
 
 // ─── Sub-bus 分類（決定走哪條音量控制） ──────────────────────────────────
@@ -45,11 +48,11 @@ function classifyBus(name: SfxName): BusName {
   if (name === 'click' || name === 'draw' || name === 'deal' || name === 'shuffle'
       || name === 'coin' || name === 'coin-tails' || name === 'turn-start' || name === 'evolve'
       || name === 'attach-energy' || name === 'ability' || name === 'prize-take'
-      || name === 'place-card') {
+      || name === 'place-card' || name === 'coin-spin') {
     return 'ui';
   }
   if (name === 'ko' || name === 'victory-fanfare' || name === 'game-win'
-      || name === 'game-lose' || name === 'ready-go' || name.startsWith('attack-')) {
+      || name === 'game-lose' || name === 'ready-go' || name === 'match-found' || name.startsWith('attack-')) {
     return 'sfx';
   }
   // poison / burn / sleep / confuse / paralyze
@@ -256,6 +259,8 @@ export function playSfx(name: SfxName, opts?: PlaySfxOpts): void {
     else if (name === 'ready-go') playReadyGo(c, gain, t);
     else if (name === 'place-card') playPlaceCard(c, gain, t);
     else if (name === 'attack-nodamage') playAttackNoDamage(c, gain, t);
+    else if (name === 'match-found') playMatchFound(c, gain, t);
+    else if (name === 'coin-spin') playCoinSpin(c, gain, t);
     else if (name.startsWith('attack-')) {
       const etype = name.slice(7) as EnergyType;
       playAttack(c, gain, t, etype);
@@ -330,6 +335,31 @@ function playCoin(c: AudioContext, out: GainNode, t: number): void {
 function playCoinTails(c: AudioContext, out: GainNode, t: number): void {
   metalClink(c, out, t,         1150, 0.20);
   metalClink(c, out, t + 0.18,   720, 0.15);
+}
+
+/**
+ * v6.726 開局擲硬幣「彈起旋轉」：先一聲彈指（金屬較亮），接著一串愈來愈輕、愈來愈密的小金屬顫音（硬幣在空中轉）。
+ * 長度約 1.3 秒（開局 overlay 的旋轉段是 2 秒，揭曉時再播 coin／coin-tails 的落定聲）。
+ */
+function playCoinSpin(c: AudioContext, out: GainNode, t: number): void {
+  metalClink(c, out, t, 1700, 0.20);
+  let at = t + 0.16;
+  let gap = 0.13;
+  for (let i = 0; i < 9; i++) {
+    metalClink(c, out, at, 2100 + (i % 2) * 260, Math.max(0.03, 0.10 - i * 0.008));
+    at += gap;
+    gap = Math.max(0.07, gap * 0.9);
+  }
+}
+
+/**
+ * v6.726 配對成功：明亮的上揚四音琶音（Do Mi Sol 高Do），最後一聲加泛音閃一下。
+ * 用三角波，聽起來像「叮叮叮～」的通知音，不像對戰中的任何一個音，玩家一聽就知道「找到人了」。
+ */
+function playMatchFound(c: AudioContext, out: GainNode, t: number): void {
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((f, i) => beep(c, out, t + i * 0.085, f, i === notes.length - 1 ? 0.55 : 0.22, 'triangle', 0.24));
+  beep(c, out, t + 0.255, 2093, 0.4, 'sine', 0.08);
 }
 
 // ─ Paper swish helper（紙張纖維摩擦感）─────────

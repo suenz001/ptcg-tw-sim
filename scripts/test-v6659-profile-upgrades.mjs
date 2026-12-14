@@ -330,13 +330,15 @@ function buildBackendHarness(srcOverride, friendFeatureOn = true, clock = Date.n
     '_frNormEmail', '_frPairId', '_frFid', '_frNick',
     'FR_COLL', 'FR_REG_COLL', 'FR_ID_COLL', 'FR_MAX_FRIENDS', 'FR_REJECT_COOLDOWN_MS',
     'friendsEnabled', 'tournIdentity', 'isTournAdmin', '_chatRate', 'Date',
+    '_frRinvKeyFor',   // v6.726（Rule 40）：/me 多回好友邀請收件碼，helper 在好友區塊（同一作用域）⇒ 這裡給替身
     block
   );
   fn(
     app, db, TADMIN, TPOOL,
     normE, pairId, fidOf, (s) => String(s || '').trim().slice(0, 16),
     'friendships', 'tournamentRegistrations', 'playerIdentity', 100, 86400000,
-    async () => friendFeatureOn, tournIdentity, isTournAdmin, new Map(), class extends Date { static now() { return clock(); } }
+    async () => friendFeatureOn, tournIdentity, isTournAdmin, new Map(), class extends Date { static now() { return clock(); } },
+    async () => 'k'.repeat(24)
   );
 
   const invoke = async (method, path, { token, query = {}, body = {} } = {}) => {

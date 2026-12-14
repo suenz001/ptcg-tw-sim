@@ -7553,6 +7553,190 @@ import('firebase-admin').then(async ({ default: admin }) => {
     });
     console.log('[friends] dm endpoints registered (v1.38) dm-enabled-by-default=false');
     // <<< PTCG-FRIENDS-DM-BLOCK-END
+    // >>> v208-friend-room-invite
+    // ⭐server v2.08（v6.726，站長 2026-12-14）好友「邀請進房」：房主把好友直接邀請進自己開好的一般對戰房，對方視窗跳出確認鈕。
+    //   ・POST /api/friends/room-invite {fid, roomId}：驗「是好友（accepted）、我坐在那間房的對戰位、房間等待中、還有空位、
+    //     不是自動配對房、對方不在房裡」，把邀請放進**記憶體**（60 秒過期，不寫 DB）。
+    //   ・被邀請方怎麼收到：⚠⚠ **零新輪詢** —— 線上大廳本來就每 2 秒打一發 GET /api/rooms?status=lobby,playing（v1.17 合併輪詢），
+    //     登入玩家那一發多帶 `&iv=<收件碼>`（＝ _frHash('ptcg-room-invite|' + Firebase uid)）。本中介層掛在合併輪詢之前：
+    //       ① 記憶體裡**一筆邀請都沒有** ⇒ 第一行就放行（零成本；平常就是這樣）；
+    //       ② 這位玩家沒有邀請 ⇒ 放行；
+    //       ③ 有邀請 ⇒ 回應多帶 inv（房號、邀請人名字、剩餘毫秒），h 後面接「~邀請簽章」；
+    //          邀請簽章跟上一發一樣 ⇒ 把 h 還原成原本的值交給合併輪詢（內容沒變照樣 204）；不一樣 ⇒ 拿掉 h 逼出一次 200。
+    //     ⇒ 平常完全沒有額外的 DB 查詢；只有「有人被邀請」那 60 秒內，被邀請的那個人多拿到幾次 200。
+    //   ・只回房號＋邀請人名字，不回 email／uid。被邀請方畫面一定顯示房名與房主（client 從自己的大廳列表取）。
+    const FR_RINV_TTL_MS = 60000;
+    const FR_RINV_MAX_KEYS = 2000;            // 同時有邀請的人數上限（超過回 503，不讓記憶體無限長）
+    const FR_RINV_PER_KEY = 3;                // 每個人同時最多保留 3 筆（取最新）
+    const FR_RINV_GAP_MS = 3000;              // 同一位邀請人兩次邀請至少間隔 3 秒
+    const FR_RINV_PAIR_GAP_MS = 10000;        // 同一位邀請人對同一位好友至少間隔 10 秒
+    const _frRinv = new Map();                // 收件碼 → [{ id, roomId, from, exp }]
+    const _frRinvLast = new Map();            // 'u:'+email ／ 'p:'+email+'|'+fid → 最後一次邀請時間
+    const _frRinvUid = new Map();             // email → { uid, at }（Firebase uid 查詢快取）
+    let _frRinvPrunedAt = 0;
+    // 收件碼＝HMAC-SHA256(伺服器秘密, 'ptcg-room-invite|' + Firebase uid) 前 24 字（審查 P2-1：不能讓別人用公開的 uid 自己算出來偷看邀請）。
+    //   秘密存在主機檔案 /opt/ptcg/api/.room-invite-secret（權限 600，第一次用到時自動產生；重啟不變，玩家手上的收件碼才不會失效）；
+    //   檔案寫不進去 ⇒ 只放記憶體（重啟後要重新整理頁面才收得到邀請，功能不會壞）。
+    //   client 不自己算：登入玩家讀 GET /api/player-profile/me 時由伺服器發給他（那一發本來就有，不是新請求）。
+    const FR_RINV_SECRET_FILE = '/opt/ptcg/api/.room-invite-secret';
+    let _frRinvSecretP = null;
+    function _frRinvSecret() {
+      if (!_frRinvSecretP) {
+        _frRinvSecretP = (async () => {
+          const cr = await import('crypto');
+          let sec = '';
+          try {
+            const _fs = await import('fs');
+            let canWrite = true;
+            try { sec = String(_fs.readFileSync(FR_RINV_SECRET_FILE, 'utf8') || '').trim(); }
+            catch (_e1) {
+              sec = '';
+              // （複審 P3）只有「檔案不存在」才建新的；其他讀取錯誤（例如權限）不覆寫既有秘密，這一輪只放記憶體
+              if (!(_e1 && _e1.code === 'ENOENT')) { canWrite = false; console.warn('[friends] room-invite 秘密檔讀取失敗（' + String((_e1 && (_e1.code || _e1.message)) || _e1).slice(0, 60) + '），本次只用記憶體'); }
+            }
+            if (sec.length < 32) {
+              sec = cr.randomBytes(32).toString('hex');
+              if (canWrite) {
+                try { _fs.writeFileSync(FR_RINV_SECRET_FILE, sec + '\n', { mode: 0o600, flag: 'wx' }); }
+                catch (_e2) {
+                  // flag 'wx'：別人剛好先建好 ⇒ 改讀那一份；真的寫不進去 ⇒ 記一次 log、只放記憶體（重啟後玩家要重新整理才收得到邀請）
+                  let other = '';
+                  try { other = String(_fs.readFileSync(FR_RINV_SECRET_FILE, 'utf8') || '').trim(); } catch (_e3) { other = ''; }
+                  if (other.length >= 32) sec = other;
+                  else console.warn('[friends] room-invite 秘密檔寫不進去（' + String((_e2 && (_e2.code || _e2.message)) || _e2).slice(0, 60) + '），本次只用記憶體');
+                }
+              }
+            }
+          } catch (_e) { if (sec.length < 32) sec = cr.randomBytes(32).toString('hex'); }
+          return { cr, sec };
+        })();
+        _frRinvSecretP.catch(() => { _frRinvSecretP = null; });
+      }
+      return _frRinvSecretP;
+    }
+    async function _frRinvKeyFor(uid) {
+      const { cr, sec } = await _frRinvSecret();
+      return cr.createHmac('sha256', sec).update('ptcg-room-invite|' + String(uid || '')).digest('hex').slice(0, 24);
+    }
+    function _frRinvPrune(now) {
+      for (const [k, list] of _frRinv) {
+        const keep = list.filter((e) => e.exp > now);
+        if (keep.length) { if (keep.length !== list.length) _frRinv.set(k, keep); } else _frRinv.delete(k);
+      }
+      if (_frRinvLast.size > 5000) { for (const [k, t] of _frRinvLast) { if (now - t > 60000) _frRinvLast.delete(k); } }
+    }
+    async function _frRinvUidByEmail(email) {
+      const now = Date.now();
+      const c = _frRinvUid.get(email);
+      if (c && now - c.at < 10 * 60000) return c.uid;
+      let uid = null;
+      try {
+        if (TADMIN && TADMIN.apps && TADMIN.apps.length) {
+          const u = await TADMIN.auth().getUserByEmail(email);
+          uid = (u && typeof u.uid === 'string' && u.uid) ? u.uid : null;
+        }
+      } catch (_e) { uid = null; }
+      if (_frRinvUid.size >= 2000) _frRinvUid.clear();
+      if (uid) _frRinvUid.set(email, { uid, at: now });
+      return uid;
+    }
+    app.post('/api/friends/room-invite', async (req, res) => {
+      try {
+        const me = await _frGate(req, res); if (!me) return;
+        const b = req.body || {};
+        const code = typeof b.roomId === 'string' ? b.roomId.trim().toUpperCase() : '';
+        if (!/^[A-Z0-9]{3,16}$/.test(code)) return res.status(400).json({ error: '房號不正確', code: 'friends-rinv-bad-room', friendsApi: 1 });
+        const now = Date.now();
+        _frRinvPrune(now);
+        const lastMe = _frRinvLast.get('u:' + me.email) || 0;
+        if (now - lastMe < FR_RINV_GAP_MS) return res.status(429).json({ error: '邀請太快了，請稍候再試', code: 'friends-rinv-too-fast', friendsApi: 1 });
+        const cur = await _frFindMine(db.collection(FR_COLL), me.email, b.fid);
+        // 被對方封鎖：回成功但什麼都不放（不洩漏封鎖，與私聊同一規則）
+        if (cur && cur.status === 'blocked' && cur.blockedBy !== me.email) return res.json({ ok: true, friendsApi: 1, ttlSec: Math.round(FR_RINV_TTL_MS / 1000) });
+        if (!cur || cur.status !== 'accepted') return res.status(403).json({ error: '只能邀請目前的好友', code: 'friends-rinv-not-friends', friendsApi: 1 });
+        const other = cur.a === me.email ? cur.b : cur.a;
+        const pairKey = 'p:' + me.email + '|' + String(b.fid);
+        if (now - (_frRinvLast.get(pairKey) || 0) < FR_RINV_PAIR_GAP_MS) return res.status(429).json({ error: '剛剛已經邀請過這位好友了，請稍候再試', code: 'friends-rinv-too-fast', friendsApi: 1 });
+        const room = await db.collection('rooms').findOne({ _id: code }, { projection: { status: 1, autoMatch: 1, 'seats.uid': 1, 'seats.email': 1, 'seats.name': 1 } });
+        if (!room || !Array.isArray(room.seats)) return res.status(404).json({ error: '找不到這個房間', code: 'friends-rinv-room-gone', friendsApi: 1 });
+        if (room.status !== 'lobby' || room.autoMatch === true) return res.status(409).json({ error: '房間已經開始對戰，或不是一般對戰房', code: 'friends-rinv-not-lobby', friendsApi: 1 });
+        const s0 = room.seats[0] || {}, s1 = room.seats[1] || {};
+        const e0 = _frNormEmail(s0.email), e1 = _frNormEmail(s1.email);
+        const mine = e0 === me.email ? s0 : (e1 === me.email ? s1 : null);
+        if (!mine) return res.status(403).json({ error: '你不在這個房間的對戰位上', code: 'friends-rinv-not-in-room', friendsApi: 1 });
+        if (e0 === other || e1 === other) return res.status(409).json({ error: '這位好友已經在房間裡了', code: 'friends-rinv-already-in', friendsApi: 1 });
+        if (s0.uid && s1.uid) return res.status(409).json({ error: '房間的兩個對戰位都已經有人了', code: 'friends-rinv-full', friendsApi: 1 });
+        const toUid = await _frRinvUidByEmail(other);
+        if (!toUid) return res.status(409).json({ error: '暫時找不到這位好友的帳號，請稍後再試', code: 'friends-rinv-no-uid', friendsApi: 1 });
+        const key = await _frRinvKeyFor(toUid);
+        if (!_frRinv.has(key) && _frRinv.size >= FR_RINV_MAX_KEYS) return res.status(503).json({ error: '邀請太多了，請稍後再試', code: 'friends-rinv-busy', friendsApi: 1 });
+        const list = (_frRinv.get(key) || []).filter((e) => e.exp > now && e.roomId !== code);
+        list.push({ id: _frHash(key + '|' + code + '|' + now + '|' + Math.random()).slice(0, 16), roomId: code, from: _frNick(mine.name) || me.nick || '好友', exp: now + FR_RINV_TTL_MS });
+        _frRinv.set(key, list.slice(-FR_RINV_PER_KEY));
+        _frRinvLast.set('u:' + me.email, now);
+        _frRinvLast.set(pairKey, now);
+        res.json({ ok: true, friendsApi: 1, ttlSec: Math.round(FR_RINV_TTL_MS / 1000) });
+      } catch (e) { _frFail(res, e, 'room-invite'); }
+    });
+    // 大廳合併輪詢的前置中介層（見上方說明）
+    const _frRinvRoomsMw = (req, res, next) => {
+      try {
+        if (_frRinv.size === 0) return next();                                       // ① 平常：零成本
+        const now = Date.now();
+        if (now - _frRinvPrunedAt > 30000) { _frRinvPrunedAt = now; _frRinvPrune(now); if (_frRinv.size === 0) return next(); }   // 過期的清掉，回到 ①
+        if (String((req && req.method) || '').toUpperCase() !== 'GET') return next();
+        const url0 = String((req && (req.originalUrl || req.url)) || '');
+        const qi = url0.indexOf('?');
+        if (qi < 0 || url0.slice(0, qi) !== '/api/rooms') return next();
+        const parts = url0.slice(qi + 1).split('&');
+        let iv = '', st = '', hIdx = -1;
+        for (let i = 0; i < parts.length; i++) {
+          const kv = parts[i];
+          if (kv.indexOf('iv=') === 0) iv = kv.slice(3);
+          else if (kv.indexOf('status=') === 0) st = decodeURIComponent(kv.slice(7));
+          else if (kv.indexOf('h=') === 0) hIdx = i;
+        }
+        if (st !== 'lobby,playing' || !/^[0-9a-f]{24}$/.test(iv)) return next();
+        const list = (_frRinv.get(iv) || []).filter((e) => e.exp > now);
+        if (!list.length) return next();                                             // ② 沒有給這個人的邀請
+        const sig = list.map((e) => e.id).join('.');
+        const h0 = hIdx >= 0 ? decodeURIComponent(parts[hIdx].slice(2)) : '';
+        const tl = h0.indexOf('~');
+        const hBase = tl >= 0 ? h0.slice(0, tl) : h0;
+        const hSig = tl >= 0 ? h0.slice(tl + 1) : '';
+        if (hIdx >= 0) {
+          if (hSig === sig && hBase) parts[hIdx] = 'h=' + encodeURIComponent(hBase);  // 邀請沒變 ⇒ 交回原本的 h（內容沒變照樣 204）
+          else parts.splice(hIdx, 1);                                                  // 邀請變了 ⇒ 逼出一次 200
+          const nu = url0.slice(0, qi) + '?' + parts.join('&');
+          req.url = nu;
+          try { req.originalUrl = nu; } catch (_e) { /* ignore */ }
+        }
+        const json0 = res.json.bind(res);
+        res.json = (body) => {
+          if (body && body.combined === true && typeof body.h === 'string') {
+            const t = Date.now();
+            body = { ...body, h: body.h + '~' + sig,
+              inv: list.map((e) => ({ id: e.id, roomId: e.roomId, from: e.from, ttl: Math.max(0, e.exp - t) })) };
+          }
+          return json0(body);
+        };
+        return next();
+      } catch (_e) { return next(); }
+    };
+    app.use(_frRinvRoomsMw);
+    {
+      // 搬到合併輪詢中介層（_roomsCombinedMw）的正前方；找不到就放棄（邀請照樣能送，只是對方收不到）
+      let st = null;
+      try { st = (app._router && app._router.stack) || (app.router && app.router.stack) || null; } catch (_e) { st = null; }
+      let ok = false;
+      if (Array.isArray(st)) {
+        const mi = st.map((l) => (l && l.handle)).lastIndexOf(_frRinvRoomsMw);
+        const ci = st.findIndex((l) => !!(l && l.handle && l.handle.name === '_roomsCombinedMw'));
+        if (mi > 0 && ci >= 0 && ci < mi) { const ly = st.splice(mi, 1)[0]; st.splice(ci, 0, ly); ok = true; }
+      }
+      console.log('[friends] room-invite endpoint registered (v2.08) rooms-hook hoisted=' + ok);
+    }
+    // <<< v208-friend-room-invite
     // >>> v162-casual-reclaim
     // ⭐server v1.62（v6.525，站長 2026-10-11：玩家回報「開房後把網頁關掉重開、重新登入，舊房間進不去」；
     //   站長：「要讓開房的房主可以回去他開過房的舊房間（當然如果他要開新房間也是可以的）」）。
@@ -10263,6 +10447,24 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
     }
     // <<< v206-profile-post-engagement
+    // >>> v208-profile-post-engagement-default
+    // ⭐server v2.08（v6.726，站長 2026-12-14）：名片「投稿互動」改成預設顯示，但互動數為 0 的玩家維持不顯示。
+    //   pref＝玩家自己存的 showPostEngagement：true／false 一律照玩家的選擇；從沒設定過（undefined／null）⇒ 互動數 > 0 才顯示。
+    //   ⚠ 互動數算不出來（null：索引或 DB 暫時不能用、同時計算超過 6 筆）且沒設定過 ⇒ 不顯示（寧可少顯示，不顯示錯的）。
+    function _profEffectiveShowPostEngagement(pref, engagement) {
+      if (pref === true) return true;
+      if (pref === false) return false;
+      return typeof engagement === 'number' && engagement > 0;
+    }
+    /** 玩家自己存的設定（三態）：true／false／null＝沒設定過（跟著互動數自動決定）。 */
+    //   ⚠（審查 P2-2）v6.724～v6.725 的編輯器每次存檔都把 false 寫進去 ⇒ 只有帶 showPostEngagementSetAt（v2.08 起玩家真的按過）的 false 才算明確關閉。
+    function _profPostEngagementPref(doc) {
+      const v = doc ? doc.showPostEngagement : undefined;
+      if (v === true) return true;
+      if (v === false && doc && typeof doc.showPostEngagementSetAt === 'number') return false;
+      return null;
+    }
+    // <<< v208-profile-post-engagement-default
     async function _profBuildPublicCard(targetEmail, fallbackNick, fallbackUid, viewerEmail) {
       const em = _frNormEmail(targetEmail);
       if (!em) {
@@ -10293,11 +10495,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
         _profLoadSummary(em),
       ]);
       const uidForGoogle = (doc && doc.uid) || fallbackUid || summary.lastUid || '';
-      const showPostEngagement = doc?.showPostEngagement === true;
-      const [googleVerified, postEngagement] = await Promise.all([
+      // ⭐v2.08：玩家明確關閉才不查；沒設定過也要查（互動數 > 0 才顯示）。名片有快取（同一位作者 10 分鐘內共用）＋同時計算上限 6。
+      const postEngagementPref = _profPostEngagementPref(doc);
+      const [googleVerified, postEngagementRaw] = await Promise.all([
         _profIsGoogleVerified(uidForGoogle, doc && doc.googleVerified),
-        showPostEngagement ? _profLoadPostEngagement(doc.uid) : null,
+        (postEngagementPref !== false && doc && doc.uid) ? _profLoadPostEngagement(doc.uid) : null,
       ]);
+      const showPostEngagement = _profEffectiveShowPostEngagement(postEngagementPref, postEngagementRaw);
+      const postEngagement = showPostEngagement ? postEngagementRaw : null;
       const honorByEvent = new Map(summary.honors.map((h) => [h.eventId, h]));
       const pinnedIds = Array.isArray(doc && doc.pinnedHonorIds) ? doc.pinnedHonorIds : [];
       const pinnedHonors = [];
@@ -10438,8 +10643,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
             tournamentWins: summary.tournamentWins,
             totalWins: summary.totalWins,
             showTotalWins: !(doc && doc.showTotalWins === false),
-            showPostEngagement: doc?.showPostEngagement === true,
+            // ⭐v2.08：有算互動數時回「實際會不會顯示」；另外回玩家自己存的三態設定（編輯器用來判斷是不是自動）
+            showPostEngagement: includePostEngagement
+              ? _profEffectiveShowPostEngagement(_profPostEngagementPref(doc), postEngagement)
+              : doc?.showPostEngagement === true,
+            postEngagementPref: _profPostEngagementPref(doc),
             ...(includePostEngagement ? { postEngagement } : {}),
+            // ⭐v2.08 好友邀請進房的收件碼（只發給本人；client 拿它在大廳輪詢帶 &iv=）
+            roomInviteKey: await _frRinvKeyFor(me.uid).catch(() => null),
             showOfficialCrowns: !(doc && doc.showOfficialCrowns === false),
             showCommunityCrowns: !(doc && doc.showCommunityCrowns === false),
             pinnedHonorIds,
@@ -10505,7 +10716,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (typeof b[field] === 'boolean') updateDoc[field] = b[field];
           else onInsert[field] = true;
         }
-        if (typeof b.showPostEngagement === 'boolean') updateDoc.showPostEngagement = b.showPostEngagement;
+        // ⭐v2.08（審查 P2-2）：只有新版編輯器「玩家真的按過切換鈕」才會帶 postEngagementExplicit:true，
+        //   這時才記成明確選擇（多寫 showPostEngagementSetAt）。舊版前端每次存檔都送 false ⇒ 不帶旗標的 false 一律忽略（維持自動）；
+        //   不帶旗標的 true 照收（舊版只有玩家按過才會是 true）。
+        if (b.showPostEngagement === true || (b.showPostEngagement === false && b.postEngagementExplicit === true)) {
+          updateDoc.showPostEngagement = b.showPostEngagement;
+          updateDoc.showPostEngagementSetAt = now;
+        }
         const profiles = db.collection(PROF_COLL);
         await profiles.updateOne(
           { _id: em },
@@ -10533,7 +10750,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
             tournamentWins: summary.tournamentWins,
             totalWins: summary.totalWins,
             showTotalWins: current?.showTotalWins !== false,
-            showPostEngagement: current?.showPostEngagement === true,
+            showPostEngagement: _profEffectiveShowPostEngagement(_profPostEngagementPref(current), postEngagement),
+            postEngagementPref: _profPostEngagementPref(current),
             postEngagement,
             showOfficialCrowns: current?.showOfficialCrowns !== false,
             showCommunityCrowns: current?.showCommunityCrowns !== false,

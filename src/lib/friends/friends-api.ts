@@ -250,7 +250,11 @@ function fail(kind: FriendsFailKind, message: string, code: string, status: numb
  * 發一發請求並依檔頭的三態規則分類。⚠ 唯一的 fetch 出口；所有分類邏輯都在這裡。
  */
 /** v6.288：dm 路徑的特殊規則（見檔頭）。`dm:true` ⇒ 204 當成功（回 `{noNew:true}`）、負向只記私聊自己的狀態。 */
-interface RequestOpts { dm?: boolean }
+interface RequestOpts {
+  dm?: boolean;
+  /** v6.726：新端點（舊伺服器會 404）⇒ 404 只回這一發失敗，**不**把整個好友功能記成「不支援」。 */
+  noNeg?: boolean;
+}
 async function requestJson<T>(ctx: FriendsCtx, path: string, init: RequestInit, opts: RequestOpts = {}): Promise<FriendsResult<T>> {
   const base = apiBase();
   if (!base) { return fail('unsupported', opts.dm ? FRIENDS_DM_UNSUPPORTED_MSG : FRIENDS_UNSUPPORTED_MSG, 'no-api', 0); }
@@ -316,6 +320,7 @@ async function requestJson<T>(ctx: FriendsCtx, path: string, init: RequestInit, 
     rememberDm('unsupported', Date.now());
     return fail('unsupported', FRIENDS_DM_UNSUPPORTED_MSG, 'http-' + status, status);
   }
+  if (opts.noNeg) return fail('unsupported', FRIENDS_ROOM_INVITE_UNSUPPORTED_MSG, 'http-' + status, status);
   remember(ctx.uid, 'unsupported');
   return fail('unsupported', FRIENDS_UNSUPPORTED_MSG, 'http-' + status, status);
 }
@@ -506,6 +511,25 @@ export async function sendDm(ctx: FriendsCtx, fid: string, text: string): Promis
   }, { dm: true });
   if (!r.ok) return r;
   return { ok: true, data: { id: toStr(r.data.id, ''), ts: typeof r.data.ts === 'number' ? r.data.ts : 0 } };
+}
+
+// ── ⭐ v6.726 好友邀請進房 ─────────────────────────────────────────────────────────
+export const FRIENDS_ROOM_INVITE_UNSUPPORTED_MSG = '伺服器還沒有提供「邀請好友進房」功能，請稍後再試。';
+/**
+ * POST /api/friends/room-invite {fid, roomId} —— 把好友邀請進我坐著的那間等待中的一般對戰房。
+ * 伺服器會驗：是好友、我坐在那間房、房間還在等待中而且有空位；對方在線上大廳時，下一次房間列表更新就會跳出確認視窗。
+ */
+export async function sendRoomInvite(ctx: FriendsCtx, fid: string, roomId: string): Promise<FriendsResult<{ ttlSec: number }>> {
+  if (!/^[0-9a-f]{8,32}$/.test(fid)) return fail('rejected', '找不到這位好友，請重新整理好友名單。', 'bad-fid', 0);
+  const code = String(roomId || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{3,16}$/.test(code)) return fail('rejected', '房號不正確。', 'bad-room', 0);
+  const r = await requestJson<Record<string, unknown>>(ctx, '/api/friends/room-invite', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fid, roomId: code }),
+  }, { noNeg: true });
+  if (!r.ok) return r;
+  return { ok: true, data: { ttlSec: typeof r.data.ttlSec === 'number' ? r.data.ttlSec : 60 } };
 }
 
 /** ⚠ 只給守衛用：把模組層級狀態清乾淨，讓每一條斷言互不污染。 */

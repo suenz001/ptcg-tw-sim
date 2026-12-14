@@ -69,6 +69,9 @@
   let pinnedIds = $state<string[]>([]);
   let showTotalWins = $state(true);
   let showPostEngagement = $state(false);
+  // ⭐v6.726 投稿互動預設顯示（互動數 0 仍不顯示）：玩家沒動過這顆切換鈕就不送這個欄位，
+  //   讓伺服器繼續「跟著互動數自動決定」；一存檔就把自動寫死成某個值的話，之後有了互動也不會自動顯示。
+  let postEngagementTouched = $state(false);
   let showOfficialCrowns = $state(true);
   let showCommunityCrowns = $state(true);
 
@@ -184,6 +187,7 @@
       pinnedIds = [...(p.pinnedHonorIds || [])];
       showTotalWins = p.showTotalWins !== false;
       showPostEngagement = p.showPostEngagement === true;
+      postEngagementTouched = false;
       showOfficialCrowns = p.showOfficialCrowns !== false;
       showCommunityCrowns = p.showCommunityCrowns !== false;
       onloaded?.(p);
@@ -210,7 +214,7 @@
         avatar,
         pinnedHonorIds: pinnedIds,
         showTotalWins,
-        showPostEngagement,
+        ...(postEngagementTouched ? { showPostEngagement } : {}),
         showOfficialCrowns,
         showCommunityCrowns,
       });
@@ -227,6 +231,7 @@
       pinnedIds = [...(p.pinnedHonorIds || [])];
       showTotalWins = p.showTotalWins !== false;
       showPostEngagement = p.showPostEngagement === true;
+      postEngagementTouched = false;
       showOfficialCrowns = p.showOfficialCrowns !== false;
       showCommunityCrowns = p.showCommunityCrowns !== false;
       saveOk = true;
@@ -487,7 +492,7 @@
             class="ppe-stat-toggle is-engagement"
             aria-pressed={showPostEngagement}
             title="公開牌組投稿的按讚與下載合計"
-            onclick={() => { showPostEngagement = !showPostEngagement; saveMsg = ''; }}
+            onclick={() => { showPostEngagement = !showPostEngagement; postEngagementTouched = true; saveMsg = ''; }}
           >
             <span>投稿互動 {formatProfilePostEngagement(serverProfile.postEngagement) ?? '—'}</span>
             <span class="ppe-engagement-state">{showPostEngagement ? '顯示' : '隱藏'}</span>

@@ -14,6 +14,7 @@
     buildProfileShareUrl,
     downloadProfileCardPng,
     visibleProfilePostEngagement,
+    splitHonorEventName,
     type PlayerProfilePublic,
     type ProfileAuthCtx,
     type ProfileLookupTarget,
@@ -296,13 +297,15 @@
               </div>
               <ul class="ppm-honor-list">
                 {#each card.pinnedHonors as h (h.eventId)}
+                  {@const hp = splitHonorEventName(h.eventName)}
                   <li class="ppm-honor-row">
                     <span class="ppm-h-tag" class:comm={h.kind === 'comm'}>
                       {h.kind === 'comm' ? '🎖️ 社群賽' : '🏛️ 網站賽'}
                     </span>
                     {#if h.date}<span class="ppm-h-date">{formatHonorDate(h.date)}</span>{/if}
+                    <!-- ⭐v6.726 名次（冠軍／亞軍／4強）獨立一段、不會被擠掉；空間不夠時先省略賽事名，手機窄畫面再藏開賽時段 -->
                     <span class="ppm-h-name" title={`${h.eventName} ${h.placementLabel}`}>
-                      {h.eventName}・<b>{h.placementLabel}</b>
+                      <span class="ppm-h-ev">{hp.before}{#if hp.time}<span class="ppm-h-time">{hp.time}</span>{/if}{hp.after}</span><b class="ppm-h-place">・{h.placementLabel}</b>
                     </span>
                   </li>
                 {/each}
@@ -642,6 +645,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* v6.726：賽事名可以縮、名次不縮 */
+    display: flex;
+    flex: 1 1 auto;
+  }
+  .ppm-h-ev {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ppm-h-place {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  /* v6.726 手機窄畫面：開賽時段（例：21:00）比較不重要，藏起來把空間留給名次 */
+  @media (max-width: 600px) {
+    .ppm-h-time { display: none; }
   }
   .ppm-self-actions {
     margin-top: 14px;

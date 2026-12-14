@@ -60,7 +60,7 @@ export function freeNamesCheck(src, tag) {
     if (n.type === 'Identifier' && !n._skip) used.add(n.name);
   });
   // app、db、require 由宿主 server.js 提供（本補丁是接在宿主檔案後面執行的，全檔各處都直接用 app／db）
-  const GLOBALS = new Set(['app', 'db', 'require', 'console', 'Date', 'Map', 'Set', 'WeakMap', 'Promise', 'Number', 'String', 'Array', 'Object', 'JSON', 'Error', 'Math', 'setInterval', 'setTimeout', 'clearInterval', 'clearTimeout', 'undefined', 'Symbol', 'Boolean', 'RegExp', 'isFinite', 'parseInt', 'encodeURIComponent']);
+  const GLOBALS = new Set(['app', 'db', 'require', 'console', 'Date', 'Map', 'Set', 'WeakMap', 'Promise', 'Number', 'String', 'Array', 'Object', 'JSON', 'Error', 'Math', 'setInterval', 'setTimeout', 'clearInterval', 'clearTimeout', 'undefined', 'Symbol', 'Boolean', 'RegExp', 'isFinite', 'parseInt', 'encodeURIComponent', 'decodeURIComponent']);
   const free = [...used].filter((x) => !inner.has(x) && !GLOBALS.has(x) && !outer.has(x) && !top.has(x));
   return { ok: free.length === 0, why: '讀不到的名稱：' + free.join(', ') };
 }

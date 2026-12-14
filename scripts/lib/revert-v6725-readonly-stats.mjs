@@ -1,6 +1,7 @@
 // v6725 歷史守衛的精確還原，逐區塊回到 v6724（工具產生：比對 BASE blob 與本版，當場驗證可逐位元還原）。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6726IfPresent } from './revert-v6726-friend-invite.mjs';
 
 export const V6725_PAIRS = {
  "oracle-admin/admin.html": [
@@ -30,7 +31,7 @@ export const V6725_PAIRS = {
 };
 
 export function revertV6725IfPresent(path, source) {
-  let text = normEol(String(source));
+  let text = revertV6726IfPresent(path, normEol(String(source)));   // 鏈：先回到 v6.725
   const pairs = V6725_PAIRS[path];
   if (!pairs || !pairs.every(([from]) => text.includes(from))) return text;
   for (const [index, [from, to]] of pairs.entries()) {

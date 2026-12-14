@@ -26,6 +26,7 @@ import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { eolFind, normEol } from './lib/eol-agnostic.mjs';   // ⭐v6.371（乙）多行錨點／BASE blob(LF) vs 工作樹(CRLF) 的中央收斂
 import { createHash } from 'node:crypto';
 import { revertV6687IfPresent } from './lib/revert-v6687-casual-room-identity.mjs';
+import { revertV6726IfPresent } from './lib/revert-v6726-friend-invite.mjs';   // v6.726 好友邀請進房的合法新增（Rule 40）
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_SHA = '3fd89b566d729ccddebb3014cdcb9d3cd4bd8fd5';   // v6.264（本版的前一版）
@@ -790,7 +791,8 @@ await T('F4d ⭐⭐⭐ oracle-client.ts 位元組釘：剝掉 v6.270 的合法�
     //     它們在 CRLF 工作樹是全部落空的（`ok(s1 !== s0, '剝除器過期')` 因此假性翻紅）。
     const raw = normEol(readFileSync(join(ROOT, p), 'utf8'));
     // v6.687：只還原已驗證的 UID／房間寫入變動，既有指紋仍逐字比對。
-    const cur = stripV6270(stripV6568(revertV6687IfPresent(p, raw)));
+    // v6.726：大廳合併輪詢多帶收件碼（globalThis 掛勾）的合法新增，用還原表逐位元還原後再比（Rule 40）。
+    const cur = stripV6270(stripV6568(revertV6687IfPresent(p, revertV6726IfPresent(p, raw))));
     assert.strictEqual(cur, b.out, p + ' 被改動了（本版不該碰它）');
   }
 });

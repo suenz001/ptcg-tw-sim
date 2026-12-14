@@ -101,6 +101,7 @@ import { createHash } from 'node:crypto';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from ${JSON.stringify(libDir + 'base-blob.mjs')};
 import { eolFind, normEol } from ${JSON.stringify(libDir + 'eol-agnostic.mjs')};
 import { revertV6687IfPresent } from ${JSON.stringify(libDir + 'revert-v6687-casual-room-identity.mjs')};
+import { revertV6726IfPresent } from ${JSON.stringify(libDir + 'revert-v6726-friend-invite.mjs')};   // v6.726：test-v6265 F4d 的還原鏈多一節（Rule 40）
 // ⚠ 2026-10-01：test-v6265 的 F4c（engine.ts 整檔位元組釘）依站長裁定退休，engine 還原器 lib 一併移除 ⇒ 探針不再需要匯入它們。
 const ROOT = ${JSON.stringify(ROOT)};
 ${consts.map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`).join('\n')}

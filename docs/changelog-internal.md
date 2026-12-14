@@ -1,5 +1,27 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.726＋server v2.08 — 好友邀請進房、名片投稿互動預設顯示、手機名片榮譽、配對與擲幣音效（2026-12-14）
+
+站長五項需求：
+
+1. **好友邀請進房**：等待室「👥 邀請好友進房」（`RoomInviteFriends.svelte`，按下才抓一次好友名單）→ `POST /api/friends/room-invite {fid, roomId}`（server v2.08 哨兵 `v208-friend-room-invite`）：驗好友 accepted、我坐在該房對戰位、lobby、非自動配對、有空位、對方不在房、限流（每人 3 秒、同一對 10 秒）；邀請只放記憶體 60 秒（Map 上限 2000 人、每人 3 筆），以 Firebase Admin `getUserByEmail` 取對方 uid 算收件碼 `_frHash('ptcg-room-invite|'+uid)`。
+   - 被邀請方**零新輪詢**：大廳合併輪詢（v1.17）多帶 `&iv=<收件碼>`；新中介層 `_frRinvRoomsMw` 搬到 `_roomsCombinedMw` 正前方：記憶體沒邀請 ⇒ 第一行放行（連 req 欄位都不讀）；有給這個人的邀請 ⇒ 回應加 `inv`、h 接 `~簽章`（簽章相同 ⇒ 還原 h 照樣 204；不同 ⇒ 拿掉 h 逼一次 200）。其他人不受影響。
+   - client：`src/lib/friends/room-invite.ts`（零 import／零 timer 收件匣；`oracleListRoomsCombined` 以 typeof 包住呼叫，舊守衛抽取實跑不受影響）、`RoomInvitePrompt.svelte` 確認視窗（顯示邀請人、房名、房主、房號；加入走既有 `handleJoinFromList`；私密房用未過濾列表也找得到；自動配對中不跳）。
+   - `friends-api` 新增 `noNeg`：新端點在舊伺服器 404 時不把整個好友功能記成不支援。
+2. **名片投稿互動預設顯示**（哨兵 `v208-profile-post-engagement-default`）：三態 pref（true／false／沒設定過），沒設定過 ⇒ 互動 > 0 才顯示；明確關閉連查都不查。/me、save 回有效值＋`postEngagementPref`；編輯器沒動過切換鈕就不送欄位（不把自動寫死）。
+3. **手機名片代表榮譽**：`splitHonorEventName` 拆出開賽時段，名次獨立不縮，`max-width:600px` 藏時段。
+4. **音效**：`match-found`（自動配對進入 found、邀請視窗跳出）、`coin-spin`（開局 overlay 進入旋轉；揭曉播 coin）。擲幣音效是獨立 $effect（哨兵 `v6726-coin-sfx`），放在 test-v6364 A6 指紋區段外。
+
+Opus 審查（無 P1）兩項 P2 同版修正：
+- P2-1 收件碼原本是沒有秘密的 FNV（任何人拿公開 uid 就能算、偷看別人的邀請）⇒ 改 HMAC-SHA256（主機秘密檔 `/opt/ptcg/api/.room-invite-secret`，權限 600，第一次用到時伺服器自動產生），由 `GET /api/player-profile/me` 發給本人，client 不再自算。
+- P2-2 v6.724～v6.725 的編輯器每次存檔都寫 `showPostEngagement:false` ⇒ 只有帶 `showPostEngagementSetAt` 的 false 才算明確關閉；新版前端存檔帶 `postEngagementExplicit:true` 才寫 SetAt，不帶旗標的 false 忽略。
+- 複審 P3：秘密檔只在「不存在」時建立（`wx`，其他讀取錯誤不覆寫既有秘密），寫不進去記 log。部署後請上 VM 確認 `/opt/ptcg/api/.room-invite-secret` 已建立、權限 600。
+- 過渡期取捨（站長要「預設開啟」的代價）：v6.724～v6.725 期間刻意關閉投稿互動的玩家（DB 存 false、沒有 SetAt）會回到自動、互動 > 0 就顯示，要再關一次；部署後瀏覽器還是舊版 JS 的人「從開改關」會被忽略，更新到新版後就正常。
+
+守衛 `scripts/test-v6726-friend-invite-profile-sfx.mjs`（真 Express＋真 HTTP 掛合併輪詢本尊與本版區塊；HEAD-FAIL 51 紅；12 個突變全殺）。共用 `free-names-check` 內建全域補 `decodeURIComponent`。
+
+部署：update-tournament.bat ＋ redeploy-oracle.bat。
+
 ## v6.725＋server v2.07 — 小秘書唯讀讀取 admin 牌組統計（2026-12-14，hidden）
 
 - 基準 `8bcd7338`（v6.724，sol 6.2 的 v6.722～v6.724 已接上）。站長需求：小秘書（muse 帳號，SSH 強制指令）定時讀 admin 的「📊 牌組使用率與勝率」「⚔️ 常用牌組對戰勝率」「🎲 先攻／後攻勝率」做 IG／Threads 宣傳貼文與圖片。

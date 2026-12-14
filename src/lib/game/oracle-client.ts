@@ -1206,10 +1206,17 @@ export const ROOMS_COMBINED_UNSUPPORTED = Symbol('rooms-combined-unsupported');
 export async function oracleListRoomsCombined(
   h: string | null,
 ): Promise<{ rooms: OracleRoom[]; h: string } | typeof ROOMS_UNCHANGED | typeof ROOMS_COMBINED_UNSUPPORTED> {
-  const q = `?status=${encodeURIComponent('lobby,playing')}${h ? `&h=${encodeURIComponent(h)}` : ''}`;
-  const res = await oracleApi<{ rooms: OracleRoom[]; combined?: boolean; h?: string } | undefined>(`/api/rooms${q}`);
+  // ⭐v6.726 好友邀請進房：登入玩家多帶收件碼 `&iv=`（沒有邀請時伺服器不看它；見 $lib/friends/room-invite.ts）。
+  //   ⚠ 走 globalThis 上的掛勾、不 import：多支舊守衛把本檔（或這支函式原文）轉成 CJS／new Function 實跑
+  //     （test-v6217、test-v6245、test-v6246、test-v6392…），多一個 import 就會在那裡變成 require 而炸掉。
+  //     掛勾由 room-invite.ts 載入時自己掛上；沒掛（舊守衛、還沒載入）⇒ 行為與舊版逐字相同。
+  const _rih = (globalThis as { __ptcgRoomInviteHook?: { probeQuery?: () => string; ingest?: (raw: unknown) => void } }).__ptcgRoomInviteHook;
+  const _ivq = _rih && typeof _rih.probeQuery === 'function' ? _rih.probeQuery() : '';
+  const q = `?status=${encodeURIComponent('lobby,playing')}${h ? `&h=${encodeURIComponent(h)}` : ''}${_ivq}`;
+  const res = await oracleApi<{ rooms: OracleRoom[]; combined?: boolean; h?: string; inv?: unknown } | undefined>(`/api/rooms${q}`);
   if (res === undefined) return ROOMS_UNCHANGED;                       // 204:內容沒變
   if (!res || res.combined !== true) return ROOMS_COMBINED_UNSUPPORTED; // 舊伺服器/middleware 沒生效
+  if (_rih && typeof _rih.ingest === 'function') { try { _rih.ingest(res.inv); } catch { /* 邀請壞掉不影響大廳列表 */ } }
   return { rooms: Array.isArray(res.rooms) ? res.rooms : [], h: String(res.h ?? '') };
 }
 

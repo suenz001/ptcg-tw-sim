@@ -684,6 +684,10 @@ export interface PlayerProfileSelf {
   totalWins?: number;
   postEngagement?: number | null;
   showPostEngagement?: boolean;
+  /** v6.726 玩家自己存的設定：true／false＝明確選擇；null／缺席＝沒設定過（伺服器依互動數 > 0 自動決定）。 */
+  postEngagementPref?: boolean | null;
+  /** v6.726 好友邀請進房的收件碼（只有 /me 會回；伺服器用秘密算，client 不自己算）。 */
+  roomInviteKey?: string | null;
   casualOnlineWins?: number;
   tournamentWins?: number;
   showTotalWins?: boolean;
@@ -927,7 +931,11 @@ export async function saveMyProfile(
     pinnedHonorIds: [...new Set((payload.pinnedHonorIds || []).map(String).filter(Boolean))].slice(0, PROF_MAX_HONORS),
   };
   if (payload.showTotalWins !== undefined) clean.showTotalWins = !!payload.showTotalWins;
-  if (payload.showPostEngagement !== undefined) clean.showPostEngagement = payload.showPostEngagement;
+  if (payload.showPostEngagement !== undefined) {
+    clean.showPostEngagement = payload.showPostEngagement;
+    // v6.726：告訴伺服器這是玩家真的按過切換鈕的明確選擇（舊版編輯器每次都送 false，伺服器靠這個旗標分辨）
+    clean.postEngagementExplicit = true;
+  }
   if (payload.showOfficialCrowns !== undefined) clean.showOfficialCrowns = !!payload.showOfficialCrowns;
   if (payload.showCommunityCrowns !== undefined) clean.showCommunityCrowns = !!payload.showCommunityCrowns;
   const res = await reqJson<{ playerProfileApi: number; ok: boolean; profile: PlayerProfileSelf & { pinnedHonors?: ProfileHonor[] } }>(
@@ -1478,4 +1486,18 @@ export async function loadAllCardsForPicker(): Promise<Card[]> {
 
 export async function loadCardSetLookup(): Promise<Record<string, string>> {
   return loadCardSetMap();
+}
+
+/**
+ * v6.726 名片「代表榮譽」：把賽事名裡的開賽時段（例：「網站賽-311【21:00 瑞士制】」的「21:00 」）拆出來，
+ * 讓手機窄畫面可以把時段藏起來，空間留給後面的「冠軍／亞軍／4強」。
+ * 只拆第一個「時:分」；沒有時段就整段放在 before。三段接回去一定等於原字串（守衛逐字驗）。
+ */
+export function splitHonorEventName(name: unknown): { before: string; time: string; after: string } {
+  const s = typeof name === 'string' ? name : '';
+  const m = /(^|[^\d])(\d{1,2}:\d{2})(\s*)/.exec(s);
+  if (!m) return { before: s, time: '', after: '' };
+  const start = m.index + m[1].length;
+  const end = start + m[2].length + m[3].length;
+  return { before: s.slice(0, start), time: s.slice(start, end), after: s.slice(end) };
 }
