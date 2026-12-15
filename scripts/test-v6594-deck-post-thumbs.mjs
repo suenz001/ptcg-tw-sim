@@ -179,7 +179,9 @@ function staticChecks(DP, DECKS) {
   r.S1 = /import \{ compareDeckCards \} from '\$lib\/decks\/deck-order'/.test(dk) && /result\.sort\(\(a, b\) => compareDeckCards\(a\.card, b\.card\)\)/.test(dk)
     && !/const rank = \(c: Card\)/.test(dk) && !/supertype === 'Trainer'[\s\S]{0,80}subtype === 'Supporter'[\s\S]{0,40}return 2/.test(dk);
   // S2 明細：每一張 <img> 都在本版區塊內；縮圖走 cardThumb＋retryImg＋lazy＋預留尺寸；大圖走 retryImg；文字模式不渲染 <img>
-  const imgs = dp.match(/<img\b[^>]*>/g) || [];
+  // Rule 40：列表代表卡獨立由基礎守衛驗證；明細縮圖與開大圖仍須各只有一份樣板。
+  const detailStart = dp.indexOf('{#if openPost || detailLoading || detailError}');
+  const imgs = detailStart >= 0 ? (dp.slice(detailStart).match(/<img\b[^>]*>/g) || []) : [];
   const thumbImg = (markup.match(/<img\b[^>]*>/g) || []);
   // ⭐v6.597（Rule 40）：清單標記搬進 {#snippet cardList}（大類別與訓練家小類別共用）⇒ 縮排改了，錨點不看縮排
   const _tb = markup.search(/\{:else\}\n\s*<ul>/);

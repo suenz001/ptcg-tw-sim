@@ -23,10 +23,12 @@
   import { cardThumb } from '$lib/cards/thumb';   // ⭐v6.594 明細縮圖（全站單一來源；後台切官方原圖時照政策走原圖）
   import { retryImg } from '$lib/img-retry';     // ⭐v6.594 縮圖失敗立刻改官方原圖；最後還是失敗 ⇒ 全站共用的「暗框＋卡名」外觀（不換卡背）
   import DeckImageGrid from '$lib/deck-posts/DeckImageGrid.svelte';
+  import PostCoverPicker from '$lib/deck-posts/PostCoverPicker.svelte';
+  import { withPostDeadline } from '$lib/deck-posts/request-deadline';
   import { downloadDeckImage, renderDeckImage } from '$lib/decks/deck-image';
   import { buildDetailGroups, zoomableItems, stepZoomKey, loadDetailView, saveDetailView, type DetailView, type DetailItem } from '$lib/deck-posts/detail-view';
   // <<< v6594-deck-post-thumbs
-  import { migrateDeck, migrateCardId, repairLegacyStadiumRightIds } from '$lib/decks/cardIdMigration';
+  import { migrateDeck, migrateCardId, repairHistoricPostEntries } from '$lib/decks/cardIdMigration';
   import { newDeck, upsertDeck, loadDecks } from '$lib/decks/storage';
   import { syncDeckToCloud, readLocalDecksRevUid, bumpCloudDecksRev, markDecksRevBumpPending } from '$lib/decks/cloud';   // ⭐v6.711 匯入後更新 rev
   import {
@@ -35,7 +37,7 @@
     markMemberLocalEdit,
     markMemberCloudPushSucceeded,
   } from '$lib/decks/member-sync';
-  import { validateDeck } from '$lib/decks/validation';
+  import { twoCardStadiumSide, validateDeck } from '$lib/decks/validation';
   // ⭐ v6.340：這一頁也會跑 validateDeck。不載政策的話，玩家從外部連結直接開公布欄時
   //   會拿程式內建政策判定 ⇒ 出現「公布欄說合法、牌組編輯器說不合法」的分裂。
   //   ⚠ 刻意**不**放進 +layout：首頁在 v6.306 特地做成 0 次 Firestore 讀取，不能被這條打回去。
@@ -74,6 +76,7 @@
     notes: string;
     archetype: string;
     cardTotal: number;
+    coverCard?: { cardId: string; name: string; imageUrl: string };
     likeCount: number;
     downloadCount: number;
     // ⚠ 宣告成選填：伺服器一定會回，但玩家瀏覽器可能還握著上一版（或 30 秒列表快取）
@@ -89,8 +92,6 @@
     downloadedByMe?: boolean;
     mine?: boolean;
   };
-  // 只復原能確定在 v6.328／v6.329 換號前形成的牌表。舊右半卡號現在屬於正式寶可夢。
-  const LEGACY_STADIUM_POST_CUTOFF = Date.parse('2026-09-08T00:00:00+08:00');
   type MyPost = PostSummary & { status: 'published' | 'hidden' | 'deleted' };
   /** 一則留言。⚠ 伺服器不回 uid：`mine` 是伺服器比對後的布林值。 */
   type PostComment = {
@@ -102,7 +103,7 @@
     admin: boolean;
     mine: boolean;
   };
-  type Eligible = { eventId: string; eventName: string; finishedAt: number; placementLabel: string; alreadyPosted: boolean };
+  type Eligible = { eventId: string; eventName: string; finishedAt: number; placementLabel: string; alreadyPosted: boolean; coverCardIds?: string[] };
 
   // ⚠ 賽事與「我的投稿」端點的路徑是 /api/deck-posts-xxx（**連字號**，不是 /api/deck-posts/xxx）。
   //   後者會被伺服器的 `/api/deck-posts/:id` 單段 pattern 整個吃掉、永遠回 404（v6.138 踩過）。
@@ -183,6 +184,10 @@
   let postError = $state('');
   let postOk = $state('');
 
+  let coverSelectionSupported = $state(false);
+  let postCoverId = $state('');
+  let tournamentPost = $state<Eligible | null>(null);
+  let tournamentCoverId = $state('');
   let tSubmitBusy = $state('');
   let tSubmitMsg = $state('');
   let tSubmitError = $state('');
@@ -219,6 +224,12 @@
     const un = onAuthStateChanged(auth, (u) => {
       if (firebaseUser?.uid !== u?.uid) {
         mineAccountSeq++;
+        eligible = [];
+        tournamentPost = null;
+        tournamentCoverId = '';
+        tSubmitBusy = ''; tSubmitError = ''; tSubmitMsg = '';
+        postOpen = false;
+        postBusy = false;
         mineSeq++;
         deleteBusy = '';
         editBusy = false;
@@ -449,6 +460,7 @@
       const lastPage = Math.max(1, Math.ceil((r.total || 0) / pageSize));
       if (page > lastPage) { page = lastPage; await fetchList(quiet); return; }
       replayStatsSupported = r.replayStats === 1;
+      coverSelectionSupported = r.coverSelection === 1;
       posts = r.posts || [];
       total = r.total || 0;
       searchUnsupported = !!qs && typeof r.q === 'undefined';
@@ -501,9 +513,8 @@
       const stored: PostDetail = r.post;
       // 一般投稿採建檔時間；賽事牌表採伺服器歸檔時間，可能多年後才投稿。
       const sourceAt = stored.tournament ? stored.tournament.finishedAt : stored.createdAt;
-      const post = Number.isFinite(sourceAt) && sourceAt > 0 && sourceAt < LEGACY_STADIUM_POST_CUTOFF
-        ? repairLegacyStadiumRightIds(stored)
-        : stored;
+      const entries = repairHistoricPostEntries(stored.entries, sourceAt);
+      const post = entries === stored.entries ? stored : { ...stored, entries };
       const { cards, missingIds, failedSets } = await loadDeckSets(post.entries.map((e) => e.cardId));
       if (seq !== detailSeq) return;
       // ⭐v6.677 loadDeckSets 改成個別卡包失敗不丟錯 ⇒ 這裡要自己當成錯誤（不可以無聲缺卡）
@@ -793,7 +804,8 @@
 
   // ── 投稿 ──────────────────────────────────────────────────────────
   function openPostModal() {
-    postOpen = true; postError = ''; postOk = ''; postNotes = ''; postNotesTouched = false;
+    if (postBusy) return;
+    postOpen = true; postError = ''; postOk = ''; postNotes = ''; postNotesTouched = false; postCoverId = '';
     myDecks = loadDecks();
     pickDeckId = myDecks.length ? myDecks[0].id : '';
   }
@@ -819,54 +831,86 @@
   async function doPost() {
     const d = pickedDeck;
     if (!d || postBusy || pickedIssue) return;
+    const accountSeq = mineAccountSeq;
+    const coverCardId = coverSelectionSupported && d.entries.some(e => String(e.cardId) === postCoverId) ? postCoverId : '';
     postBusy = true; postError = ''; postOk = '';
     try {
-      await api('', {
-        method: 'POST',
-        headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deckName: d.name,
-          notes: postNotes,
-          entries: d.entries.map((e) => ({ cardId: e.cardId, count: e.count })),
-        }),
-      });
+      await withPostDeadline(async (signal) => {
+        const headers = await authHeaders();
+        if (signal.aborted || accountSeq !== mineAccountSeq) return;
+        return api('', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          signal,
+          body: JSON.stringify({
+            deckName: d.name,
+            ...(coverCardId ? { coverCardId } : {}),
+            notes: postNotes,
+            entries: d.entries.map((e) => ({ cardId: e.cardId, count: e.count })),
+          }),
+        });
+      }, 20_000);
+      if (accountSeq !== mineAccountSeq) return;
       postOk = '投稿完成，其他玩家已經可以看到了。';
       postOpen = false;                      // 關掉 modal，避免玩家對著成功訊息再按一次吃 409
       page = 1; sort = 'new';
       void fetchList();
       if (tab === 'mine') void fetchMine();
     } catch (e: any) {
+      if (accountSeq !== mineAccountSeq) return;
       postError = String(e?.message) === 'unavailable' ? '這個功能只在正式站提供' : String(e?.message ?? e);
     } finally {
-      postBusy = false;
+      if (accountSeq === mineAccountSeq) postBusy = false;
     }
   }
 
   // ── 賽事名次一鍵投稿 ─────────────────────────────────────────────
   async function fetchEligibility() {
+    const accountSeq = mineAccountSeq;
     try {
-      const r = await api('-tournament/eligibility', { headers: await authHeaders() });
-      eligible = r.events || [];
-    } catch { eligible = []; /* 沒有資格或站上沒有這個 API：不顯示橫幅即可，不吵玩家 */ }
+      const headers = await authHeaders();
+      if (accountSeq !== mineAccountSeq) return;
+      const r = await api('-tournament/eligibility', { headers });
+      if (accountSeq === mineAccountSeq) eligible = r.events || [];
+    } catch {
+      if (accountSeq === mineAccountSeq) eligible = [];
+    }
   }
-  async function submitTournament(ev: Eligible) {
+  function openTournamentPost(ev: Eligible) {
     if (tSubmitBusy) return;
+    tournamentCoverId = ''; tSubmitError = ''; tSubmitMsg = '';
+    tournamentPost = ev;
+  }
+  function closeTournamentPost() { tournamentPost = null; }
+  async function submitTournament() {
+    const ev = tournamentPost;
+    if (!ev || tSubmitBusy) return;
+    const accountSeq = mineAccountSeq;
+    const coverCardId = ev.coverCardIds?.includes(tournamentCoverId) ? tournamentCoverId : '';
     tSubmitBusy = ev.eventId; tSubmitMsg = ''; tSubmitError = '';
     try {
-      const r = await api('-tournament/submit', {
-        method: 'POST',
-        headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eventId: ev.eventId }),
-      });
+      const r = await withPostDeadline(async (signal) => {
+        const headers = await authHeaders();
+        if (signal.aborted || accountSeq !== mineAccountSeq) return;
+        return api('-tournament/submit', {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          signal,
+          body: JSON.stringify({ eventId: ev.eventId, ...(coverCardId ? { coverCardId } : {}) }),
+        });
+      }, 20_000);
+      if (accountSeq !== mineAccountSeq) return;
       tSubmitMsg = '已分享「' + ev.eventName + '」的' + (r.placementLabel || ev.placementLabel) + '牌組。';
+      tournamentPost = null;
       eligible = eligible.map((x) => (x.eventId === ev.eventId ? { ...x, alreadyPosted: true } : x));
       page = 1; sort = 'new';
       void fetchList();
       if (tab === 'mine') void fetchMine();
     } catch (e: any) {
+      if (accountSeq !== mineAccountSeq) return;
       tSubmitError = String(e?.message) === 'unavailable' ? '這個功能只在正式站提供' : String(e?.message ?? e);
     } finally {
-      tSubmitBusy = '';
+      if (accountSeq === mineAccountSeq) tSubmitBusy = '';
     }
   }
 
@@ -1086,7 +1130,7 @@
               {#if ev.alreadyPosted}
                 <span class="done">已分享</span>
               {:else}
-                <button class="primary small" disabled={tSubmitBusy === ev.eventId} onclick={() => submitTournament(ev)}>
+                <button class="primary small" disabled={!!tSubmitBusy} onclick={() => openTournamentPost(ev)}>
                   {tSubmitBusy === ev.eventId ? '分享中…' : '分享這副牌組'}
                 </button>
               {/if}
@@ -1094,7 +1138,8 @@
           {/each}
         </ul>
         {#if tSubmitMsg}<p class="ok">{tSubmitMsg}</p>{/if}
-        {#if tSubmitError}<p class="error">{tSubmitError}</p>{/if}
+        {#if tSubmitError && !tournamentPost}<p class="error">{tSubmitError}</p>{/if}
+
       </section>
     {/if}
 
@@ -1103,7 +1148,7 @@
       <button class:active={tab === 'mine'} onclick={() => switchTab('mine')}>我的投稿</button>
       <span class="spacer"></span>
       {#if canPost}
-        <button class="primary small post-submit-cta" onclick={openPostModal}>＋ 投稿牌組</button>
+        <button class="primary small post-submit-cta" disabled={postBusy} onclick={openPostModal}>＋ 投稿牌組</button>
       {:else}
         <span class="hint">登入 email 帳號後就能投稿</span>
       {/if}
@@ -1278,33 +1323,40 @@
       <ul class="post-list">
         {#each posts as p (p.id)}
           <li>
-            <button class="post-card" onclick={() => openDetail(p.id)}>
-              <div class="row1">
-                <span class="deck-name">{p.deckName}</span>
-                {#if p.tournament}
-                  <span class="badge tourn">{p.tournament.eventName} ｜ {p.tournament.placementLabel}</span>
-                {/if}
-                {#if p.archetype}
-                  <span class="badge arche">{p.archetype}</span>
-                {/if}
-              </div>
-              <div class="row2">
-                <span class="post-meta">
-                  <span class="author">{p.authorName}</span>
-                  <span role="button" tabindex="0" class="author-card-trig" title="查看作者名片" aria-label="查看作者名片" onclick={(e) => { e.stopPropagation(); openAuthorProfile(p); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openAuthorProfile(p); } }}>🪪</span>
-                  <span class="dot">·</span>
-                  <span class="date">{fmtDate(p.createdAt)}</span>
-                </span>
-                <span class="post-stats">
-                  <span class="stat" title="有多少位玩家按讚">♥ {p.likeCount}</span>
-                  <span class="stat" title="有多少位不同玩家收藏過這副牌">⬇ {p.downloadCount}</span>
-                  <span class="stat" title="這副牌組的留言數">💬 {p.commentCount ?? 0}</span>
-                  {#if replayStatsSupported}<span class="stat replay-stat" title="這副牌組附加的對戰紀錄數" aria-label={'對戰紀錄：' + (p.replayCount ?? 0) + ' 場'}>📼 {p.replayCount ?? 0}</span>{/if}
-                </span>
-              </div>
-              {#if p.notes}
-                <p class="notes">{p.notes}</p>
+            <button class="post-card" class:with-post-cover={p.coverCard} onclick={() => openDetail(p.id)}>
+              {#if p.coverCard}
+                <img class="post-cover" src={cardThumb(p.coverCard.imageUrl)} use:retryImg={p.coverCard.imageUrl}
+                     alt={p.coverCard.name} loading="lazy" decoding="async" width="62" height="86"
+                     data-stadium-side={twoCardStadiumSide(p.coverCard.cardId) ?? undefined} />
               {/if}
+              <div class="post-card-copy">
+                <div class="row1">
+                  <span class="deck-name">{p.deckName}</span>
+                  {#if p.tournament}
+                    <span class="badge tourn">{p.tournament.eventName} ｜ {p.tournament.placementLabel}</span>
+                  {/if}
+                  {#if p.archetype}
+                    <span class="badge arche">{p.archetype}</span>
+                  {/if}
+                </div>
+                <div class="row2">
+                  <span class="post-meta">
+                    <span class="author">{p.authorName}</span>
+                    <span role="button" tabindex="0" class="author-card-trig" title="查看作者名片" aria-label="查看作者名片" onclick={(e) => { e.stopPropagation(); openAuthorProfile(p); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openAuthorProfile(p); } }}>🪪</span>
+                    <span class="dot">·</span>
+                    <span class="date">{fmtDate(p.createdAt)}</span>
+                  </span>
+                  <span class="post-stats">
+                    <span class="stat" title="有多少位玩家按讚">♥ {p.likeCount}</span>
+                    <span class="stat" title="有多少位不同玩家收藏過這副牌">⬇ {p.downloadCount}</span>
+                    <span class="stat" title="這副牌組的留言數">💬 {p.commentCount ?? 0}</span>
+                    {#if replayStatsSupported}<span class="stat replay-stat" title="這副牌組附加的對戰紀錄數" aria-label={'對戰紀錄：' + (p.replayCount ?? 0) + ' 場'}>📼 {p.replayCount ?? 0}</span>{/if}
+                  </span>
+                </div>
+                {#if p.notes}
+                  <p class="notes">{p.notes}</p>
+                {/if}
+              </div>
             </button>
           </li>
         {/each}
@@ -1624,6 +1676,29 @@
 <svelte:window onkeydown={onZoomKey} />
 <!-- <<< v6594-deck-post-zoom-markup -->
 
+{#if tournamentPost}
+  <div use:pageScrollLock class="modal-backdrop" role="presentation" onclick={closeTournamentPost}>
+    <div class="modal narrow" role="dialog" aria-modal="true" aria-label="投稿賽事牌組" tabindex="-1"
+         onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') closeTournamentPost(); }}>
+      <header class="modal-head">
+        <h2>投稿賽事牌組</h2>
+        <button class="close" onclick={closeTournamentPost} aria-label="關閉">✕</button>
+      </header>
+      <p>{tournamentPost.eventName} ｜ {tournamentPost.placementLabel}</p>
+      {#if tournamentPost.coverCardIds?.length}
+        {#key tournamentPost.eventId}
+          <PostCoverPicker cardIds={tournamentPost.coverCardIds} bind:value={tournamentCoverId} disabled={!!tSubmitBusy} />
+        {/key}
+      {/if}
+      {#if tSubmitError}<p class="error">{tSubmitError}</p>{/if}
+      <div class="modal-foot">
+        <button class="primary" disabled={!!tSubmitBusy} onclick={submitTournament}>{tSubmitBusy ? '送出中…' : '確認投稿'}</button>
+        <button onclick={closeTournamentPost}>關閉</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if postOpen}
   <div use:pageScrollLock class="modal-backdrop" role="presentation" onclick={closePostModal}>
     <div class="modal narrow" role="dialog" aria-modal="true" aria-label="投稿牌組" onclick={(e) => e.stopPropagation()}>
@@ -1637,7 +1712,7 @@
       {:else}
         <label class="field">
           <span>選擇要分享的牌組</span>
-          <select bind:value={pickDeckId}>
+          <select bind:value={pickDeckId} onchange={() => { postCoverId = ''; }} disabled={postBusy}>
             {#each myDecks as d (d.id)}
               <option value={d.id}>{d.name}</option>
             {/each}
@@ -1645,6 +1720,11 @@
         </label>
         {#if pickedIssue}
           <p class="warn">{pickedIssue}</p>
+        {/if}
+        {#if coverSelectionSupported && pickedDeck?.entries.length}
+          {#key pickedDeck.id}
+            <PostCoverPicker cardIds={pickedDeck.entries.map(e => String(e.cardId))} bind:value={postCoverId} disabled={postBusy} />
+          {/key}
         {/if}
         <label class="field">
           <span>說明（選填，最多 200 字）</span>
@@ -1718,6 +1798,15 @@
   .post-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .post-card { width: 100%; text-align: left; background: rgba(128,128,128,.07); border: 1px solid rgba(128,128,128,.2); border-radius: 10px; padding: 10px 12px; cursor: pointer; font: inherit; color: inherit; }
   .post-card:hover { background: rgba(128,128,128,.13); }
+  .post-card.with-post-cover { display: flex; align-items: center; gap: 11px; }
+  .post-card-copy { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+  .post-cover { width: 53px; height: 74px; object-fit: contain; flex: none; border-radius: 5px; }
+  .post-cover[data-stadium-side] { object-fit: cover; }
+  .post-cover[data-stadium-side="0"] { object-position: left center; }
+  .post-cover[data-stadium-side="1"] { object-position: right center; }
+  .with-post-cover .badge { max-width: 100%; white-space: normal; }
+  .with-post-cover .row2 { column-gap: 6px; }
+  .with-post-cover .post-meta { gap: 4px; }
   .row1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .deck-name { font-weight: 600; }
   .row2 { display: flex; align-items: center; gap: 6px; font-size: .8rem; opacity: .75; margin-top: 4px; }
@@ -1942,6 +2031,8 @@
       overflow-wrap: anywhere;
     }
     .post-card:hover { background: var(--ui-bg-elev); border-color: var(--ui-accent); box-shadow: var(--ui-shadow-hover); }
+    .post-card.with-post-cover { gap: 13px; }
+    .post-cover { width: 62px; height: 86px; }
     .modal { background: var(--ui-bg-elev); color: var(--ui-text); border: 1px solid var(--ui-border); }
     .tourn-banner { background: var(--ui-accent-soft); border-color: var(--ui-border); }
   }

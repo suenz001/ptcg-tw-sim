@@ -649,7 +649,7 @@ await TA('M7 admin.html 拿掉 msgCounts 參數 ⇒「按開關要帶 msgCounts=
 // ⑨ ⭐⭐ 錦標賽區塊逐位元未動（內嵌 sha256，淺複製下也在守）
 // ══════════════════════════════════════════════════════════════════════════
 console.log('\n⑨ 錦標賽區塊指紋');
-const TOURN_TAIL_SHA256 = '48a32ce4376c8375930843e79283746132859c2495a9908fdb3766dcf9999e25' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
+const TOURN_TAIL_SHA256 = '540cca72269aed7990ff107e94f7f3abebedcc63cbdc149271f768395b2495b3' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
 function tournTail(src) {
   const i = src.indexOf("app.get('/api/tournament");
   if (i < 0) throw new assert.AssertionError({ message: '找不到第一支 /api/tournament 端點' });
@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '47f42c847c170fb47213cae5dd284eb0c9829ffe';   // v6.725（上一版）
+const PREV_SHA = 'fb9b40a5dd93413c249fea53e8514d98a94a3ec6';   // v6.726（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,25 +763,38 @@ const PREV_SHA = '47f42c847c170fb47213cae5dd284eb0c9829ffe';   // v6.725（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.726 前移：PREV_SHA 從 47f42c84（v6.725）起算。
+  // ⚠⚠ v6.727 前移：PREV_SHA 從 fb9b40a5（v6.726）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.726：v6.726 好友邀請進房／名片投稿互動預設顯示／手機名片榮譽／配對與擲幣音效（server v2.08）
-  'src/lib/audio/sfx.ts',
-  'src/lib/friends/RoomInviteFriends.svelte',
-  'src/lib/friends/RoomInvitePrompt.svelte',
-  'src/lib/friends/friends-api.ts',
-  'src/lib/friends/room-invite.ts',
-  'src/lib/game/oracle-client.ts',
-  'src/lib/profile/PlayerProfileEditor.svelte',
-  'src/lib/profile/PlayerProfileModal.svelte',
-  'src/lib/profile/profile-api.ts',
+  // ⭐v6.727：公布欄代表卡、共用選卡、版本與公開更新紀錄。
+  'src/lib/deck-posts/PostCoverPicker.svelte',
+  'src/lib/deck-posts/request-deadline.ts',
+  'src/lib/decks/cardIdMigration.ts',
   'src/lib/version.ts',
-  'src/routes/game/+page.svelte',
+  'src/routes/deck-posts/+page.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.726）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.726 前移：PREV_SHA 從 47f42c84（v6.725）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.726：v6.726 好友邀請進房／名片投稿互動預設顯示／手機名片榮譽／配對與擲幣音效（server v2.08）
+//   'src/lib/audio/sfx.ts',
+//   'src/lib/friends/RoomInviteFriends.svelte',
+//   'src/lib/friends/RoomInvitePrompt.svelte',
+//   'src/lib/friends/friends-api.ts',
+//   'src/lib/friends/room-invite.ts',
+//   'src/lib/game/oracle-client.ts',
+//   'src/lib/profile/PlayerProfileEditor.svelte',
+//   'src/lib/profile/PlayerProfileModal.svelte',
+//   'src/lib/profile/profile-api.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.725）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.725 前移：PREV_SHA 從 8bcd7338（v6.724）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -888,18 +901,6 @@ const PREV_ALLOWED = [
 //   'src/routes/card/[id]/+page.svelte',
 //   'src/routes/game/+page.svelte',
 //   'src/routes/game/MobilePortraitBattle.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.715）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.715 前移：PREV_SHA 從 27ee20ef（v6.714）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.715：原生 alert／confirm 換成頁內視窗；對戰中提示收進浮動提醒堆疊
-//   'src/lib/game/battle-dialog.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/game/BattleDialog.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',

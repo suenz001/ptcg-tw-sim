@@ -25,8 +25,10 @@ function chk(name, cond, extra) {
   else { fail++; fails.push(name); console.log('  ❌ ' + name + (extra ? '  ' + String(extra).slice(0, 300) : '')); }
 }
 import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6727IfPresent } from './lib/revert-v6727-deck-post-covers.mjs';
 const norm = normEol;   // 行尾中性（v6.377 C-9 掃描器要求在讀檔處收斂）
-const CUR_SAP = normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8'));
+// Rule 40：先移除本版公布欄接線，驗證 v6.721 的名人堂行為及原本作用域。
+const CUR_SAP = revertV6727IfPresent('oracle-admin/server_admin_patch.js', normEol(readFileSync(join(ROOT, 'oracle-admin/server_admin_patch.js'), 'utf8')));
 let BASE_SAP = null;
 try { BASE_SAP = norm(execFileSync('git', ['show', '69b59b7c:oracle-admin/server_admin_patch.js'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 })); } catch { BASE_SAP = null; }
 

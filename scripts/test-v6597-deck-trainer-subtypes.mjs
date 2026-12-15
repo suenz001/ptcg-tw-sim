@@ -110,7 +110,9 @@ function staticChecks(DP, DECKS) {
   // S2 明細：一個 cardList 片段，大類別與小類別都用它畫；小標題只在 g.subs 有東西時出現
   r.S2 = (dp.match(/\{#snippet cardList\(items: DetailItem\[\]\)\}/g) || []).length === 1
     && /\{#if g\.subs && g\.subs\.length\}[\s\S]*?\{#each g\.subs as sb \(sb\.name\)\}[\s\S]*?<h4 class="dpv-subh"><span>\{sb\.name\}<\/span><span class="gtotal">\{sb\.total\} 張<\/span><\/h4>\s*\{@render cardList\(sb\.items\)\}[\s\S]*?\{:else\}\s*\{@render cardList\(g\.items\)\}/.test(dp)
-    && (dp.match(/<img\b/g) || []).length === 2;
+    // Rule 40：新列表代表卡在明細之前；本條仍限定明細只有縮圖與大圖兩個樣板。
+    && dp.includes('{#if openPost || detailLoading || detailError}')
+    && (dp.slice(dp.indexOf('{#if openPost || detailLoading || detailError}')).match(/<img\b/g) || []).length === 2;
   return r;
 }
 
@@ -121,7 +123,7 @@ ok('★★★ U2 明細的訓練家分小類別：物品／寶可夢道具／支
 ok('★★ U3 沒有的類別不出現；大圖的上一張／下一張照畫面順序', U.U3 === true, U.U3n);
 const S = staticChecks(R('src/routes/deck-posts/+page.svelte'), R('src/routes/decks/+page.svelte'));
 ok('★★ S1 牌組編輯器仍只用共用的 compareDeckCards（沒有第二份類別判斷）', S.S1 === true);
-ok('★★★ S2 明細用同一個 cardList 片段畫大類別與小類別；小標題只在訓練家出現；頁面仍只有兩個 <img> 樣板', S.S2 === true);
+ok('★★★ S2 明細用同一個 cardList 片段畫大類別與小類別；小標題只在訓練家出現；明細仍只有兩個 <img> 樣板', S.S2 === true);
 
 // ── B：真瀏覽器 ──
 const BUILD = process.env.PTCG_ACCEPTANCE_BUILD || join(ROOT, 'build');

@@ -265,12 +265,14 @@ await T('C2 ★「刪除」要輸入完全相同的名稱才送出，送出時�
   assert.ok(/已刪除/.test(p.msgs.join('|')));
   for (const ans of [null, '測試', '測試季 ']) { const q = runAdmin({ promptAns: ans }); await q.window.rkSeasonDelete('s1'); assert.equal(q.calls.length, 0, '輸入「' + ans + '」也刪了'); }
 });
-await T('C3 賽季列表：手動結束的賽季顯示「手動結束」與「■ 結束賽季」；進行中不顯示刪除、結束後才有；admin 版本 v1.96', () => {
+await T('C3 賽季列表：手動結束的賽季顯示「手動結束」與「■ 結束賽季」；進行中不顯示刪除、結束後才有；後台版本標示一致', () => {
   assert.ok(/s\.openEnded && !ended \? '手動結束'/.test(HTML), '起訖欄沒有「手動結束」');
   assert.ok(/s\.openEnded \? '■ 結束賽季' : '提早結束'/.test(HTML));
   assert.ok(/if \(ended \|\| s\.startAt > now\) btns\.push\(`<button data-id="\$\{id\}" onclick="rkSeasonDelete/.test(HTML), '刪除鈕條件不對');
   assert.ok(HTML.includes('<button onclick="rkSeasonStartNow()">'), '沒有「立即開始」鈕');
-  assert.ok(HTML.includes('<title>PTCG Oracle Admin v1.96</title>'));
+  // Rule 40：此處確認管理後台版本標示可見且一致，後續版本不必為賽季測試重釘版本字面。
+  const title = HTML.match(/<title>PTCG Oracle Admin (v\d+\.\d+)<\/title>/);
+  assert.ok(title && HTML.includes('<span class="small">' + title[1] + '</span></h1>'));
 });
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));

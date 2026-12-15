@@ -264,3 +264,10 @@ export function splitTwoCardStadiumEntries(d: Deck): Deck {
   }
   return { ...d, entries };
 }
+
+/** 公布欄只修復能確定在卡號重用前形成的牌表。 */
+export function repairHistoricPostEntries(entries: DeckEntry[], sourceAt: number): DeckEntry[] {
+  const cutoff = Date.parse('2026-09-08T00:00:00+08:00');
+  if (!Number.isFinite(sourceAt) || sourceAt <= 0 || sourceAt >= cutoff) return entries;
+  return repairLegacyStadiumRightIds({ entries }).entries;
+}

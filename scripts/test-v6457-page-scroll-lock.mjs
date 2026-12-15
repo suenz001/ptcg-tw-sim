@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { pwChromium, pwLaunchWith } from './lib/pw.mjs';
 import { extractCss, pageHtml } from './lib/zoom-modal-fixture.mjs';
+import { revertV6727IfPresent } from './lib/revert-v6727-deck-post-covers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ⚠⚠ BASE_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）：v6.456。
@@ -109,7 +110,10 @@ else {
   const wrong = CHECKS.filter(([, hf, fn]) => { let r = false; try { r = !!fn(base); } catch { r = false; } return hf && r; }).map(([n]) => n);
   ok('★★★[HEAD-FAIL] S1～S3 在 v6.456 全部不成立', wrong.length === 0, wrong.join(' ｜ '));
   const b0 = allOverlaysLocked(base);
-  ok('[正對照] v6.456 也列舉得到同樣多的遮罩（列舉器對兩版一致）', b0.n === r0.n, `base=${b0.n} cur=${r0.n}`);
+  // Rule 40：新增賽事投稿視窗已由 S2 驗現行鎖捲動，歷史正對照先還原該合法新增。
+  const historicalCurrent = allOverlaysLocked(p => revertV6727IfPresent(p, cur(p)));
+  ok('[正對照] v6.456 與還原新增視窗後的現行頁面列舉到同樣多的遮罩', b0.n === historicalCurrent.n,
+    'base=' + b0.n + ' cur=' + historicalCurrent.n);
 }
 
 // ── D) 行為量測 ──

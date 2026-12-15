@@ -4061,6 +4061,49 @@ import('firebase-admin').then(async ({ default: admin }) => {
     } catch (e) { res.status(500).json({ error: e.message }); }
     finally { _reclassifyBusy = false; }
   });
+  // >>> v209-deck-post-cover-backfill
+  // 明確的後台入口：舊伺服器缺少此路徑時，不能誤執行重新判定牌型。
+  app.post('/api/admin/deck-rules/backfill-post-covers', requireFirebaseAdmin, async (req, res) => {
+    if (_reclassifyBusy) return res.status(409).json({ error: '已有牌組判定作業進行中' });
+    _reclassifyBusy = true;
+    try {
+      const nameMap = await getCardNameMap();
+      if (!nameMap.size) return res.status(503).json({ error: '卡名對照還沒載入，請稍後再試' });
+      const rules = await getEnabledRulesCached();
+      const DP = db.collection('deckPosts');
+      const choose = app.locals._deckPostRepCard;
+      const repair = app.locals._deckPostRepairHistoricEntries;
+      if (typeof choose !== 'function' || typeof repair !== 'function') return res.status(503).json({ error: '代表卡功能尚未就緒' });
+      const missing = { status: 'published', coverCardId: { $in: [null, ''] } };
+      const cursor = DP.find(missing, { projection: { entries: 1, createdAt: 1, 'tournament.finishedAt': 1 } }).batchSize(100);
+      let scanned = 0, filled = 0;
+      let ops = [];
+      const flushCovers = async () => {
+        if (!ops.length) return;
+        const result = await DP.bulkWrite(ops, { ordered: false });
+        filled += result.modifiedCount;
+        ops = [];
+      };
+      try {
+        for await (const doc of cursor) {
+          const pause = _archYield(++scanned); if (pause) await pause;
+          const entries = repair(normDeckEntries(doc.entries), doc.tournament ? doc.tournament.finishedAt : doc.createdAt);
+          const sets = deckToSets(entries, nameMap);
+          const coverCardId = choose(classifyDeck(sets, rules).rule, sets.ids, nameMap);
+          if (!coverCardId) continue;
+          ops.push({ updateOne: { filter: { _id: doc._id, ...missing }, update: { $set: { coverCardId } } } });
+          if (ops.length >= 100) await flushCovers();
+        }
+        await flushCovers();
+        return res.json({ ok: true, coversBackfilled: true, scanned, filled });
+      } finally {
+        // 批次部分成功時亦清掉既有清單快取；重跑仍只補缺值。
+        app.locals._deckPostReplayInvalidate?.();
+      }
+    } catch (e) { res.status(500).json({ error: e.message }); }
+    finally { _reclassifyBusy = false; }
+  });
+  // <<< v209-deck-post-cover-backfill
   // <<< v157-reclassify
   // >>> v158-arch-matchups
   // ⭐v1.58（站長 2026-10-10）：「抓前20名使用率的牌組，如多龍巴魯托牌組對上 N的索羅亞克、呆呆王、超級龍頭地鼠等
@@ -8440,10 +8483,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             const c = poolObj[k];
             if (!c || !c.name) continue;
             const id = String(k);
-            byId.set(id, { name: String(c.name), imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : null, mark: c.regulationMark || null,
-              // 代表卡排序：0＝ex 寶可夢（subtype 'ex'）、1＝其他寶可夢、2＝其餘（訓練家、能量）
-              //   ex 判斷比照前端中央述詞 isPokemonExCard（selection-filter.ts）：subtype 'ex' 或卡名以 ex／EX 結尾
-              rank: c.supertype === 'Pokemon' ? ((c.subtype === 'ex' || /(?:ex|EX)$/.test(String(c.name))) ? 0 : 1) : 2 });
+            byId.set(id, _caCardInfo(c));
             if (!byName.has(String(c.name))) byName.set(String(c.name), []);
             byName.get(String(c.name)).push(id);
           }
@@ -8452,6 +8492,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
         _caPoolP.catch(() => { _caPoolP = null; });
       }
       return _caPoolP;
+    }
+    function _caCardInfo(c) {
+      if (!c?.name) return null;
+      return {
+        name: String(c.name), imageUrl: typeof c.imageUrl === 'string' ? c.imageUrl : null, mark: c.regulationMark || null,
+        // 與前端的寶可夢 ex 判準一致，其他寶可夢優先於訓練家及能量。
+        rank: c.supertype === 'Pokemon' ? ((c.subtype === 'ex' || /(?:ex|EX)$/.test(String(c.name))) ? 0 : 1) : 2,
+      };
     }
     const CA_STD_MARKS = new Set(['H', 'I', 'J']);
     /** 卡池裡某卡名的代表印刷：標準賽標記優先，同組取編號（數字）最大者；找不到 ⇒ null */
@@ -8467,12 +8515,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     /** 規則的代表卡（最多 4 張）。deckIds：該玩家牌組的 cardId 集合（優先用牌組裡實際放的印刷）。
      *  排序：ex 寶可夢 → 其他寶可夢 → 其餘；同一類照規則順序（includes 再 includeIds）。 */
-    function _caRepCards(rule, deckIds, ctx) {
+    function _caRepCards(rule, deckIds, ctx, onlyInDeck = false) {
       if (!rule) return [];
+      const allowedIds = onlyInDeck ? new Set(deckIds) : null;
       const all = [], seen = new Set();
       const push = (cardId) => {
-        if (!cardId) return;
+        if (!cardId || (allowedIds && !allowedIds.has(String(cardId)))) return;
         const info = ctx.pool.byId.get(String(cardId));
+        if (onlyInDeck && !info?.imageUrl) return;
         const name = info ? info.name : (ctx.nameMap.get(String(cardId)) || null);
         if (!name || seen.has(name)) return;
         seen.add(name);
@@ -8480,13 +8530,22 @@ import('firebase-admin').then(async ({ default: admin }) => {
       };
       for (const n of (rule.includes || [])) {
         let inDeck = null;
-        for (const id of deckIds) if (ctx.nameMap.get(id) === String(n)) { inDeck = id; break; }
-        push(inDeck || _caPickPrinting(ctx.pool, n));
+        for (const id of deckIds) if (ctx.nameMap.get(id) === String(n) && (!onlyInDeck || ctx.pool.byId.get(id)?.imageUrl)) { inDeck = id; break; }
+        push(inDeck || (onlyInDeck ? null : _caPickPrinting(ctx.pool, n)));
       }
       for (const i of (rule.includeIds || [])) push(String(i));
       all.sort((a, b) => (a._rank - b._rank) || (a._ord - b._ord));
       return all.slice(0, 4).map((x) => ({ name: x.name, cardId: x.cardId, imageUrl: x.imageUrl }));
     }
+    // >>> v209-deck-post-cover-rule
+    // 公布欄只挑牌組內的實際印刷，名人堂保留原本的印刷備援。
+    const _deckPostRepPool = { byId: { get: id => _caCardInfo(TPOOL.get(id)) } };
+    app.locals._deckPostRepCard = function (rule, ids, nameMap) {
+      if (!rule) return null;
+      return _caRepCards(rule, [...ids], { nameMap, pool: _deckPostRepPool }, true)[0]?.cardId || null;
+    };
+    app.locals._deckPostRepairHistoricEntries = TENG.repairHistoricPostEntries;
+    // <<< v209-deck-post-cover-rule
     function _caContext() {
       const now = Date.now();
       if (_caCtx && now - _caCtx.at < CA_CTX_TTL_MS) return _caCtx.p;
@@ -16188,27 +16247,36 @@ import('firebase-admin').then(async ({ default: admin }) => {
             ? { eventId: doc.tournament.eventId, eventName: doc.tournament.eventName, finishedAt: doc.tournament.finishedAt || 0, placementLabel: doc.tournament.placementLabel }
             : null,
         };
+        // >>> v6727-deck-post-cover-summary
+        const cover = doc.coverCardId ? TPOOL.get(String(doc.coverCardId)) : null;
+        if (cover?.imageUrl && cover.name) o.coverCard = { cardId: String(doc.coverCardId), name: cover.name, imageUrl: cover.imageUrl };
+        // <<< v6727-deck-post-cover-summary
         if (extra) for (const k of Object.keys(extra)) o[k] = extra[k];
         return o;
       }
 
       // ── 原型分類：重用 admin 段的 classifyDeck（跨 IIFE helper 一律在**執行時**才從
       //    app.locals 取，不可在註冊時解構 —— v0.94／v1.01 兩次事故都是這樣炸的）──
-      async function dpClassify(entries) {
+      // >>> v6727-deck-post-cover-classify
+      async function dpClassify(entries, selectedCoverId) {
+        const result = { archetype: '', coverCardId: selectedCoverId || null };
         try {
           const H = (app.locals || {})._deckRuleHelpers;
-          if (!H || typeof H.classifyDeck !== 'function' || typeof H.deckToSets !== 'function') return '';
+          if (!H || typeof H.classifyDeck !== 'function' || typeof H.deckToSets !== 'function') return result;
           const rules = await db.collection('deckRules').find({ enabled: { $ne: false } }).toArray();
-          if (!rules.length) return '';
-          if (typeof H.getCardNameMap !== 'function') return '';
+          if (!rules.length || typeof H.getCardNameMap !== 'function') return result;
           const nameMap = await H.getCardNameMap();
-          // ⚠ 簽名是 deckToSets(cardCounts, nameMap)，且回傳是 { rule, all } —— 不是 { name }。
-          //    這兩個介面我一開始都寫錯，查了實作才對上（別憑印象接中央 helper）。
           const sets = H.deckToSets(entries, nameMap);
-          const hit = H.classifyDeck(sets, rules);
-          return (hit && hit.rule && hit.rule.name) ? String(hit.rule.name) : '';
-        } catch (_e) { return ''; }
+          const rule = H.classifyDeck(sets, rules).rule;
+          result.archetype = rule?.name ? String(rule.name) : '';
+          const choose = app.locals._deckPostRepCard;
+          if (!result.coverCardId && rule && typeof choose === 'function') {
+            result.coverCardId = choose(rule, sets.ids, nameMap);
+          }
+        } catch (_e) { /* 補圖失敗不擋投稿，也保留已判出的原型與手選卡。 */ }
+        return result;
       }
+      // <<< v6727-deck-post-cover-classify
 
       // ── v6.218 關鍵字搜尋 ─────────────────────────────────────────────
       //   語意（站長拍板三條）：①同一個輸入框自動判斷 ②部分比對（「路卡利歐」要中
@@ -16320,7 +16388,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             DPOSTS.countDocuments(q),
           ]);
           // ⚠ q 欄位是**哨兵**：舊伺服器的回應沒有它，前端據此分辨「伺服器還不支援搜尋」。
-          const payload = { posts: docs.map((d) => dpPublic(d)), total, page, pageSize, q: qTokens.join(' '), ...(replayStats ? { replayStats: 1 } : {}) };
+          const payload = { posts: docs.map((d) => dpPublic(d)), total, page, pageSize, q: qTokens.join(' '), coverSelection: 1, ...(replayStats ? { replayStats: 1 } : {}) };
           _dpListCache.set(ck, { at: Date.now(), payload });
           if (_dpListCache.size > 200) _dpListCache.clear();
           res.json(payload);
@@ -16381,7 +16449,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         }
       }
       // <<< v205-deck-post-author-and-quota
-      async function dpInsert(id, { deckName, entries, notes, tournament, authorName }) {
+      async function dpInsert(id, { deckName, entries, notes, tournament, authorName, coverCardId }) {
         const norm = dpNormalizeEntries(entries);
         if (!norm) return { error: '牌組資料格式不正確', code: 400 };
         // ⚠ 賽事名次投稿的牌組來自**伺服器歸檔**，不是 client 送的。而報名端點當初只驗
@@ -16392,6 +16460,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
         //     3568／3596 行確實只有 deckCount !== 60）。
         const bad = tournament ? null : dpValidateDeck(norm, deckName);
         if (bad) return { error: bad, code: 400 };
+        // >>> v6727-deck-post-cover-choice
+        if (coverCardId !== undefined && coverCardId !== '' &&
+            (typeof coverCardId !== 'string' || !norm.some(e => e.cardId === coverCardId) || !TPOOL.get(coverCardId)?.imageUrl)) {
+          return { error: '代表卡必須是這副牌組內有卡圖的卡牌', code: 400 };
+        }
+        // <<< v6727-deck-post-cover-choice
         const hash = dpHash(norm);
         // ⚠ 去重要帶 eventId 維度：同一副 60 張連兩場拿名次是常態，兩篇投稿的內容一樣但
         //   代表不同賽事。只比 hash 會讓第二場永遠 409，而 eligibility 又顯示「可投稿」。
@@ -16411,6 +16485,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           }
         }
         const postingName = tournament ? (authorName || '玩家') : await dpDefaultAuthorName(id);
+        const classified = await dpClassify(norm, coverCardId);
         const doc = {
           _id: 'dp_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 10),
           status: 'published',
@@ -16423,7 +16498,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
           notes: String(notes || '').slice(0, DP_MAX_NOTES),
           entries: norm,
           entriesHash: hash,
-          archetype: await dpClassify(norm),
+          archetype: classified.archetype,
+          coverCardId: classified.coverCardId,
           cardTotal: norm.reduce((n, e) => n + e.count, 0),
           tournament: tournament || null,
           // 記錄這篇進來時完整驗證有沒有開（舊 bundle 期間為 false）→ 事後可回溯補驗／清理
@@ -16450,7 +16526,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const b = req.body || {};
           if (JSON.stringify(b).length > 32768) return res.status(413).json({ error: '資料過大' });
           const r = await dpInsert(id, {
-            deckName: b.deckName, entries: b.entries, notes: b.notes, tournament: null,
+            deckName: b.deckName, entries: b.entries, notes: b.notes, tournament: null, coverCardId: b.coverCardId,
           });
           if (r.error) {
             // 400 = 內容不合格（牌組不合法／格式錯）⇒ 不該扣冷卻，否則玩家換一副就撞 429。
@@ -16752,12 +16828,16 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const detectCut = (app.locals || {})._detectCutPlacements;   // ⚠ 執行時取，不在註冊時解構
         const archives = await TARCHIVE.find(
           { finishedAt: { $gt: since }, communityEvent: { $ne: true }, 'players.uid': uid },
-          { projection: { 'players.uid': 1, matches: 1, championUid: 1, eventName: 1, eventId: 1, finishedAt: 1, communityEvent: 1 } },
+          { projection: { players: { $elemMatch: { uid } }, matches: 1, championUid: 1, eventName: 1, eventId: 1, finishedAt: 1, communityEvent: 1 } },
         ).sort({ finishedAt: -1 }).limit(20).toArray();
         for (const a of archives) {
           const label = dpPlacementOf(a, uid, detectCut);
           if (!label) continue;
-          out.push({ eventId: a.eventId || String(a._id || '').replace(/^arch_/, ''), eventName: a.eventName || '賽事', finishedAt: a.finishedAt || 0, placementLabel: label });
+          // 選代表卡只需要本人的卡號。歸檔牌表與張數仍由投稿路徑在伺服器上核對。
+          const player = (a.players || []).find(p => p?.uid === uid);
+          const entries = dpNormalizeEntries(player?.deckEntries) || [];
+          const coverCardIds = entries.filter(e => TPOOL.get(e.cardId)?.imageUrl).map(e => e.cardId);
+          out.push({ eventId: a.eventId || String(a._id || '').replace(/^arch_/, ''), eventName: a.eventName || '賽事', finishedAt: a.finishedAt || 0, placementLabel: label, coverCardIds });
         }
         return out;
       }
@@ -16841,7 +16921,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
             ? await DPOSTS.find({ uid: id.uid, status: { $ne: 'deleted' }, 'tournament.eventId': { $in: list.map((x) => x.eventId) } }, { projection: { 'tournament.eventId': 1 } }).toArray()
             : [];
           const done = new Set(posted.map((p) => p.tournament && p.tournament.eventId));
-          res.json({ events: list.map((x) => ({ ...x, alreadyPosted: done.has(x.eventId) })) });
+          res.json({ events: list.map(({ coverCardIds, ...item }) => {
+            const alreadyPosted = done.has(item.eventId);
+            return { ...item, alreadyPosted, ...(alreadyPosted ? {} : { coverCardIds }) };
+          }) });
         } catch (e) { res.status(500).json({ error: e && e.message }); }
       });
 
@@ -16867,10 +16950,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
             deckName: me.deckName || '牌組',
             authorName: me.name,              // 報名這場賽事時填的暱稱
             entries: me.deckEntries,
+            coverCardId: req.body?.coverCardId,
             notes: String((req.body && req.body.notes) || '').slice(0, DP_MAX_NOTES),
             tournament: { eventId, eventName: a.eventName || '網站賽', finishedAt: a.finishedAt || 0, placementLabel: label },
           });
-          if (r.error) return res.status(r.code).json({ error: r.error });
+          if (r.error) {
+            if (r.code === 400) dpRateRefund('t:' + id.uid);
+            return res.status(r.code).json({ error: r.error });
+          }
           res.json({ ok: true, id: r.doc._id, placementLabel: label });
         } catch (e) { res.status(500).json({ error: e && e.message }); }
       });

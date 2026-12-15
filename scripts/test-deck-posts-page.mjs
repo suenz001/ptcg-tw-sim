@@ -87,17 +87,23 @@ T('⭐⭐⭐ 明細走 loadDeckSets（只載這副牌用到的卡包），不得
 //   這一條原本要守的意圖是**效能**：打開一副牌不可以拉一大堆卡圖（v6.118 /cards 全量渲染的教訓）。改成守住同一件事：
 //   ・縮圖只在牌表區塊、每個「條目」一張（不依張數展開成 60 張）、走縮圖站（cardThumb）＋失敗退路（retryImg）＋lazy＋預留尺寸
 //   ・官方原圖（大圖）只有一張，而且只在點開大圖時才渲染（zoomItem 有值）
-//   ・文字模式不渲染任何 <img>；列表（沒打開明細）一張卡圖都沒有
-//   行為端（真瀏覽器：列表 0 張、文字模式 0 張、縮圖只載縮圖站、大圖只載 1 張原圖）在 test-v6594-deck-post-thumbs。
+//   ・文字模式的牌表不渲染圖片；v6.727 同意列表每篇至多一張 lazy 代表卡，除此之外仍不得載牌組卡圖。
+//   行為端（列表無代表卡、文字模式 0 張、明細縮圖與大圖）在 test-v6594-deck-post-thumbs。
 T('⭐ 卡圖不會被大量載入（v6.594 起：縮圖只在明細牌表、一個條目一張、lazy；原圖只在點開大圖時一張）', () => {
-  const imgs = P.match(/<img\b[^>]*>/g) || [];
-  ok(imgs.length === 2, '頁面上有 ' + imgs.length + ' 個 <img> —— 預期只有明細縮圖與大圖各一個樣板');
+  const markup = P.slice(P.indexOf('<main'));
+  const detailAt = markup.indexOf('{#if openPost || detailLoading || detailError}');
+  ok(detailAt > 1000, '找不到明細邊界');
+  const listPart = markup.slice(0, detailAt);
+  const listImgs = listPart.match(/<img\b[^>]*>/g) || [];
+  ok(listImgs.length === 1 && /\{#if p\.coverCard\}\s*<img class="post-cover"/.test(listPart)
+    && /src=\{cardThumb\(p\.coverCard\.imageUrl\)\}/.test(listImgs[0])
+    && /use:retryImg=\{p\.coverCard\.imageUrl\}/.test(listImgs[0]) && /loading="lazy"/.test(listImgs[0]),
+  '列表只可由投稿各自顯示一張 lazy 代表卡縮圖');
+  const imgs = P.slice(P.indexOf(listPart) + detailAt).match(/<img\b[^>]*>/g) || [];
+  ok(imgs.length === 2 && (P.match(/<img\b/g) || []).length === 3, '預期代表卡、明細縮圖、大圖各一個樣板');
   const thumb = imgs.find((x) => /cardThumb\(/.test(x));
   ok(thumb && /use:retryImg=/.test(thumb) && /loading="lazy"/.test(thumb) && /width="245" height="342"/.test(thumb),
     '明細縮圖沒有走 cardThumb＋retryImg＋lazy＋預留尺寸 —— 會直接拉官方原圖或版面跳動');
-  const markup = P.slice(P.indexOf('<main'));
-  const listPart = markup.slice(0, markup.indexOf('{#if openPost || detailLoading || detailError}'));
-  ok(listPart.length > 1000 && !/<img/.test(listPart), '列表區出現 <img> —— 外層列表的卡圖（第二期）沒有核准');
   // ⭐v6.597（Rule 40）：清單收進 {#snippet cardList(items)}（大類別與訓練家小類別共用）⇒ 迴圈改成 {#each items as it (it.key)}；意圖（每個條目一張、不依張數展開）不變
   const _eachAt = markup.indexOf('{#each g.items as it (it.key)}') >= 0 ? markup.indexOf('{#each g.items as it (it.key)}') : markup.indexOf('{#each items as it (it.key)}');
   const eachThumb = _eachAt >= 0 ? markup.slice(_eachAt, markup.indexOf(thumb)) : '';

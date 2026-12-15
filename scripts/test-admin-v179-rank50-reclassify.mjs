@@ -217,7 +217,8 @@ await T('★★A5 公布欄存的語義＝投稿時的 dpClassify（同一批牌
     const stored = new Function(helpers + '\n' + sp + '\nreturn storedPostArchetype;')();
     for (const names of [[KANGA], [KANGA, BOSS], [CATCH], [BOSS]]) {
       const e = deck(names);
-      const a = await dpClassify(e), b = stored(e, nameMap, rules);
+      // Rule 40：投稿新增代表卡回傳值，原型名稱仍需和後台重新判定一致。
+      const { archetype: a } = await dpClassify(e), b = stored(e, nameMap, rules);
       assert.strictEqual(b, a, '牌表 ' + names.join('+') + '：重新判定 ' + JSON.stringify(b) + ' ≠ 投稿時 ' + JSON.stringify(a));
     }
   }

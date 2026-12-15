@@ -345,7 +345,9 @@ T('C2 ⭐⭐中央 helper 的算式與所有消費端（＋下限斷言＋正對
   }
   {
     const iL = SRC.effects.indexOf('export function dealAttackDamageToOppTargets');
-    assert.ok(iL >= 0 && SRC.effects.slice(iL, iL + 600).includes('dealAttackDamageToTarget('),
+    // Rule 40：v6.703 增加同時傷害快照，呼叫移出固定 600 字；只在同一個函式內查接線。
+    const end = SRC.effects.indexOf('\n}', iL + 1);
+    assert.ok(iL >= 0 && end > iL && SRC.effects.slice(iL, end).includes('dealAttackDamageToTarget('),
       '中央迴圈 dealAttackDamageToOppTargets 沒有呼叫 dealAttackDamageToTarget ⇒ 受傷記錄會漏');
   }
   assert.ok(/withAttackDamageTaken\(defenderState\.active!, _damageBeforeThisAttack, _survivedDamage, 'attack-damage'\)/.test(SRC.engine),
