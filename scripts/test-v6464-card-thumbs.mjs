@@ -79,8 +79,10 @@ function scan(srcOf) {
       if (/zoom-img|lightbox|detailImg|pv-img/i.test(tag) && t) zoomThumb.push(f + ':' + line);
       if (!t) continue;
       total++;
-      const r = tag.match(/use:retryImg=\{([^}]*)\}/);
-      if (!r || r[1].trim() !== t[1].trim()) unpaired.push(f + ':' + line);
+      // Rule 40：手機首輪另傳選項時仍逐字比對物件內的 url，確保指向同一張原圖。
+      const direct = tag.match(/use:retryImg=\{([^{}]+)\}/)?.[1];
+      const optionUrl = tag.match(/use:retryImg=\{\{\s*url:\s*([^,}]+)[,}]/)?.[1];
+      if ((optionUrl ?? direct)?.trim() !== t[1].trim()) unpaired.push(f + ':' + line);
     }
   }
   return { total, unpaired, zoomThumb };
@@ -94,7 +96,11 @@ ok('[C4] 卡片 SEO 頁 /card/[id] 不用縮圖', !readFileSync(join(ROOT, 'src/
 
 {
   // 掃描器正對照：拿掉一個縮圖 <img> 的 use:retryImg ⇒ C1 必須抓到
-  const g = readF(FILES[1]); const mut = g.replace(/use:retryImg=\{c\.imageUrl\} (src=\{cardThumb)/, '$1');
+  const g = readF(FILES[1]);
+  const mut = g.replace(/use:retryImg=\{(?:c\.imageUrl|\{\s*url:\s*c\.imageUrl,[^}]+\})\} (src=\{cardThumb)/, '$1');
+  const wrongUrl = g.replace('url: c.imageUrl, battleArt: true', 'url: other.imageUrl, battleArt: true');
+  ok('[C5 物件參數錯卡] 備援網址與縮圖對應的原圖不同時必須抓到', wrongUrl !== g &&
+    scan((f) => f === FILES[1] ? wrongUrl : readF(f)).unpaired.length === 1);
   ok('[C5 掃描器正對照] 拿掉一個縮圖的 use:retryImg ⇒ C1 抓得到', mut !== g && scan((f) => f === FILES[1] ? mut : readF(f)).unpaired.length === 1);
 }
 

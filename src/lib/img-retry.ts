@@ -56,8 +56,12 @@ const MAX_RETRY = 4;
 const BACKOFF_MS = [1000, 3000, 8000, 20000];
 /** 一般盤面／手牌小圖的代理寬度；放大檢視要更清晰，由呼叫端傳 width 覆寫。 */
 const DEFAULT_PROXY_WIDTH = 420;
+// 手機盤面與手牌的首張縮圖優先恢復。仍依共用巡查與每輪切換上限處理。
+const BATTLE_THUMB_STALL_MS = 8_000;
+const BATTLE_THUMB_MAX_STALL_MS = 20_000;
+const BATTLE_PROXY_FAILOVER_MS = 1_000;
 
-export type RetryImgParam = string | null | undefined | { url?: string | null; width?: number };
+export type RetryImgParam = string | null | undefined | { url?: string | null; width?: number; battleArt?: boolean };
 
 function paramUrl(p: RetryImgParam): string {
   if (typeof p === 'string') return p;
@@ -153,6 +157,7 @@ function proxied(url: string, width: number): string {
 export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   let original = paramUrl(param) || node.currentSrc || node.src;
   let width = paramWidth(param);
+  let battleArt = typeof param === 'object' && param?.battleArt === true;
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -163,13 +168,21 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   let regrants = 0, lastRegrantAt = -Infinity;
   // 卡圖以 src 換來源。在新請求完成前，currentSrc 可能仍指向已顯示的上一張圖。
   const requestedUrl = () => node.src || node.currentSrc;
+  const prioritiseThumbnail = () =>
+    battleArt && tries === 0 && isCardThumb(requestedUrl()) && !isCardThumb(original) &&
+    isExternalUrl(original) && width <= DEFAULT_PROXY_WIDTH && node.getAttribute('loading') !== 'lazy';
+  const awaitingBattleProxy = () =>
+    battleArt && tries === 2 && requestedUrl().startsWith('https://images.weserv.nl/');
   const check = (now: number, hidden: boolean): boolean => {
     if (disposed || !loading) { loading = false; return true; }
     if (node.complete) { loading = false; return true; }           // 已載完或已失敗（事件會處理）
     if (hidden) { startedAt = now; return false; }                // 背景不計時（回前景重新起算）
     // 有其他圖完成時先保留這次請求，單張的等待上限仍以這次載入的開始時間為準。
     const hostAt = progressByHost.get(hostOf(requestedUrl())) ?? 0;
-    if (now - startedAt < MAX_STALL_MS && now - Math.max(startedAt, hostAt) < STALL_MS) return false;
+    const firstBattleImage = prioritiseThumbnail() || awaitingBattleProxy();
+    const maxWait = firstBattleImage ? BATTLE_THUMB_MAX_STALL_MS : MAX_STALL_MS;
+    const idleWait = firstBattleImage ? BATTLE_THUMB_STALL_MS : STALL_MS;
+    if (now - startedAt < maxWait && now - Math.max(startedAt, hostAt) < idleWait) return false;
     if (switchedThisSweep >= STALL_SWITCH_MAX) return false;     // 這一輪換夠了，下一輪再說
     switchedThisSweep++;
     loading = false;
@@ -194,7 +207,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     clear();
     if (cur.startsWith('https://images.weserv.nl/')) {
       // 瀏覽器可能沿用仍在等待的同一個代理請求。保留退避，下一次改用最後的原圖備援。
-      tries = Math.max(tries, MAX_RETRY - 1);
+      if (!awaitingBattleProxy()) tries = Math.max(tries, MAX_RETRY - 1);
       fail(false);
       return;
     }
@@ -207,7 +220,8 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     if (disposed || tries >= MAX_RETRY || !original) return;
     const n = tries++;
     let next = original;
-    if (n === 1 || n === 2) next = proxied(original, width);          // 中間兩次走代理縮圖
+    // 手機對戰在代理失敗後換原圖，避免行動瀏覽器沿用同一個失敗的代理請求。
+    if (n === 1 || (n === 2 && !battleArt)) next = proxied(original, width);
     if (n === MAX_RETRY - 1) next += (next.includes('?') ? '&' : '?') + `_r=${Date.now()}`;
     node.src = next;
     startWatch();
@@ -225,7 +239,15 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     //   attempt() 第一次（n=0）設的就是官方原圖（original 永遠是呼叫端傳入的官方網址）。
     //   ⚠ 只在縮圖失敗時 0 延遲：官方原圖本身失敗照舊走退避（不可對官方 CDN 連發）。
     const failedThumb = noted && isCardThumb(node.currentSrc || node.src) && !isCardThumb(original);
-    timer = setTimeout(attempt, failedThumb ? 0 : BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)]);
+    if (noted && prioritiseThumbnail()) {
+      // 載入失敗的第一張縮圖先換另一個小圖來源，避免同批手牌立即下載多張大圖。
+      tries = 1;
+      timer = setTimeout(attempt, 0);
+      return;
+    }
+    const delay = awaitingBattleProxy() ? BATTLE_PROXY_FAILOVER_MS
+      : failedThumb ? 0 : BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)];
+    timer = setTimeout(attempt, delay);
   };
   const onLoad = () => {
     loading = false;
@@ -268,6 +290,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     update(next?: RetryImgParam) {
       const url = paramUrl(next);
       width = paramWidth(next);
+      battleArt = typeof next === 'object' && next?.battleArt === true;
       if (!url || url === original) return;
       original = url;
       tries = 0;

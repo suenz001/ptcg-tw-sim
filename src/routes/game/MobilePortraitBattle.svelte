@@ -773,7 +773,7 @@
       <span aria-hidden="true">🔧</span>
       {#if first?.imageUrl}
         {#key first.imageUrl}
-          <img class="mp-tool-image" use:retryImg={first.imageUrl}
+          <img class="mp-tool-image" use:retryImg={{ url: first.imageUrl, battleArt: true }}
             src={cardThumb(first.imageUrl)} alt="" aria-hidden="true"
             onload={event => event.currentTarget.setAttribute('data-tool-ready', '')}
             onerror={event => event.currentTarget.removeAttribute('data-tool-ready')} />
@@ -787,7 +787,7 @@
 {#snippet activeCardArt(inst: CardInstance, card: Card | null)}
   <div class="mp-active-art">
     <div class="mp-active-face">
-      {#if card?.imageUrl}<img use:retryImg={card.imageUrl} src={cardThumb(card.imageUrl)} alt={card.name}/>{/if}
+      {#if card?.imageUrl}<img use:retryImg={{ url: card.imageUrl, battleArt: true }} src={cardThumb(card.imageUrl)} alt={card.name} fetchpriority="high"/>{/if}
       {@render attachedToolBadge(inst)}
     </div>
   </div>
@@ -887,7 +887,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="mp-slot mp-opp-slot" onclick={() => onOpenZoom(inst.cardId, inst)}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
-            {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+            {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
             {@render attachedToolBadge(inst)}
             <span class="mp-slot-hp">{hpRemaining(inst)}</span>
             {#if inst.energyAttached.length > 0}
@@ -1084,7 +1084,7 @@
         <div class="mp-slot mp-my-slot"
           class:mp-actionable={hasUsableAbility || isEvoTarget} onclick={() => sheet = { type: 'bench', inst }}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
-          {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
           {@render attachedToolBadge(inst)}
           <span class="mp-slot-hp">{hpRemaining(inst)}</span>
           {#if inst.energyAttached.length > 0}
@@ -1113,7 +1113,7 @@
       {#each dedupeByIid(myPlayer.hand) as inst (inst.iid)}
         {@const c = cardOf(inst)}
         <button class="mp-hand-card mp-hand-replay" onclick={() => onOpenZoom(inst.cardId, inst)} title={c?.name} aria-label={c?.name ?? '手牌'}>
-          {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}
+          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}
             class:legend-half-l={twoCardStadiumHalfIndex(myPlayer.hand, inst.iid, pool) === 0}
             class:legend-half-r={twoCardStadiumHalfIndex(myPlayer.hand, inst.iid, pool) === 1}/>{:else}<div class="mp-card-back mp-hand-back-fill"><span class="mp-card-back-mark">?</span></div>{/if}
         </button>
@@ -1134,7 +1134,7 @@
         <!-- v6.086「兩張合一」競技場：手牌顯示成兩張直立的卡（同一張合併橫圖裁左半／右半） -->
         {@const _half = twoCardStadiumHalfIndex(myPlayer.hand, inst.iid, pool)}
         <button class="mp-hand-card" class:mp-playable={playable} disabled={actionBusy} onclick={() => tapHand(inst)} title={c?.name}>
-          {#if c?.imageUrl}<img use:retryImg={c.imageUrl} src={cardThumb(c.imageUrl)} alt={c.name}
+          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}
             class:legend-half-l={_half === 0} class:legend-half-r={_half === 1}/>{/if}
           {#if isPlayableTrainer && isMyTurn}
             <div class="mp-card-hint">{c?.subtype === 'Stadium' ? '🏟' : c?.subtype === 'Supporter' ? '👤' : '🎴'}</div>

@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'fb9b40a5dd93413c249fea53e8514d98a94a3ec6';   // v6.726（上一版）
+const PREV_SHA = '87e8dcf649cdcb1df6eba057a22cc0e218cd20b0';   // v6.727（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,19 +763,30 @@ const PREV_SHA = 'fb9b40a5dd93413c249fea53e8514d98a94a3ec6';   // v6.726（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.727 前移：PREV_SHA 從 fb9b40a5（v6.726）起算。
+  // ⚠⚠ v6.728 前移：PREV_SHA 從 87e8dcf6（v6.727）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.727：公布欄代表卡、共用選卡、版本與公開更新紀錄。
-  'src/lib/deck-posts/PostCoverPicker.svelte',
-  'src/lib/deck-posts/request-deadline.ts',
-  'src/lib/decks/cardIdMigration.ts',
+  // ⭐v6.728：手機對戰首次載圖與共用圖片備援、版本標記和公開改版紀錄。
+  'src/lib/img-retry.ts',
   'src/lib/version.ts',
-  'src/routes/deck-posts/+page.svelte',
+  'src/routes/game/MobilePortraitBattle.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.727）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.727 前移：PREV_SHA 從 fb9b40a5（v6.726）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.727：公布欄代表卡、共用選卡、版本與公開更新紀錄。
+//   'src/lib/deck-posts/PostCoverPicker.svelte',
+//   'src/lib/deck-posts/request-deadline.ts',
+//   'src/lib/decks/cardIdMigration.ts',
+//   'src/lib/version.ts',
+//   'src/routes/deck-posts/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.726）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.726 前移：PREV_SHA 從 47f42c84（v6.725）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -885,22 +896,6 @@ const PREV_ALLOWED = [
 //   'src/routes/decks/+page.svelte',
 //   'src/routes/game/+page.svelte',   // 審查後：v6715 樣式註解更新（深色大廳改跟網站主題）
 //   'src/routes/game/BattleDialog.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.716）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.716 前移：PREV_SHA 從 bd868f5a（v6.715）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.716：站外審查採納六項＋擲幣結果不先出現在紀錄
-//   'src/lib/game/coinAnimation.ts',
-//   'src/lib/game/engine.ts',
-//   'src/lib/route-titles.ts',
-//   'src/lib/version.ts',
-//   'src/routes/+layout.svelte',
-//   'src/routes/card/[id]/+page.svelte',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/game/MobilePortraitBattle.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',

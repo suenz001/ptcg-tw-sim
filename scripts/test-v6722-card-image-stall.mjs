@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6728IfPresent } from './lib/revert-v6728-battle-image-first-load.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FILE = 'src/lib/img-retry.ts';
@@ -13,7 +14,8 @@ const BASE = 'de4a302412615ae3d1d8dc48f4bb19de38fccb6e';
 const CARD = 'https://asia.pokemon-card.com/tw/card-img/tw00020128.png';
 const THUMB = 'https://suenz001.github.io/ptcg-tw-sim-img/w450/tw00020128.webp';
 const PROXY = 'https://images.weserv.nl/';
-const SOURCE = normEol(readFileSync(join(ROOT, FILE), 'utf8'));
+// Rule 40：首輪手機卡圖的新版行為由 test-v6728 實跑；這支還原後驗證 v6.722 的原有門檻與突變。
+const SOURCE = revertV6728IfPresent(FILE, readFileSync(join(ROOT, FILE), 'utf8'));
 
 let serial = 0;
 async function load(src) {
