@@ -24,8 +24,18 @@ const STAMP = path.join(CACHE_DIR, 'last-heavy');
 const CHAMP_CACHE = path.join(CACHE_DIR, 'champions.json');
 const CHAMP_TTL_MS = 10 * 60 * 1000;
 
-function out(obj, code = 0) { process.stdout.write(JSON.stringify(obj)); process.exit(code); }
-function fail(msg, code = 2) { out({ error: msg }, code); }
+// ⚠ stdout 是管線（ssh）時寫出是非同步的：寫完立刻 process.exit 會把輸出截在管線緩衝（64KB）。
+//   一律等寫出完成的回呼才結束（2026-12-17 小秘書回報 battle-replay 被截在 64KB）。
+let _exiting = false;
+function out(obj, code = 0) {
+  if (_exiting) return new Promise(() => {});
+  _exiting = true;
+  process.exitCode = code;
+  process.stdout.write(JSON.stringify(obj), () => process.exit(code));
+  return new Promise(() => {});   // 讓呼叫端停在這裡，不再往下跑
+}
+const STOP = Symbol('stop');
+function fail(msg, code = 2) { out({ error: msg }, code); throw STOP; }   // throw：確保後面的程式不會繼續跑
 
 // 去識別：鍵名命中就整個刪掉（不論大小寫、不論在哪一層）
 const PII_KEY = /(email|e_mail|^ip$|^ips$|ipaddr|ip_addr|remoteaddr|useragent|user_agent|^ua$|device|token|uid|password|phone)/i;
@@ -145,4 +155,4 @@ async function main() {
   }
   fail('不支援的指令');
 }
-main().catch((e) => fail('讀取失敗：' + String((e && e.message) || e).slice(0, 200), 5));
+main().catch((e) => { if (e === STOP) return; out({ error: '讀取失敗：' + String((e && e.message) || e).slice(0, 200) }, 5); });
