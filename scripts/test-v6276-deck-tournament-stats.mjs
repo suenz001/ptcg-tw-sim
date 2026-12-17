@@ -134,8 +134,8 @@ const TEV_ANCHOR = "const TEVENTS = db.collection('tournamentEvents');";
 const OLD_TAIL_SHA = '34a8448b7de92a1f9a3a30c02c01ecd274409e1520fcc73fe5e92d6da47cc12c';
 const OLD_TEV_SHA = '54cd122681c99f050eadf22e7823159bc5f40ecbc88118f49e5de88cb683b196';
 const OLD_TEV_LEN = 218193;
-const NEW_TAIL_SHA = '540cca72269aed7990ff107e94f7f3abebedcc63cbdc149271f768395b2495b3';
-const NEW_TEV_SHA = '7ad6acab9dae91c98987cb4fad51e64b4eb9e3b558aaf65618e592f77a47253d';
+const NEW_TAIL_SHA = 'aad15c5360d548bf7170256728164c0bb045768e92d6688ad4902bc9f2666746';
+const NEW_TEV_SHA = '165d25648c366efd270f175f2349d058f0b39b3c131f35acf676e9cdd002d0c1';
 
 console.log('\n══ 【A】結構（每一條在 BASE v6.275 上都必須紅，見【H】）═══════════════════');
 

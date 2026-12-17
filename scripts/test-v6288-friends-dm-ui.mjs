@@ -88,8 +88,8 @@ await T('A0 HEAD-FAIL：dm-poller.ts／dm-session.ts／DmPanel.svelte 存在；F
   assert.ok(PAGE.includes('DmPanel'), '/friends 頁沒接 DmPanel');
 });
 if (fail) { console.log('\n══ v6.288 守衛：' + pass + ' PASS / ' + fail + ' FAIL（HEAD-FAIL：新檔／新區塊不存在，後續無法進行）══'); process.exit(1); }
-const TOURN_TAIL_SHA256 = '540cca72269aed7990ff107e94f7f3abebedcc63cbdc149271f768395b2495b3';   // 與 test-v6272 ⑨ 同一把
-const TOURN_ANCHOR_SHA256 = '7ad6acab9dae91c98987cb4fad51e64b4eb9e3b558aaf65618e592f77a47253d'; // 與 test-v6278 I1 同一把
+const TOURN_TAIL_SHA256 = 'aad15c5360d548bf7170256728164c0bb045768e92d6688ad4902bc9f2666746';   // 與 test-v6272 ⑨ 同一把
+const TOURN_ANCHOR_SHA256 = '165d25648c366efd270f175f2349d058f0b39b3c131f35acf676e9cdd002d0c1'; // 與 test-v6278 I1 同一把
 await T('A1 ⚠⚠ 錦標賽區塊逐位元未動（兩把既有 sha256）；FRIENDS／DM 區塊都在第一支 /api/tournament 之前', () => {
   const first = PATCH.indexOf("app.get('/api/tournament");
   assert.ok(first > 0);

@@ -388,7 +388,7 @@ await T('D2 ⭐ 整條鏈實跑：notify.ts bundle → SW message {type:ptcg-not
 // ═══════════════════════════════════════════════════════════════════════════
 console.log('\n【E】錦標賽區塊 sha256');
 const TOURN_ANCHOR = "const TEVENTS = db.collection('tournamentEvents');";
-const TOURN_SHA = '7ad6acab9dae91c98987cb4fad51e64b4eb9e3b558aaf65618e592f77a47253d';   // 與 test-v6278 I1／test-v6283 D1 同一把（凍結區塊）
+const TOURN_SHA = '165d25648c366efd270f175f2349d058f0b39b3c131f35acf676e9cdd002d0c1';   // 與 test-v6278 I1／test-v6283 D1 同一把（凍結區塊）
 await T('E1 ⚠⚠ 錦標賽區塊（錨點至檔尾）sha256 未變（本版不動 server_admin_patch.js）', () => {
   const i = SRV.indexOf(TOURN_ANCHOR);
   assert.ok(i > 0, '找不到錦標賽區塊錨點');

@@ -9194,6 +9194,71 @@ import('firebase-admin').then(async ({ default: admin }) => {
       } catch (_e) { return next(); }
     });
     // <<< v168-chat-dedupe
+    // >>> v210-tourn-chat-quota
+    const TOURN_CHAT_TEXT_LIMIT = 100;
+    const TOURN_CHAT_RATE_WINDOWS = [[10000, 4], [60000, 8]];
+    const tournChatQuota = new Map();
+    const TOURN_CHAT_QUOTA_CAP = 8192;
+    const tournChatText = (raw) => typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+    const tournChatRateError = (res, retryMs) => {
+      const retryAfterSeconds = Math.max(1, Math.ceil(retryMs / 1000));
+      res.set('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({ error: '發言太快，請稍候發言', code: 'chat-rate-limit', retryAfterSeconds });
+    };
+    app.post('/api/tournament/chat', async (req, res, next) => {
+      try {
+        const id = await tournIdentity(req);
+        if (!id || id.error || !id.uid || id.verified !== true) return next();
+        const chatText = tournChatText(req.body && req.body.text);
+        if (!chatText) return res.status(400).json({ error: '訊息不可空白' });
+        // 每個 Unicode 字元計一次，且拒絕超量請求，不截斷玩家輸入。
+        if (chatText.length > TOURN_CHAT_TEXT_LIMIT && Array.from(chatText.slice(0, TOURN_CHAT_TEXT_LIMIT * 2 + 1)).length > TOURN_CHAT_TEXT_LIMIT) {
+          return res.status(400).json({ error: '單則訊息最多 100 字', code: 'chat-text-length' });
+        }
+        const now = Date.now();
+        const uid = id.uid;
+        const existing = tournChatQuota.get(uid);
+        const dupKey = isTournAdmin(id) ? '' : chatDupKey(chatText);
+        const recent = existing ? existing.filter((t) => now - t.at < 60000) : [];
+        if (dupKey && recent.some((entry) => entry.pendingText === dupKey)) {
+          return tournChatRateError(res, 1000);
+        }
+        let retryMs = recent.length ? 1200 - (now - recent[recent.length - 1].at) : 0;
+        for (const [duration, limit] of TOURN_CHAT_RATE_WINDOWS) {
+          const window = recent.filter((t) => now - t.at < duration);
+          if (window.length >= limit) retryMs = Math.max(retryMs, window[window.length - limit].at + duration - now);
+        }
+        if (retryMs > 0) return tournChatRateError(res, retryMs);
+        if (!existing && tournChatQuota.size >= TOURN_CHAT_QUOTA_CAP) {
+          // Map 以最後受理的時間排序。滿時只清理已過期的頭部，活躍帳號的額度不會被洗掉。
+          const oldest = tournChatQuota.entries().next().value;
+          if (oldest && now - oldest[1][oldest[1].length - 1].at >= 60000) tournChatQuota.delete(oldest[0]);
+          else return tournChatRateError(res, 1000);
+        }
+        // 在任何 await 前預留額度，多分頁共用，成功送出才保留紀錄。
+        const reservation = { at: now, pendingText: dupKey };
+        recent.push(reservation);
+        tournChatQuota.delete(uid);
+        tournChatQuota.set(uid, recent);
+        const json = res.json.bind(res);
+        res.json = (body) => {
+          reservation.pendingText = '';
+          if (!body || body.ok !== true) {
+            const active = tournChatQuota.get(uid);
+            if (active) {
+              const idx = active.indexOf(reservation);
+              if (idx >= 0) active.splice(idx, 1);
+              if (active.length === 0) tournChatQuota.delete(uid);
+            }
+          }
+          return json(body);
+        };
+        return next();
+      } catch {
+        return res.status(500).json({ error: '暫時無法送出訊息，請稍後再試' });
+      }
+    });
+    // <<< v210-tourn-chat-quota
     // >>> v170-deck-post-replays
     // ⭐server v1.70（v6.583，站長 2026-10-17）：牌組公布欄的投稿可以附上「這副牌的對戰紀錄」，給其他玩家學習。
     //   站長裁定：①錦標賽回放＋一般對戰復盤兩種一起做 ②一般對戰復盤裡對手的名字一律改成「對手」
@@ -10060,7 +10125,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const _profSummaryInFlight = new Map();
     const _profGoogleCache = new Map();  // uid -> { at, googleVerified }
     const _profRateMap = new Map();      // key -> ts
-    const _profChatRate = new Map();     // fallback chat rate limiter
     const PROF_WIN_INDEX = { profileVerifiedWinner: 1 };
     const PROF_WIN_INDEX_RETRY_MS = 10 * 1000;
     const PROF_WIN_QUERY_MAX_MS = 3000;
@@ -10621,35 +10685,49 @@ import('firebase-admin').then(async ({ default: admin }) => {
       };
     }
 
-    // ── Middleware：未報名錦標賽聊天室顯示名稱同步個人名片暱稱（不動 TAIL 區塊）──
-    app.use(async function _profTournChatMw(req, res, next) {
-      try {
-        if (req.method !== 'POST' || req.path !== '/api/tournament/chat') return next();
-        const id = await tournIdentity(req);
-        if (!id || id.error || !id.verified || !id.email) return next();
-        if (typeof isTournAdmin === 'function' && isTournAdmin(id)) return next();
-        const openEv = await db.collection('tournamentEvents').find({ status: { $in: ['registration', 'checkin', 'running'] } }, { projection: { _id: 1 } }).toArray();
-        const openIds = openEv.map((e) => e._id);
-        if (openIds.length) {
-          const regc = await db.collection(FR_REG_COLL).findOne({ eventId: { $in: openIds }, uid: id.uid }, { projection: { _id: 1, name: 1 } });
-          if (regc && regc.name) return next();
-        }
-        const em = _frNormEmail(id.email);
-        const prof = em ? await db.collection(PROF_COLL).findOne({ _id: em }, { projection: { nick: 1 } }) : null;
-        if (!prof || !prof.nick) return next();
-        const text = String((req.body && req.body.text) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-        if (!text) return res.status(400).json({ error: '訊息不可空白' });
-        const rateMap = (typeof _chatRate !== 'undefined') ? _chatRate : _profChatRate;
-        const now = Date.now();
-        if (now - (rateMap.get(id.uid) || 0) < 1200) return res.status(429).json({ error: '發言太快，請稍候' });
-        rateMap.set(id.uid, now);
-        if (rateMap.size > 3000) rateMap.clear();
-        await db.collection('tournamentChat').insertOne({ room: 'lobby', uid: id.uid, name: prof.nick, text, ts: now });
-        return res.json({ ok: true });
-      } catch (_e) {
-        return next(); // 任何例外 fail-open 走原本的聊天 handler
+    // >>> v210-tourn-chat-avatars
+    function tournChatAvatar(profile) {
+      return { avatar: _profClampCrop(profile && profile.avatar), avatarFrame: _profClampFrame(profile && profile.avatarFrame) };
+    }
+    const tournChatAvatarCache = new Map();
+    let tournChatAvatarInFlight = null;
+    let tournChatAvatarRetryAt = 0;
+    async function tournChatLegacyAvatars(messages) {
+      const uids = [...new Set(messages.filter((m) => !m.sys && !m.admin && m.uid && !Object.hasOwn(m, 'avatar')).map((m) => m.uid))];
+      if (!uids.length) return;
+      const now = Date.now();
+      const missing = uids.filter((uid) => !tournChatAvatarCache.has(uid) || now - tournChatAvatarCache.get(uid).at >= 300000);
+      if (missing.length && !tournChatAvatarInFlight && now >= tournChatAvatarRetryAt) {
+        // 只在首頁與上滑分頁補舊資料，取代原本的 countDocuments。現有 uid 索引缺席則回首字。
+        tournChatAvatarInFlight = (async () => {
+          try {
+            const rows = await db.collection(PROF_COLL).find({ uid: { $in: missing } }, {
+              projection: { _id: 0, uid: 1, avatar: 1, avatarFrame: 1 },
+              hint: { uid: 1 }, maxTimeMS: 300, limit: missing.length,
+            }).toArray();
+            const byUid = new Map(rows.map((row) => [row.uid, row]));
+            for (const uid of missing) {
+              tournChatAvatarCache.delete(uid);
+              if (tournChatAvatarCache.size >= 2048) tournChatAvatarCache.delete(tournChatAvatarCache.keys().next().value);
+              tournChatAvatarCache.set(uid, { at: Date.now(), ...tournChatAvatar(byUid.get(uid)) });
+            }
+          } catch {
+            // 索引不可用或 DB 忙碌時暫停補資料，仍顯示訊息與首字。
+            tournChatAvatarRetryAt = Date.now() + 30000;
+          }
+        })().finally(() => { tournChatAvatarInFlight = null; });
       }
-    });
+      if (missing.length && tournChatAvatarInFlight) await tournChatAvatarInFlight;
+      for (const message of messages) {
+        if (message.sys || message.admin || Object.hasOwn(message, 'avatar')) continue;
+        const stored = tournChatAvatarCache.get(message.uid);
+        if (stored) {
+          message.avatar = stored.avatar;
+          message.avatarFrame = stored.avatarFrame;
+        }
+      }
+    }
+    // <<< v210-tourn-chat-avatars
 
     // GET /api/player-profile/me：讀取本人名片設定＋後端核實的可選代表榮譽清單
     app.get('/api/player-profile/me', async (req, res) => {
@@ -14624,7 +14702,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // ── Phase1-C：大廳聊天室（全站登入者共用 room='lobby'）──
     const TCHAT = db.collection('tournamentChat');
     const TCONFIG = db.collection('tournamentConfig'); // v0.36 聊天清空標記等
-    const _chatRate = new Map(); // uid -> last post ts（記憶體限速）
     /**
      * v6.144【中央收斂】取某個 uid「最近一次錦標賽報名時填的暱稱」。
      *
@@ -14691,11 +14768,18 @@ import('firebase-admin').then(async ({ default: admin }) => {
           //   原本 since=0 回「最舊」80 則 → 玩家要等多輪才追到最新（費流量又慢）；改回最新一頁。
           const q = { room: 'lobby' };
           if (before > 0) q.ts = { $lt: before };
-          docs = (await TCHAT.find(q).sort({ ts: -1 }).limit(80).toArray()).reverse();
-          // 還有沒有更舊的（供前端決定是否在往上滑時續載）。
-          hasMore = docs.length > 0 ? (await TCHAT.countDocuments({ room: 'lobby', ts: { $lt: docs[0].ts } })) > 0 : false;
+          // 多看一筆即可知道是否有下一頁，省下一次 countDocuments。
+          docs = await TCHAT.find(q).sort({ ts: -1 }).limit(81).toArray();
+          hasMore = docs.length > 80;
+          docs = docs.slice(0, 80).reverse();
         }
-        const out = { messages: docs.map((m) => ({ id: String(m._id), name: m.name, text: m.text, ts: m.ts, uid: m.uid, sys: !!m.sys, admin: !!m.admin })), clearedAt, serverNow: Date.now() };
+        const messages = docs.map((m) => {
+          const out = { id: String(m._id), name: m.name, text: m.text, ts: m.ts, uid: m.uid, sys: !!m.sys, admin: !!m.admin };
+          if (!m.sys && !m.admin && Object.hasOwn(m, 'avatar')) Object.assign(out, tournChatAvatar(m));
+          return out;
+        });
+        if (since <= 0) await tournChatLegacyAvatars(messages);
+        const out = { messages, clearedAt, serverNow: Date.now() };
         if (hasMore !== undefined) out.hasMore = hasMore;
         res.json(out);
       } catch (e) { res.status(500).json({ error: e.message }); }
@@ -14705,32 +14789,37 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const id = await tournIdentity(req);
         if (id.error) return res.status(id.code || 401).json({ error: id.error });
         if (tournRequireVerified(id, res, 'chat')) return;   // ⭐⭐⭐v6.292 冒名閘（helper 定義在 tournIdentity 正下方，v6.291）
-        const text = String((req.body && req.body.text) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        const text = tournChatText(req.body && req.body.text);
         if (!text) return res.status(400).json({ error: '訊息不可空白' });
-        // 只有報名者（或管理員）可發言；未報名僅能觀看
-        // v0.40 多賽事：在任一開放中賽事報名者即可發言
-        // v0.68：賽事期間放寬——只要已登入(tournIdentity 已驗證身分)即可留言，不限報名者。
-        //   報名者顯示其報名暱稱、未報名者顯示帳號暱稱(id.name)。
-        const _openEv = await listOpenEvents();
-        const _openIds = _openEv.map((e) => e._id);
-        const regc = _openIds.length ? await TREGS.findOne({ eventId: { $in: _openIds }, uid: id.uid }) : null;
-        const now = Date.now();
-        if (now - (_chatRate.get(id.uid) || 0) < 1200) return res.status(429).json({ error: '發言太快，請稍候' });
-        _chatRate.set(id.uid, now);
-        const isAdm = isTournAdmin(id);  // v0.31：管理員發言統一顯示「系統管理員」+ admin 標記(前端專屬顏色+icon)
-        // v0.76 聊天暱稱：①管理員固定「系統管理員」②本場報名者用報名暱稱 regc.name
-        //   ③其餘(未報名/賽事間空檔)改用【最近一次錦標賽報名的暱稱】(=個人資料分頁名稱),而非 email 帳號名;
-        //   從沒報過任何賽事才退回 email 前綴(不露完整 email)。5 分鐘記憶體快取避免每則訊息查 TREGS。
-        let chatName;
-        if (isAdm) chatName = '系統管理員';
-        else if (regc && regc.name) chatName = regc.name;
-        else {
-          // v6.144：收斂到 getLastRegisteredNick（原本這段 inline 版是全站唯一一份，
-          //   公布欄因此沒接到、顯示成 email 前綴）。行為等價。
-          const _nick = await getLastRegisteredNick(id.uid);
-          chatName = _nick || (id.email ? String(id.email).split('@')[0] : (id.name || '玩家'));
+        const isAdm = isTournAdmin(id);
+        let chatName = '系統管理員';
+        let profile = null;
+        if (!isAdm) {
+          // 同一次送出共用賽事、報名與名片讀取。報名暱稱優先，否則用名片或既有暱稱。
+                    const activeStates = ['registration', 'checkin', 'running'];
+          const activeEvents = await TEVENTS.find({ status: { $in: activeStates } }, { projection: { _id: 1 } }).toArray();
+          const activeIds = activeEvents.map((e) => e._id);
+          const em = _frNormEmail(id.email);
+          const reg = activeIds.length ? await TREGS.findOne({ eventId: { $in: activeIds }, uid: id.uid }, { projection: { name: 1 } }) : null;
+          if (em) {
+            // 名片服務失效時仍可發言。只取聊天室使用的三個欄位。
+            try {
+              profile = await db.collection(PROF_COLL).findOne({ _id: em }, { projection: { nick: 1, avatar: 1, avatarFrame: 1 }, maxTimeMS: 300 });
+            } catch { /* 沿用報名或既有暱稱。 */ }
+          }
+          chatName = reg?.name || profile?.nick;
+          if (!chatName) {
+            const otherEvents = await TEVENTS.find({ status: { $nin: [...activeStates, 'finished'] } }, { projection: { _id: 1 } }).toArray();
+            const remaining = otherEvents.map((e) => e._id);
+            const fallbackReg = remaining.length ? await TREGS.findOne({ eventId: { $in: remaining }, uid: id.uid }, { projection: { name: 1 } }) : null;
+            chatName = fallbackReg?.name || await getLastRegisteredNick(id.uid) || (id.email ? String(id.email).split('@')[0] : (id.name || '玩家'));
+          }
         }
-        await TCHAT.insertOne({ room: 'lobby', uid: id.uid, name: chatName, text, ts: now, admin: isAdm || undefined });
+        await TCHAT.insertOne({
+          room: 'lobby', uid: id.uid, name: chatName, text,
+          ts: Date.now(), admin: isAdm || undefined,
+          ...(isAdm ? {} : tournChatAvatar(profile)),
+        });
         res.json({ ok: true });
       } catch (e) { res.status(500).json({ error: e.message }); }
     });

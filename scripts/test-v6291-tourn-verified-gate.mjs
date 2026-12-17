@@ -50,7 +50,7 @@ import {
   revertV165 as _rv165, revertV167 as _rv167, revertV169 as _rv169, revertV171 as _rv171, revertV173,
   revertV154 as _rv154, revertV153, revertV152, revertV150, revertV6384 as _rv6384, revertV6381 as _rv6381, revertV6365 as _rv6365, stripDeclaredBlocksNewerThan,
 } from './lib/tourn-revert-v6724.mjs';
-import { NEW_TAIL_SHA_V6727 as NEW_TAIL_SHA_CUR, NEW_TEV_SHA_V6727 as NEW_TEV_SHA_CUR, NEW_TEV_LEN_V6727 as NEW_TEV_LEN_CUR } from './lib/tourn-revert-v6727.mjs';
+import { NEW_TAIL_SHA_V6729 as NEW_TAIL_SHA_CUR, NEW_TEV_SHA_V6729 as NEW_TEV_SHA_CUR, NEW_TEV_LEN_V6729 as NEW_TEV_LEN_CUR } from './lib/revert-v6729-tourn-chat.mjs';
 const revertV171 = b => _rv171(revertV173(b));
 
 const revertV169 = (b) => _rv169(revertV171(b));   // v1.71 先逐字還原新修改，再接既有鎖。
@@ -65,8 +65,12 @@ import { revertV6660IfPresent } from './lib/revert-v6660-profile-hardening.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = 'bb3adda65b536a7e0be67b788bd1fd5934051bc7';   // v6.290
+import { revertV6729IfPresent } from './lib/revert-v6729-tourn-chat.mjs';
+
 const PATCH_REL = 'oracle-admin/server_admin_patch.js';
-const PATCH = normEol(readFileSync(join(ROOT, PATCH_REL), 'utf8'));
+// Rule 40：歷史指紋與原 handler 維持嚴格；現行聊天由 v6729 守衛實跑。
+const PATCH_RAW = normEol(readFileSync(join(ROOT, PATCH_REL), 'utf8'));
+const PATCH = revertV6729IfPresent(PATCH_REL, PATCH_RAW);
 const PAGE = readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8').replace(/\r\n/g, '\n');
 const PKG = JSON.parse(normEol(readFileSync(join(ROOT, 'package.json'), 'utf8')));
 const VERTS = normEol(readFileSync(join(ROOT, 'src/lib/version.ts'), 'utf8'));
@@ -194,8 +198,8 @@ await T('A5 ⚠⚠ 本版零刪除：TREGS/TEVENTS 的刪除與改寫路徑數�
 console.log('\n══ 【B】⭐⭐⭐ revert-diff：區塊 ＝ BASE ＋ 恰好這 3 行 ═════════════════');
 
 await T('B1 現行兩個區塊的指紋 ＝ v6.365 重釘的新值；逐層還原 ⇒ 逐位元回到 v6.292／v6.291 的值', () => {
-  const tail = PATCH.slice(PATCH.indexOf(TAIL_ANCHOR));
-  const tev = PATCH.slice(PATCH.indexOf(TEV_ANCHOR));
+  const tail = PATCH_RAW.slice(PATCH_RAW.indexOf(TAIL_ANCHOR));
+  const tev = PATCH_RAW.slice(PATCH_RAW.indexOf(TEV_ANCHOR));
   assert.ok(tail.length > 200000 && tev.length > 200000, '區塊抽太短 ⇒ 比對會變恆真式');
   assert.strictEqual(sha256(tail), NEW_TAIL_SHA_CUR, 'tail sha=' + sha256(tail));
   assert.strictEqual(sha256(tev), NEW_TEV_SHA_CUR, 'tev sha=' + sha256(tev));

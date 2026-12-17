@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
 import { revertV6728IfPresent } from './revert-v6728-battle-image-first-load.mjs';
+import { revertV6729Tail } from './revert-v6729-tourn-chat.mjs';
 
 const TAIL = [
  [
@@ -246,7 +247,7 @@ function restore(text, pairs, label, marker) {
   }
   return text;
 }
-export function revertV6727Tail(source) { return restore(normEol(source), TAIL, '錦標賽區塊', '// >>> v6727-deck-post-cover-summary'); }
+export function revertV6727Tail(source) { return restore(revertV6729Tail(normEol(source)), TAIL, '錦標賽區塊', '// >>> v6727-deck-post-cover-summary'); }
 export function revertV6727IfPresent(path, source) {
   const text = restore(revertV6728IfPresent(path, source), EDITS[path], path, FILE_MARKERS[path]);
   return path === 'oracle-admin/server_admin_patch.js' ? revertV6727Tail(text) : text;

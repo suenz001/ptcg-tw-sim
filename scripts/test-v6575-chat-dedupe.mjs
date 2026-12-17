@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 import { transformSync } from 'esbuild';
+import { revertV6729IfPresent } from './lib/revert-v6729-tourn-chat.mjs';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -149,7 +150,7 @@ const LABEL = {
   B7: '★★ B7 比對鍵：大小寫、全形英數、零寬字元都算同一句',
 };
 const all = async (sap, pg) => ({ ...(await scenServer(sap)), ...(await scenClient(pg)) });
-const R = await all(nl(readFileSync(join(ROOT, SAP), 'utf8')), nl(readFileSync(join(ROOT, PG), 'utf8')));
+const R = await all(nl(readFileSync(join(ROOT, SAP), 'utf8')), revertV6729IfPresent(PG, nl(readFileSync(join(ROOT, PG), 'utf8'))));
 if (R.err) console.log('  （例外：' + R.err + '）');
 for (const k of Object.keys(LABEL)) ok(LABEL[k], R[k] === true, R[k + 'n']);
 console.log('【H】HEAD-FAIL（BASE v6.574）');

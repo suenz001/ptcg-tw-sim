@@ -18,6 +18,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { revertV6729IfPresent } from './lib/revert-v6729-tourn-chat.mjs';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import {
   TAIL_ANCHOR, TEV_ANCHOR, revertV154,
@@ -267,7 +268,8 @@ async function runChat(src) {
   return { outs, readsBefore, readsAfter: cfgReads, after, cleared: cfgDoc.clearedAt };
 }
 {
-  const c = await runChat(CUR);
+  // Rule 40：保持 v1.54 的歷史回應逐欄位斷言。現行歷史分頁與頭像由 v6729 守衛實跑。
+  const c = await runChat(revertV6729IfPresent('oracle-admin/server_admin_patch.js', CUR));
   ok('★★[C1] v1.54：連續 5 發 /chat 只讀 1 次 chatMeta', c.readsBefore === 1, String(c.readsBefore));
   ok('★★★[C2] 管理員清除後，下一發立刻拿到新的 clearedAt（不用等 60 秒、也不必回 DB）', c.after.clearedAt === c.cleared && c.readsAfter === c.readsBefore, JSON.stringify([c.after.clearedAt, c.cleared, c.readsAfter]));
   if (BASE) {

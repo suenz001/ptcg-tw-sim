@@ -353,9 +353,9 @@ console.log('\n⑤-5 顯示名稱來源與回填（v6.144）');
 
 T('⭐⭐⭐ 顯示名稱有中央來源，不得再各自 inline 查 TREGS', () => {
   ok(/async function getLastRegisteredNick\(uid\)/.test(SAP), '沒有中央 helper');
-  // 聊天室（v0.76 的原始版）必須也改走中央 helper，否則兩份會漂移
-  const chat = section(SAP, "await TCHAT.insertOne", 'res.json({ ok: true });');
-  ok(/getLastRegisteredNick/.test(section(SAP, 'let chatName;', 'await TCHAT.insertOne')),
+  // Rule 40：從路由邊界定位發言處理，驗證現行暱稱備援確實沿用中央查詢。
+  const chat = section(SAP, "app.post('/api/tournament/chat', async (req, res) =>", "app.post('/api/tournament/admin/chat/clear'");
+  ok(/getLastRegisteredNick\(id\.uid\)/.test(chat),
     '聊天室還在用自己那份 inline 查詢 —— 這正是公布欄沒接到、顯示成 email 前綴的原因');
   // 全站不得有第三份「查最近一次報名暱稱」的 inline 實作
   // ⭐server v1.54（Rule 40，意圖不變）：/event 的「預填暱稱」自 v0.84 就有自己的語義（跳過空白暱稱、不吃 5 分鐘快取，

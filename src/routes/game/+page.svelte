@@ -821,7 +821,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       : (!tChatShowChat && !tChatShowSys) ? []
       : tChat.filter((m: any) => (m && m.sys) ? tChatShowSys : tChatShowChat)
   );
-  let _tChatLoadingOlder = false;   // v5.752 載更舊並發防護
+  let _tChatLoadingOlder = $state(false);
+  let tChatOlderFailed = $state(false);
   // ── Phase1-D 賽程（單敗淘汰）──
   let tBrackets = $state<any[]>([]);   // v5.937 所有進行中賽事的賽程(官方+社群並行);每個 { event, matches(含roomId), standings }
   // ⭐⭐⭐v6.177 賽程/排名「這一份是沿用上一次好資料」的旗標 → 標題列掛一個小小的「· 更新中」，
@@ -2115,7 +2116,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const chatFabUnread = $derived(isTournament ? Math.max(0, tChat.length - tLastSeenChat) : unreadChatCount);
   let chatPanelScrollEl: HTMLDivElement | null = null;
   let chatPanelPinned = $state(true);  // v5.626 使用者是否在底部；往上看歷史時(false)新訊息不強制捲回底
-  function onChatPanelScroll(e: Event) { const el = e.currentTarget as HTMLElement; chatPanelPinned = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48; if (isTournament && el.scrollTop < 60 && tChatHasMore && !_tChatLoadingOlder) tChatLoadOlder(el); }
+  function onChatPanelScroll(e: Event) { const el = e.currentTarget as HTMLElement; chatPanelPinned = (el.scrollHeight - el.scrollTop - el.clientHeight) < 48; if (isTournament) tChatMaybeLoadOlder(el); }
 
   function toggleChatPanel() {
     chatPanelOpen = !chatPanelOpen;
@@ -2205,7 +2206,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     }
     if (chatPanelOpen && isTournament && tChat.length > tLastSeenChat) {
       tLastSeenChat = tChat.length;
-      setTimeout(() => { if (chatPanelScrollEl && chatPanelPinned) chatPanelScrollEl.scrollTop = chatPanelScrollEl.scrollHeight; }, 50);
+      setTimeout(() => { if (chatPanelScrollEl && chatPanelPinned && !_tChatLoadingOlder) chatPanelScrollEl.scrollTop = chatPanelScrollEl.scrollHeight; }, 50);
     }
   });
   // ⚠v6.252 切換聊天篩選時浮動面板也要重捲到底。上面那個 $effect 的條件是
@@ -2339,7 +2340,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const el = tLobbyChatEl;
     if (!el) return;
     tLobbyChatPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    if (el.scrollTop < 60 && tChatHasMore && !_tChatLoadingOlder) tChatLoadOlder(el); // v5.752 滑到頂→載更舊
+    tChatMaybeLoadOlder(el);
   }
   $effect(() => {
     // ⚠v6.252 依賴改成「篩選後」的長度＋兩個篩選旗標：原本只看 tChat.length，
@@ -2347,7 +2348,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const _n = tChatFiltered.length;  // 依賴：訊息變動 / 首次載入 / 切換篩選
     const _f = tChatShowChat, _g = tChatShowSys;
     if (!tLobbyChatEl || !tLobbyChatPinned) return;
-    setTimeout(() => { if (tLobbyChatEl) tLobbyChatEl.scrollTop = tLobbyChatEl.scrollHeight; }, 30);
+    setTimeout(() => { if (tLobbyChatEl && tLobbyChatPinned && !_tChatLoadingOlder) tLobbyChatEl.scrollTop = tLobbyChatEl.scrollHeight; }, 30);
   });
   // v2.276 Phase 3：觀戰視角切換
   let spectatorView = $state<'p1' | 'p2' | 'auto'>('auto');
@@ -6308,7 +6309,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (r && typeof r.serverNow === 'number') tClockOffset = r.serverNow - Date.now();
       // v5.575：admin 清除聊天室 → 本地即時清空（不必 F5 重整）
       if (r && typeof r.clearedAt === 'number' && r.clearedAt > tChatClearedAt) {
-        tChat = []; tChatClearedAt = r.clearedAt; tChatLastTs = r.clearedAt; tChatHasMore = false;
+        tChat = []; tChatClearedAt = r.clearedAt; tChatLastTs = r.clearedAt; tChatHasMore = false; tChatOlderFailed = false;
       }
       // v5.752 懶載入：初始(since=0)伺服器回最新一頁 + hasMore;增量輪詢(since>0)不附 hasMore→沿用。
       if (r && typeof r.hasMore === 'boolean') tChatHasMore = r.hasMore;
@@ -6317,31 +6318,48 @@ function _setupSelfPending(g: any, seat: number): string | null {
         // v5.624 依 id 去重合併（杜絕並發/邊界重複造成的 each_key_duplicate）
         const _seen = new Set(); const _merged: any[] = [];
         for (const m of [...tChat, ...r.messages]) { const k = m && m.id; if (k != null) { if (_seen.has(k)) continue; _seen.add(k); } _merged.push(m); }
-        tChat = _merged.slice(-600);  // v5.752 提高上限(原200)讓往上滑載入的舊訊息不被增量輪詢裁掉
+        tChat = _merged.slice(-1000);  // 不裁掉伺服器保留的約 800 則歷史。
       }
     } catch { /* ignore */ }
     finally { _tChatLoading = false; }
   }
-  // v5.752 往上滑載入更舊訊息（懶載入：預設只讀最新一頁，需要的人滑到頂再續載，省流量）。
+  // >>> v6729-tourn-chat-history
+  function tChatMaybeLoadOlder(el: HTMLElement) {
+    if (el.scrollHeight > el.clientHeight && el.scrollTop < 60 && !tChatOlderFailed) void tChatLoadOlder(el);
+  }
+
   async function tChatLoadOlder(el: HTMLElement | null) {
     if (_tChatLoadingOlder || !tChatHasMore || tChat.length === 0) return;
     _tChatLoadingOlder = true;
-    const beforeTs = (tChat[0] && tChat[0].ts) || 0;
-    const prevH = el ? el.scrollHeight : 0;
-    const prevTop = el ? el.scrollTop : 0;
+    tChatOlderFailed = false;
+    const beforeTs = tChat[0].ts;
+    const clearedAt = tChatClearedAt;
     try {
-      const r = await tApi(`/chat?before=${beforeTs}`);
-      if (r && Array.isArray(r.messages) && r.messages.length) {
-        const _seen = new Set(tChat.map((m: any) => m && m.id));
-        const older = r.messages.filter((m: any) => m && m.id != null && !_seen.has(m.id));
-        if (older.length) tChat = [...older, ...tChat];
+      const r = await tApi('/chat?before=' + beforeTs);
+      if (tChatClearedAt !== clearedAt) return;
+      if (!r || !Array.isArray(r.messages) || typeof r.hasMore !== 'boolean') throw new Error('無法載入較早的訊息');
+      if (typeof r.clearedAt === 'number' && r.clearedAt > clearedAt) {
+        tChat = []; tChatClearedAt = r.clearedAt; tChatLastTs = r.clearedAt; tChatHasMore = false;
+        return;
       }
-      if (r && typeof r.hasMore === 'boolean') tChatHasMore = r.hasMore;
-      // prepend 後內容變高，維持使用者原本看的位置（不讓畫面跳動）。
-      if (el) requestAnimationFrame(() => { try { el.scrollTop = prevTop + (el.scrollHeight - prevH); } catch { /* noop */ } });
-    } catch { /* ignore */ }
-    finally { _tChatLoadingOlder = false; }
+      const seen = new Set(tChat.map((m) => m?.id));
+      const older = r.messages.filter((m: any) => m?.id != null && !seen.has(m.id) && seen.add(m.id));
+      const top = el?.getBoundingClientRect().top ?? 0;
+      const anchor = el ? Array.from(el.querySelectorAll('[data-tchat-id]')).find((row) => row.getBoundingClientRect().bottom > top) : null;
+      const anchorTop = anchor?.getBoundingClientRect().top;
+      if (older.length) tChat = [...older, ...tChat];
+      tChatHasMore = r.hasMore && older.length > 0;
+      await tick();
+      if (el?.isConnected && anchor?.isConnected && anchorTop !== undefined) {
+        el.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+      }
+    } catch {
+      tChatOlderFailed = true;
+    } finally {
+      _tChatLoadingOlder = false;
+    }
   }
+  // <<< v6729-tourn-chat-history
   // >>> v6575-chat-dedupe
   // ⭐v6.575（站長 2026-10-16：「錦標賽聊天室 應該要禁止玩家連續傳送一模一樣的對話內容，造成洗版」）
   //   伺服器（server v1.68 v168-chat-dedupe）才是真正的關卡；這裡先擋一次，讓玩家立刻看到提示、輸入框的字也留著。
@@ -6350,29 +6368,61 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   ⭐審查 P2：提示不走 tError（大廳的 tError 印在整頁最底下，賽事卡一多就看不到）⇒ 獨立的 tChatErr，
   //     就顯示在聊天輸入框下方；只要輸入框的字改了就自動不顯示（tChatErrFor 比對）。
   const T_CHAT_DUP_WINDOW_MS = 10 * 60 * 1000;
-  let _tChatLastSent = { text: '', ts: 0 };
+  let _tChatLastSent = { uid: '', text: '', ts: 0 };
   let tChatErr = $state('');
   let tChatErrFor = $state('');
   const tChatNorm = (x: string) => String(x || '').normalize('NFKC').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 200);
   const tChatDupMsg = '請勿連續傳送相同的內容';
   // <<< v6575-chat-dedupe
+  // >>> v6729-tourn-chat-send
+  const T_CHAT_TEXT_LIMIT = 100;
+  const tChatLength = $derived(Array.from((tChatInput || '').replace(/\s+/g, ' ').trim()).length);
+  let tChatSendingUids = $state.raw<ReadonlySet<string>>(new Set());
+  let tChatRetry = $state({ uid: '', until: 0 });
+  const tChatSending = $derived(tChatSendingUids.has(firebaseUser?.uid ?? ''));
+  const tChatRetrySeconds = $derived(tChatRetry.uid === firebaseUser?.uid ? Math.max(0, Math.ceil((tChatRetry.until - tickTime) / 1000)) : 0);
+
   async function tChatSend() {
-    const txt = (tChatInput || '').trim();
-    if (!txt) return;
+    const draft = tChatInput;
+    const txt = (draft || '').trim();
+    const uid = firebaseUser?.uid;
+    if (!txt || !uid || tChatSendingUids.has(uid) || (tChatRetry.uid === uid && Date.now() < tChatRetry.until)) return;
+    if (tChatLength > T_CHAT_TEXT_LIMIT) {
+      tChatErr = '單則訊息最多 100 字';
+      tChatErrFor = txt;
+      return;
+    }
     // >>> v6575-chat-dedupe-send
     const _norm = tChatNorm(txt);
-    if (!tIsAdmin && _norm && _norm === _tChatLastSent.text && Date.now() - _tChatLastSent.ts < T_CHAT_DUP_WINDOW_MS) { tChatErr = tChatDupMsg; tChatErrFor = txt; return; }
+    if (!tIsAdmin && _tChatLastSent.uid === uid && _norm && _norm === _tChatLastSent.text && Date.now() - _tChatLastSent.ts < T_CHAT_DUP_WINDOW_MS) { tChatErr = tChatDupMsg; tChatErrFor = txt; return; }
     tChatErr = '';
     // <<< v6575-chat-dedupe-send
-    tChatInput = '';
-    try { const r = await tApi('/chat', { text: txt }); if (r && r.error) tError = r.error; else _tChatLastSent = { text: _norm, ts: Date.now() }; await tChatLoad(); }
-    catch (e: any) {
-      const _m = String(e?.message ?? e);
-      // 伺服器擋下（重新整理、換分頁或換裝置後，本機沒有上一則的紀錄）⇒ 把字還回輸入框、同樣在輸入框下方提示
-      if (/chat-duplicate/.test(_m)) { if (!tChatInput) tChatInput = txt; tChatErr = tChatDupMsg; tChatErrFor = txt; _tChatLastSent = { text: _norm, ts: Date.now() }; }
-      else tError = _m;
+    tChatSendingUids = new Set([...tChatSendingUids, uid]);
+    try {
+      await tApi('/chat', { text: txt });
+      if (firebaseUser?.uid !== uid) return;
+      if (tChatInput === draft) tChatInput = '';
+      _tChatLastSent = { uid, text: _norm, ts: Date.now() };
+      void tChatLoad();
+    } catch (e: any) {
+      if (firebaseUser?.uid !== uid) return;
+      const message = String(e?.message ?? e);
+      const retry = message.match(/"retryAfterSeconds"\s*:\s*(\d+)/);
+      if (retry && (e?.status === 429 || message.startsWith('429:'))) {
+        tChatRetry = { uid, until: Date.now() + Math.min(60, Number(retry[1])) * 1000 };
+      } else if (/chat-duplicate/.test(message)) {
+        tChatErr = tChatDupMsg;
+        tChatErrFor = txt;
+        _tChatLastSent = { uid, text: _norm, ts: Date.now() };
+      } else {
+        tChatErr = /chat-text-length/.test(message) ? '單則訊息最多 100 字' : '訊息未能送出，請稍後再試';
+        tChatErrFor = txt;
+      }
+    } finally {
+      tChatSendingUids = new Set([...tChatSendingUids].filter((pending) => pending !== uid));
     }
   }
+  // <<< v6729-tourn-chat-send
 
   async function tournLoadEvent() {
     // ⭐⭐⭐v6.161 降頻的「立即恢復」判準：先記下套用這一發回應**之前**的輪次/狀態/我的對戰，
@@ -12328,6 +12378,42 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
 </script>
 
+  <!-- v6.729 兩個聊天室共用頭像、歷史按鈕與輸入提示。 -->
+  {#snippet tournChatName(m: any, floating: boolean)}
+    {#if !m.sys && !m.admin && m.uid}
+      <button type="button" class="tchat-speaker prof-link" class:tcname={!floating} class:chat-name={floating} title="查看玩家名片"
+        onclick={() => openProfileModal({ targetUid: m.uid, fallbackNick: m.name })}>
+        <span aria-hidden="true"><AvatarCircle avatar={m.avatar} frame={m.avatarFrame} name={m.name} size={20} /></span>
+        <span>{m.name}</span>
+      </button>
+    {:else if !m.sys && !m.admin}
+      <span class="tchat-speaker" class:tcname={!floating} class:chat-name={floating}>
+        <span aria-hidden="true"><AvatarCircle name={m.name} size={20} /></span>
+        <span>{m.name}</span>
+      </span>
+    {:else}
+      <span class:tcname={!floating} class:chat-name={floating}>{#if m.admin}🛡️ {/if}{m.name}</span>
+    {/if}
+  {/snippet}
+  {#snippet tournChatOlder(el: HTMLElement | null)}
+    {#if tChatHasMore && (tChatShowChat || tChatShowSys)}
+      <div class="tchat-older">
+        <button type="button" class="btn-secondary small" disabled={_tChatLoadingOlder} onclick={() => tChatLoadOlder(el)}>
+          {_tChatLoadingOlder ? '載入中…' : tChatOlderFailed ? '重試載入更早的訊息' : '載入更早的訊息'}
+        </button>
+      </div>
+    {/if}
+  {/snippet}
+  {#snippet tournChatInputStatus()}
+    {#if tChatRetrySeconds > 0}
+      <div class="tourn-chat-err" role="status">發言太快，請在 {tChatRetrySeconds} 秒後再試。</div>
+    {:else if tChatErr && tChatInput.trim() === tChatErrFor}
+      <div class="tourn-chat-err" role="status">⚠ {tChatErr}</div>
+    {:else if tChatLength >= 85}
+      <div class="tchat-length" class:tourn-chat-err={tChatLength > T_CHAT_TEXT_LIMIT}>{tChatLength}／{T_CHAT_TEXT_LIMIT} 字</div>
+    {/if}
+  {/snippet}
+
 <svelte:head>
   {@html '<style>html, body { margin: 0; background-color: #162816 !important; min-height: 100vh; }</style>'}
 </svelte:head>
@@ -12493,17 +12579,20 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </div>
         {#if tPinShown && tPin}<div class="tchat-pin" role="note"><span class="tchat-pin-text">📌 {tPin.text}</span><button class="tchat-pin-x" onclick={tPinDismiss} title="隱藏這則公告（有新公告時會再出現）" aria-label="隱藏置頂公告">×</button></div>{/if}
         <div class="tourn-chat-msgs" bind:this={tLobbyChatEl} onscroll={onLobbyChatScroll}>
+          {@render tournChatOlder(tLobbyChatEl)}
           {#if tChatFiltered.length === 0}<div class="tcmsg muted">{tChat.length === 0 ? '還沒有人發言，來說聲哈囉吧～' : '目前的篩選把所有訊息都藏起來了 —— 請勾選【聊天】或【系統】。'}</div>{/if}
           {#each tChatFiltered as m (m.id)}
-            <div class="tcmsg {m.sys ? tSysClass(m.text) : ''}" class:tcsys={m.sys} class:tcadmin={m.admin}>{#if m.ts}<span class="tctime">{tFmtMsgTime(m.ts)}</span>{/if}<span class="tcname" class:prof-link={!m.sys && !m.admin && !!m.uid} role={!m.sys && !m.admin && m.uid ? 'button' : undefined} tabindex={!m.sys && !m.admin && m.uid ? 0 : undefined} title={!m.sys && !m.admin && m.uid ? '查看玩家名片' : undefined} onclick={() => { if (!m.sys && !m.admin && m.uid) openProfileModal({ targetUid: m.uid, fallbackNick: m.name }); }} onkeydown={(e) => { if (!m.sys && !m.admin && m.uid && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProfileModal({ targetUid: m.uid, fallbackNick: m.name }); } }}>{#if m.admin}🛡️ {/if}{m.name}</span>：{m.text}</div>
+            <div class="tcmsg {m.sys ? tSysClass(m.text) : ''}" class:tcsys={m.sys} class:tcadmin={m.admin} data-tchat-id={m.id}>
+              {#if m.ts}<span class="tctime">{tFmtMsgTime(m.ts)}</span>{/if}{@render tournChatName(m, false)}：{m.text}
+            </div>
           {/each}
         </div>
         {#if tCanChat || tIsAdmin}
           <div class="tourn-chat-input">
-            <input bind:value={tChatInput} maxlength="200" placeholder="說點什麼…（Enter 送出）" onkeydown={(e) => e.key === 'Enter' && tChatSend()} />
-            <button class="btn-secondary small" onclick={tChatSend} disabled={!tChatInput.trim()}>送出</button>
+            <input bind:value={tChatInput} placeholder="說點什麼…（Enter 送出）" onkeydown={(e) => e.key === 'Enter' && !e.isComposing && tChatSend()} />
+            <button class="btn-secondary small" onclick={tChatSend} disabled={!tChatInput.trim() || tChatSending || tChatRetrySeconds > 0}>送出</button>
           </div>
-          {#if tChatErr && (tChatInput || '').trim() === tChatErrFor}<div class="tourn-chat-err" role="status">⚠ {tChatErr}</div>{/if}
+          {@render tournChatInputStatus()}
         {:else}
           <div class="tourn-chat-input"><span class="muted small" style="padding:4px 8px;">🔒 請先登入即可在此發言</span></div>
         {/if}
@@ -16833,12 +16922,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
         {#if isTournament && tPinShown && tPin}<div class="tchat-pin" role="note"><span class="tchat-pin-text">📌 {tPin.text}</span><button class="tchat-pin-x" onpointerdown={(e) => e.stopPropagation()} onclick={tPinDismiss} title="隱藏這則公告（有新公告時會再出現）" aria-label="隱藏置頂公告">×</button></div>{/if}
         <div class="chat-panel-messages" bind:this={chatPanelScrollEl} onscroll={onChatPanelScroll}>
           {#if isTournament}
+            {@render tournChatOlder(chatPanelScrollEl)}
             {#if tChatFiltered.length === 0}
               <p class="muted small chat-empty">{tChat.length === 0 ? '大廳聊天室目前沒有訊息～' : '目前的篩選把所有訊息都藏起來了 —— 請勾選【聊天】或【系統】。'}</p>
             {:else}
               {#each tChatFiltered as m (m.id)}
-                <div class="chat-msg {m.sys ? tSysClass(m.text) : ''}" class:tcsys={m.sys} class:tcadmin={m.admin}>
-                  <span class="chat-name" class:prof-link={!m.sys && !m.admin && !!m.uid} role={!m.sys && !m.admin && m.uid ? 'button' : undefined} tabindex={!m.sys && !m.admin && m.uid ? 0 : undefined} title={!m.sys && !m.admin && m.uid ? '查看玩家名片' : undefined} onclick={() => { if (!m.sys && !m.admin && m.uid) openProfileModal({ targetUid: m.uid, fallbackNick: m.name }); }} onkeydown={(e) => { if (!m.sys && !m.admin && m.uid && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProfileModal({ targetUid: m.uid, fallbackNick: m.name }); } }}>{#if m.admin}🛡️ {/if}{m.name}</span>
+                <div class="chat-msg {m.sys ? tSysClass(m.text) : ''}" class:tcsys={m.sys} class:tcadmin={m.admin} data-tchat-id={m.id}>
+                   {@render tournChatName(m, true)}
                   {#if m.ts}<span class="chat-time">{tFmtMsgTime(m.ts)}</span>{/if}
                   <div class="chat-text">{m.text}</div>
                 </div>
@@ -16856,11 +16946,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
             {/each}
           {/if}
         </div>
-        {#if isTournament && tChatErr && (tChatInput || '').trim() === tChatErrFor}<div class="tourn-chat-err" role="status">⚠ {tChatErr}</div>{/if}
+        {#if isTournament}{@render tournChatInputStatus()}{/if}
         <div class="chat-input-row">
           {#if isTournament}
-            <input class="chat-input" type="text" placeholder={(tCanChat || tIsAdmin) ? '與大廳聊天室互動（Enter 送出）' : '🔒 請先登入即可發言，可觀看'} maxlength="200" bind:value={tChatInput} onkeydown={(e) => e.key === 'Enter' && (tCanChat || tIsAdmin) && tChatSend()} disabled={!(tCanChat || tIsAdmin)} />
-            <button class="btn-primary chat-send" onclick={tChatSend} disabled={!tChatInput.trim() || !(tCanChat || tIsAdmin)}>送出</button>
+            <input class="chat-input" type="text" placeholder={(tCanChat || tIsAdmin) ? '與大廳聊天室互動（Enter 送出）' : '🔒 請先登入即可發言，可觀看'} bind:value={tChatInput} onkeydown={(e) => e.key === 'Enter' && !e.isComposing && (tCanChat || tIsAdmin) && tChatSend()} disabled={!(tCanChat || tIsAdmin)} />
+            <button class="btn-primary chat-send" onclick={tChatSend} disabled={!tChatInput.trim() || tChatSending || tChatRetrySeconds > 0 || !(tCanChat || tIsAdmin)}>送出</button>
           {:else}
             <input
               class="chat-input"
@@ -18080,6 +18170,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .tourn-ev-fold { margin: 4px 0 0; }
   .tourn-chat-msgs { height: 200px; overflow-y: auto; padding: 8px 12px; font-size: 0.88rem; line-height: 1.5; display: flex; flex-direction: column; }
   .tcmsg { color: #e8f0e8; word-break: break-word; }
+  /* v6.729 系統公告有獨立色，特定事件沿用原有事件色。 */
+  .tchat-speaker { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; vertical-align: middle; border: 0; background: none; padding: 0 2px; font: inherit; font-weight: 700; color: #7fc7ff; }
+  .tchat-speaker > span:first-child { display: inline-flex; flex: 0 0 20px; }
+  .tchat-speaker:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }
+  .tchat-older { display: flex; justify-content: center; margin: 0 0 5px; flex: 0 0 auto; }
+  .tchat-older button { min-height: 30px; }
+  :where(.chat-panel) .tcsys .chat-name, :where(.chat-panel) .tcsys .chat-text { color: #ffd35a; }
+  .chat-panel .tchat-speaker { color: #aaccff; }
+  .tchat-length { padding: 2px 10px; color: #adbfad; font-size: .76rem; text-align: right; }
+  :global(html[data-theme='light']:not([data-battle-view])) .lobby .tchat-speaker { color: #004880; }
+  :global(html[data-theme='light']:not([data-battle-view])) .lobby .tchat-length:not(.tourn-chat-err) { color: #435a4b; }
+
   .tcmsg.muted { color: #888; }
   .tcmsg.tcsys { color: #ffd35a; }
   .tcmsg.tcsys .tcname { color: #ffd35a; } /* v5.579 系統通知的「系統」名字也用黃色(與內容一致)，跟玩家發言的藍色名區分 */
@@ -23103,10 +23205,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .tcmsg { color: #0f170f; }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.muted { color: #5c5c5c; }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys { color: #775700; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys .tcname { color: #775700; }
     :global(html[data-theme='light']:not([data-battle-view])) .tctime { color: #5b5b6b; }
-    :global(html[data-theme='light']:not([data-battle-view])) .tcname { color: #004880; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcadmin .tcname { color: #a33300; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-idle-warn { background: rgba(250,248,245,0.95); color: #775700; border: 1px solid #ffdd55; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-still-here { background: rgba(248,245,245,0.97); color: #1f0000; border: 2px solid #e55f5f; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-still-here .tsh-title { color: #650000; }
@@ -23261,7 +23360,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .idle-timeout-head strong { color: #6b5a00; }
     :global(html[data-theme='light']:not([data-battle-view])) .small { border: 1px solid #a5a5a5; background: #f2f2f2; color: #222222; }
     :global(html[data-theme='light']:not([data-battle-view])) .small.primary { background: #e8efe8; color: #004455; border-color: #73b773; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tourn-chat-err { color: #5f1400; }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-line { color: #446344; border-bottom: 1px solid rgba(173,210,173,0.40); }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-sys { color: #005522; }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-line .log-card-link { color: #00407f; }
@@ -23325,6 +23423,26 @@ function _setupSelfPending(g: any, seat: number): string | null {
     /* ── 手調：錦標賽「進場」大按鈕是最主要的動作，淺色下用實心綠底白字（產生器會把漸層底淡化） ── */
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-enter-btn { background: linear-gradient(135deg, #1d7a4a, #2a9a62); color: #ffffff; border-color: #1d7a4a; }
   /* <<< v6477-lobby-light */
+  /* v6.729 手調大廳聊天的姓名、系統分類與輸入提示顏色。 */
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-bracket,
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-bracket .tcname { color: #24684e; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-reg,
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-reg .tcname { color: #185f87; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-champ,
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-champ .tcname { color: #775700; text-shadow: none; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys:is(.sc-forfeit,.sc-timeout,.sc-cancel),
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys:is(.sc-forfeit,.sc-timeout,.sc-cancel) .tcname { color: #923c1f; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-admin,
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys.sc-admin .tcname { color: #67468a; }
+
+    :global(html[data-theme='light']:not([data-battle-view])) .tctime { color: #5b5b6b; }
+    :global(html[data-theme='light']:not([data-battle-view])) .tcname { color: #004880; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcadmin .tcname { color: #a33300; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcname { color: #004880; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys .tcname { color: inherit; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcadmin .tcname { color: #a33300; }
+    :global(html[data-theme='light']:not([data-battle-view])) .lobby .tourn-chat-err { color: #5f1400; }
+
   /* >>> v6578-header-fit */
   /* ⭐v6.578（站長 2026-10-16 裁定「要」）：線上／錦標賽的頁首多了身分（我是 P1 · 先手）、等待、同步中、場地、房號等標籤，
      新版桌墊／Fable 版在 1366 以下會把「⚙️ 設定」「⛶ 全螢幕」與本回合資源擠出畫面（頁首只能橫向滑，沒人會發現）。

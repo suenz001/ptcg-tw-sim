@@ -88,7 +88,7 @@ ok('★★★[S4] layout：淺色且非牌桌時以 !important 蓋過大廳／�
     const { b } = lobbyBlock(rd('src/routes/game/+page.svelte'));
     const MK = '    /* ── 產生器輸出（勿手改）── */\n';
     const gen = b.indexOf(MK) < 0 ? '' : b.slice(b.indexOf(MK) + MK.length, b.indexOf('\n    /* ── 手調'));
-    ok('★★★[S5] 哨兵內產生的那段 ＝ scripts/gen-lobby-light.py 的輸出（沒夾帶、沒漏重跑）', gen.trim() === out.trim() && out.trim().length > 10000, `gen=${gen.length} out=${out.length}`);
+    ok('★★★[S5] 哨兵內產生的那段 ＝ scripts/gen-lobby-light.py 的輸出（沒夾帶、沒漏重跑）', gen.trim() === out.replace(/\r\n/g, '\n').trim() && out.trim().length > 10000, `gen=${gen.length} out=${out.length}`);
   }
 }
 if (hasBaseCommit(ROOT, BASE_SHA)) {
