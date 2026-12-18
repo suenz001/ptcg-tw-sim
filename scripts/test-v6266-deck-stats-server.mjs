@@ -658,11 +658,11 @@ console.log('\n══ 【F】⭐⭐ 錦標賽零接觸（站長硬約束）═�
 const TOURN_ANCHOR = "const TEVENTS = db.collection('tournamentEvents');";
 // ⚠ v6.276 起錦標賽區塊含 6 處 additive 的 deckId 插入（報名×3＋歸檔×1 等；
 //   「只有那 6 處、其餘逐位元同 v6.265」由 test-v6276 的 revert-diff 證明）。
-const TOURN_SHA_V6265 = '165d25648c366efd270f175f2349d058f0b39b3c131f35acf676e9cdd002d0c1';
+const TOURN_SHA_V6265 = '9020e687b279369343c2cc5ea9fd2073b0dfd0946cfeaa016d1deecb749eed12';
 // ⚠ 這是 **JS 字串長度（UTF-16 code units）**：區塊內有 emoji（surrogate pair 各算 2），
 //   所以它比 Python／code-point 的 218,164 多 29。判準是下面的 sha256（對 UTF-8 bytes 算），
 //   長度只是讓失敗訊息好讀；兩個值都是從 **BASE v6.265 的 blob** 算出來的，不是從出貨檔。
-const TOURN_LEN_V6265 = 269188;   // v6.729：錦標賽聊天室修改後的逐位元長度。
+const TOURN_LEN_V6265 = 269063;   // v6.732：快照永久保存後的逐位元長度。
 
 await T('F1 ⭐⭐ 錦標賽區塊與 v6.265 **逐位元相同**（sha256 內嵌快照，不需要 git 歷史）', () => {
   const i = patRaw.indexOf(TOURN_ANCHOR);

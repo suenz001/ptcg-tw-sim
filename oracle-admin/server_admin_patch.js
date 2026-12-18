@@ -8850,11 +8850,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //   ⚠ 引擎是純函式（IRON_RULES Rule 72）：newGs 之後不會被改寫 ⇒ 記憶體裡只放淺拷貝。
     //   讀取端 GET /api/replay/tourn-steps：開放條件與 /api/tournament/replay 完全相同（已結束或賽事已歸檔）；
     //     回傳 base64 的 gzip 包，由瀏覽器自己解壓（伺服器不做解壓＋再壓縮）；回哨兵 replayStepsApi:1，舊伺服器 404 ⇒ 前端照用半回合格。
+    // >>> v213-replay-permanent-steps
+    // 站長擴充主機硬碟後裁定永久保存錦標賽復盤；既有 TTL 索引已由維護作業移除，不再自動建立。
     const TREPSTEP = db.collection('tournamentReplaySteps');
-    TREPSTEP.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }).catch(() => { /* TTL best-effort */ });
     TREPSTEP.createIndex({ matchId: 1, firstVer: 1 }).catch(() => { /* best-effort */ });
     const REPLAY_STEPS_ENABLED = true;   // 出事一鍵關（只關記錄；讀取端照常回已存的）
-    const REPLAY_STEPS_TTL_MS = 90 * 24 * 3600 * 1000;   // 與 snapshotTurn 的 REPLAY_TTL_MS 相同（90 天）
+    // <<< v213-replay-permanent-steps
     const REPLAY_STEPS_MAX_PER_BATCH = 40;
     const REPLAY_STEPS_MAX_BUFFERS = 200;   // 同時進行中的對局上限（超過就先寫出最久沒動的那一場）。⭐server v1.81：128→200（目標 200 人以上同時參賽＋並行社群賽；每場緩衝在換手時就寫出，通常只有幾格）
     const REPLAY_STEPS_IDLE_FLUSH_MS = 10 * 60 * 1000;   // 某場 10 分鐘沒有新動作（投降／判負／中斷）⇒ 寫出
@@ -8880,7 +8881,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
         _id: matchId + '_s' + steps[0].ver,
         matchId, eventId: b.eventId || null,
         at: steps[0].at, firstVer: steps[0].ver, n: steps.length, gz,
-        expireAt: new Date(Date.now() + REPLAY_STEPS_TTL_MS),
       })).catch(() => { /* 重複 _id／寫入失敗：回放端退回半回合格 */ });
     }
     function _rsSweep(now) {
@@ -15314,15 +15314,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
         res.json({ ok: true, sent: results.length, results });
       } catch (e) { res.status(500).json({ error: e.message }); }
     });
-    // v0.81 對戰回放:逐回合盤面快照存獨立 collection(不塞TMATCH避免既有無projection查詢讀放大);TTL 90天;冪等upsert;fire-and-forget。
+    // >>> v213-replay-permanent-turns
+    // v0.81 對戰回放:逐回合盤面快照存獨立 collection(不塞TMATCH避免既有無projection查詢讀放大);原先 TTL 90天，v2.13 起永久保存;冪等upsert;fire-and-forget。
     const TREPLAY = db.collection('tournamentReplayTurns');
-    TREPLAY.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }).catch(() => { /* TTL index best-effort */ });
-    // v6.119：回放快照是全站最大的 collection 之一（90 天 × 每半回合一份完整盤面），
+    // v6.119：回放快照是全站最大的 collection 之一（每半回合一份完整盤面），
     //   但 find({ matchId })（看回放，行為公開端點）與 deleteMany({ matchId })（重賽清舊局）
     //   以前都是全表掃。
     TREPLAY.createIndex({ matchId: 1 }).catch(() => { /* best-effort，已存在即略過 */ });
     const REPLAY_SNAPSHOT_ENABLED = true;  // 出事一鍵關
-    const REPLAY_TTL_MS = 90 * 24 * 3600 * 1000;
     function snapshotTurn(matchId, eventId, gs) {
       if (!REPLAY_SNAPSHOT_ENABLED || !matchId || !gs) return;
       if (gs.phase === 'game-over') return;  // v0.83 game-over 由 finalState 補末格,不重複存(消 logLen tie/重複畫面)
@@ -15332,9 +15331,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const logLen = Array.isArray(gs.log) ? gs.log.length : 0;  // v0.82 存 log 長度→前端逐步切片 finalLog(每半回合各自進度)
         const state = Object.assign({}, gs); state.log = [];  // strip log(佔~73%;逐回合文字由 finalLog 供)
         // key 每半回合唯一:同 turn 的先攻/後攻靠 activePlayerIndex 區分,不碰撞(舊 v0.81 的 _t{turn} 格式不同→不衝突)
-        TREPLAY.updateOne({ _id: matchId + '_t' + turn + '_p' + ap }, { $setOnInsert: { matchId, eventId: eventId || null, turn, activePlayerIndex: ap, logLen, state, createdAt: Date.now(), expireAt: new Date(Date.now() + REPLAY_TTL_MS) } }, { upsert: true }).catch(() => { /* fire-and-forget,缺回合回放端 fallback */ });
+        TREPLAY.updateOne({ _id: matchId + '_t' + turn + '_p' + ap }, { $setOnInsert: { matchId, eventId: eventId || null, turn, activePlayerIndex: ap, logLen, state, createdAt: Date.now() } }, { upsert: true }).catch(() => { /* fire-and-forget,缺回合回放端 fallback */ });
       } catch (e) { /* 絕不影響對戰 */ }
     }
+    // <<< v213-replay-permanent-turns
     try { await TMATCH.createIndex({ eventId: 1 }); } catch (e) { /* v0.70：去重查詢走 eventId,建索引(best-effort) */ }
     // v6.120：排程器每 30 秒對每個 running 賽事做 find({ eventId, status }) / find({ eventId, round, status })。
     //   TMATCH 隨賽事場次永久累積，單靠 eventId 索引仍要把該賽事所有輪次的 match 全撈出來再過濾。

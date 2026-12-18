@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
 import { revertV6730IfPresent } from './revert-v6730-muse-tourn-pages.mjs';
+import { revertV6732Tail } from './revert-v6732-permanent-tourn-replays.mjs';
 
 const EDITS = {
  "src/routes/game/+page.svelte": {
@@ -190,7 +191,7 @@ function restore(source, edit, path) {
 }
 
 export function revertV6729Tail(source) {
-  return restore(source, TAIL, '錦標賽區塊');
+  return restore(revertV6732Tail(source), TAIL, '錦標賽區塊');
 }
 
 export function revertV6729IfPresent(path, source) {

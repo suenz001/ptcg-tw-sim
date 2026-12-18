@@ -126,10 +126,10 @@ async function serverScenarios(src) {
     // S1：每個 playing 盤面一格、順序相同、內容（去 log）逐格相同
     r.S1 = steps.length === PLAYING.length && steps.every((s, i) => JSON.stringify(s.state) === JSON.stringify(strip(PLAYING[i])) && s.logLen === PLAYING[i].log.length && s.turn === (PLAYING[i].turn || 1));
     r.S1n = JSON.stringify({ status: got.status, steps: steps.length, playing: PLAYING.length, game: GAME.length });
-    // S2：每半回合（換行動方）一包，不是每個動作一筆；一包最多 40 格
+    // S2：每半回合（換行動方）一包，不是每個動作一筆；一包最多 40 格。v6.732 依站長裁定移除 TTL，仍驗真寫入資料。
     const halves = new Set(PLAYING.map((g) => (g.turn || 1) + '_' + g.activePlayerIndex)).size;
     const docs = S.store.rows;
-    r.S2 = docs.length >= halves && docs.length <= halves + Math.ceil(PLAYING.length / 40) && docs.every((d) => d.n <= 40 && d.matchId === match._id && d.expireAt instanceof Date && d.expireAt.getTime() - clock > 80 * 864e5);
+    r.S2 = docs.length >= halves && docs.length <= halves + Math.ceil(PLAYING.length / 40) && docs.every((d) => d.n <= 40 && d.matchId === match._id && !Object.hasOwn(d, 'expireAt'));
     r.S2n = JSON.stringify({ docs: docs.length, halves });
     // S4：尚未結束且未歸檔 ⇒ 403；找不到 ⇒ 404；沒帶 matchId ⇒ 400
     S.TMATCH.rows.push({ _id: 'E1_r1_m1', eventId: 'E1', status: 'playing', gameStartedAt: 1 });
@@ -300,7 +300,7 @@ async function e2e(src, C) {
 
 const LABEL = {
   S1: '★★★ S1 伺服器把整場每一個 playing 盤面都記下來（格數、順序、去 log 的內容、logLen、turn 逐格相同）',
-  S2: '★★ S2 每半回合一包（不是每個動作一筆）、一包 ≤ 40 格、帶 90 天 TTL',
+  S2: '★★ S2 每半回合一包（不是每個動作一筆）、一包 ≤ 40 格、無自動過期時間（v6.732 站長改永久保存）',
   S3: '★★ S3 終局動作本身就把記憶體清空（在讀取之前看）',
   S4: '★★★ S4 未結束且未歸檔 ⇒ 403（防偷看）；找不到 404；沒帶 matchId 400',
   S5: '★★ S5 賽事已歸檔 ⇒ 開放（與 /api/tournament/replay 同規則）',

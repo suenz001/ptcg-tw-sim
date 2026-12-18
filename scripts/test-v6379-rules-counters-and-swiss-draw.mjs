@@ -351,7 +351,9 @@ const SRV = rd(SRV_REL);
   const RV6685 = await import('./lib/tourn-revert-v6685.mjs');
   const RV6723 = await import('./lib/tourn-revert-v6723.mjs');
   const RV6724 = await import('./lib/tourn-revert-v6724.mjs');
+  const RV6729 = await import('./lib/revert-v6729-tourn-chat.mjs');
   const OLD_VALUES = [
+    ['v6.729 tail', RV6729.NEW_TAIL_SHA_V6729], ['v6.729 tev', RV6729.NEW_TEV_SHA_V6729],
     ['v6.724 tail', RV6724.NEW_TAIL_SHA_V6724], ['v6.724 tev', RV6724.NEW_TEV_SHA_V6724],
     ['v6.723 tail', RV6723.NEW_TAIL_SHA_V6723], ['v6.723 tev', RV6723.NEW_TEV_SHA_V6723],
     ['v6.685 tail', RV6685.NEW_TAIL_SHA_V6685], ['v6.685 tev', RV6685.NEW_TEV_SHA_V6685],
@@ -414,11 +416,13 @@ const SRV = rd(SRV_REL);
     'scripts/lib/tourn-revert-v6723.mjs',
     'scripts/lib/tourn-revert-v6724.mjs',
     'scripts/lib/tourn-revert-v6727.mjs',
+    'scripts/lib/revert-v6729-tourn-chat.mjs',
     'scripts/lib/tourn-revert-v188.mjs',   // ⭐v1.88：新節點（v1.86 節點宣告的新值現在是舊值）
     'scripts/test-v6292-tourn-verified-gate2.mjs']);
   chk('★★ D3-前提：被豁免的 ' + LIB_DECL.size + ' 個檔案**每一個**都真的是還原鏈的一員（豁免不能隨便加）',
-    LIB_DECL.size === 28 && [...LIB_DECL]   /* ⭐v1.67 納入 v1.65 節點 ⇒ 11；⭐v1.69 納入 v1.67 節點 ⇒ 12 */.every((rel) => {   // ⭐v1.50 鏈多一節 ⇒ 7；⭐v1.52 再一節 ⇒ 8；⭐v1.53 再一節 ⇒ 9；⭐v1.54 再一節 ⇒ 10
+    LIB_DECL.size === 29 && [...LIB_DECL]   /* ⭐v1.67 納入 v1.65 節點 ⇒ 11；⭐v1.69 納入 v1.67 節點 ⇒ 12 */.every((rel) => {   // ⭐v1.50 鏈多一節 ⇒ 7；⭐v1.52 再一節 ⇒ 8；⭐v1.53 再一節 ⇒ 9；⭐v1.54 再一節 ⇒ 10
       const s = rd(rel);
+      if (rel === 'scripts/lib/revert-v6729-tourn-chat.mjs') return s.includes('export function revertV6729Tail(') && s.includes('revertV6732Tail(source)');
       const isLib = /^scripts\/lib\/tourn-revert-v\d+\.mjs$/.test(rel);
       const isConsumer = /from '\.\/lib\/tourn-revert-v\d+\.mjs'/.test(s);
       return (isLib || isConsumer) && /revert(V6291|V6292|ToV6290|V6365)\(/.test(s);

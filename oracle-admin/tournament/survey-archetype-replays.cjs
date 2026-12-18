@@ -183,7 +183,7 @@ function loadCardNames() {
   }
 
   // ⭐真正決定成敗的數字：這些命中的對局裡，**有幾場真的還留著回放快照**。
-  //   歸檔可以很老，但 tournamentReplayTurns 有 90 天 TTL，過期就沒有過程可學了。
+  //   v6.732 起快照永久保存；在舊 90 天 TTL 下已回收的快照仍可能不存在。
   let withReplay = 0, snapshotTotal = 0;
   const replayDetail = [];
   for (const mid of hitMatchIds) {
