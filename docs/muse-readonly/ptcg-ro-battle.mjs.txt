@@ -2,14 +2,14 @@
 // ptcg-ro-battle.mjs：小秘書（muse）讀「錦標賽對戰紀錄」的唯讀輔助程式（站長 2026-12-17 同意）。
 // 由強制指令呼叫。v6.730 起清單、歸檔驗證、步驟讀取均直連本機 node 並沿用唯讀權杖。
 // 半回合回放仍讀既有公開端點；舊伺服器只保留舊版清單與回放相容。
-// 全部限制最近 30 天、台北 18:30～24:00 禁讀、單一請求、輸出去識別。
+// 歷史歸檔不限制天數；台北 18:30～24:00 禁讀、單一請求、輸出去識別。
 import http from 'node:http';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const RO_MAX_DAYS = 30;
+const RO_LEGACY_MAX_DAYS = 30;
 const RO_MAX_LIST = 200;
 const RO_MAX_EVENTS = 20;
 const RO_GAP_MS = 1500;
@@ -151,13 +151,18 @@ async function main() {
     try {
       const result = await get('/api/ro/battle-matches?' + q.toString(), 30000, true);
       if (result.roBattle !== 2 || !Array.isArray(result.matches)) fail('新的唯讀端點回應不正確');
+      // 舊 v6.730 可能回 200 卻把明確指定的 since 夾成最近30天；避免假裝已讀到歷史。
+      if (q.has('since') && result.since !== Number(q.get('since'))) fail('歷史日期範圍需先更新伺服器');
       return out(scrub({ ...result, roBattle: 1, apiVersion: 2 }));
     } catch (e) {
       if (!legacyMissing(e)) throw e;
       // 伺服器補丁尚未部署時，原有 days／limit 入口仍可使用。新參數明確要求先更新。
-      if ([...q.keys()].some(k => !['days', 'limit', 'source'].includes(k))) fail('分頁及原型篩選需先更新伺服器');
+      if ([...q.keys()].some(k => !['days', 'limit', 'source'].includes(k)) ||
+          (q.has('days') && (!/^\d+$/.test(q.get('days')) || Number(q.get('days')) > RO_LEGACY_MAX_DAYS))) {
+        fail('歷史分頁及原型篩選需先更新伺服器');
+      }
     }
-    const days = Math.min(Math.max(1, Number(q.get('days')) || 7), RO_MAX_DAYS);
+    const days = Math.min(Math.max(1, Number(q.get('days')) || 7), RO_LEGACY_MAX_DAYS);
     const limit = Math.min(Math.max(1, Number(q.get('limit')) || 50), RO_MAX_LIST);
     const evs = recentEvents(await champions(), days, now).slice(0, RO_MAX_EVENTS);
     const rows = [];
@@ -191,8 +196,8 @@ async function main() {
       if (!legacyMissing(e)) throw e;
       if (cmd === 'steps') fail('逐動作復盤需先更新伺服器，以確保唯讀');
       // 舊伺服器原本的完賽名單驗證，不會在新端點明確拒絕時退回。
-      const evs = recentEvents(await champions(), RO_MAX_DAYS, now);
-      if (!evs.some((e) => e.eventId === mm[1])) fail('只開放最近 ' + RO_MAX_DAYS + ' 天內已結束賽事的對戰紀錄', 4);
+      const evs = recentEvents(await champions(), RO_LEGACY_MAX_DAYS, now);
+      if (!evs.some((e) => e.eventId === mm[1])) fail('舊版伺服器僅能驗證近期賽事；歷史對局需先更新伺服器', 4);
     }
     if (cmd === 'replay') {
       const result = await get('/api/tournament/replay?matchId=' + encodeURIComponent(mid), 60000);
@@ -216,7 +221,7 @@ async function main() {
       if (!Array.isArray(arr)) fail('復盤批次格式不正確');
       for (const step of arr) steps.push(step);
     }
-    return out(scrub({ roBattle: 1, matchId: mid, steps }));
+    return out(scrub({ roBattle: 1, matchId: mid, steps, available: steps.length > 0 }));
   }
   fail('不支援的指令');
 }

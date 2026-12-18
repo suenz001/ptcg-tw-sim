@@ -3014,14 +3014,18 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const v = q[key];
         return typeof v === 'string' && /^[0-9]{1,13}$/.test(v) && Number(v) <= max ? Number(v) : NaN;
       };
-      const days = num('days', 7, 30);
+      // >>> v212-muse-history-range
+      // 站長 2026-12-18：歷史歸檔可查全部年份，預設仍讀最近七天，保留每頁與節流上限。
+      const days = q.days === 'all' ? 'all' : num('days', 7, Number.MAX_SAFE_INTEGER);
       const limit = num('limit', 50, 200);
       const until = num('until', now + 1, now + 1);
-      const since = Math.max(now - 30 * RO_TOURN_DAY, num('since', until - days * RO_TOURN_DAY, now));
+      const since = num('since', days === 'all' ? 0 : Math.max(0, until - days * RO_TOURN_DAY), now);
+      // <<< v212-muse-history-range
       const offset = num('offset', 0, 20000);
       const archetype = q.archetype === undefined ? '' : q.archetype;
       const onlyWins = q.onlyWins === '1';
-      if (!Number.isFinite(days + limit + since + until + offset) || days < 1 || limit < 1 || until <= since) return null;
+      if ((days !== 'all' && (!Number.isFinite(days) || days < 1)) ||
+          !Number.isFinite(limit + since + until + offset) || limit < 1 || until <= since) return null;
       if (typeof archetype !== 'string' || (q.archetype !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(archetype))) return null;
       if (q.onlyWins !== undefined && q.onlyWins !== '0' && !onlyWins) return null;
       if (onlyWins && !archetype) return null;
@@ -3145,10 +3149,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const m = /^([A-Za-z0-9_-]{1,100})_r([0-9]{1,3})_m([0-9]{1,4})$/.exec(mid);
       if (Object.keys(q).length !== 1 || !m) { roTournError(res, 400, 'matchId 不正確'); return null; }
       const archive = await db.collection('tournamentArchives').findOne({
-        _id: 'arch_' + m[1], finishedAt: { $gte: now - 30 * RO_TOURN_DAY, $lte: now },
+        _id: 'arch_' + m[1], finishedAt: { $gte: 0, $lte: now },
         matches: { $elemMatch: { round: Number(m[2]), idx: Number(m[3]), status: 'done', bye: { $ne: true }, noShow: { $ne: true }, doubleNoShow: { $ne: true } } },
       }, { projection: { _id: 1 }, hint: '_id_', maxTimeMS: 1000 });
-      if (!archive) { roTournError(res, 404, '只開放最近 30 天內已歸檔的對局'); return null; }
+      if (!archive) { roTournError(res, 404, '找不到已歸檔且實際完賽的對局'); return null; }
       return mid;
     }
     app.get(RO_TOURN_PAGE_PATH, roTournGate(roTournList));
@@ -3177,7 +3181,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           batches.push(Buffer.from(buf).toString('base64'));
         }
       } finally { await cursor.close(); }
-      return res.json({ roBattle: 2, matchId: mid, batches });
+      return res.json({ roBattle: 2, matchId: mid, batches, available: batches.length > 0 });
     }));
     // <<< v211-muse-tournament-pages
 

@@ -9,9 +9,9 @@
 #     /api/ro/battle-matches：錦標賽分頁，days／limit／since／until／offset／cursor／archetype／onlyWins（僅正式歸檔）
 #     /api/ro/battle-replay?matchId=ID：一場對局的半回合回放（終局盤面＋完整 log）
 #     /api/ro/battle-steps?matchId=ID：一場對局的逐動作盤面
-#     限制：台北 18:30～24:00 拒絕；只開放最近 30 天內結束的賽事；同時只跑一個、兩次至少隔 1.5 秒；輸出刪掉 email／ip／uid／裝置類欄位
+#     限制：台北 18:30～24:00 拒絕；已歸檔賽事不限日期；同時只跑一個、兩次至少隔 1.5 秒；輸出刪掉 email／ip／uid／裝置類欄位
 p="$SSH_ORIGINAL_COMMAND"
-deny() { echo '{"error":"not allowed","allowed":["/api/tournament/champions","/api/tournament/champion-bracket?eventId=ID","/api/tournament/leaderboard[?limit=N][&seasonId=ID]","/api/admin/deck-archetype-stats[?source=casual|tourn|all][&since=MS][&excludeAI=true|false]","/api/admin/deck-archetype-matchups[?同上]","/api/admin/deck-archetype-detail?ruleId=ID[&source=casual|tourn][&since=MS][&excludeAI=true|false]","/api/ro/battle-matches[?days=1-30][&limit=1-200][&since=MS][&until=MS][&offset=N][&cursor=CURSOR][&archetype=ID][&onlyWins=1]","/api/ro/battle-replay?matchId=ID","/api/ro/battle-steps?matchId=ID"]}'; exit 2; }
+deny() { echo '{"error":"not allowed","allowed":["/api/tournament/champions","/api/tournament/champion-bracket?eventId=ID","/api/tournament/leaderboard[?limit=N][&seasonId=ID]","/api/admin/deck-archetype-stats[?source=casual|tourn|all][&since=MS][&excludeAI=true|false]","/api/admin/deck-archetype-matchups[?同上]","/api/admin/deck-archetype-detail?ruleId=ID[&source=casual|tourn][&since=MS][&excludeAI=true|false]","/api/ro/battle-matches[?days=N|all][&limit=1-200][&since=MS][&until=MS][&offset=N][&cursor=CURSOR][&archetype=ID][&onlyWins=1]","/api/ro/battle-replay?matchId=ID","/api/ro/battle-steps?matchId=ID"]}'; exit 2; }
 [ "${#p}" -le 512 ] || deny
 case "$p" in
   ""|*[!A-Za-z0-9_/?=\&.-]*) deny ;;

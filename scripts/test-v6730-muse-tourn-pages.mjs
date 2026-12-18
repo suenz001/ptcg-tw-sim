@@ -170,7 +170,7 @@ if(!baseArg) {
   const helper=normEol(readFileSync(join(root,'docs/muse-readonly/ptcg-ro-battle.mjs.txt'),'utf8'));
   const scrubSrc=helper.slice(helper.indexOf('const PII_KEY'),helper.indexOf('function taipeiMinutes'));
   const querySrc=helper.slice(helper.indexOf('function matchesQuery'),helper.indexOf('async function main'));
-  const decodeSrc=helper.slice(helper.indexOf('    if (!j || !Array.isArray(j.batches))'),helper.indexOf('    return out(scrub({ roBattle: 1, matchId: mid, steps }));'));
+  const decodeSrc=helper.slice(helper.indexOf('    if (!j || !Array.isArray(j.batches))'),helper.indexOf('    return out(scrub({ roBattle: 1, matchId: mid, steps'));
   const fail=msg=>{throw new Error(msg);};
   const query=new Function('MATCH_QUERY_KEYS','fail',querySrc+'return matchesQuery')(
     new Set(['source','days','limit','since','until','offset','cursor','archetype','onlyWins']),fail);

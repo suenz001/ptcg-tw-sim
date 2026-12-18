@@ -1,6 +1,6 @@
 // v6.730 還原表，供歷史守衛沿用原版程式。
 import assert from 'node:assert/strict';
-import { normEol } from './eol-agnostic.mjs';
+import { revertV6731IfPresent } from './revert-v6731-muse-unlimited-history.mjs';
 
 const EDITS = {
  "oracle-admin/server_admin_patch.js": {
@@ -46,7 +46,7 @@ const EDITS = {
 };
 
 export function revertV6730IfPresent(path, source) {
-  let text = normEol(source);
+  let text = revertV6731IfPresent(path, source);
   const edit = EDITS[path];
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
