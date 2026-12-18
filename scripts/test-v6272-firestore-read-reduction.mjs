@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '55667fadcc4dad9f19bd20461d1f351398c2fd5c';   // v6.732（上一版）
+const PREV_SHA = '92ac210694385f998c03c829d3a36ee4ac726c08';   // v6.733（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,25 +763,40 @@ const PREV_SHA = '55667fadcc4dad9f19bd20461d1f351398c2fd5c';   // v6.732（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.733 前移：PREV_SHA 從 55667fad（v6.732）起算。
+  // ⚠⚠ v6.734 前移：PREV_SHA 從 92ac2106（v6.733）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.733：全站帳號區塊（頂端列／底部選單）、帳號面板；對戰頁與牌組頁的帳號列改成註冊
-  'src/lib/LobbyUnify.svelte',
-  'src/lib/SiteBottomNav.svelte',
-  'src/lib/SiteTopBar.svelte',
+  // ⭐v6.734：sol 6.2 審查 v6.733 的修正（帳號選單、本機存檔、私聊競態）
   'src/lib/account/AccountPanelHost.svelte',
   'src/lib/account/SiteAccount.svelte',
   'src/lib/account/account-store.ts',
-  'src/lib/friends/FriendsPanel.svelte',
+  'src/lib/friends/dm-opener.ts',
+  'src/lib/tracking.ts',
   'src/lib/version.ts',
-  'src/routes/+layout.svelte',
-  'src/routes/decks/+page.svelte',
   'src/routes/game/+page.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.733）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.733 前移：PREV_SHA 從 55667fad（v6.732）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.733：全站帳號區塊（頂端列／底部選單）、帳號面板；對戰頁與牌組頁的帳號列改成註冊
+//   'src/lib/LobbyUnify.svelte',
+//   'src/lib/SiteBottomNav.svelte',
+//   'src/lib/SiteTopBar.svelte',
+//   'src/lib/account/AccountPanelHost.svelte',
+//   'src/lib/account/SiteAccount.svelte',
+//   'src/lib/account/account-store.ts',
+//   'src/lib/friends/FriendsPanel.svelte',
+//   'src/lib/version.ts',
+//   'src/routes/+layout.svelte',
+//   'src/routes/decks/+page.svelte',
+//   'src/routes/game/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.732）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.732 前移：PREV_SHA 從 7a7f8ef8（v6.731）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -877,16 +892,6 @@ const PREV_ALLOWED = [
 // ⚠⚠ v6.723 前移：PREV_SHA 從 675db1cd（v6.722）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.723：牌組公布欄投稿改善，前端僅升版與更新紀錄。
-//   'src/lib/version.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.722）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.722 前移：PREV_SHA 從 de4a3024（v6.721）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.722：對戰卡圖長時間無回應時分批切換圖源。
-//   'src/lib/img-retry.ts',
 //   'src/lib/version.ts',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',

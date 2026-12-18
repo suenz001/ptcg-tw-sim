@@ -1,5 +1,15 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.734 sol 6.2 審查 v6.733 的修正（1 P1／3 P2／4 P3）
+- 上一版：`92ac2106`（v6.733）
+- P1：`?acct=` 只在自己的目的頁有效（ACCT_INTENT_PAGE；/tournament?acct=signout 之類一律忽略，參數照樣從網址拿掉）；登出絕不由網址直接執行，只打開帳號選單讓玩家自己按（accountMenuRequest）；navBlocked（牌桌、房間等待室、錦標賽等待進場）時任何參數都不動作。
+- P2-1：手機帳號選單生命週期：換頁、進牌桌畫面（data-battle-view）、跨 1024px 斷點一律收起（遮罩、捲動鎖隨元件卸載解除）。
+- P2-2：tracking.ts 既有的 onAuthStateChanged 呼叫中央 accountCacheFromAuth 寫本機存檔（uid、遮罩信箱、有無密碼；null 清掉、換帳號丟掉舊頭像），零新增請求。
+- P2-3：私聊第一次動態載入的競態收斂到 src/lib/friends/dm-opener.ts（代次＋好友面板仍開著＋uid 未變，await 回來後重驗）；v6.732 以前就存在。
+- Opus 獨立審查：sol 8 項確認已修；新發現 P2 1 條（私聊改寫時漏改模板裡的 `_dm?.retry()`，「重試」會 ReferenceError）與 P3 3 條（dm-opener 吞掉模組下載失敗、存檔信箱與 authUiState 不一致、守衛 F3 是安慰劑），已全修：retry 改 `_dmSess()`、載入失敗照樣丟出讓 layout 自動重新整理接得到、accountCacheFromAuth 改走 authUiState、進頁判讀收斂成 acctIntentFromLocation 並以 A1b 取代 F3。
+- 複審：上述 4 項確認已修；新發現 P1（account-store 用 `$lib` 別名 import google-flow，CI 全新 checkout 沒有 .svelte-kit ⇒ 守衛打包失敗整段紅、本機卻綠）已改相對路徑，並在刪掉 .svelte-kit 的乾淨副本實跑 test-v6733／v6734 全綠；守衛 E0 禁止這兩支模組用 $lib。
+- P3：選單項目照 acctView 的 showProfile／showFriends／showNotify；錦標賽等待進場不給 Google 綁定／解除；同步狀態恢復「⬜ 本機」；守衛 test-v6734-account-review-fixes.mjs（含真瀏覽器 F 段）。
+
 ## v6.733 全站帳號區塊（站長 2026-12-18 定案）
 - 上一版：`55667fad`（v6.732）
 - 帳號移到網頁版頂端列最右邊／手機底部選單最右邊（取代「深色」，深色開關收進帳號面板）；圖示是名片頭像（只讀本機存檔 `ptcg_acct_v1`，由對戰頁原本就會發的讀名片請求與名片存檔回呼寫入，零新請求）。

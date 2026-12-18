@@ -88,7 +88,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { runKbdShortcut } from '$lib/game/kbd-shortcuts';   // ⭐v6.488 電腦版鍵盤快捷鍵（預設關閉）
   import KbdShortcutsSetting from '$lib/game/KbdShortcutsSetting.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';   // ⭐v6.507 全站頁首統一
-  import { registerAccountPage, accountPanel, writeAccountCache } from '$lib/account/account-store';   // ⭐v6.733 帳號列搬到全站帳號區塊
+  import { registerAccountPage, accountPanel, writeAccountCache } from '$lib/account/account-store';
+  import { createDmOpener } from '$lib/friends/dm-opener';   // ⭐v6.734 私聊動態載入競態   // ⭐v6.733 帳號列搬到全站帳號區塊
   import { goto } from '$app/navigation';   // v6.284 修：initNotifyNav 的回呼一直呼叫 goto 卻沒 import（ReferenceError 被 try/catch 吞掉 ⇒ 通知點擊導頁靜默失效）
   import type { Card } from '$lib/cards/types';
   import { loadAllSets, buildCardIndex, loadDeckSets, deckEntriesAllInPool, loadCardSetMap } from '$lib/cards/pool';
@@ -1595,8 +1596,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
       hasPassword: !anon && !!accountAuthState.password,
       // 牌桌畫面、休閒房間等待室、錦標賽等待進場 ⇒ 選單不可以把人導到別頁（要離開房間請走頁面自己的離開按鈕）
       navBlocked: acctInBattle || tWaiting || (!isTournament && mode === 'online' && onlineStep === 'room'),
-      googleUser: firebaseUser,
-      onGoogleComplete: (user: User) => { firebaseUser = user; },
+      // ⭐v6.734（sol 審查 P3-2）錦標賽等待進場時與登出、改密碼一樣，不提供 Google 綁定／解除綁定
+      googleUser: tWaiting ? undefined : firebaseUser,
+      onGoogleComplete: tWaiting ? undefined : (user: User) => { firebaseUser = user; },
       onCreateAccount: !anon ? undefined : (isTournament ? focusTournLogin : openAuthModal),
       onChangePassword: !anon && !tWaiting && accountAuthState.password ? openChangePasswordModal : undefined,
       onSignOut: anon || tWaiting ? undefined : (isTournament ? tournLogout : handleSignOut),
@@ -1876,32 +1878,33 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** 動態載入的私聊面板元件（沒按過「💬 私聊」就永遠是 null，也永遠不會被下載）。 */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let DmPanelComp = $state<any>(null);
-  let _dm: DmSession | null = null;
-  let _dmLoading = false;
-
-  /** 開私聊：第一次才動態載入模組；之後只是換一個 fid（dm-session 內部會 close 再 open）。 */
-  async function openDm(r: FriendRow): Promise<void> {
-    const nick = r.alias || r.nick;
-    if (_dm) { _dm.open(r.fid, nick); return; }
-    if (_dmLoading) return;
-    _dmLoading = true;
-    try {
+  // ⭐v6.734（sol 審查 P2-3）第一次打開要動態載入：載入期間關面板／離頁／進牌桌／換帳號 ⇒ 不可以在背景開始輪詢。
+  //   競態判準收斂到 $lib/friends/dm-opener.ts（代次＋面板仍開著＋uid 未變，await 回來後重驗）。
+  const _dmOpener = createDmOpener<DmSession>({
+    load: async () => {
       const [sess, poll, panel] = await Promise.all([
         import('$lib/friends/dm-session'),
         import('$lib/friends/dm-poller'),
         import('../friends/DmPanel.svelte'),
       ]);
       DmPanelComp = panel.default;
-      _dm = sess.createDmSession({
+      return sess.createDmSession({
         getCtx: friendsCtxFromAuth,
         onChange: (s) => { dmState = s; if (s && (s.status === 'dm-disabled' || s.status === 'unsupported')) dmNegMsg = s.blockMsg; },
         ...poll.browserPollerDeps(),
       });
-      _dm.open(r.fid, nick);
-    } finally { _dmLoading = false; }
+    },
+    gate: () => ({ open: friendsPaneOpen && !_dmDestroyed, uid: firebaseUser && !firebaseUser.isAnonymous ? firebaseUser.uid : null }),
+  });
+  let _dmDestroyed = false;
+  const _dmSess = () => _dmOpener.session;
+
+  /** 開私聊：第一次才動態載入模組；之後只是換一個 fid（dm-session 內部會 close 再 open）。 */
+  async function openDm(r: FriendRow): Promise<void> {
+    await _dmOpener.open(r.fid, r.alias || r.nick);
   }
-  /** 關私聊：poller.stop() ⇒ 之後零請求（面板也跟著不渲染，因為 dmState 會被清成 null）。 */
-  function closeDm(): void { _dm?.close(); }
+  /** 關私聊：poller.stop() ⇒ 之後零請求（面板也跟著不渲染，因為 dmState 會被清成 null）；也讓載入中的那一次作廢。 */
+  function closeDm(): void { _dmOpener.close(); }
   /** 面板正開著這一位時，對方被解除／封鎖／拒絕 ⇒ 關掉（對話已刪或已無權讀）。 */
   function dmAfterAct(fid: string): void { if (dmState && dmState.fid === fid) closeDm(); }
   /**
@@ -1915,7 +1918,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   少了這行 notifyDiag 是 null ⇒ 'server-missing' 偵測不到，徽章會顯示「運作中」的假綠燈）。
   $effect(() => { if ($accountPanel === 'notify') untrack(() => { void refreshNotifyDiag(); }); });
   // ⚠⚠ 離開整個頁面（導到別頁／關分頁）⇒ 輪詢也必須停。
-  onDestroy(() => { closeDm(); });
+  onDestroy(() => { _dmDestroyed = true; closeDm(); });
   // ── v6.284 賽後「將對手加為好友」（賽後結算 modal）；v6.285 設定 modal 尾端的「👥 好友」section 接同一組狀態 ──────
   //   ⚠ 三個判定全是純函式／$derived（零請求）；按鈕按下才發唯一的一發 POST /api/friends/request。
   //   ⚠ 匿名／確定不支援（負向快取）／觀戰／本機對戰／錦標賽測試房 ⇒ 整顆不渲染（站長偏好：不做半死按鈕）。
@@ -2638,7 +2641,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       _visSeq++;   // v6.159 只是計數：背景頁籤的 rAF 根本不 fire，跨越可見性變動的重繪樣本必須丟棄
       _tTabHidden = (document.visibilityState !== 'visible');   // ⭐v6.161 大廳降頻讀這個旗標
       if (document.visibilityState !== 'visible') return;
-      _dm?.poke();   // ⭐ v6.297 回前景 ⇒ 私聊立刻補一發（背景時排程是 15 秒，不補會等很久）。沒開面板時是 no-op。
+      _dmSess()?.poke();   // ⭐ v6.297 回前景 ⇒ 私聊立刻補一發（背景時排程是 15 秒，不補會等很久）。沒開面板時是 no-op。
       // ⭐⭐⭐v6.161 回前景 ⇒ 大廳輪詢**立刻**恢復正常頻率並馬上再抓一次。
       //   ⚠⚠ 必須放在下面那行 `tStep !== 'playing'` 早退**之前** —— 大廳的人正好就是
       //   tStep !== 'playing'，寫在早退之後等於完全沒接上（本專案反覆踩過的「早退擺錯位置」）。
@@ -18000,7 +18003,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
      ⚠ mobile 走 isPortraitMobile（JS 量視窗，Math.min(innerWidth, innerHeight) <= 600）—— 禁 @media 當手機開關。 -->
 {#snippet dmFoot()}
   {#if dmState && DmPanelComp}
-    <DmPanelComp sess={dmState} mobile={isPortraitMobile} onclose={closeDm} onsend={(t: string) => { void _dm?.send(t); }} onmore={() => { void _dm?.loadMore(); }} onretry={() => _dm?.retry()} />
+    <DmPanelComp sess={dmState} mobile={isPortraitMobile} onclose={closeDm} onsend={(t: string) => { void _dmSess()?.send(t); }} onmore={() => { void _dmSess()?.loadMore(); }} onretry={() => _dmSess()?.retry()} />
   {/if}
 {/snippet}
 <!-- >>> v6650-replay-marks-snippet -->

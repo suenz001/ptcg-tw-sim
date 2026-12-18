@@ -11,7 +11,7 @@
   import { pageScrollLock } from '$lib/page-scroll-lock';
   import {
     accountPage, accountPanel, writeAccountCache, maskEmail, parseAcctIntent,
-    acctMenuAction, acctIntentAction, type AcctPanel, type AcctIntent,
+    acctMenuAction, acctIntentAction, acctIntentFromLocation, accountMenuRequest, type AcctPanel, type AcctIntent,
   } from './account-store';
 
   let { base }: { base: string } = $props();
@@ -55,9 +55,9 @@
   let pending = $state<AcctIntent | null>(null);
   afterNavigate((nav) => {
     if (nav.type !== 'enter') { pending = null; accountPanel.set(null); return; }
-    const it = parseAcctIntent(location.search);
-    if (!it) return;
-    pending = it;
+    if (!parseAcctIntent(location.search)) return;
+    // ⭐v6.734（sol 審查 P1）不管有沒有效都先從網址拿掉；只在自己的目的頁才收下（/tournament?acct=signout 之類一律忽略）
+    pending = acctIntentFromLocation(location.search, location.pathname, base);
     // 先從網址拿掉（重新整理不會再觸發一次）。⚠ 用 SvelteKit 的 replaceState（直接呼叫 history.replaceState 會跟路由打架）
     try { const u = new URL(location.href); u.searchParams.delete('acct'); replaceState(u.pathname + u.search + u.hash, {}); } catch { /* ignore */ }
   });
@@ -68,6 +68,8 @@
     if (a.kind === 'wait') return;
     pending = null;
     if (a.kind === 'panel') accountPanel.set(a.panel);
+    // 登出：只打開帳號選單，讓玩家自己按「登出」（絕不由網址直接登出）
+    else if (a.kind === 'menu') accountMenuRequest.update((n) => n + 1);
     // 頁面的流程函式讀到的狀態不可以變成這個 effect 的依賴
     else if (a.kind === 'call') untrack(() => a.fn());
   });

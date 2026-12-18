@@ -129,7 +129,7 @@ T('A11 ?acct=：頁面還沒註冊／還在還原登入／忙碌 ⇒ 等',
   () => I(null, 'login').kind === 'wait' && I({ ...regFull, ready: false }, 'signout').kind === 'wait' && I({ ...regFull, busy: true }, 'friends').kind === 'wait');
 T('A12 ?acct=：登入只給匿名；登出／改密碼只給已登入；面板沒登入不開、還沒註冊就等',
   () => I(regAnon, 'login').fn === fns.c && I({ ...regFull, onCreateAccount: fns.c }, 'login').kind === 'none' && I(regAnon, 'signout').kind === 'none' && I(regAnon, 'friends').kind === 'none'
-    && I(regFull, 'signout').fn === fns.o && I(regDecks, 'profile').kind === 'wait' && I(regFull, 'profile').panel === 'profile');
+    && I(regFull, 'signout').kind === 'menu' /* ⭐v6.734（Rule 40，sol 審查 P1）網址只打開選單、不直接登出；細節由 test-v6734 A2 守 */ && I(regDecks, 'profile').kind === 'wait' && I(regFull, 'profile').panel === 'profile');
 
 // ── B layout 接線 ──
 console.log('B layout 接線');

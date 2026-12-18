@@ -12,6 +12,8 @@
  *     「讀自己的名片」與名片存檔後的回呼寫入。
  */
 import { writable, get } from 'svelte/store';
+// ⚠ 用相對路徑：守衛用 esbuild 直接打包本檔，CI 全新 checkout 沒有 .svelte-kit ⇒ $lib 別名解析不到（v6.734 複審 P1）
+import { authUiState } from '../auth/google-flow';   // 信箱／密碼判準與對戰頁、牌組頁同一份（本身不 import 任何東西）
 import type { Snippet } from 'svelte';
 
 /** 帳號面板裡的三個分頁 */
@@ -49,6 +51,11 @@ export interface AccountPageReg {
 export const accountPage = writable<AccountPageReg | null>(null);
 /** 目前打開的帳號面板（null ＝ 沒開）。頁面用它判斷「好友面板是不是真的在畫面上」（私訊輪詢的唯一判準）。 */
 export const accountPanel = writable<AcctPanel | null>(null);
+/**
+ * ⭐v6.734 要求「打開帳號選單」（只遞增）。目前用在 ?acct=signout：不直接登出，只把選單打開讓玩家自己按「登出」
+ *   （sol 審查 P1：外部分享連結不可以替玩家登出）。SiteAccount 只讓目前看得到的那一份（網頁版／手機）打開。
+ */
+export const accountMenuRequest = writable(0);
 
 /** 頁面註冊（放在 $effect 裡，回傳值就是 cleanup）。只清掉「自己註冊的那一份」，不會誤清下一頁的。 */
 export function registerAccountPage(reg: AccountPageReg): () => void {
@@ -118,7 +125,7 @@ export const accountCache = writable<AccountCache | null>(readAccountCache());
  * 寫存檔。換了帳號（uid 不同）⇒ 先丟掉上一個帳號的暱稱與頭像，不會把別人的頭像掛在新帳號上。
  * uid 為空 ＝ 已登出、沒有任何帳號 ⇒ 清掉。
  */
-export function writeAccountCache(patch: Partial<AccountCache> & { uid: string | null | undefined }): void {
+export function writeAccountCache(patch: Omit<Partial<AccountCache>, 'uid'> & { uid: string | null | undefined }): void {
   const uid = patch.uid ? String(patch.uid) : '';
   let next: AccountCache | null = null;
   if (uid) {
@@ -187,8 +194,39 @@ export const ACCT_FALLBACK: Readonly<Record<AcctIntent, string>> = {
   signout: '/decks?acct=signout',
 };
 
+/**
+ * ⭐v6.734（sol 審查 P1）每一種 ?acct= 只在它自己的目的頁有效（就是 ACCT_FALLBACK 導過去的那一頁）；
+ *   其他頁（例：/tournament?acct=signout）一律忽略。好友沒有 URL 參數（目的頁 /friends 本身就是好友頁）。
+ */
+export const ACCT_INTENT_PAGE: Readonly<Record<AcctIntent, string | null>> = {
+  profile: '/game',
+  friends: null,
+  notify: '/tournament',
+  login: '/decks',
+  password: '/decks',
+  signout: '/decks',
+};
+/** path：已去掉 base 的路徑（例：'/decks'、'/decks/'） */
+export function acctIntentAllowedOn(intent: AcctIntent, path: string): boolean {
+  const want = ACCT_INTENT_PAGE[intent];
+  const norm = (x: string) => (x.replace(/\/+$/, '') || '/');
+  return !!want && norm(String(path ?? '')) === want;
+}
+
+/**
+ * ⭐（v6.734 複審）進頁時的 ?acct= 判讀，唯一一份（AccountPanelHost 只呼叫這支）：
+ *   去掉 base 後的路徑必須是這個參數的目的頁才收下，否則 null。參數不論收不收都由呼叫端從網址拿掉。
+ */
+export function acctIntentFromLocation(search: string, pathname: string, base: string): AcctIntent | null {
+  const it = parseAcctIntent(search);
+  if (!it) return null;
+  const path = base && pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+  return acctIntentAllowedOn(it, path) ? it : null;
+}
+
 export type AcctAction =
   | { kind: 'panel'; panel: AcctPanel }
+  | { kind: 'menu' }
   | { kind: 'call'; fn: () => void }
   | { kind: 'nav'; href: string }
   | { kind: 'none' }
@@ -227,6 +265,8 @@ export function acctMenuAction(reg: AccountPageReg | null, intent: AcctIntent): 
  */
 export function acctIntentAction(reg: AccountPageReg | null, intent: AcctIntent): AcctAction {
   if (!reg || !reg.ready || reg.busy) return { kind: 'wait' };
+  // 牌桌、房間等待室、錦標賽等待進場：網址參數一律不動作（不可以影響對戰與等待進場）
+  if (reg.navBlocked) return { kind: 'none' };
   const anon = reg.anonymous || !reg.uid;
   if (isPanel(intent)) {
     if (anon) return { kind: 'none' };
@@ -234,6 +274,8 @@ export function acctIntentAction(reg: AccountPageReg | null, intent: AcctIntent)
   }
   if (intent === 'login') return anon && reg.onCreateAccount ? { kind: 'call', fn: reg.onCreateAccount } : { kind: 'none' };
   if (anon) return { kind: 'none' };
+  // ⭐v6.734（sol 審查 P1）登出絕不由網址直接執行：只打開帳號選單，讓玩家自己按「登出」（各頁的登出流程照舊）
+  if (intent === 'signout') return reg.onSignOut ? { kind: 'menu' } : { kind: 'none' };
   const fn = regFn(reg, intent);
   return fn ? { kind: 'call', fn } : { kind: 'none' };
 }
@@ -255,6 +297,10 @@ export interface AcctView {
   showPassword: boolean;
   showSignOut: boolean;
   showLogin: boolean;
+  /** ⭐v6.734（sol 審查 P3-1）按了會有作用才顯示（例：好友功能不可用且這頁不准導頁 ⇒ 不顯示好友） */
+  showProfile: boolean;
+  showFriends: boolean;
+  showNotify: boolean;
 }
 export function acctView(reg: AccountPageReg | null, cache: AccountCache | null): AcctView {
   const live = reg && reg.ready ? reg : null;
@@ -272,5 +318,36 @@ export function acctView(reg: AccountPageReg | null, cache: AccountCache | null)
     showPassword: loggedIn && (live ? acctMenuAction(live, 'password').kind === 'call' : !!own?.pw),
     showSignOut: loggedIn && (live ? acctMenuAction(live, 'signout').kind === 'call' : true),
     showLogin: !loggedIn && acctMenuAction(reg, 'login').kind !== 'none',
+    showProfile: loggedIn && (live ? acctMenuAction(live, 'profile').kind !== 'none' : true),
+    showFriends: loggedIn && (live ? acctMenuAction(live, 'friends').kind !== 'none' : true),
+    showNotify: loggedIn && (live ? acctMenuAction(live, 'notify').kind !== 'none' : true),
   };
+}
+
+/**
+ * ⭐v6.734（sol 審查 P2-2）全站共用的 Firebase 登入回呼 → 本機存檔（唯一入口）。
+ *   由 tracking.ts 既有的 onAuthStateChanged 呼叫（每一頁都已經在跑、不新增任何查詢或請求）：
+ *   老會員第一次進新版就算沒逛過對戰頁，首頁、卡牌、好友頁也認得出已登入。
+ *   ・user 為 null ＝ 沒有任何帳號（已登出）⇒ 清掉存檔
+ *   ・換帳號（uid 不同）⇒ writeAccountCache 會丟掉上一個帳號的暱稱與頭像
+ *   ・暱稱與頭像只由對戰頁讀名片時寫入（這裡不碰）
+ */
+export interface AuthUserLike {
+  uid: string;
+  isAnonymous: boolean;
+  email?: string | null;
+  providerData?: ReadonlyArray<{ providerId: string; uid?: string; email?: string | null }> | null;
+}
+export function accountCacheFromAuth(user: AuthUserLike | null | undefined): void {
+  if (!user || !user.uid) { writeAccountCache({ uid: null }); return; }
+  const anon = !!user.isAnonymous;
+  // ⭐（v6.734 複審 P3）信箱與「有沒有密碼」一律走 authUiState（密碼信箱優先），與對戰頁、牌組頁註冊寫進來的完全一致，
+  //   否則密碼信箱與 Google 信箱不同的帳號，存檔會隨哪一支回呼最後寫而來回變
+  const ui = authUiState({ uid: user.uid, isAnonymous: anon, email: user.email ?? null, providerData: user.providerData ?? [] });
+  writeAccountCache({
+    uid: user.uid,
+    anon,
+    email: anon ? '' : maskEmail(ui.email ?? ''),
+    pw: !anon && ui.password,
+  });
 }

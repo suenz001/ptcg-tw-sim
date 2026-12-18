@@ -8,9 +8,10 @@
    * ⚠ 本元件由 layout 靜態載入：頭像元件、Google 按鈕都用動態 import（不讓 profile-api／firebase 進到每一頁的第一批載入）。
    */
   import { onMount } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
   import {
     accountPage, accountPanel, accountCache, accountInitial,
-    acctMenuAction, acctView, type AcctIntent,
+    acctMenuAction, acctView, accountMenuRequest, type AcctIntent,
   } from './account-store';
   import type { UiTheme } from '$lib/site-theme';
   import { pageScrollLock } from '$lib/page-scroll-lock';   // 手機選單開著時背景不捲動（v6.457 規則）
@@ -39,6 +40,9 @@
       : syncStatus === 'syncing' ? '⏳ 同步中'
       : syncStatus === 'synced' ? '☁️ 已同步'
       : syncStatus === 'error' ? '⚠️ 離線'
+      // ⭐v6.734（sol 審查 P3-3）與舊 AccountBar 相同：有同步狀態的頁面（牌組、休閒對戰）沒登入雲端時顯示「⬜ 本機」；
+      //   錦標賽與沒註冊的頁面 syncStatus 是 null ⇒ 不顯示
+      : syncStatus != null ? '⬜ 本機'
       : ''
   );
   const syncTitle = $derived(syncStatus === 'error' ? (reg?.syncError ?? '雲端連線失敗') : (unsaved > 0 ? `有 ${unsaved} 個牌組未存檔（按 💾 存檔 推到雲端）` : ''));
@@ -63,6 +67,34 @@
   let open = $state(false);
   let rootEl = $state<HTMLElement | null>(null);
   let menuEl = $state<HTMLElement | null>(null);
+  /** 這一份（網頁版頂端列／手機底部選單）目前是不是看得到的那一份：斷點與 layout 的 1024px 一致 */
+  function isMyBreakpoint(): boolean {
+    try { return window.matchMedia('(min-width: 1024px)').matches === (variant === 'top'); } catch { return variant === 'top'; }
+  }
+  // ⭐v6.734 ?acct=signout：只打開選單（看得到的那一份），讓玩家自己按「登出」
+  let _menuReqSeen = -1;
+  $effect(() => {
+    const n = $accountMenuRequest;
+    if (_menuReqSeen < 0) { _menuReqSeen = n; return; }   // 掛載當下的值不算請求
+    if (n === _menuReqSeen) return;
+    _menuReqSeen = n;
+    if (isMyBreakpoint() && !document.documentElement.hasAttribute('data-battle-view')) { accountPanel.set(null); open = true; }
+  });
+  // ⭐v6.734（sol 審查 P2-1）選單的生命週期：換頁、進牌桌畫面、網頁版／手機版互換 ⇒ 一律收起
+  //   （手機選單在 body 底下且鎖背景捲動，收起＝元件卸載＝遮罩移除、捲動鎖解除）
+  afterNavigate(() => { open = false; });
+  $effect(() => {
+    if (!open) return;
+    const html = document.documentElement;
+    const check = () => { if (html.hasAttribute('data-battle-view') || !isMyBreakpoint()) open = false; };
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(html, { attributes: true, attributeFilter: ['data-battle-view'] });
+    let mq: MediaQueryList | null = null;
+    try { mq = window.matchMedia('(min-width: 1024px)'); mq.addEventListener('change', check); } catch { /* 舊瀏覽器 */ }
+    window.addEventListener('resize', check);
+    return () => { mo.disconnect(); mq?.removeEventListener('change', check); window.removeEventListener('resize', check); };
+  });
   function toggleMenu() {
     open = !open;
     if (open) {
@@ -133,9 +165,9 @@
     {/if}
   </div>
   {#if loggedIn}
-    <button class="sa-item" role="menuitem" type="button" onclick={() => run('profile')}>🪪 我的名片</button>
-    <button class="sa-item" role="menuitem" type="button" onclick={() => run('friends')}>👥 好友</button>
-    <button class="sa-item" role="menuitem" type="button" onclick={() => run('notify')}>🔔 通知設定</button>
+    {#if v.showProfile}<button class="sa-item" role="menuitem" type="button" onclick={() => run('profile')}>🪪 我的名片</button>{/if}
+    {#if v.showFriends}<button class="sa-item" role="menuitem" type="button" onclick={() => run('friends')}>👥 好友</button>{/if}
+    {#if v.showNotify}<button class="sa-item" role="menuitem" type="button" onclick={() => run('notify')}>🔔 通知設定</button>{/if}
   {:else if v.showLogin}
     <button class="sa-item sa-primary" role="menuitem" type="button" onclick={() => run('login')} disabled={busy}>🔐 登入／建立帳號</button>
   {/if}

@@ -1,6 +1,8 @@
 // v5.970：firebase 相關 import 改為 initTracking() 內動態 import(見下),
 //   讓 firebase chunk 離開 layout(全站每頁)的靜態模組圖 → 不再阻擋 hydrate,改 mount 後才載。
 
+import { accountCacheFromAuth } from './account/account-store';
+
 let trackingInitialized = false;
 
 // 取得或產生裝置 ID（永久存於 localStorage）
@@ -53,6 +55,8 @@ export function initTracking() {
         import('firebase/firestore'),
       ]);
     onAuthStateChanged(auth, async (user) => {
+    // ⭐v6.734 全站帳號區塊的本機存檔：借這個每一頁都已經在跑的登入回呼同步（零新增請求；sol 審查 P2-2）
+    try { accountCacheFromAuth(user); } catch { /* 存檔失敗不影響追蹤 */ }
     if (user) {
       // v5.072 (C1)：匿名 user 完全跳過 setDoc — 不寫 users/{uid} doc
       //
