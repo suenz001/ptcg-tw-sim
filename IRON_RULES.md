@@ -2868,7 +2868,7 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 | 唯讀程式 | `/usr/local/bin/ptcg-readonly-api`：六條本機 GET（公開 champions：冠軍／四強／牌組原型＋代表卡；admin 牌組統計三支：使用率與勝率、常用牌組對戰勝率、先攻／後攻勝率）。舊版 `.bak-20261214` | v6.721、v6.725 |
 | 唯讀權杖 | `/opt/ptcg/api/.readonly-stats-token`（ubuntu:muse、640）；server v2.07 `requireFirebaseAdmin` 開頭的閘只放行「本機來源＋權杖＋GET」；從外部帶權杖經 Cloudflare 或 nginx 一律 401 | v6.725 |
 | Firebase | `admin@ptcg-tw-sim.com`（站長 12/14 02:37 自建）只設 `emailVerified=true`，**沒有 admin 權限** | 2026-12-14 |
-| 對戰紀錄 | `/api/ro/battle-matches`、`/api/ro/battle-replay`、`/api/ro/battle-steps`（`/usr/local/bin/ptcg-ro-battle.mjs`）：只讀近 30 天已歸檔錦標賽。清單新增分頁、系統原型及勝局篩選；內部本機權杖 GET 限 `/api/ro/battle-matches`、`/api/ro/tourn-match-access`、`/api/ro/tourn-step-batches`。台北 18:30～24:00 拒絕，預定 04:00～08:00 循序讀；清單 ≤200 場、每次最多處理 4 賽事／400 候選對局、同時一個＋間隔 1.5 秒、輸出刪識別欄位。逐動作直接讀已保存批次，不補寫；無一般對戰擴充。副本與說明見 `docs/muse-readonly/` | v6.730（2026-12-18 站長同意） |
+| 對戰紀錄 | `/api/ro/battle-matches`、`/api/ro/battle-replay`、`/api/ro/battle-steps`（`/usr/local/bin/ptcg-ro-battle.mjs`）：只讀近 30 天已歸檔錦標賽。清單新增分頁、系統原型及勝局篩選；內部本機權杖 GET 限 `/api/ro/battle-matches`、`/api/ro/tourn-match-access`、`/api/ro/tourn-step-batches`。台北 18:30～24:00 拒絕，其餘時間均可循序讀；清單 ≤200 場、每次最多處理 4 賽事／400 候選對局、同時一個＋間隔 1.5 秒、輸出刪識別欄位。逐動作直接讀已保存批次，不補寫；無一般對戰擴充。副本與說明見 `docs/muse-readonly/` | v6.730（2026-12-18 站長同意） |
 
 1. 要加新路徑／新權限：先問站長 → 改唯讀程式（舊版備份 `.bak-YYYYMMDD`）→ 以 `sudo -u muse` 實測新舊路徑 → **外部帶權杖必須 401** → 更新本表與長期記憶。
 2. 權杖、金鑰內容一律不讀、不印、不貼；只用 `ls -l`／`stat` 確認存在與權限。
