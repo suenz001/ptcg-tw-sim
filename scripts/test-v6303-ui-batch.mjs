@@ -31,6 +31,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { revertV6733IfPresent } from './lib/revert-v6733-site-account.mjs';   // ⭐v6.733 分頁列改動先退回（見 A0 之後的說明）
 import { revertV154, revertV153, revertV152, revertV150, revertV6384 as _rv6384, revertV6381 as _rv6381 } from './lib/tourn-revert-v154.mjs';
 const revertV6384 = (b) => _rv6384(revertV150(revertV152(b)));   // ⭐v1.50 鍰又長一節（每日固定網站賽一鍵建立）；⭐v1.52 再長一節（/bracket 只讀用得到的欄位）
 //   ⭐v1.53 只有行內改動（沒有錦標賽區塊內的哨兵）⇒ 本檔唯一的呼叫點 H3 已先用 revertAdminV153 逐字還原，這裡不再串 revertV153（串了會「一處都沒還原到」而 throw）。
@@ -123,7 +124,9 @@ await T('A0 HEAD-FAIL：分頁短標籤／色條 class 與 CSS／tEvOpenBy 的 s
   GAME = rd(P_GAME); CARDS = rd(P_CARDS); DECKS = rd(P_DECKS); PKG = rd(P_PKG);
   assert.ok(GAME.length > 900000, 'game/+page.svelte 只讀到 ' + GAME.length + ' 字元 —— 讀錯檔？');
   assert.ok(CARDS.length > 40000, 'cards/+page.svelte 只讀到 ' + CARDS.length + ' 字元');
-  for (const k of ['>📊 排行</button>', '>🪪 個人</button>', 'class:ev-open-reg=', 'class:ev-open-checkin=',
+  // ⭐v6.733（Rule 40）「🪪 個人」分頁只剩生涯戰績 ⇒ 改名「📈 戰績」：v6.303 的意圖（每個分頁 2 個字＋icon）不變，兩種寫法擇一
+  assert.ok(GAME.includes('>🪪 個人</button>') || GAME.includes('>📈 戰績</button>'), 'game/+page.svelte 缺第三個分頁（🪪 個人／v6.733 起 📈 戰績）');
+  for (const k of ['>📊 排行</button>', 'class:ev-open-reg=', 'class:ev-open-checkin=',
                    '.tourn-event.ev-open-reg {', '.tourn-event.ev-open-checkin {',
                    "if (registered && !dropped && status === 'checkin') return true;",
                    'status?: string): boolean {'])
@@ -131,6 +134,10 @@ await T('A0 HEAD-FAIL：分頁短標籤／色條 class 與 CSS／tEvOpenBy 的 s
   assert.ok(CARDS.includes('background: rgba(255, 255, 255, 0.18);'), 'cards/+page.svelte 的箭頭沒有半透明底色');
 });
 if (fail) { console.log('\n══ v6.303 三件 UI 改善守衛：' + pass + ' PASS / ' + fail + ' FAIL（HEAD-FAIL：新東西不存在，後續斷言無法進行）══'); process.exit(1); }
+// ⭐v6.733（Rule 40）錦標賽「👥 好友」分頁搬到全站帳號面板、「🪪 個人」改「📈 戰績」：
+//   本守衛以下的分頁列斷言（恰四顆、逐字、只改文字）守的是 v6.303 當時那一版的分頁列 ⇒ 先把 v6.733 的改動退回再驗（Rule 54 還原鏈）。
+//   現行分頁列（三顆、每顆 icon＋2 個字）改由 test-v6733-site-account.mjs D7／D12 守。
+GAME = revertV6733IfPresent('src/routes/game/+page.svelte', GAME);
 
 const baseGame = readBaseBlob(ROOT, BASE_SHA, 'src/routes/game/+page.svelte');
 const baseCards = readBaseBlob(ROOT, BASE_SHA, 'src/routes/cards/+page.svelte');

@@ -157,7 +157,9 @@ else if (chromium) {
         const vals = Object.values(got);
         ok(`★★★[E1] ${tag}：六頁的頁首卡片頂端與標題高度都一樣（切頁時標題不跳）`, vals.every((v) => v.top !== null && v.top === vals[0].top && v.h1 === vals[0].h1), JSON.stringify(got));
         ok(`★★[E2] ${tag}：頁首是卡片（${mobile ? 14 : 16}px 圓角）、裡面沒有回首頁的連結`, vals.every((v) => v.radius === (mobile ? '14px' : '16px') && v.home === 0), JSON.stringify(got));
-        ok(`★★★[E3] ${tag}：牌組編輯器頁首三層：標題列 → 副標 → 帳號列（最底）`, JSON.stringify(got['/decks'].kids) === JSON.stringify(['ph-row', 'ph-sub', 'ph-account']), JSON.stringify(got['/decks'].kids));
+        // ⭐v6.733（Rule 40，站長 2026-12-18 定案）帳號列搬到全站帳號區塊（頂端列／底部選單最右邊）⇒ 牌組編輯器頁首剩兩層；
+        //   帳號區塊本身改由 test-v6733-site-account.mjs 守（B1～B3 接線、A 段行為）。
+        ok(`★★★[E3] ${tag}：牌組編輯器頁首兩層：標題列 → 副標（v6.733 帳號列搬到全站帳號區塊）`, JSON.stringify(got['/decks'].kids) === JSON.stringify(['ph-row', 'ph-sub']), JSON.stringify(got['/decks'].kids));
         if (mobile) ok(`★★[E4] ${tag}：頁首卡片頂端 12px`, vals[0].top === 12, String(vals[0].top));
       }
       // 手機底部導覽列：首頁鈕、公布欄載入中頁面高度

@@ -88,7 +88,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { runKbdShortcut } from '$lib/game/kbd-shortcuts';   // ⭐v6.488 電腦版鍵盤快捷鍵（預設關閉）
   import KbdShortcutsSetting from '$lib/game/KbdShortcutsSetting.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';   // ⭐v6.507 全站頁首統一
-  import AccountBar from '$lib/ui/AccountBar.svelte';
+  import { registerAccountPage, accountPanel, writeAccountCache } from '$lib/account/account-store';   // ⭐v6.733 帳號列搬到全站帳號區塊
   import { goto } from '$app/navigation';   // v6.284 修：initNotifyNav 的回呼一直呼叫 goto 卻沒 import（ReferenceError 被 try/catch 吞掉 ⇒ 通知點擊導頁靜默失效）
   import type { Card } from '$lib/cards/types';
   import { loadAllSets, buildCardIndex, loadDeckSets, deckEntriesAllInPool, loadCardSetMap } from '$lib/cards/pool';
@@ -1568,14 +1568,44 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const accountAuthState = $derived(authUiState(firebaseUser, $googleAuthRevision));
   const isAnonymous = $derived(accountAuthState.isAnonymous);
   const friendsEntryOn = $derived(friendsEntryVisible(firebaseUser?.uid ?? null, isAnonymous));   // v6.283 非匿名＋沒有負向快取才顯示
-  // ⭐⭐ v6.296 線上大廳的**真分頁**（站長交辦：把「線上連線對戰」與「好友名單」做成兩個分頁；作法比照錦標賽的 tTab）。
-  //   ⚠⚠ 匿名玩家不顯示分頁列（站長已裁定）⇒ lobbyTab 用 $derived **強制鎖回 'online'**：
-  //     就算 lobbyTabRaw 被別的路徑改成 'friends'，只要 friendsEntryOn 是 false 就一定渲染既有的大廳版面
-  //     ⇒ 匿名玩家看到的大廳與上一版**逐字相同**（守衛 test-v6296 把條件求值後剪枝，再與 BASE 逐字比對）。
-  //   ⚠ 切分頁**完全不動 onlineStep**（房間列表訂閱／輪詢照常跑，在好友分頁時房間更新不會停）。
-  let lobbyTabRaw = $state<'online' | 'friends' | 'profile'>('online');
-  const lobbyTab = $derived(friendsEntryOn ? lobbyTabRaw : 'online');
-  function lobbySwitchTab(tab: 'online' | 'friends' | 'profile') { lobbyTabRaw = tab; }
+  // ══ ⭐v6.733 帳號列搬到全站帳號區塊（網頁版頂端列最右邊／手機底部選單最右邊）══════════════
+  //   原本傳給兩個 AccountBar（錦標賽 tournAccount、大廳 lobbyAccount）的資料與按鈕原封註冊過去；流程仍是這頁的函式。
+  //   ・錦標賽「等待進場」時原本不顯示帳號列 ⇒ 這時不提供更改密碼／登出（與原本相同，避免等進場時誤登出）。
+  //   ・錦標賽的匿名玩家：登入表單本來就在頁面上（tourn-gate）⇒「登入」只捲過去並聚焦信箱欄。
+  //   ・牌桌畫面（錦標賽 playing／休閒有盤面）不提供面板（acctPanelsOn），導覽列與面板也都收起。
+  //   ・名片：原本錦標賽「個人」分頁的名片編輯器不受 friendsEntryOn 控制 ⇒ 已登入就提供；好友仍要 friendsEntryOn（與原本分頁相同）。
+  const acctInBattle = $derived(isTournament ? tStep === 'playing' : !!game);
+  const acctPanelsOn = $derived(!acctInBattle && !!firebaseUser && !isAnonymous);
+  const acctRoomsOn = $derived(!isTournament && !game && mode === 'online' && onlineStep !== 'room');
+  function focusTournLogin() {
+    const el = document.querySelector<HTMLInputElement>('.tourn-lobby input[type="email"]');
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true }); }
+  }
+  $effect(() => {
+    const anon = !firebaseUser || isAnonymous;
+    const tWaiting = isTournament && tStep === 'waiting';
+    return registerAccountPage({
+      uid: firebaseUser?.uid ?? null,
+      ready: !authInitializing && (!isTournament || tAuthResolved),
+      email: accountAuthState.email,
+      anonymous: anon,
+      syncStatus: isTournament ? null : syncStatus,
+      syncError,
+      busy: authInitializing || (isTournament ? tBusy : authLoading) || cpLoading || $googleAuthBusy,
+      hasPassword: !anon && !!accountAuthState.password,
+      // 牌桌畫面、休閒房間等待室、錦標賽等待進場 ⇒ 選單不可以把人導到別頁（要離開房間請走頁面自己的離開按鈕）
+      navBlocked: acctInBattle || tWaiting || (!isTournament && mode === 'online' && onlineStep === 'room'),
+      googleUser: firebaseUser,
+      onGoogleComplete: (user: User) => { firebaseUser = user; },
+      onCreateAccount: !anon ? undefined : (isTournament ? focusTournLogin : openAuthModal),
+      onChangePassword: !anon && !tWaiting && accountAuthState.password ? openChangePasswordModal : undefined,
+      onSignOut: anon || tWaiting ? undefined : (isTournament ? tournLogout : handleSignOut),
+      panels: acctPanelsOn
+        ? { profile: acctProfilePanel, ...(friendsEntryOn ? { friends: acctFriendsPanel } : {}), notify: acctNotifyPanel }
+        : undefined,
+    });
+  });
+  // ⭐v6.733 v6.296 的大廳分頁（對戰／好友／個人）拿掉：好友與名片搬到全站帳號面板，大廳只剩一個畫面。
   let profileModalTarget = $state<ProfileLookupTarget | null>(null);
   let profileModalPreview = $state<PlayerProfilePublic | null>(null);
   let profileSelf = $state<PlayerProfileSelf | null>(null);
@@ -1741,6 +1771,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function syncMyProfileNick(p: PlayerProfileSelf) {
     profileSelf = p;
+    // ⭐v6.733 帳號圖示用的名片頭像／暱稱：只寫本機存檔（全站帳號區塊讀它，零新請求）
+    if (firebaseUser && !firebaseUser.isAnonymous) {
+      writeAccountCache({ uid: firebaseUser.uid, anon: false, nick: p.nick || p.defaultNick || '', avatar: p.avatar ?? null, frame: p.avatarFrame ?? null });
+    }
     const nextNick = p.nick || p.defaultNick || '';
     if (nextNick) {
       myName = nextNick;
@@ -1874,12 +1908,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
    * 好友面板此刻是不是真的在畫面上（逐條對齊兩邊的模板條件）。
    * ⚠⚠ 這是「切走分頁 ⇒ 輪詢必須停」的**唯一**判準；新增任何進得去好友面板的路徑都要同步這一行。
    */
-  const friendsPaneOpen = $derived(
-    isTournament
-      ? (tStep !== 'playing' && !isAnonymous && friendsEntryOn && tTab === 'friends')
-      : (!game && mode === 'online' && onlineStep !== 'room' && friendsEntryOn && lobbyTab === 'friends'),
-  );
+  // ⭐v6.733 好友名單搬到全站帳號面板 ⇒ 判準改成「帳號面板開在好友」＋這頁有註冊好友面板（acctPanelsOn）。
+  const friendsPaneOpen = $derived(acctPanelsOn && friendsEntryOn && $accountPanel === 'friends');
   $effect(() => { if (!friendsPaneOpen) closeDm(); });
+  // ⭐v6.733（審查 P2-4）通知卡搬到帳號面板：打開「🔔 通知」就刷新診斷（原本是進錦標賽「個人」分頁時刷新，
+  //   少了這行 notifyDiag 是 null ⇒ 'server-missing' 偵測不到，徽章會顯示「運作中」的假綠燈）。
+  $effect(() => { if ($accountPanel === 'notify') untrack(() => { void refreshNotifyDiag(); }); });
   // ⚠⚠ 離開整個頁面（導到別頁／關分頁）⇒ 輪詢也必須停。
   onDestroy(() => { closeDm(); });
   // ── v6.284 賽後「將對手加為好友」（賽後結算 modal）；v6.285 設定 modal 尾端的「👥 好友」section 接同一組狀態 ──────
@@ -9402,7 +9436,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     notifyTestMsg = { ok: r.ok, hint: r.hint };
     await refreshNotifyDiag();
   }
-  // ══ v6.032 通知設定搬到錦標賽大廳「🪪 個人資料」分頁 ═══════════════════════
+  // ══ v6.032 通知設定（v6.733 起在全站帳號面板「🔔 通知」；原本在錦標賽大廳「個人」分頁）══════════
   // 把六個 boolean 收斂成單一「玩家看得懂」的整體狀態。順序有意義：
   //   ios 必須排在 unsupported 之前 —— iPhone 未加入主畫面時 Notification API 根本不存在，
   //   diag.supported 也會是 false，先判 unsupported 會讓 iOS 使用者看到「換瀏覽器」的錯誤指引。
@@ -12510,15 +12544,89 @@ function _setupSelfPending(g: any, seat: number): string | null {
   </div>
 {/if}
 
+<!-- ══ ⭐v6.733 全站帳號面板（名片／好友／通知）的內容 ══════════════════════════════
+     由 registerAccountPage 交給 layout 的 AccountPanelHost 顯示（網頁版右側面板／手機整頁），
+     狀態與請求仍在這一頁 ⇒ 打開面板不換頁，在等待室裡打開也不會離開房間。
+     原本分別在：大廳「🪪 個人」「👥 好友」分頁、錦標賽「🪪 個人」分頁（通知卡＋名片）與「👥 好友」分頁。 -->
+{#snippet acctProfilePanel()}
+  {#key firebaseUser?.uid}
+  <PlayerProfileEditor getAuthCtx={friendsCtxFromAuth} onloaded={syncMyProfileNick} onsaved={syncMyProfileNick} />
+  {/key}
+{/snippet}
+{#snippet acctFriendsPanel()}
+  <!-- 與 /friends 頁共用同一份 FriendsPanel；只有面板打開時才掛載 ⇒ 打開之前對好友端點零請求。
+       「加入房間／觀戰」只在休閒線上大廳（還沒進房）傳 rooms：沿用大廳本來就在跑的房間列表，零新請求（v6.301）。 -->
+  <div class="acct-fr">
+    <FriendsPanel embedded ondm={openDm} dmMsg={dmNegMsg} dmActiveFid={dmState?.fid ?? ''} onafteract={dmAfterAct} foot={dmFoot}
+      onprofile={(r) => openProfileModal({ fid: r.fid, fallbackNick: r.alias || r.nick })}
+      rooms={acctRoomsOn ? openRooms : undefined}
+      onjoinroom={acctRoomsOn ? (rc) => { accountPanel.set(null); void handleJoinFromList(rc); } : undefined}
+      joinBlockedMsg={myName.trim() ? '' : '請先關閉這個面板，在大廳填寫玩家名稱，才能加入或觀戰好友的房間。'} />
+  </div>
+{/snippet}
+{#snippet acctNotifyPanel()}
+  <!-- ══ v6.032 🔔 賽事通知（自設定視窗搬來）══════════════════════════════
+       ⚠必須放在 tProfileLoading / tProfile 的判斷**之外**：tProfile 為 null 的新玩家
+         （還沒有已結束的賽事紀錄）整個分頁只會顯示一行「尚未開放」，
+         通知設定若被關在裡面，新玩家就永遠設定不到通知。 -->
+  <div class="tourn-nt">
+    <div class="tourn-nt-head">
+      <span class="tourn-nt-title">🔔 賽事通知</span>
+      <span class="tourn-nt-badge nt-{notifyOverall}">{NOTIFY_BADGE[notifyOverall]}</span>
+    </div>
+    <label class="tourn-nt-toggle">
+      <input type="checkbox" checked={notifyEnabled && notifyPerm === 'granted'}
+        disabled={notifyOverall === 'ios' || notifyOverall === 'unsupported'}
+        onchange={(e) => { const el = e.currentTarget; void onNotifyToggle(el.checked).finally(() => { el.checked = notifyEnabled && notifyPerm === 'granted'; }); }} />   <!-- v6.676 審查 P3-2：權限被拒時把勾選框拉回實際狀態 -->
+      <span>報到開始、輪到你可以進場、對戰中輪到你行動時提醒我</span>
+    </label>
+    <!-- v6.035 社群賽開辦通知：從屬於總開關（總開關關掉就收不到任何推播，故一併 disabled） -->
+    <label class="tourn-nt-toggle tourn-nt-sub">
+      <input type="checkbox" checked={notifyCommunity}
+        disabled={!notifyEnabled || notifyOverall === 'ios' || notifyOverall === 'unsupported'}
+        onchange={(e) => { notifyCommunity = e.currentTarget.checked; void saveNotifyCommunity(notifyCommunity, tApi); }} />
+      <span>有玩家發起<b>社群賽</b>時也通知我（會顯示賽事名稱、賽制與開賽門檻、募集剩餘時間）</span>
+    </label>
+    {#if notifyOverall !== 'on' && notifyOverall !== 'off'}
+      <p class="tourn-nt-note nt-warn">{NOTIFY_HELP[notifyOverall]}</p>
+    {:else if notifyOverall === 'on'}
+      <p class="tourn-nt-note nt-ok">✅ 通知運作中：即使切到其他分頁或手機鎖屏，也會提醒你。</p>
+    {/if}
+    {#if notifyOverall !== 'ios' && notifyOverall !== 'unsupported'}
+      <div class="tourn-nt-btns">
+        {#if notifyOverall === 'server-missing'}
+          <button class="btn-primary" onclick={() => runPushSelfTest()} disabled={pushSelfTestBusy}>{pushSelfTestBusy ? '連線中…' : '🔄 重新連線'}</button>
+        {/if}
+        <button class="btn-secondary" onclick={() => runNotifyTest()}>發送測試通知</button>
+      </div>
+    {/if}
+    {#if notifyTestMsg}
+      <p class="tourn-nt-msg" class:ok={notifyTestMsg.ok}>{notifyTestMsg.ok ? '✅ ' : '⚠️ '}{notifyTestMsg.hint}{#if !notifyTestMsg.ok}<button class="tourn-nt-x" title="關閉這則訊息" onclick={() => (notifyTestMsg = null)}>✕</button>{/if}</p>
+    {/if}
+    {#if pushSelfTestMsg}
+      <p class="tourn-nt-msg" class:ok={pushSelfTestMsg.ok}>{pushSelfTestMsg.ok ? '✅ ' : '⚠️ '}{pushSelfTestMsg.text}{#if !pushSelfTestMsg.ok}<button class="tourn-nt-x" title="關閉這則訊息" onclick={() => (pushSelfTestMsg = null)}>✕</button>{/if}</p>
+    {/if}
+    <details class="tourn-nt-adv" ontoggle={(e) => { if (e.currentTarget.open) void refreshNotifyDiag(); }}>
+      <summary>進階診斷（收不到通知時，請展開後截圖給管理員）</summary>
+      <div class="tourn-nt-btns">
+        <button class="btn-secondary" onclick={() => runPushSelfTest()} disabled={pushSelfTestBusy}>{pushSelfTestBusy ? '測試中…' : '測試伺服器推播'}</button>
+        <button class="btn-secondary" onclick={() => refreshNotifyDiag()}>重新檢查</button>
+      </div>
+      {#if notifyDiag}
+        <p class="tourn-nt-diag">本機：瀏覽器支援 {notifyDiag.supported ? '✅' : '❌'}｜權限 {notifyDiag.permission === 'granted' ? '✅ 已允許' : (notifyDiag.permission === 'denied' ? '❌ 已封鎖' : '⏳ 尚未詢問')}｜開關 {notifyDiag.enabled ? '✅' : '❌'}｜背景服務 {notifyDiag.swRegistered ? '✅' : '❌'}</p>
+        <p class="tourn-nt-diag">推播：本機訂閱 {notifyDiag.pushSubscribed ? '✅' : '❌'}｜伺服器登記 {notifyDiag.serverRegistered ? '✅' : '❌'}（{describePushStage(notifyDiag.serverStage)}）{notifyDiag.pushHost ? '｜通道 ' + notifyDiag.pushHost : ''}</p>
+      {:else}
+        <p class="tourn-nt-diag">（按「重新檢查」取得目前狀態）</p>
+      {/if}
+    </details>
+  </div>
+{/snippet}
+
 {#if isTournament && tStep !== 'playing'}
   <main class="lobby tourn-lobby">
     <!-- ⭐v6.507 全站頁首統一：「← 回到首頁」拿掉（手機底部導覽列／網頁版頂端列都有首頁）；
          「已登入：email 登出」改成卡片底部的帳號列（等待進場、未登入時不顯示，與原本一樣） -->
-    <PageHeader title="🏆 錦標賽對戰" sub="賽事報名與對戰、排行榜、個人戰績"
-      account={tStep !== 'waiting' && !isAnonymous && firebaseUser ? tournAccount : undefined} />
-    {#snippet tournAccount()}
-      <AccountBar email={accountAuthState.email} busy={authInitializing || tBusy || cpLoading || $googleAuthBusy} googleUser={firebaseUser} onGoogleComplete={(user) => { firebaseUser = user; }} onChangePassword={accountAuthState.password ? openChangePasswordModal : undefined} onSignOut={tournLogout} />
-    {/snippet}
+    <PageHeader title="🏆 錦標賽對戰" sub="賽事報名與對戰、排行榜、個人戰績" />
     {#if tStep === 'waiting'}
       <!-- v5.597：waiting 畫面依情境分流。原本寫死「測試房」文案＋重置鈕，進真實對戰(tActiveRoom='mr_…')
            時 tEnterMatch 先設 waiting 就會閃這個錯畫面；若進場競態卡住更會困在此(重置鈕對真實對戰無用、
@@ -12554,8 +12662,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <div class="tourn-tabs" role="tablist">
         <button class="tourn-tab" class:active={tTab === 'events'} role="tab" aria-selected={tTab === 'events'} onclick={() => tSwitchTab('events')}>🏆 賽事</button>
         <button class="tourn-tab" class:active={tTab === 'leaderboard'} role="tab" aria-selected={tTab === 'leaderboard'} onclick={() => tSwitchTab('leaderboard')}>📊 排行</button>
-        <button class="tourn-tab" class:active={tTab === 'profile'} role="tab" aria-selected={tTab === 'profile'} onclick={() => tSwitchTab('profile')}>🪪 個人</button>
-        <!-- ⭐⭐⭐ v6.297 第 4 顆：好友名單。
+        <button class="tourn-tab" class:active={tTab === 'profile'} role="tab" aria-selected={tTab === 'profile'} onclick={() => tSwitchTab('profile')}>📈 戰績</button>
+        <!-- ⭐v6.733 好友分頁搬到全站帳號面板（acctFriendsPanel）；「個人」只剩生涯戰績 ⇒ 改名「戰績」。
+             ── 以下為 v6.297／v6.303 當時的說明（保留歷史）：好友名單。
              ⚠ 匿名玩家根本看不到這整列（整列在 isAnonymous 的 else 分支裡，錦標賽本來就強制 email 登入），
                所以這裡只需要再擋一道 friendsEntryOn（伺服器不支援／開關關著就不出現）—— 與大廳分頁列同一條件。
              ⚠⚠ 標籤寫「👥 好友」而不是「👥 好友名單」：寫全名會把整列推高。
@@ -12563,9 +12672,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
                v6.297 量測時 375×812 下「🪪 個人資料」會折成兩行，把下方內容推低 21px；縮成 2 字之後
                四顆都是單行、下方位移歸零 —— 量測見 scripts/measure-v6303-ui-batch.mjs（四種尺寸）。
                ⚠ .tourn-tabs／.tourn-tab／:hover／.active 四條 CSS 一樣**一個字都沒改**。 -->
-        {#if friendsEntryOn}
-          <button class="tourn-tab" class:active={tTab === 'friends'} role="tab" aria-selected={tTab === 'friends'} onclick={() => tSwitchTab('friends')}>👥 好友</button>
-        {/if}
       </div>
       {#if tTab === 'events'}
       <div class="tourn-chat">
@@ -13015,72 +13121,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       {:else if tTab === 'profile'}
         <div class="tourn-profile">
           <p class="muted small">個人戰績為生涯累計，不受賽季切換影響。</p>
-          <!-- ══ v6.032 🔔 賽事通知（自設定視窗搬來）══════════════════════════════
-               ⚠必須放在 tProfileLoading / tProfile 的判斷**之外**：tProfile 為 null 的新玩家
-                 （還沒有已結束的賽事紀錄）整個分頁只會顯示一行「尚未開放」，
-                 通知設定若被關在裡面，新玩家就永遠設定不到通知。 -->
-          <div class="tourn-nt">
-            <div class="tourn-nt-head">
-              <span class="tourn-nt-title">🔔 賽事通知</span>
-              <span class="tourn-nt-badge nt-{notifyOverall}">{NOTIFY_BADGE[notifyOverall]}</span>
-            </div>
-            <label class="tourn-nt-toggle">
-              <input type="checkbox" checked={notifyEnabled && notifyPerm === 'granted'}
-                disabled={notifyOverall === 'ios' || notifyOverall === 'unsupported'}
-                onchange={(e) => { const el = e.currentTarget; void onNotifyToggle(el.checked).finally(() => { el.checked = notifyEnabled && notifyPerm === 'granted'; }); }} />   <!-- v6.676 審查 P3-2：權限被拒時把勾選框拉回實際狀態 -->
-              <span>報到開始、輪到你可以進場、對戰中輪到你行動時提醒我</span>
-            </label>
-            <!-- v6.035 社群賽開辦通知：從屬於總開關（總開關關掉就收不到任何推播，故一併 disabled） -->
-            <label class="tourn-nt-toggle tourn-nt-sub">
-              <input type="checkbox" checked={notifyCommunity}
-                disabled={!notifyEnabled || notifyOverall === 'ios' || notifyOverall === 'unsupported'}
-                onchange={(e) => { notifyCommunity = e.currentTarget.checked; void saveNotifyCommunity(notifyCommunity, tApi); }} />
-              <span>有玩家發起<b>社群賽</b>時也通知我（會顯示賽事名稱、賽制與開賽門檻、募集剩餘時間）</span>
-            </label>
-            {#if notifyOverall !== 'on' && notifyOverall !== 'off'}
-              <p class="tourn-nt-note nt-warn">{NOTIFY_HELP[notifyOverall]}</p>
-            {:else if notifyOverall === 'on'}
-              <p class="tourn-nt-note nt-ok">✅ 通知運作中：即使切到其他分頁或手機鎖屏，也會提醒你。</p>
-            {/if}
-            {#if notifyOverall !== 'ios' && notifyOverall !== 'unsupported'}
-              <div class="tourn-nt-btns">
-                {#if notifyOverall === 'server-missing'}
-                  <button class="btn-primary" onclick={() => runPushSelfTest()} disabled={pushSelfTestBusy}>{pushSelfTestBusy ? '連線中…' : '🔄 重新連線'}</button>
-                {/if}
-                <button class="btn-secondary" onclick={() => runNotifyTest()}>發送測試通知</button>
-              </div>
-            {/if}
-            {#if notifyTestMsg}
-              <p class="tourn-nt-msg" class:ok={notifyTestMsg.ok}>{notifyTestMsg.ok ? '✅ ' : '⚠️ '}{notifyTestMsg.hint}{#if !notifyTestMsg.ok}<button class="tourn-nt-x" title="關閉這則訊息" onclick={() => (notifyTestMsg = null)}>✕</button>{/if}</p>
-            {/if}
-            {#if pushSelfTestMsg}
-              <p class="tourn-nt-msg" class:ok={pushSelfTestMsg.ok}>{pushSelfTestMsg.ok ? '✅ ' : '⚠️ '}{pushSelfTestMsg.text}{#if !pushSelfTestMsg.ok}<button class="tourn-nt-x" title="關閉這則訊息" onclick={() => (pushSelfTestMsg = null)}>✕</button>{/if}</p>
-            {/if}
-            <details class="tourn-nt-adv" ontoggle={(e) => { if (e.currentTarget.open) void refreshNotifyDiag(); }}>
-              <summary>進階診斷（收不到通知時，請展開後截圖給管理員）</summary>
-              <div class="tourn-nt-btns">
-                <button class="btn-secondary" onclick={() => runPushSelfTest()} disabled={pushSelfTestBusy}>{pushSelfTestBusy ? '測試中…' : '測試伺服器推播'}</button>
-                <button class="btn-secondary" onclick={() => refreshNotifyDiag()}>重新檢查</button>
-              </div>
-              {#if notifyDiag}
-                <p class="tourn-nt-diag">本機：瀏覽器支援 {notifyDiag.supported ? '✅' : '❌'}｜權限 {notifyDiag.permission === 'granted' ? '✅ 已允許' : (notifyDiag.permission === 'denied' ? '❌ 已封鎖' : '⏳ 尚未詢問')}｜開關 {notifyDiag.enabled ? '✅' : '❌'}｜背景服務 {notifyDiag.swRegistered ? '✅' : '❌'}</p>
-                <p class="tourn-nt-diag">推播：本機訂閱 {notifyDiag.pushSubscribed ? '✅' : '❌'}｜伺服器登記 {notifyDiag.serverRegistered ? '✅' : '❌'}（{describePushStage(notifyDiag.serverStage)}）{notifyDiag.pushHost ? '｜通道 ' + notifyDiag.pushHost : ''}</p>
-              {:else}
-                <p class="tourn-nt-diag">（按「重新檢查」取得目前狀態）</p>
-              {/if}
-            </details>
-          </div>
-          <div style="margin-bottom:14px;">
-            {#key firebaseUser?.uid}
-            <PlayerProfileEditor
-              getAuthCtx={friendsCtxFromAuth}
-              collapsible={true}
-              storageKey="ptcg-tw-sim:tournProfCollapsed:v1"
-              onloaded={syncMyProfileNick}
-              onsaved={syncMyProfileNick}
-            />
-            {/key}
-          </div>
+          <!-- ⭐v6.733「🔔 賽事通知」與「名片編輯」搬到全站帳號面板（acctNotifyPanel／acctProfilePanel），這個分頁只留生涯戰績 -->
           {#if tProfileLoading && !tProfile}
             <p class="muted small" style="text-align:center;padding:18px;">載入個人資料中…</p>
           {:else if !tProfile}
@@ -13119,15 +13160,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
               {/each}
             </div>
           {/if}
-        </div>
-      {:else if tTab === 'friends'}
-        <!-- ⭐⭐⭐ v6.297 錦標賽第 4 個分頁的內容：好友名單。
-             與大廳分頁、`/friends` 頁**共用同一份** $lib/friends/FriendsPanel.svelte。
-             ⚠ 只有切到這個分頁時才掛載 ⇒ 切之前對好友端點一發請求都沒有；切走就卸載。
-             ⚠ 私聊面板走 foot snippet 渲染在 .fr-panel **裡面** ⇒ 才吃得到 --fr-* 色票（繼承）。 -->
-        <div class="tourn-tab-panel">
-          <FriendsPanel embedded ondm={openDm} dmMsg={dmNegMsg} dmActiveFid={dmState?.fid ?? ''} onafteract={dmAfterAct} foot={dmFoot}
-            onprofile={(r) => openProfileModal({ fid: r.fid, fallbackNick: r.alias || r.nick })} />
         </div>
       {/if}
       <!-- ⭐v6.647 歷屆賽程／對戰戰報視窗搬到所有分頁的條件式收尾之後：「個人」分頁的參賽紀錄也能直接打開那場的賽程（玩家需求）。視窗本身一字未改。 -->
@@ -13258,16 +13290,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <div class="admin-spy-banner">🔒 ADMIN 隱身觀戰中（房間 {roomCode}） · 玩家不會看到你</div>
   {/if}
 
-  <!-- ⭐v6.507 大廳帳號列（模式選擇／本機／線上三個畫面共用一份） -->
-  {#snippet lobbyAccount()}
-    <AccountBar email={accountAuthState.email} anonymous={isAnonymous} {syncStatus} {syncError} busy={authInitializing || authLoading || cpLoading || $googleAuthBusy} googleUser={firebaseUser} onGoogleComplete={(user) => { firebaseUser = user; }}
-      onCreateAccount={openAuthModal} onChangePassword={accountAuthState.password ? openChangePasswordModal : undefined} onSignOut={handleSignOut} />
-  {/snippet}
   {#if mode === null}
   <!-- ─── 模式選擇 ─── -->
   <main class="lobby">
-    <!-- ⭐v6.507 全站頁首統一：標題 → 副標 → 帳號列（PageHeader／AccountBar 共用元件；帳號列見下方 lobbyAccount） -->
-    <PageHeader title="⚔️ 開始對戰" sub="選擇對戰方式" account={firebaseUser ? lobbyAccount : undefined} />
+    <!-- ⭐v6.507 全站頁首統一：標題 → 副標（v6.733 帳號列搬到全站帳號區塊） -->
+    <PageHeader title="⚔️ 開始對戰" sub="選擇對戰方式" />
     {#if !poolReady}<p class="muted">載入卡池中…</p>{/if}
     <div class="mode-cards">
       <button class="mode-card" onclick={() => mode='local'} disabled={!poolReady || replayLoading}>
@@ -13334,7 +13361,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <!-- ─── 本機 Lobby ─── -->
   <main class="lobby">
     <!-- ⭐v6.507 全站頁首統一：「← 返回」放右上捷徑 -->
-    <PageHeader title="🖥️ 本機雙人對戰" sub="遊戲開始時會擲硬幣決定先後手" account={firebaseUser ? lobbyAccount : undefined}>
+    <PageHeader title="🖥️ 本機雙人對戰" sub="遊戲開始時會擲硬幣決定先後手">
       {#snippet actions()}<button class="back-btn" onclick={() => mode=null}>← 返回</button>{/snippet}
     </PageHeader>
     <!-- v5.051: 移除預組 toggle — Android Chrome select bug 改永遠顯示 -->
@@ -13450,24 +13477,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <!-- v2.276：'room' step 不顯示返回鈕（避免使用者跳離但沒呼叫 leaveRoom，造成空房殘留）；
          在房間內要走右上「離開房間」按鈕（onclick=leaveOnlineGame）才會清座位 -->
     <!-- ⭐v6.507 全站頁首統一：「← 返回」放右上捷徑（在房間裡不顯示，理由同上） -->
-    <PageHeader title="🌐 線上連線對戰" sub="建立或加入房間，與其他玩家即時對戰" account={firebaseUser ? lobbyAccount : undefined}>
+    <PageHeader title="🌐 線上連線對戰" sub="建立或加入房間，與其他玩家即時對戰">
       {#snippet actions()}
         {#if onlineStep !== 'room'}
           <button class="back-btn" onclick={() => { mode=null; onlineStep='join'; showCreateForm=false; onlineError=''; }}>← 返回</button>
         {/if}
       {/snippet}
     </PageHeader>
-    <!-- ⭐⭐ v6.296 大廳分頁列（外觀沿用錦標賽的 .tourn-tabs／.tourn-tab）。
-         ⚠ 只在 onlineStep !== 'room' 時顯示：進了等待室就不該再有分頁列。
-         ⚠⚠ friendsEntryOn 為 false（匿名／伺服器不支援／尚未開放）時整條不渲染，
-            而且 lobbyTab 會被 $derived 鎖回 'online' ⇒ 大廳與上一版逐字相同。 -->
-    {#if friendsEntryOn && onlineStep !== 'room'}
-      <div class="lobby-tabs" role="tablist" aria-label="線上對戰、好友與個人">
-        <button class="lobby-tab" class:active={lobbyTab === 'online'} role="tab" aria-selected={lobbyTab === 'online'} onclick={() => lobbySwitchTab('online')}>🌐 對戰</button>
-        <button class="lobby-tab" class:active={lobbyTab === 'friends'} role="tab" aria-selected={lobbyTab === 'friends'} onclick={() => lobbySwitchTab('friends')}>👥 好友</button>
-        <button class="lobby-tab" class:active={lobbyTab === 'profile'} role="tab" aria-selected={lobbyTab === 'profile'} onclick={() => lobbySwitchTab('profile')}>🪪 個人</button>
-      </div>
-    {/if}
+    <!-- ⭐v6.733 大廳分頁列拿掉：「👥 好友」「🪪 個人」搬到全站帳號面板，只剩一個分頁就不需要分頁列 -->
 
     <!-- ⭐v6.646 自動配對：配對成功後直接顯示「正在進入對戰」，蓋住房間畫面直到開局 -->
     {#if cmRoomOverlay}
@@ -13505,7 +13522,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     {/if}
 
     {#if onlineStep === 'join' || onlineStep === 'choose' || onlineStep === 'create'}
-      {#if lobbyTab === 'online'}
+      <!-- ⭐v6.733 原本包在「🌐 對戰」分頁條件裡；分頁列拿掉後大廳一律顯示（內容逐字不動） -->
       <!-- v5.008：統一大廳頁面 — 建立 / 加入 / 房間列表 合併單頁顯示 -->
       <div class="online-form lobby-unified">
         <label class="name-row">
@@ -13730,34 +13747,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
         {#if onlineError && !showCreateForm}<p class="warn">{onlineError}</p>{/if}
       </div>
-      {/if}
-      <!-- ⭐⭐ v6.296 第二個分頁的內容：好友名單。與 /friends 頁**共用同一份** $lib/friends/FriendsPanel.svelte。
-           ⚠ 只有切到這個分頁時才掛載 ⇒ 切之前對好友端點一發請求都沒有。
-           ⚠ 這一段的註解刻意不寫「斜線 api 斜線 friends 斜線 星號」那個字面 —— 它會被
-             守衛的區塊註解剝除器（test-v6146 等）當成 /＊ 的開頭，把後面幾百行一起吃掉。
-           ⭐⭐⭐ v6.297 私聊改成**就地開面板**（不再開新分頁）：面板與狀態機走動態 import()，
-             切走分頁／進等待室／離開頁面一律關掉⇒零請求（見上方 friendsPaneOpen）。
-           ⚠ v6.283／v6.284 的兩個舊入口（右上那顆與手機直式尾端那個連結）本版已由分頁列取代。 -->
-      {#if lobbyTab === 'friends'}
-        <div class="lobby-tab-panel">
-          <!-- ⭐⭐⭐ v6.301 只有**大廳**這個掛載點傳 rooms／onjoinroom ⇒ 好友列才會有「加入房間／觀戰」。
-               ⚠⚠ 錦標賽頁的好友分頁與 `/friends` 獨立頁**一律不傳**：它們沒有 openRooms，
-                 而且絕不可以為了這個功能新增輪詢（v6.118 效能事故）。
-               ⚠ openRooms 是大廳本來就在跑的訂閱（每 2 秒），這裡只是把同一份資料再用一次 ⇒ 零新請求。
-               ⚠ 加入／觀戰走的是既有的 handleJoinFromList（與房間列表上的按鈕同一條路）。 -->
-          <FriendsPanel embedded ondm={openDm} dmMsg={dmNegMsg} dmActiveFid={dmState?.fid ?? ''} onafteract={dmAfterAct} foot={dmFoot}
-            onprofile={(r) => openProfileModal({ fid: r.fid, fallbackNick: r.alias || r.nick })}
-            rooms={openRooms} onjoinroom={(rc) => { void handleJoinFromList(rc); }}
-            joinBlockedMsg={myName.trim() ? '' : '請先切回「🌐 對戰」分頁填寫玩家名稱，才能加入或觀戰好友的房間。'} />
-        </div>
-      {/if}
-      {#if lobbyTab === 'profile'}
-        <div class="lobby-tab-panel">
-          {#key firebaseUser?.uid}
-          <PlayerProfileEditor getAuthCtx={friendsCtxFromAuth} onloaded={syncMyProfileNick} onsaved={syncMyProfileNick} />
-          {/key}
-        </div>
-      {/if}
 
       {#if roomInvitePick}
         <!-- ⭐v6.726 好友邀請進房：確認視窗（加入走與房間列表同一條 handleJoinFromList） -->
@@ -17189,7 +17178,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
               <span class="small" style="color:#9aa3b0">（讓你聽 ready go 知道對戰開始）</span>
             </div>
           {/if}
-          <!-- v6.032 通知的完整設定／測試／診斷已搬到 🏆 錦標賽大廳 ›「🪪 個人資料」分頁。
+          <!-- v6.032 通知的完整設定／測試／診斷：v6.733 起在全站帳號選單 ›「🔔 通知設定」（原本在錦標賽大廳「個人」分頁）。
                這裡只留一個開關，供對戰進行中（大廳畫面不存在時）臨時想關掉推播使用。
                ⚠刻意放在 {#if !audioMuted} 的**外面**：通知跟音效靜音無關，
                  原本整段被包在裡面 → 把音效靜音的玩家在設定視窗完全看不到通知設定（順手修掉的舊 bug）。 -->
@@ -17197,7 +17186,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             <label for="notify-enabled">🔔 錦標賽背景通知：</label>
             <input id="notify-enabled" type="checkbox" checked={notifyEnabled && notifyPerm === 'granted'}
               onchange={(e) => { const el = e.currentTarget; void onNotifyToggle(el.checked).finally(() => { el.checked = notifyEnabled && notifyPerm === 'granted'; }); }} />
-            <span class="small" style="color:#9aa3b0">（測試與診斷請到錦標賽大廳的「🪪 個人」）</span>
+            <span class="small" style="color:#9aa3b0">（測試與診斷請到帳號選單的「🔔 通知設定」）</span>
           </div>
         </details>
 
@@ -18065,7 +18054,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .tourn-tabs { display: flex; gap: 6px; max-width: 100%; margin: 6px auto 12px; }
   /* ⭐ v6.297 錦標賽第 4 個分頁（好友名單）的容器：只做「靠左對齊 ＋ 不超出」，
      **不碰任何既有選擇器**（.tourn-tabs／.tourn-tab 逐字未動，守衛 test-v6297 釘住）。 */
-  .tourn-tab-panel { text-align: left; max-width: 100%; }
   .tourn-tab { flex: 1; padding: 9px 6px; border: 1px solid #3a5a3a; border-radius: 9px; background: #102010; color: #9fdca0; font-size: .9rem; font-weight: 600; cursor: pointer; transition: .15s; }
   .tourn-tab:hover { background: #18301a; }
   .tourn-tab.active { background: linear-gradient(180deg,#2a5a3a,#1d4029); color: #eaffea; border-color: #6ab87a; box-shadow: 0 0 0 1px #6ab87a inset; }
@@ -19318,21 +19306,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   /* v5.008 統一大廳 — 名稱欄 + 建立房間 CTA + inline 表單 */
   .online-form.lobby-unified{ max-width:560px; }
-  /* ⭐⭐ v6.296 大廳分頁列：外觀逐條沿用錦標賽的 .tourn-tabs／.tourn-tab（含 active 的 inset 光暈），
-     只多了 min-width:0 / white-space:nowrap / text-overflow —— 375px 兩顆也不折行（DOM 量測在守）。
-     ⚠ class 名一律 lobby- 前綴：既有守衛在斷言「樣式區不得出現好友功能的英文關鍵字」（避免版面規則散進對戰版面）。 */
-  /* ⭐⭐⭐ v6.298 對齊修正：本列與下方分頁內容一律**靠左**、且外框寬＝ .online-form.lobby-unified 的外框寬。
-     v6.296 原本寫 max-width:560px + margin:6px auto 12px（置中、而且只算內容寬），但 .online-form.lobby-unified
-     是 content-box：560px 是它的**內容**寬，外框還要加 padding 1.25rem×2 ＋ border 1px×2 ＝ 602px，
-     而且它沒有 margin:auto（靠左）。兩邊一置中一靠左 ⇒ 桌機下分頁列比大廳內容右移 70px、右緣多出 28px。
-     ⚠ 既有大廳版面（靠左、602px）是不可動的紅線 ⇒ 修的是**新元素**：改成靠左並補足外框寬。
-     ⚠ 手機窄幅時 602px 上限不生效（三者都是滿版）⇒ 那裡本來就對齊，這一版零位移。
-     守衛：scripts/test-v6298-lobby-tab-align.mjs（盒模型求解器＋內建正對照）。 */
-  .lobby-tabs{ display:flex; gap:6px; max-width:calc(560px + 2.5rem + 2px); margin:6px 0 12px; }
-  .lobby-tab{ flex:1; min-width:0; padding:9px 6px; border:1px solid #3a5a3a; border-radius:9px; background:#102010; color:#9fdca0; font-size:.9rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:.15s; }
-  .lobby-tab:hover{ background:#18301a; }
-  .lobby-tab.active{ background:linear-gradient(180deg,#2a5a3a,#1d4029); color:#eaffea; border-color:#6ab87a; box-shadow:0 0 0 1px #6ab87a inset; }
-  .lobby-tab-panel{ max-width:calc(560px + 2.5rem + 2px); margin:0; width:100%; text-align:left; }
+  /* ⭐v6.733 v6.296／v6.298 的大廳分頁列樣式拿掉（分頁列已移除，好友與名片搬到全站帳號面板） */
   .prof-link{ cursor:pointer; text-decoration:underline dotted rgba(160,225,180,.55); text-underline-offset:2px; }
   .prof-link:hover{ filter:brightness(1.15); }
   .or-prof-link{ color:#a8e6b8; font-weight:600; text-decoration:underline; text-decoration-style:dotted; text-decoration-color:currentColor; text-underline-offset:3px; border-radius:3px; }
@@ -23293,9 +23267,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .or-vs { color: #6a5920; }
     :global(html[data-theme='light']:not([data-battle-view])) .manual-code { background: #f7faf7; border: 1px solid #add2ad; }
     :global(html[data-theme='light']:not([data-battle-view])) .manual-code summary { color: #333333; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby-tab { border: 1px solid #a4c6a4; background: #f7f9f7; color: #216223; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby-tab:hover { background: #f2f6f3; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .lobby-tab.active { background: linear-gradient(180deg,#e8efea,#eef4f0); color: #001500; border-color: #90cc9c; }
     :global(html[data-theme='light']:not([data-battle-view])) .or-prof-link { color: #175928; }
     :global(html[data-theme='light']:not([data-battle-view])) .or-prof-link:hover { color: #002909; }
     :global(html[data-theme='light']:not([data-battle-view])) .lobby-unified .name-row { background: #f5f7f5; border: 1px solid #add2ad; }

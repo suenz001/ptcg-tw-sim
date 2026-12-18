@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { cssOf } from './lib/svelte-style-block.mjs';
+import { revertV6733IfPresent } from './lib/revert-v6733-site-account.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const P_GAME = join(ROOT, 'src/routes/game/+page.svelte');
@@ -48,7 +49,8 @@ function baseBlob(path) {
   } catch { return null; }
 }
 
-const GAME = rd(P_GAME);
+// ⭐v6.733（Rule 40）分頁列量的是 v6.303 當時的四顆分頁 ⇒ 先把 v6.733 的改動（好友分頁拿掉、個人→戰績）退回
+const GAME = revertV6733IfPresent('src/routes/game/+page.svelte', rd(P_GAME));
 const CARDS = rd(P_CARDS);
 const CSS_GAME = styleOf(GAME);
 const CSS_CARDS_NEW = styleOf(CARDS);

@@ -4,6 +4,7 @@
   //   ⚠ logo 刻意用 app.html 載入畫面「同一個 URL」（含 ?v=），瀏覽器已經有它 ⇒ 不多發任何請求。
   //   ⚠ 不加 backdrop-filter／blur（低階筆電捲動會掉幀）；陰影只畫一次。
   import { activeNavHref, focusMainContent, type UiTheme } from '$lib/site-theme';
+  import SiteAccount from '$lib/account/SiteAccount.svelte';   // ⭐v6.733 全站帳號區塊（最右邊）
 
   // ⚠ props 刻意「不給預設值」：給了預設值 Svelte 會用 $.prop() 執行期，它跟 app 入口共用 ⇒ 被拆成一個新 chunk
   //   塞進每一頁的第一批預載（HTTP/1.1 下實測冷進站多一輪往返）。呼叫端只有 layout 一處，一律全部傳入。
@@ -42,6 +43,7 @@
       <button class="stb-theme" type="button" onclick={ontoggle}
         aria-label={theme === 'dark' ? '切換成淺色主題' : '切換成深色主題'}
         title={theme === 'dark' ? '切換成淺色主題' : '切換成深色主題'}>{theme === 'dark' ? '☀️' : '🌙'}</button>
+      <SiteAccount variant="top" {base} />
     </div>
   </div>
 </header>

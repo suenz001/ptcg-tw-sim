@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '7a7f8ef8b53c4b599a47aa24a5e78d3bdda8bdbd';   // v6.731（上一版）
+const PREV_SHA = '55667fadcc4dad9f19bd20461d1f351398c2fd5c';   // v6.732（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,12 +763,31 @@ const PREV_SHA = '7a7f8ef8b53c4b599a47aa24a5e78d3bdda8bdbd';   // v6.731（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.732 前移：PREV_SHA 從 7a7f8ef8（v6.731）起算。
+  // ⚠⚠ v6.733 前移：PREV_SHA 從 55667fad（v6.732）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.732：永久保存錦標賽快照；玩家端只更新版本標記。
+  // ⭐v6.733：全站帳號區塊（頂端列／底部選單）、帳號面板；對戰頁與牌組頁的帳號列改成註冊
+  'src/lib/LobbyUnify.svelte',
+  'src/lib/SiteBottomNav.svelte',
+  'src/lib/SiteTopBar.svelte',
+  'src/lib/account/AccountPanelHost.svelte',
+  'src/lib/account/SiteAccount.svelte',
+  'src/lib/account/account-store.ts',
+  'src/lib/friends/FriendsPanel.svelte',
   'src/lib/version.ts',
+  'src/routes/+layout.svelte',
+  'src/routes/decks/+page.svelte',
+  'src/routes/game/+page.svelte',
+  'static/changelog-archive.html',
+  'static/changelog-bodies.html',
+  'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.732）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.732 前移：PREV_SHA 從 7a7f8ef8（v6.731）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.732：永久保存錦標賽快照；玩家端只更新版本標記。
+//   'src/lib/version.ts',
+//   'static/site-version.txt',
 // ── 上一版（v6.731）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.731 前移：PREV_SHA 從 5ad6cb75（v6.730）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -872,12 +891,6 @@ const PREV_ALLOWED = [
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.721）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.721 前移：PREV_SHA 從 69b59b7c（v6.720）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.721：server v2.04：公開冠軍加牌組原型（hidden）
-//   'src/lib/version.ts',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }

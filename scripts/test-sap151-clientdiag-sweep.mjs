@@ -108,11 +108,13 @@ function harness({ rows, failOn = null }) {
 console.log('\n【C】全檔 TTL 索引型別審查');
 {
   const CODE = SRC.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');   // 只看程式，不看整行註解
+  // ⭐v6.733（Rule 40）v6.732 把錦標賽復盤快照（TREPLAY／TREPSTEP）改成永久保存、拿掉那兩支 TTL 索引與 expireAt 寫入
+  //   ⇒ 掃描器下限 3→2、2→1（意圖「剩下的 TTL 索引都掛在 Date 型別的 expireAt」不變）。
   const ttl = [...CODE.matchAll(/createIndex\(\{ (\w+): 1 \}, \{ expireAfterSeconds: (\d+) \}\)/g)].map((m) => m[1]);
   const bad = ttl.filter((f) => f !== 'expireAt');
-  ok('★★[C1] 除了 TCDIAG 的 ts（已由本版清掃取代）之外，每一支 TTL 索引都掛在 expireAt（Date）上', ttl.length >= 3 && bad.length === 1 && bad[0] === 'ts', JSON.stringify(ttl));
+  ok('★★[C1] 除了 TCDIAG 的 ts（已由本版清掃取代）之外，每一支 TTL 索引都掛在 expireAt（Date）上', ttl.length >= 2 && bad.length === 1 && bad[0] === 'ts', JSON.stringify(ttl));
   const writes = [...CODE.matchAll(/expireAt: ([^,}\n]+)/g)].map((m) => m[1].trim()).filter((v) => !/^1$/.test(v) && !/instanceof Date/.test(v));
-  ok('★[C2] 寫 expireAt 的地方都是 new Date(...)', writes.length >= 2 && writes.every((v) => /^new Date\(/.test(v)), JSON.stringify(writes));
+  ok('★[C2] 寫 expireAt 的地方都是 new Date(...)', writes.length >= 1 && writes.every((v) => /^new Date\(/.test(v)), JSON.stringify(writes));
 }
 
 console.log('\n【D】HEAD-FAIL');

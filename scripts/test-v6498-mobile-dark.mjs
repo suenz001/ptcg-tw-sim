@@ -66,9 +66,13 @@ T('B2 底部導覽列拿到 layout 同一個主題與切換函式', () => {
 
 console.log('【C】底部導覽列');
 const NAV = rd('src/lib/SiteBottomNav.svelte');
-T('C1 有深色／淺色切換鈕（aria-label 依目前主題）', () => {
-  assert.match(NAV, /<button class="sbn-link sbn-theme" type="button" onclick=\{ontoggle\}/);
-  assert.ok(NAV.includes("aria-label={theme === 'dark' ? '切換成淺色主題' : '切換成深色主題'}"));
+// ⭐v6.733（Rule 40，站長 2026-12-18 定案）底部選單最右邊改成帳號分頁，深色開關收進帳號面板：
+//   意圖（手機有深色／淺色切換、文字依目前主題）不變 ⇒ 改驗開關跟著主題傳進帳號分頁，面板裡的開關依目前主題切文字。
+T('C1 有深色／淺色切換（v6.733 起在帳號面板裡；文字依目前主題）', () => {
+  assert.match(NAV, /<SiteAccount variant="bottom" \{base\} \{theme\} \{ontoggle\} \/>/);
+  const SA = readFileSync(join(ROOT, 'src/lib/account/SiteAccount.svelte'), 'utf8');
+  assert.ok(SA.includes("aria-checked={theme === 'dark'} type=\"button\" onclick={ontoggle}"));
+  assert.ok(SA.includes("{theme === 'dark' ? '☀️ 淺色主題' : '🌙 深色主題'}"));
 });
 T('C2 深色主題時導覽列本身也是深色', () => {
   // ⭐v6.511（Rule 40）：導覽列改讀色票 --ui-topbar-bg（深色時是深色值）；意圖（深色主題時導覽列是深色）不變

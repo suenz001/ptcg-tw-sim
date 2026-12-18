@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { styleEndIndex, styleTagIndex } from './lib/svelte-style-block.mjs';
+import { revertV6733IfPresent } from './lib/revert-v6733-site-account.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PAGE = join(ROOT, 'src/routes/game/+page.svelte');
@@ -396,7 +397,9 @@ const EPS = 1e-6;
 function main() {
   let pass = 0;
   const ok = (msg) => { pass++; console.log('  ✓ ' + msg); };
-  const src = readFileSync(PAGE, 'utf8');
+  // ⭐v6.733（Rule 40）大廳分頁列（連同樣式）已拿掉，好友與名片搬到全站帳號面板 ⇒ 量的對象只存在於 v6.732 以前：
+  //   先把 v6.733 的改動退回再驗（本守衛守的是「當時那排分頁與內容對齊」的求解結果，意圖不變；現行沒有分頁列，由 test-v6733 D8 守）
+  const src = revertV6733IfPresent('src/routes/game/+page.svelte', readFileSync(PAGE, 'utf8'));
   const css = extractStyle(src);
 
   console.log('【A】求解器下限斷言（Rule 25：掃描器自己要先被驗證）');

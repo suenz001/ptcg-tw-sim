@@ -72,7 +72,6 @@
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .online-form.lobby-unified > :is(.name-row, .create-room-block)) { float: left; clear: left; width: 380px; box-sizing: border-box; margin: 0 0 12px; }
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .online-form.lobby-unified > :not(.name-row):not(.create-room-block)) { margin: 0 0 12px 404px; }
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .online-form.lobby-unified .open-room-list) { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; max-height: none; overflow: visible; }
-  :global(html:not([data-battle-view])[data-ui-wide] body .lobby :is(.lobby-tabs, .lobby-tab-panel)) { max-width: none; }
   /* 等待室：兩個座位左右並排 */
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .battle-seats) { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   /* 錦標賽「賽事」分頁：聊天室在右側欄（聊天室只出現在賽事分頁 ⇒ 它後面的兄弟元素就是賽事分頁的內容） */

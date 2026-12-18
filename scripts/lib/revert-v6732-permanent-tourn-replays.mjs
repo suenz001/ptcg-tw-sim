@@ -1,6 +1,7 @@
 // v6.732 還原表；歷史守衛只還原本文確實改動的快照保存段。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6733IfPresent } from './revert-v6733-site-account.mjs';   // ⭐v6.733：還原鏈由新到舊，先退回 v6.732
 
 const EDITS = {
  "oracle-admin/server_admin_patch.js": {
@@ -59,6 +60,9 @@ function restore(source, pairs, marker, path) {
   let text = normEol(source);
   if (!text.includes(marker)) return text;
   for (const [from, to] of pairs) {
+    // ⭐v6.733 修 v6.732 的還原鏈：錦標賽區塊的兩組（TAIL_PAIRS）可能已經先被 revertV6732Tail 退回過
+    //   （v6671 D 段走 tourn-revert 的 tail 轉接，之後又經 revertV6725IfPresent 整檔還原），這時跳過、不要誤報錨點不見（CI 因此紅）。
+    if (!text.includes(from) && text.split(to).length === 2) continue;
     assert.equal(text.split(from).length, 2, 'v6732 還原錨點：' + path);
     text = text.replace(from, () => to);
   }
@@ -68,6 +72,7 @@ export function revertV6732Tail(source) {
   return restore(source, TAIL_PAIRS, '// >>> v213-replay-permanent-turns', '錦標賽區塊');
 }
 export function revertV6732IfPresent(path, source) {
+  source = revertV6733IfPresent(path, source);
   const edit = EDITS[path];
   return edit ? restore(source, edit.pairs, edit.marker, path) : normEol(source);
 }

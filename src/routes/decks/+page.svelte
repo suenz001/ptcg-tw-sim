@@ -11,6 +11,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import PageHeader from '$lib/ui/PageHeader.svelte';   // ⭐v6.507 全站頁首統一
   import AccountBar from '$lib/ui/AccountBar.svelte';
+  import { registerAccountPage } from '$lib/account/account-store';
   import { MOBILE_FILTER_QUERY, countActiveFilters, filterToggleLabel } from '$lib/mobile-filters';   // ⭐v6.497 手機篩選收合
   import { pageScrollLock } from '$lib/page-scroll-lock'; // ⭐v6.457 彈出視窗開著時手機不捲到背景（中央）
   import { deckSortDrag, moveIdTo } from '$lib/deck-sort-drag';   // ⭐v6.460 牌組拖曳排序（唯一來源）
@@ -210,6 +211,23 @@
 
   const accountAuthState = $derived(authUiState(firebaseUser, $googleAuthRevision));
   const isAnonymous = $derived(accountAuthState.isAnonymous);
+  // ⭐v6.733 帳號列搬到全站帳號區塊：原本傳給 AccountBar 的資料與按鈕原封註冊過去（流程仍是這頁的函式）
+  $effect(() => registerAccountPage({
+    uid: firebaseUser?.uid ?? null,
+    ready: !authInitializing,
+    email: accountAuthState.email,
+    anonymous: !firebaseUser || isAnonymous,
+    syncStatus,
+    syncError,
+    unsaved: dirtyDeckIds.size,
+    busy: authInitializing || authLoading || cpLoading || $googleAuthBusy,
+    hasPassword: !!firebaseUser && !isAnonymous && !!accountAuthState.password,
+    googleUser: firebaseUser,
+    onGoogleComplete: (user) => { void triggerMemberSyncAfterAuth(user); },
+    onCreateAccount: firebaseUser ? openAuthModal : undefined,
+    onChangePassword: firebaseUser && accountAuthState.password ? openChangePasswordModal : undefined,
+    onSignOut: firebaseUser ? handleSignOut : undefined,
+  }));
 
   // ── UI state ───────────────────────────────────────────────────────────
   let search = $state('');
@@ -2309,15 +2327,12 @@
       <!-- v6.139：牌組公布欄入口 -->
       <a href="{base}/deck-posts" class="to-board">📋 牌組公布欄</a>
     {/snippet}
-    {#snippet account()}
-      {#if firebaseUser}
-        <AccountBar email={accountAuthState.email} anonymous={isAnonymous} {syncStatus} {syncError} unsaved={dirtyDeckIds.size} busy={authInitializing || authLoading || cpLoading || $googleAuthBusy} googleUser={firebaseUser} onGoogleComplete={(user) => { void triggerMemberSyncAfterAuth(user); }}
-          onCreateAccount={openAuthModal} onChangePassword={accountAuthState.password ? openChangePasswordModal : undefined} onSignOut={handleSignOut} />
-      {:else}
-        <AccountBar {syncStatus} {syncError} unsaved={dirtyDeckIds.size} />
-      {/if}
-    {/snippet}
   </PageHeader>
+  <!-- ⭐v6.733 帳號列搬到全站帳號區塊（網頁版頂端列最右邊／手機底部選單最右邊，見 registerAccountPage）。
+       這頁只留「未存檔／離線」的提醒（不提醒的話玩家可能沒存就離開）；平常同步正常時不佔版面。 -->
+  {#if dirtyDeckIds.size > 0 || syncStatus === 'error'}
+    <div class="deck-sync-hint"><AccountBar {syncStatus} {syncError} unsaved={dirtyDeckIds.size} /></div>
+  {/if}
 
   {#if poolError}
     <p class="error">載入卡池失敗：{poolError}</p>
@@ -3205,6 +3220,8 @@
     font-family: system-ui, -apple-system, 'Microsoft JhengHei', sans-serif;
     color: #1a1a1a;
   }
+  /* ⭐v6.733 只在未存檔／離線時出現的同步提醒（帳號列已搬到全站帳號區塊） */
+  .deck-sync-hint { margin: -4px 0 10px; }
   .page-head {
     display: flex;
     flex-wrap: wrap;

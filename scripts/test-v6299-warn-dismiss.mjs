@@ -241,7 +241,8 @@ function assertSwitchTabLobbyOnly(src) {
   assert.ok(mStart > 0 && mEnd > mStart, '抽不到錦標賽大廳的 <main> 區間 —— 抽取器瞎了');
   const calls = [...src.matchAll(/tSwitchTab\(/g)].map((m) => m.index)
     .filter((i) => i !== src.indexOf(SIG) + 'function '.length);
-  assert.ok(calls.length >= 4, '只找到 ' + calls.length + ' 個 tSwitchTab( —— 抽取器瞎了（四顆分頁鈕呢？）');
+  // ⭐v6.733（Rule 40）錦標賽「👥 好友」分頁搬到全站帳號面板 ⇒ 分頁鈕剩三顆（掃描器下限跟著改，意圖「全在大廳 <main> 裡」不變）
+  assert.ok(calls.length >= 3, '只找到 ' + calls.length + ' 個 tSwitchTab( —— 抽取器瞎了（三顆分頁鈕呢？）');
   const outside = calls.filter((i) => !(i > mStart && i < mEnd) && !(i < mStart && src.slice(0, i).includes(SIG) && i < src.indexOf('</script>')));
   assert.deepStrictEqual(outside, [],
     '⚠⚠ 有 ' + outside.length + ' 個 tSwitchTab 呼叫點在錦標賽大廳 <main> 之外'

@@ -4,6 +4,9 @@ import re, colorsys, sys, json
 SRC=sys.argv[1]
 s=open(SRC).read()
 a=s.index("{#if isTournament && tStep !== 'playing'}")
+# ⭐v6.733 名片／好友／通知搬到全站帳號面板：三個 snippet 宣告在錦標賽大廳之前（頂層才可以交給 layout），一樣算大廳的一部分
+_acct=s.find('<!-- ══ ⭐v6.733 全站帳號面板')
+if 0 <= _acct < a: a=_acct
 b=s.index('<div class="battle-root"')
 lob=s[a:b]
 st_i=s.rindex('\n<style')+1   # 行首的 <style（避免註解文字裡的字樣）
