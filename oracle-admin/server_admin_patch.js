@@ -123,11 +123,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
     _roTok = { at: now, v, warnedAt: _roTok.warnedAt };
     return v;
   }
-  function readonlyStatsAllowed(req) {
+  function readonlyStatsAllowed(req, allowedPaths = READONLY_STATS_PATHS) {
     try {
       const m = String(req.method || '').toUpperCase();
       if (m !== 'GET' && m !== 'HEAD') return false;
-      if (!READONLY_STATS_PATHS.has(String(req.path || ''))) return false;
+      if (!allowedPaths.has(String(req.path || ''))) return false;
       const h = req.headers || {};
       if (h['cf-ray'] || h['cf-connecting-ip'] || h['x-forwarded-for'] || h['x-real-ip']) return false;
       const ra = String((req.socket && req.socket.remoteAddress) || '');
@@ -2982,6 +2982,204 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // 供批次3 統計端點重用（同一份比對邏輯，避免兩處漂移）
     app.locals = app.locals || {};
     app.locals._deckRuleHelpers = { getCardNameMap, deckToSets, deckMatchesRule, classifyDeck, ruleStrictness, ruleRank, casualSideResult, tournSideResult };   // v1.56 多 ruleRank
+
+    // >>> v211-muse-tournament-pages
+    // 小秘書只讀已歸檔錦標賽，沿用 localhost 權杖。索引由站長同意後另行建立，啟動時零查詢。
+    const RO_TOURN_PAGE_PATH = '/api/ro/battle-matches';
+    const RO_TOURN_ACCESS_PATH = '/api/ro/tourn-match-access';
+    const RO_TOURN_STEPS_PATH = '/api/ro/tourn-step-batches';
+    const RO_TOURN_PATHS = new Set([RO_TOURN_PAGE_PATH, RO_TOURN_ACCESS_PATH, RO_TOURN_STEPS_PATH]);
+    const RO_TOURN_DAY = 86400000;
+    const RO_TOURN_INDEX = 'ro_tourn_finished_at_id';
+    const RO_TOURN_EVENT_CAP = 4;
+    const RO_TOURN_MATCH_CAP = 400;
+    let roTournBusy = false;
+    let roTournLast = 0;
+
+    function roTournError(res, status, error) {
+      return res.status(status).json({ roBattle: 2, error });
+    }
+    function roTournPublicText(value, max = 120) {
+      if (typeof value !== 'string') return '';
+      return value.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+        .replace(/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g, '[ip]')
+        .replace(/(?:[0-9a-f]{0,4}:){2,}[0-9a-f:.%]+/gi, '[ip]')
+        .slice(0, max);
+    }
+    function roTournParsePage(q, now) {
+      if (!q || Object.keys(q).some(k => !['source','days','since','until','limit','offset','archetype','onlyWins','cursor'].includes(k))) return null;
+      if (q.source !== undefined && q.source !== 'tourn') return null;
+      const num = (key, fallback, max) => {
+        if (q[key] === undefined) return fallback;
+        const v = q[key];
+        return typeof v === 'string' && /^[0-9]{1,13}$/.test(v) && Number(v) <= max ? Number(v) : NaN;
+      };
+      const days = num('days', 7, 30);
+      const limit = num('limit', 50, 200);
+      const until = num('until', now + 1, now + 1);
+      const since = Math.max(now - 30 * RO_TOURN_DAY, num('since', until - days * RO_TOURN_DAY, now));
+      const offset = num('offset', 0, 20000);
+      const archetype = q.archetype === undefined ? '' : q.archetype;
+      const onlyWins = q.onlyWins === '1';
+      if (!Number.isFinite(days + limit + since + until + offset) || days < 1 || limit < 1 || until <= since) return null;
+      if (typeof archetype !== 'string' || (q.archetype !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(archetype))) return null;
+      if (q.onlyWins !== undefined && q.onlyWins !== '0' && !onlyWins) return null;
+      if (onlyWins && !archetype) return null;
+      let eventOffset = 0, matchOffset = 0, skip = offset, seen = 0;
+      if (q.cursor !== undefined) {
+        if (q.offset !== undefined || q.since === undefined || q.until === undefined || typeof q.cursor !== 'string' || !/^\d{1,4}\.\d{1,5}\.\d{1,5}\.\d{1,6}$/.test(q.cursor)) return null;
+        [eventOffset, matchOffset, skip, seen] = q.cursor.split('.').map(Number);
+        if (eventOffset > 4096 || matchOffset > 10000 || skip > 20000) return null;
+      }
+      return { days, limit, since, until, archetype, onlyWins, eventOffset, matchOffset, skip, seen };
+    }
+    function roTournGate(handler) {
+      return async (req, res) => {
+        if (!readonlyStatsAllowed(req, RO_TOURN_PATHS)) return roTournError(res, 401, '需要本機唯讀權杖');
+        res.set('Cache-Control', 'no-store');
+        const now = Date.now();
+        const t = new Date(now + 8 * 3600000);
+        if (t.getUTCHours() * 60 + t.getUTCMinutes() >= 18 * 60 + 30) return roTournError(res, 403, '尖峰時段（台北 18:30～24:00）不開放');
+        if (req.method === 'HEAD') return res.status(204).end();
+        if (roTournBusy || now - roTournLast < 1400) {
+          res.set('Retry-After', '2');
+          return roTournError(res, 429, '請循序讀取，兩次請求至少間隔 1.5 秒');
+        }
+        roTournBusy = true;
+        roTournLast = now;
+        try {
+          return await handler(req, res, now);
+        } catch (_e) {
+          // 不傳資料庫錯誤內容。索引缺席或逾時均停止，禁止退回全表掃描。
+          return roTournError(res, 503, '唯讀資料暫未就緒或讀取逾時');
+        } finally {
+          roTournBusy = false;
+        }
+      };
+    }
+    function roTournArchetype(entries, nameMap, rules) {
+      if (!Array.isArray(entries) || entries.length === 0) return null;
+      const rule = classifyDeck(deckToSets(entries, nameMap), rules).rule;
+      if (!rule) return { ruleId: null, name: '未分類' };
+      const id = String(rule._id);
+      return { ruleId: /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null, name: roTournPublicText(rule.name, 40) || '未分類' };
+    }
+    async function roTournList(req, res, now) {
+      const p = roTournParsePage(req.query || {}, now);
+      if (!p) return roTournError(res, 400, '參數格式、範圍或分頁游標不正確');
+      const nameMap = await getCardNameMap();
+      if (!nameMap.size) return roTournError(res, 503, '卡名對照尚未載入');
+      const rules = await getEnabledRulesCached();
+      if (p.archetype && !rules.some(r => String(r._id) === p.archetype)) return roTournError(res, 404, '找不到啟用中的原型規則');
+      const rows = [];
+      let scans = 0, eventsScanned = 0, hasMore = false;
+      const cursor = db.collection('tournamentArchives').find(
+        { finishedAt: { $gte: p.since, $lt: p.until } },
+        { projection: { _id: 1, eventId: 1, eventName: 1, finishedAt: 1, communityEvent: 1, playerCount: 1, format: 1,
+          'players.uid': 1, 'players.deckEntries': 1, 'matches.round': 1, 'matches.idx': 1, 'matches.p1uid': 1, 'matches.p2uid': 1,
+          'matches.p1name': 1, 'matches.p2name': 1, 'matches.winnerUid': 1, 'matches.status': 1,
+          'matches.bye': 1, 'matches.noShow': 1, 'matches.doubleNoShow': 1, 'matches.endedAt': 1 } }
+      ).sort({ finishedAt: -1, _id: 1 }).hint(RO_TOURN_INDEX)
+        .skip(p.eventOffset).limit(RO_TOURN_EVENT_CAP + 1).batchSize(1).maxTimeMS(2000);
+      try {
+        eventLoop: for await (const archive of cursor) {
+          if (req.aborted || res.destroyed) return;
+          if (eventsScanned >= RO_TOURN_EVENT_CAP || scans >= RO_TOURN_MATCH_CAP || rows.length >= p.limit) { hasMore = true; break; }
+          eventsScanned++;
+          const eventId = String(archive.eventId || String(archive._id || '').replace(/^arch_/, ''));
+          const matches = Array.isArray(archive.matches) ? archive.matches : [];
+          const validEvent = /^[A-Za-z0-9_-]{1,100}$/.test(eventId);
+          const rounds = matches.reduce((max, m) => Math.max(max, Number(m?.round) || 1), 1);
+          const players = new Map((Array.isArray(archive.players) ? archive.players : []).filter(Boolean).map(player => [String(player.uid), player.deckEntries]));
+          const archetypes = new Map();
+          const classifyPlayer = uid => {
+            const key = String(uid);
+            if (!archetypes.has(key)) archetypes.set(key, roTournArchetype(players.get(key), nameMap, rules));
+            return archetypes.get(key);
+          };
+          for (; p.matchOffset < matches.length; p.matchOffset++) {
+            if (scans >= RO_TOURN_MATCH_CAP || rows.length >= p.limit) { hasMore = true; break eventLoop; }
+            scans++;
+            if (scans % 32 === 0) {
+              await new Promise(resolve => setImmediate(resolve));
+              if (req.aborted || res.destroyed) return;
+            }
+            const m = matches[p.matchOffset];
+            if (!validEvent || !m || m.bye || m.noShow || m.doubleNoShow || m.status !== 'done' || !m.p1uid || !m.p2uid ||
+                !m.p1name || !m.p2name || !Number.isInteger(m.round) || m.round < 1 || m.round > 999 ||
+                !Number.isInteger(m.idx) || m.idx < 0 || m.idx > 9999) continue;
+            const a = classifyPlayer(m.p1uid), b = classifyPlayer(m.p2uid);
+            const winner = m.winnerUid === m.p1uid ? 'p1' : m.winnerUid === m.p2uid ? 'p2' : null;
+            if (p.archetype) {
+              const isA = a?.ruleId === p.archetype, isB = b?.ruleId === p.archetype;
+              if (p.onlyWins ? !((isA && winner === 'p1') || (isB && winner === 'p2')) : !(isA || isB)) continue;
+            }
+            p.seen++;
+            if (p.skip) { p.skip--; continue; }
+            rows.push({ matchId: eventId + '_r' + m.round + '_m' + m.idx, eventId,
+              eventName: roTournPublicText(archive.eventName), finishedAt: archive.finishedAt, matchEndedAt: Number(m.endedAt) || null,
+              community: !!archive.communityEvent, playerCount: Number(archive.playerCount) || 0,
+              format: roTournPublicText(archive.format, 40) || null, round: m.round, idx: m.idx, rounds, turns: null,
+              p1name: roTournPublicText(m.p1name), p2name: roTournPublicText(m.p2name), p1Archetype: a, p2Archetype: b, winner });
+          }
+          p.eventOffset++;
+          p.matchOffset = 0;
+        }
+      } finally { await cursor.close(); }
+      if (rows.length && !req.aborted && !res.destroyed) {
+        const meta = await db.collection('tournamentMatches').find({ _id: { $in: rows.map(m => m.matchId) } },
+          { projection: { _id: 1, finalTurn: 1 } }).hint('_id_').maxTimeMS(1000).toArray();
+        const turns = new Map(meta.map(m => [String(m._id), Number.isInteger(m.finalTurn) ? m.finalTurn : null]));
+        for (const row of rows) row.turns = turns.get(row.matchId) ?? null;
+      }
+      if (req.aborted || res.destroyed) return;
+      if (hasMore && (p.eventOffset > 4096 || p.matchOffset > 10000)) return roTournError(res, 400, '範圍過大，請縮小 since/until');
+      return res.json({ roBattle: 2, source: 'tourn', days: p.days, since: p.since, until: p.until,
+        limit: p.limit, archetype: p.archetype || null, onlyWins: p.onlyWins, eventsScanned, scannedMatches: scans,
+        matches: rows, hasMore, nextOffset: hasMore && rows.length && !p.skip ? p.seen : null,
+        nextCursor: hasMore ? [p.eventOffset, p.matchOffset, p.skip, p.seen].join('.') : null });
+    }
+    async function roTournArchivedMatch(req, res, now) {
+      const q = req.query || {};
+      const mid = typeof q.matchId === 'string' ? q.matchId : '';
+      const m = /^([A-Za-z0-9_-]{1,100})_r([0-9]{1,3})_m([0-9]{1,4})$/.exec(mid);
+      if (Object.keys(q).length !== 1 || !m) { roTournError(res, 400, 'matchId 不正確'); return null; }
+      const archive = await db.collection('tournamentArchives').findOne({
+        _id: 'arch_' + m[1], finishedAt: { $gte: now - 30 * RO_TOURN_DAY, $lte: now },
+        matches: { $elemMatch: { round: Number(m[2]), idx: Number(m[3]), status: 'done', bye: { $ne: true }, noShow: { $ne: true }, doubleNoShow: { $ne: true } } },
+      }, { projection: { _id: 1 }, hint: '_id_', maxTimeMS: 1000 });
+      if (!archive) { roTournError(res, 404, '只開放最近 30 天內已歸檔的對局'); return null; }
+      return mid;
+    }
+    app.get(RO_TOURN_PAGE_PATH, roTournGate(roTournList));
+    app.get(RO_TOURN_ACCESS_PATH, roTournGate(async (req, res, now) => {
+      const mid = await roTournArchivedMatch(req, res, now);
+      if (mid) return res.json({ roBattle: 2, matchId: mid });
+    }));
+    app.get(RO_TOURN_STEPS_PATH, roTournGate(async (req, res, now) => {
+      const mid = await roTournArchivedMatch(req, res, now);
+      if (!mid) return;
+      // 只讀已寫好的步驟，避免既有公開 steps 路徑在尚有緩衝時順手觸發補寫。
+      const match = await db.collection('tournamentMatches').findOne({ _id: mid }, { projection: { gameStartedAt: 1 }, hint: '_id_', maxTimeMS: 1000 });
+      if (!match) return roTournError(res, 404, '找不到這場對戰');
+      const cursor = db.collection('tournamentReplaySteps').find({ matchId: mid, at: { $gte: Number(match.gameStartedAt) || 0 } },
+        { projection: { gz: 1, firstVer: 1 } }).sort({ firstVer: 1 }).hint('matchId_1_firstVer_1').limit(401).batchSize(1).maxTimeMS(2000);
+      const batches = [];
+      let compressedBytes = 0;
+      try {
+        for await (const d of cursor) {
+          if (req.aborted || res.destroyed) return;
+          const gz = d.gz;
+          const buf = Buffer.isBuffer(gz) ? gz : gz && typeof gz.value === 'function' ? gz.value(true) : null;
+          if (!Buffer.isBuffer(buf) && !(buf instanceof Uint8Array)) return roTournError(res, 503, '復盤批次格式不正確');
+          compressedBytes += buf.length;
+          if (batches.length >= 400 || compressedBytes > 16 * 1024 * 1024) return roTournError(res, 413, '復盤超過單場讀取上限');
+          batches.push(Buffer.from(buf).toString('base64'));
+        }
+      } finally { await cursor.close(); }
+      return res.json({ roBattle: 2, matchId: mid, batches });
+    }));
+    // <<< v211-muse-tournament-pages
 
     function sanitizeRule(b) {
       const arr = (v) => (Array.isArray(v) ? v : String(v || '').split(/[\n,，]/))

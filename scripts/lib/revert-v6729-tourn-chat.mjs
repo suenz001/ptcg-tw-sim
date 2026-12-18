@@ -1,6 +1,7 @@
 // v6.729 歷史守衛共用逐位元還原表。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6730IfPresent } from './revert-v6730-muse-tourn-pages.mjs';
 
 const EDITS = {
  "src/routes/game/+page.svelte": {
@@ -193,7 +194,7 @@ export function revertV6729Tail(source) {
 }
 
 export function revertV6729IfPresent(path, source) {
-  const text = restore(source, EDITS[path], path);
+  const text = restore(revertV6730IfPresent(path, source), EDITS[path], path);
   return path === 'oracle-admin/server_admin_patch.js' ? revertV6729Tail(text) : text;
 }
 

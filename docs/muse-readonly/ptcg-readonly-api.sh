@@ -5,13 +5,14 @@
 #   公開：/api/tournament/champions、/api/tournament/champion-bracket?eventId=、/api/tournament/leaderboard[?limit=&seasonId=]
 #   統計（v6.725，唯讀權杖）：/api/admin/deck-archetype-stats、/api/admin/deck-archetype-matchups、/api/admin/deck-archetype-detail?ruleId=
 #     參數只准 source=casual|tourn|all、since=毫秒時間、excludeAI=true|false（detail 必須帶 ruleId）
-#   對戰紀錄（站長 2026-12-17，交給 /usr/local/bin/ptcg-ro-battle.mjs；伺服器沒有改）：
-#     /api/ro/battle-matches[?days=1~30][&limit=1~200]：最近 N 天結束的錦標賽對局清單（公開顯示名、勝方，不含 uid／email）
+#   對戰紀錄（站長 2026-12-17／12-18 同意，交給 /usr/local/bin/ptcg-ro-battle.mjs）：
+#     /api/ro/battle-matches：錦標賽分頁，days／limit／since／until／offset／cursor／archetype／onlyWins（僅正式歸檔）
 #     /api/ro/battle-replay?matchId=ID：一場對局的半回合回放（終局盤面＋完整 log）
 #     /api/ro/battle-steps?matchId=ID：一場對局的逐動作盤面
 #     限制：台北 18:30～24:00 拒絕；只開放最近 30 天內結束的賽事；同時只跑一個、兩次至少隔 1.5 秒；輸出刪掉 email／ip／uid／裝置類欄位
 p="$SSH_ORIGINAL_COMMAND"
-deny() { echo '{"error":"not allowed","allowed":["/api/tournament/champions","/api/tournament/champion-bracket?eventId=ID","/api/tournament/leaderboard[?limit=N][&seasonId=ID]","/api/admin/deck-archetype-stats[?source=casual|tourn|all][&since=MS][&excludeAI=true|false]","/api/admin/deck-archetype-matchups[?同上]","/api/admin/deck-archetype-detail?ruleId=ID[&source=casual|tourn][&since=MS][&excludeAI=true|false]","/api/ro/battle-matches[?days=1-30][&limit=1-200]","/api/ro/battle-replay?matchId=ID","/api/ro/battle-steps?matchId=ID"]}'; exit 2; }
+deny() { echo '{"error":"not allowed","allowed":["/api/tournament/champions","/api/tournament/champion-bracket?eventId=ID","/api/tournament/leaderboard[?limit=N][&seasonId=ID]","/api/admin/deck-archetype-stats[?source=casual|tourn|all][&since=MS][&excludeAI=true|false]","/api/admin/deck-archetype-matchups[?同上]","/api/admin/deck-archetype-detail?ruleId=ID[&source=casual|tourn][&since=MS][&excludeAI=true|false]","/api/ro/battle-matches[?days=1-30][&limit=1-200][&since=MS][&until=MS][&offset=N][&cursor=CURSOR][&archetype=ID][&onlyWins=1]","/api/ro/battle-replay?matchId=ID","/api/ro/battle-steps?matchId=ID"]}'; exit 2; }
+[ "${#p}" -le 512 ] || deny
 case "$p" in
   ""|*[!A-Za-z0-9_/?=\&.-]*) deny ;;
 esac
@@ -19,14 +20,15 @@ if printf '%s' "$p" | grep -Eq '^/api/tournament/champions$|^/api/tournament/cha
   exec /usr/bin/curl -sS --max-time 20 -H 'Accept: application/json' "http://127.0.0.1:80$p"
 fi
 # 對戰紀錄（v2026-12-17）：同時只跑一個（flock），細節限制在 ptcg-ro-battle.mjs
-RO_BATTLE="/usr/bin/flock -w 90 /tmp/ptcg-ro-muse.lock /usr/bin/node /usr/local/bin/ptcg-ro-battle.mjs"
-if printf '%s' "$p" | grep -Eq '^/api/ro/battle-matches(\?(days=[0-9]{1,2}(&limit=[0-9]{1,3})?|limit=[0-9]{1,3}(&days=[0-9]{1,2})?))?$'; then
-  days=$(printf '%s' "$p" | sed -n 's/.*days=\([0-9]*\).*/\1/p'); limit=$(printf '%s' "$p" | sed -n 's/.*limit=\([0-9]*\).*/\1/p')
-  exec $RO_BATTLE matches "${days:-7}" "${limit:-50}"
-fi
+case "$p" in
+  /api/ro/battle-matches|/api/ro/battle-matches\?*)
+    exec /usr/bin/flock -w 90 /tmp/ptcg-ro-muse.lock /usr/bin/node /usr/local/bin/ptcg-ro-battle.mjs matches "$p"
+    ;;
+esac
 if printf '%s' "$p" | grep -Eq '^/api/ro/battle-(replay|steps)\?matchId=[A-Za-z0-9_-]{1,120}$'; then
   mid="${p#*matchId=}"
-  case "$p" in /api/ro/battle-replay*) exec $RO_BATTLE replay "$mid" ;; *) exec $RO_BATTLE steps "$mid" ;; esac
+  case "$p" in /api/ro/battle-replay*) mode=replay ;; *) mode=steps ;; esac
+  exec /usr/bin/flock -w 90 /tmp/ptcg-ro-muse.lock /usr/bin/node /usr/local/bin/ptcg-ro-battle.mjs "$mode" "$mid"
 fi
 # 統計：每個參數各自白名單（順序不拘、不可重複）
 path="${p%%\?*}"; q=""; case "$p" in *\?*) q="${p#*\?}" ;; esac

@@ -1,14 +1,8 @@
 #!/usr/bin/env node
 // ptcg-ro-battle.mjs：小秘書（muse）讀「錦標賽對戰紀錄」的唯讀輔助程式（站長 2026-12-17 同意）。
-// 由 /usr/local/bin/ptcg-readonly-api 呼叫，不直接對外。只打本機 nginx（127.0.0.1:80）上**本來就公開**的 GET：
-//   /api/tournament/champions、/api/tournament/champion-bracket?eventId=、/api/tournament/replay?matchId=、/api/replay/tourn-steps?matchId=
-// 伺服器一行都沒改；這支只負責：
-//   ① 時間範圍：只准讀「最近 RO_MAX_DAYS 天內結束」的賽事（回放資料本來就只保存 90 天）。
-//   ② 筆數上限：清單最多 RO_MAX_LIST 場、最多掃 RO_MAX_EVENTS 個賽事；每次呼叫只讀一場回放。
-//   ③ 離峰：台北時間 18:30～24:00（每日網站賽 19:00、21:00）一律拒絕。
-//   ④ 節流：同一時間只跑一個（flock 由外層處理），兩次讀取至少間隔 RO_GAP_MS。
-//   ⑤ 去識別：輸出一律遞迴刪掉 email／ip／uid／userAgent／device／token 類欄位，只留公開顯示名。
-//      tourn-steps 的 gzip 包在這裡解開後再刪欄位（否則刪不到包裡面的東西）。
+// 由強制指令呼叫。v6.730 起清單、歸檔驗證、步驟讀取均直連本機 node 並沿用唯讀權杖。
+// 半回合回放仍讀既有公開端點；舊伺服器只保留舊版清單與回放相容。
+// 全部限制最近 30 天、台北 18:30～24:00 禁讀、單一請求、輸出去識別。
 import http from 'node:http';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
@@ -19,6 +13,9 @@ const RO_MAX_DAYS = 30;
 const RO_MAX_LIST = 200;
 const RO_MAX_EVENTS = 20;
 const RO_GAP_MS = 1500;
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const TOKEN_FILE = '/opt/ptcg/api/.readonly-stats-token';
+const MATCH_QUERY_KEYS = new Set(['source','days','limit','since','until','offset','cursor','archetype','onlyWins']);
 const CACHE_DIR = path.join(os.tmpdir(), 'ptcg-ro-muse');
 const STAMP = path.join(CACHE_DIR, 'last-heavy');
 const CHAMP_CACHE = path.join(CACHE_DIR, 'champions.json');
@@ -43,11 +40,14 @@ function scrub(v, depth = 0) {
   if (depth > 200) return null;
   if (Array.isArray(v)) return v.map((x) => scrub(x, depth + 1));
   if (v && typeof v === 'object') {
-    const o = {};
+    const o = Object.create(null);
     for (const [k, x] of Object.entries(v)) { if (!PII_KEY.test(k)) o[k] = scrub(x, depth + 1); }
     return o;
   }
-  if (typeof v === 'string' && /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(v)) return v.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]');
+  if (typeof v === 'string') return v
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+    .replace(/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g, '[ip]')
+    .replace(/(?:[0-9a-f]{0,4}:){2,}[0-9a-f:.%]+/gi, '[ip]');
   return v;
 }
 
@@ -57,15 +57,34 @@ function offPeakOrDie(now) {
   if (m >= 18 * 60 + 30) fail('尖峰時段（台北時間 18:30～24:00，每日網站賽進行中）不開放對戰紀錄讀取，請在離峰時間再讀', 3);
 }
 
-function get(p, maxMs = 30000) {
+function get(p, maxMs = 30000, direct = false) {
+  offPeakOrDie(Date.now());
+  const headers = { Accept: 'application/json' };
+  if (direct) {
+    let token;
+    try { token = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch { throw new Error('唯讀權杖尚未配置'); }
+    if (token.length < 32) throw new Error('唯讀權杖尚未配置');
+    headers['x-ptcg-readonly-stats'] = token;
+  }
   return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port: 80, path: p, headers: { Accept: 'application/json' }, timeout: maxMs }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port: direct ? 3000 : 80, path: p, headers, timeout: maxMs }, (res) => {
       const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      let bytes = 0;
+      res.on('error', reject);
+      res.on('data', (c) => {
+        bytes += c.length;
+        if (bytes > MAX_RESPONSE_BYTES) { req.destroy(new Error('上游回應超過讀取上限')); return; }
+        chunks.push(c);
+      });
       res.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8');
         let j = null; try { j = JSON.parse(body); } catch { j = null; }
-        if (res.statusCode !== 200) return reject(new Error('上游 ' + res.statusCode + (j && j.error ? '：' + j.error : '')));
+        if (res.statusCode !== 200) {
+          const err = new Error('上游 ' + res.statusCode + (j && j.error ? '：' + j.error : ''));
+          err.status = res.statusCode;
+          err.roBattle = j && j.roBattle;
+          return reject(err);
+        }
         if (!j) return reject(new Error('上游回應不是 JSON'));
         resolve(j);
       });
@@ -106,20 +125,46 @@ function recentEvents(list, days, now) {
 }
 const MATCH_ID_RE = /^([A-Za-z0-9_-]{1,100})_r([0-9]{1,3})_m([0-9]{1,4})$/;
 
+function matchesQuery(raw) {
+  if (typeof raw !== 'string' || !/^\/api\/ro\/battle-matches(?:\?[A-Za-z0-9_=&.-]+)?$/.test(raw) || raw.length > 512) fail('清單參數不正確');
+  const q = new URLSearchParams(raw.split('?')[1] || '');
+  const seen = new Set();
+  for (const [key, value] of q) {
+    if (!MATCH_QUERY_KEYS.has(key) || seen.has(key) || !value) fail('清單參數不正確或重複');
+    seen.add(key);
+  }
+  if (q.has('source') && q.get('source') !== 'tourn') fail('目前僅開放錦標賽');
+  return q;
+}
+function legacyMissing(e) { return e && e.status === 404 && e.roBattle !== 2; }
+
 async function main() {
   const [cmd, a1, a2] = process.argv.slice(2);
   const now = Date.now();
   offPeakOrDie(now);
   if (cmd === 'matches') {
-    const days = Math.min(Math.max(1, Number(a1) || 7), RO_MAX_DAYS);
-    const limit = Math.min(Math.max(1, Number(a2) || 50), RO_MAX_LIST);
+    const raw = /^\d{1,2}$/.test(a1 || '') && /^\d{1,3}$/.test(a2 || '')
+      ? '/api/ro/battle-matches?days=' + a1 + '&limit=' + a2 : a1;
+    const q = matchesQuery(raw);
     await gap();
+    offPeakOrDie(Date.now());
+    try {
+      const result = await get('/api/ro/battle-matches?' + q.toString(), 30000, true);
+      if (result.roBattle !== 2 || !Array.isArray(result.matches)) fail('新的唯讀端點回應不正確');
+      return out(scrub({ ...result, roBattle: 1, apiVersion: 2 }));
+    } catch (e) {
+      if (!legacyMissing(e)) throw e;
+      // 伺服器補丁尚未部署時，原有 days／limit 入口仍可使用。新參數明確要求先更新。
+      if ([...q.keys()].some(k => !['days', 'limit', 'source'].includes(k))) fail('分頁及原型篩選需先更新伺服器');
+    }
+    const days = Math.min(Math.max(1, Number(q.get('days')) || 7), RO_MAX_DAYS);
+    const limit = Math.min(Math.max(1, Number(q.get('limit')) || 50), RO_MAX_LIST);
     const evs = recentEvents(await champions(), days, now).slice(0, RO_MAX_EVENTS);
     const rows = [];
     for (const ev of evs) {
       if (rows.length >= limit) break;
       await sleep(300);
-      let b; try { b = await get('/api/tournament/champion-bracket?eventId=' + encodeURIComponent(ev.eventId)); } catch { continue; }
+      let b; try { b = await get('/api/tournament/champion-bracket?eventId=' + encodeURIComponent(ev.eventId)); } catch (e) { if (e === STOP) throw e; continue; }
       for (const m of (b.matches || [])) {
         if (m.bye || !m.p1name || !m.p2name) continue;
         rows.push({ matchId: ev.eventId + '_r' + m.round + '_m' + m.idx, eventId: ev.eventId, eventName: ev.eventName, finishedAt: ev.finishedAt, community: ev.community,
@@ -134,25 +179,45 @@ async function main() {
     const mid = String(a1 || '');
     const mm = MATCH_ID_RE.exec(mid);
     if (!mm) fail('matchId 格式不對（eventId_r回合_m場次）');
-    const evs = recentEvents(await champions(), RO_MAX_DAYS, now);
-    if (!evs.some((e) => e.eventId === mm[1])) fail('只開放最近 ' + RO_MAX_DAYS + ' 天內已結束賽事的對戰紀錄', 4);
     await gap();
-    if (cmd === 'replay') {
-      const j = await get('/api/tournament/replay?matchId=' + encodeURIComponent(mid), 60000);
-      return out(scrub(Object.assign({ roBattle: 1 }, j)));
+    offPeakOrDie(Date.now());
+    let j;
+    try {
+      const p = cmd === 'steps' ? '/api/ro/tourn-step-batches?matchId=' : '/api/ro/tourn-match-access?matchId=';
+      const grant = await get(p + encodeURIComponent(mid), 60000, true);
+      if (grant.roBattle !== 2 || grant.matchId !== mid) fail('唯讀對局回應不正確');
+      if (cmd === 'steps') j = grant;
+    } catch (e) {
+      if (!legacyMissing(e)) throw e;
+      if (cmd === 'steps') fail('逐動作復盤需先更新伺服器，以確保唯讀');
+      // 舊伺服器原本的完賽名單驗證，不會在新端點明確拒絕時退回。
+      const evs = recentEvents(await champions(), RO_MAX_DAYS, now);
+      if (!evs.some((e) => e.eventId === mm[1])) fail('只開放最近 ' + RO_MAX_DAYS + ' 天內已結束賽事的對戰紀錄', 4);
     }
-    const j = await get('/api/replay/tourn-steps?matchId=' + encodeURIComponent(mid), 60000);
+    if (cmd === 'replay') {
+      const result = await get('/api/tournament/replay?matchId=' + encodeURIComponent(mid), 60000);
+      return out(scrub(Object.assign({ roBattle: 1 }, result)));
+    }
+    if (!j || !Array.isArray(j.batches)) fail('復盤批次回應不正確');
     const steps = [];
-    for (const b64 of (Array.isArray(j.batches) ? j.batches : [])) {
+    let expandedBytes = 0;
+    for (const b64 of j.batches) {
+      const buf = Buffer.from(String(b64), 'base64');
+      let decoded;
       try {
-        const buf = Buffer.from(String(b64), 'base64');
-        let text; try { text = zlib.gunzipSync(buf).toString('utf8'); } catch { text = buf.toString('utf8'); }
-        const arr = JSON.parse(text);
-        if (Array.isArray(arr)) for (const s of arr) steps.push(s);
-      } catch { /* 壞掉的一包略過 */ }
+        decoded = zlib.gunzipSync(buf, { maxOutputLength: MAX_RESPONSE_BYTES - expandedBytes });
+      } catch {
+        // 舊格式可能是未壓縮 JSON；無法解析就明確失敗，以免把殘缺盤面當成完整復盤。
+        decoded = buf;
+      }
+      expandedBytes += decoded.length;
+      if (expandedBytes > MAX_RESPONSE_BYTES) fail('復盤超過單場解壓上限');
+      const arr = JSON.parse(decoded.toString('utf8'));
+      if (!Array.isArray(arr)) fail('復盤批次格式不正確');
+      for (const step of arr) steps.push(step);
     }
     return out(scrub({ roBattle: 1, matchId: mid, steps }));
   }
   fail('不支援的指令');
 }
-main().catch((e) => { if (e === STOP) return; out({ error: '讀取失敗：' + String((e && e.message) || e).slice(0, 200) }, 5); });
+main().catch((e) => { if (e === STOP) return; out(scrub({ error: '讀取失敗：' + String((e && e.message) || e).slice(0, 200) }), 5); });
