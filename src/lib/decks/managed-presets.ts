@@ -2,6 +2,7 @@
 import type { Card } from '$lib/cards/types';
 import type { Deck } from './types';
 import { validateDeck } from './validation';
+import { isHiddenFromPlayers, resolvePlayerFacingCardId } from '../cards/visibility';
 
 export function parsePresetText(name: string, text: string, pool: Map<string, Card>): Deck {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) throw new Error('請填寫 1～100 字的牌組名稱');
@@ -16,8 +17,23 @@ export function parsePresetText(name: string, text: string, pool: Map<string, Ca
     const count = Number((exact || full || simple)?.[1]);
     if (!Number.isInteger(count) || count < 1 || count > 60) throw new Error(`第 ${i + 1} 行張數或格式錯誤`);
     let cards: Card[];
-    if (exact) cards = [...pool.values()].filter(c => c.id === exact[3] && c.name === exact[2].trim());
-    else if (full) cards = [...pool.values()].filter(c => c.name === full[2].trim() && c.setCode === full[3] && c.collectorNumber === full[4]);
+    if (exact) {
+      // ⭐v6.738：下架卡的 id 換成替代卡（與玩家端同一支）；對不到時分清楚是「本站沒有這個 ID」還是「卡名不一樣」
+      const id = resolvePlayerFacingCardId(exact[3]);
+      const byId = pool.get(id);
+      if (!byId) throw new Error(`第 ${i + 1} 行：本站卡庫沒有 #${exact[3]}（可能是本站沒收錄的印刷），請改填本站版本的「卡包 卡號」或卡片 ID`);
+      if (byId.name !== exact[2].trim()) throw new Error(`第 ${i + 1} 行：#${exact[3]}${id !== exact[3] ? `（本站對應 #${id}）` : ' '}在本站的卡名是「${byId.name}」，不是「${exact[2].trim()}」`);
+      cards = [byId];
+    } else if (full) {
+      cards = [...pool.values()].filter(c => c.name === full[2].trim() && c.setCode === full[3] && c.collectorNumber === full[4] && !isHiddenFromPlayers(c.id));
+      // ⭐v6.738：同一個「卡名＋卡包＋卡號」官網常有好幾個 id（全卡庫 517 組；例：謝米 M2a 012/193 有 3 個、裁判 MC 711/742 有 2 個）。
+      //   這些 id 的規則欄位（HP、招式、特性、標記、弱點、撤退…）全部相同，只有 77 組繪師或卡圖不同 ⇒ 對戰上選哪個都一樣：
+      //   排除下架卡後固定取數字最小的（非純數字 id 退回字串比較），同一份牌表每次結果相同，不再當成「多個版本」擋下。
+      //   站長 2026-12-20 用牌組編輯器匯出的文字貼進 admin 預組匯入時被擋（牌組編輯器的文字匯入本來就接受）。
+      const key = (c: Card) => (/^\d+$/.test(c.id) ? [0, Number(c.id), ''] as const : [1, 0, c.id] as const);
+      const before = (a: Card, b: Card) => { const x = key(a), y = key(b); return x[0] !== y[0] ? x[0] < y[0] : x[0] === 0 ? x[1] <= y[1] : x[2] <= y[2]; };
+      if (cards.length > 1) cards = [cards.reduce((a, b) => (before(a, b) ? a : b))];
+    }
     else cards = [...pool.values()].filter(c => c.name === simple![2].trim());
     if (cards.length !== 1) throw new Error(`第 ${i + 1} 行${cards.length ? '有多個版本' : '找不到精確卡片'}，請使用「張數 卡名 #卡片ID」`);
     entries.set(cards[0].id, (entries.get(cards[0].id) || 0) + count);

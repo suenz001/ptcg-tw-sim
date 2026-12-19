@@ -2,6 +2,7 @@
 //   歷史守衛的還原鏈由新到舊：revert-v6737 先呼叫本檔，把 server v2.14 的改動退回 v6.737。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6738IfPresent } from './revert-v6738-preset-import.mjs';   // ⭐v6.738：還原鏈由新到舊，先退回 server v2.14
 
 export const SV214_EDITS = {
  "oracle-admin/server_admin_patch.js": {
@@ -25,7 +26,7 @@ export const SV214_EDITS = {
 
 export function revertSV214IfPresent(path, source) {
   const edit = SV214_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6738IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     assert.equal(text.split(from).length, 2, 'sv214 還原錨點：' + path);

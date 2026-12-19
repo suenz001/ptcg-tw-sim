@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '68d2059ec9a1664e70fb441dda9a87167fd894f4';   // v6.736（上一版）
+const PREV_SHA = '93c0dd3eec75a56fb8a33f49c3cb4436cba4c324';   // v6.737（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,16 +763,23 @@ const PREV_SHA = '68d2059ec9a1664e70fb441dda9a87167fd894f4';   // v6.736（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.737 前移：PREV_SHA 從 68d2059e（v6.736）起算。
+  // ⚠⚠ v6.738 前移：PREV_SHA 從 93c0dd3e（v6.737）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.737：公佈欄明細長網址換行
+  // ⭐v6.738：admin 預組匯入接受同一張印刷的多個 id（伺服器解析器）
+  'src/lib/decks/managed-presets.ts',
   'src/lib/version.ts',
-  'src/routes/deck-posts/+page.svelte',
-  'static/changelog-archive.html',
-  'static/changelog-bodies.html',
-  'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.737）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.737 前移：PREV_SHA 從 68d2059e（v6.736）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.737：公佈欄明細長網址換行
+//   'src/lib/version.ts',
+//   'src/routes/deck-posts/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.736）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.736 前移：PREV_SHA 從 4bff9f13（v6.735）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -879,25 +886,6 @@ const PREV_ALLOWED = [
 //   'src/lib/decks/cardIdMigration.ts',
 //   'src/lib/version.ts',
 //   'src/routes/deck-posts/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.726）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.726 前移：PREV_SHA 從 47f42c84（v6.725）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.726：v6.726 好友邀請進房／名片投稿互動預設顯示／手機名片榮譽／配對與擲幣音效（server v2.08）
-//   'src/lib/audio/sfx.ts',
-//   'src/lib/friends/RoomInviteFriends.svelte',
-//   'src/lib/friends/RoomInvitePrompt.svelte',
-//   'src/lib/friends/friends-api.ts',
-//   'src/lib/friends/room-invite.ts',
-//   'src/lib/game/oracle-client.ts',
-//   'src/lib/profile/PlayerProfileEditor.svelte',
-//   'src/lib/profile/PlayerProfileModal.svelte',
-//   'src/lib/profile/profile-api.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',

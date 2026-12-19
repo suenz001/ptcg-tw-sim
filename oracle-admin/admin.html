@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG Oracle Admin v1.97</title>
+<title>PTCG Oracle Admin v1.98</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -523,7 +523,7 @@ body.admin-workspace-ready { line-height:1.5; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.97</span></h1>
+    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.98</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -1519,7 +1519,9 @@ async function loadPresetDecks() {
   if (data.error) { el.textContent = '無法載入：' + data.error; return; }
   presetAdminData = data;
   el.innerHTML = '<h2>預設牌組</h2><p>下架不會刪除玩家已複製、報名或對戰中的牌表。</p>'
-    + '<label>牌組名稱 <input id="preset-name" maxlength="100"></label><p>文字格式：張數 卡名 #卡片ID，或 張數 卡名 卡包 卡號。單一卡名有多個版本時請填精確卡號。</p>'
+    + '<label>牌組名稱 <input id="preset-name" maxlength="100"></label><p>文字格式：張數 卡名 #卡片ID，或 張數 卡名 卡包 卡號（牌組編輯器「匯出文字」的格式）。單一卡名有多個版本時請填卡包與卡號。</p>'
+    // ⭐admin v6.738：官網牌組代碼 → 轉成「張數 卡名 #卡片ID」填進下面的文字框，再照常預覽（用玩家端同一支 /api/decode-tw-deck）
+    + '<p><label>或貼台灣官網牌組代碼 <input id="preset-twcode" placeholder="XXXXXX-XXXXXX-XXXXXX" maxlength="20"></label> <button id="preset-twcode-btn" onclick="presetFromTwCode()">用官網代碼填入</button></p>'
     + '<textarea id="preset-text" rows="12" style="width:100%;box-sizing:border-box;" aria-label="牌表文字"></textarea>'
     + '<button onclick="presetPreview()">預覽並匯入</button><div id="preset-preview" style="white-space:pre-wrap;"></div><div id="preset-list"></div>';
   const list = document.getElementById('preset-list');
@@ -1531,6 +1533,37 @@ async function loadPresetDecks() {
     button.onclick = () => presetChange(d.deleted ? 'restore' : 'delete', d);
     row.append(label, button); list.append(row);
   });
+}
+// ⭐admin v6.738：官網牌組代碼匯入（站長 2026-12-20 建議）。只負責把代碼轉成文字填進文字框；合法性一律交給「預覽並匯入」的伺服器檢查。
+window.presetFromTwCode = async function() {
+  if (presetAdminBusy) return;
+  const code = (document.getElementById('preset-twcode').value || '').trim();
+  if (!/^[A-Za-z0-9]{6}-[A-Za-z0-9]{6}-[A-Za-z0-9]{6}$/.test(code)) { alert('代碼格式錯誤：XXXXXX-XXXXXX-XXXXXX（3 段，每段 6 個英數字）'); return; }
+  presetAdminBusy = true;
+  const btn = document.getElementById('preset-twcode-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '讀取官網中…（最多約 20 秒）'; }
+  try {
+    const r = await fetch('/api/decode-tw-deck/' + code);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !Array.isArray(data.entries) || !data.entries.length) { alert('官網代碼讀取失敗：' + (data.error || r.status)); return; }
+    document.getElementById('preset-text').value = presetTextFromTwEntries(data.entries);
+    // 傳說競技場（兩張合一）：預組目錄不支援右半的編號 ⇒ 先講清楚，免得預覽時才看到不直覺的錯誤
+    //   ⚠ 這三個 id 與 src/lib/game/effects/_shared.ts 的 TWO_CARD_STADIUM_LEFT_IDS 相同（admin 不能 import TS；test-v6738 比對兩邊一致）
+    const legend = data.entries.some(e => ['19621', '19622', '19623'].includes(String(e.cardId)));
+    alert('已填入 ' + data.entries.length + ' 種、共 ' + data.entries.reduce((s, e) => s + (Number(e.count) || 0), 0) + ' 張；請填牌組名稱後按「預覽並匯入」'
+      + (legend ? '\n\n⚠ 這副牌有傳說競技場（兩張合一），預設牌組目前不支援，預覽會被擋下。' : '')
+      + '\n若某一行對不到本站卡片，預覽會說是第幾行；可以改成那張卡在本站的「卡包 卡號」。');
+  } catch (e) { alert('官網代碼讀取失敗：' + (e && e.message || e)); }
+  finally { presetAdminBusy = false; if (btn) { btn.disabled = false; btn.textContent = '用官網代碼填入'; } }
+};
+/** 官網解碼結果 → 牌表文字（純函式，守衛直接驗）：有卡片 ID 用「#ID」，沒有就退回「卡包 卡號」，都沒有只寫卡名（伺服器會說是哪一行對不到）。 */
+function presetTextFromTwEntries(entries) {
+  return entries.map(e => {
+    const n = Number(e.count) || 0, name = String(e.name || '').trim();
+    if (/^\d+$/.test(String(e.cardId || ''))) return n + ' ' + name + ' #' + e.cardId;
+    if (e.setCode && e.collectorNumber) return n + ' ' + name + ' ' + e.setCode + ' ' + e.collectorNumber;
+    return n + ' ' + name;
+  }).join('\n');
 }
 window.presetPreview = async function() {
   if (presetAdminBusy) return;
@@ -5128,7 +5161,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.737';
+window.SITE_VERSION_HINT = '6.738';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
