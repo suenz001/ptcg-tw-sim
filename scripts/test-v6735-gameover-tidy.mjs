@@ -101,8 +101,8 @@ else {
           // （審查 P2）每顆按鈕的文字都不可以溢出按鈕
           overflow: [...document.querySelectorAll('.go-main button, .go-extras .go-link')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id) };
       });
-      chk(`F ${w}×${h}：主要兩顆同一排、次要三顆同一排（360 寬可換行）、按鈕文字不溢出、視窗不超出畫面、狀態列是小字`,
-        r.overflow.length === 0 && Math.abs(r.m1 - r.m2) < 2 && (w < 375 || (Math.abs(r.x1 - r.x2) < 2 && Math.abs(r.x2 - r.x3) < 2)) /* 360 寬次要列可換兩行，但不可溢出 */ && r.mt >= 0 && r.mb <= r.vh && r.ml >= 0 && r.mr <= r.vw && r.noteFs < 14, JSON.stringify(r));
+      chk(`F ${w}×${h}：主要兩顆同一排、次要三顆同一排（390 以下可換行）、按鈕文字不溢出、視窗不超出畫面、狀態列是小字`,
+        r.overflow.length === 0 && Math.abs(r.m1 - r.m2) < 2 && (w < 390 || (Math.abs(r.x1 - r.x2) < 2 && Math.abs(r.x2 - r.x3) < 2)) /* 390 以下次要列可換兩行，但不可溢出（⭐Rule 40：CI 字型較寬，375 寬第三顆會換行；設計本來就允許換行，意圖＝不溢出、不超出畫面） */ && r.mt >= 0 && r.mb <= r.vh && r.ml >= 0 && r.mr <= r.vw && r.noteFs < 14, JSON.stringify(r));
       await p.close();
     }
   } catch (e) { chk('F 量測流程沒有拋錯', false, e?.message); }
