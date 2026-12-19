@@ -1,5 +1,17 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.736 手機帳號選單上跳（站長 2026-12-19 iPhone 截圖）
+- 上一版：`4bff9f13`（v6.735）
+- 站長：「手機版點選排版有的時候會異常，內容往上跳，選單介面也會往上跳」；截圖可見底部選單被推高、下方多一條空白、頁首被切掉。
+- 根因：v6.733 起帳號選單（手機）與帳號面板用 pageScrollLock（v6.457），把 body 改 position:fixed＋top:-捲動量；iOS Safari 在頁面變得不能捲動時會展開收起的工具列，可視高度改變，固定元素與內容一起被推上去（取決於當下工具列狀態 ⇒「有的時候」）。
+- 修法：中央 src/lib/page-scroll-lock.ts 的 pageScrollLock 新增選項 body:false——不動 body／html，改在節點上攔非被動 touchmove（新純函式 shouldBlockTouchMove）；桌機滾輪擋板（v6.458）與關閉後還焦點（v6.487）照舊。另有 alsoBlock 選項擋開著時掉在指定元素上的拖曳。滾輪與觸控共用同一份祖先判斷 anyAncestorCanScroll。
+  - 觸控判準：滑桿上不擋；文字類輸入框只在橫向為主（選字）時不擋；兩軸位移都 <6px 先不擋（iOS 約 10px 才起捲）；橫向要明顯為主（>2 倍）才算橫向，斜著起手一律當直向；遮罩本身也擋。
+  - 使用處：手機帳號選單外層 .sa-portal、帳號面板外層 .aph-wrap（alsoBlock '.sbn, .stb'：手機面板沒蓋到底部選單；iPad 橫向時頂端列高於遮罩）、Google 綁定／解除視窗（GoogleAuthButton，選單裡打開）、玩家名片視窗（PlayerProfileModal，好友面板打開；全站共用，各頁一起改成不動 body）。兩個遮罩標 data-scroll-outside（桌機滾輪在外面照常捲整頁）。
+  - 其他頁面的彈出視窗（/cards、/decks、/deck-posts、首頁回饋、OpeningHandSim…）仍是 v6.457 的 body 鎖，iOS 可能有同樣的跳動，之後可評估全站改 body:false。
+- Opus 獨立審查（P1 0／P2 2／P3 5，已全修）：第一版另寫 touch-scroll-guard.ts，拿掉 pageScrollLock 連帶丟了桌機滾輪擋板（v6.458 裁定）與還焦點 ⇒ 改併回中央；橫向位移 dy=0 會把滑桿／第一下手勢擋掉 ⇒ 主要方向＋死區＋輸入元素放行；面板開著時拖底部選單會捲到背景 ⇒ alsoBlock；Google 綁定視窗與名片視窗仍改 body ⇒ 改 body:false；守衛 C2 單靠 touch-action 就綠（安慰劑）⇒ 補合成頁真瀏覽器 S0～S6（含正對照、拆除後恢復、桌機滾輪）與真站 C0 正對照。
+- Opus 複審（P1 0／P2 1／P3 4，已全修）：死區 2px＋單純比大小在 iOS 仍可能讓斜著起手的第一下把整個手勢擋掉 ⇒ 死區 6px、橫向需 >2 倍；文字輸入框一律放行會讓直向拖曳漏到背景 ⇒ 只放行滑桿與橫向選字；iPad 橫向頂端列 .stb 露出 ⇒ 加進 alsoBlock；B8 零回歸改成 BASE 也綠；S0b 補底部選單拖曳的正對照。第二次複審（P1／P2 0，P3 1，已修）：iOS 快速起手時死區內那一下可能已開始平移 ⇒ 捲不動的 .aph-dim、.aph-head 加 touch-action:none 兜底（比照 .sa-dim）。
+- 守衛 test-v6736-account-sheet-no-jump.mjs（A 接線／B 判準與 action 假 DOM／S 合成頁 Chromium 觸控與滾輪／C 真站 build 手機選單）。突變 11 種全殺。⚠ Chromium 只能驗「body 沒被改成 fixed、背景不捲」這個替代指標，重現不了 iOS 工具列本身，請站長 iPhone 實機回測。Rule 40：test-v6733 C7、test-v6734 F1／F2。
+
 ## v6.735 結算視窗整理（站長 2026-12-19）
 - 上一版：`3db0b4a8`（v6.734）
 - 站長：「這個結算畫面，因為很多功能都是一直加上去的，很亂，而且對戰log應該已經被replay檔案取代了，感覺沒必要」。

@@ -193,20 +193,22 @@ else {
       await c.route(/googleapis|firebase|gstatic|asia\.pokemon-card|github\.io/, (r) => r.abort());
       return c;
     };
-    const state = (p) => p.evaluate(() => ({ menu: !!document.querySelector('.sa-sheet, .sa-menu'), dim: !!document.querySelector('.sa-dim'), lock: document.documentElement.classList.contains('page-scroll-locked') }));
+    // ⭐v6.736（Rule 40）手機選單不再改 body（不加 page-scroll-locked、不設 position:fixed），改用 pageScrollLock 的 body:false 模式（觸控擋板掛在 .sa-portal 上）；
+    //   「收起後沒有殘留」的意圖不變：選單、遮罩、觸控擋板都要不見，body 也不可以是 fixed
+    const state = (p) => p.evaluate(() => ({ menu: !!document.querySelector('.sa-sheet, .sa-menu'), dim: !!document.querySelector('.sa-dim'), lock: document.documentElement.classList.contains('page-scroll-locked'), guard: !!document.querySelector('.sa-portal'), bodyFixed: document.body.style.position === 'fixed' }));
     try {
       const mob = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
       // F1 手機選單開著 ⇒ 進牌桌畫面
       { const c = await ctxOf(mob); const p = await c.newPage(); await p.goto(B + '/'); await p.waitForSelector('.sa-bottom .sa-tab', { timeout: 15000 });
         await p.waitForTimeout(800); await p.click('.sa-bottom .sa-tab'); await p.waitForTimeout(300); const before = await state(p);
         await p.evaluate(() => document.documentElement.setAttribute('data-battle-view', '')); await p.waitForTimeout(300); const after = await state(p);
-        chk('F1 手機選單開著時進牌桌畫面 ⇒ 選單、遮罩、背景捲動鎖都解除', before.menu && before.dim && before.lock && !after.menu && !after.dim && !after.lock, JSON.stringify({ before, after }));
+        chk('F1 手機選單開著時進牌桌畫面 ⇒ 選單、遮罩、背景捲動鎖都解除', before.menu && before.dim && before.guard && !before.bodyFixed && !after.menu && !after.dim && !after.guard && !after.lock && !after.bodyFixed, JSON.stringify({ before, after }));
         await c.close(); }
       // F2 手機選單開著 ⇒ 視窗拉寬到桌機版
       { const c = await ctxOf(mob); const p = await c.newPage(); await p.goto(B + '/'); await p.waitForSelector('.sa-bottom .sa-tab', { timeout: 15000 });
         await p.waitForTimeout(800); await p.click('.sa-bottom .sa-tab'); await p.waitForTimeout(300); const before = await state(p);
         await p.setViewportSize({ width: 1280, height: 800 }); await p.waitForTimeout(400); const after = await state(p);
-        chk('F2 手機選單開著時切到 1280px 桌機版 ⇒ 選單、遮罩、背景捲動鎖都解除', before.menu && before.lock && !after.menu && !after.dim && !after.lock, JSON.stringify({ before, after }));
+        chk('F2 手機選單開著時切到 1280px 桌機版 ⇒ 選單、遮罩、背景捲動鎖都解除', before.menu && before.guard && !after.menu && !after.dim && !after.guard && !after.lock && !after.bodyFixed, JSON.stringify({ before, after }));
         await c.close(); }
       // （複審 P3：原 F3「/tournament?acct=signout」在擋掉 Firebase 的環境裡頁面永遠不會 ready，v6.733 也會綠＝安慰劑，已拿掉；
       //   目的頁判讀改由 A1b 直接驗 Host 唯一呼叫的 acctIntentFromLocation）

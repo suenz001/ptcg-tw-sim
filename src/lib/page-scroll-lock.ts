@@ -81,18 +81,75 @@ function canScrollToward(el: Element, dx: number, dy: number): boolean {
  * 桌機滾輪判準（純函式，方便守衛直接驗）：這一下滾輪要不要擋掉（＝不讓它捲到後面的整頁）。
  *   外面（遮罩本身／data-scroll-outside）⇒ 不擋；裡面 ⇒ 沿著祖先往上找，有人還捲得動就不擋（讓它自己捲），全都捲不動就擋。
  */
+// >>> v6736-touch-guard
+/**
+ * ⭐v6.736 觸控拖曳判準（不改 body 的模式用；純函式，守衛直接驗）：這一下 touchmove 要不要擋掉。
+ *   起因：v6.457 的 body 鎖在 iOS Safari 會讓收起的工具列展開，整頁與固定在底部的選單一起往上跳（站長 2026-12-19 截圖）。
+ *   ・滑桿上拖動 ⇒ 不擋；文字類輸入框只在橫向為主（移游標、選字）時不擋
+ *   ・位移還很小（兩軸都 < 6px）⇒ 不擋，等方向明確再判斷（iOS 約 10px 才開始捲動，之前的 touchmove 都還能擋）
+ *   ・只看主要方向：橫向要明顯為主（|dx| > 2|dy|）才只問橫向，其餘一律問直向 ⇒ 斜著起手不會把直向捲動整個擋掉
+ *   ・遮罩本身與 data-scroll-outside 也擋（觸控時拖遮罩就是要捲背景，正是要擋的）
+ *   ・祖先還捲得動（與滾輪判準同一份 anyAncestorCanScroll）⇒ 不擋，讓它自己捲
+ */
+export function shouldBlockTouchMove(overlay: Element, target: Element | null, dx: number, dy: number): boolean {
+  if (!target) return false;
+  const near = (sel: string) => typeof target.closest === 'function' && !!target.closest(sel);
+  if (near('input[type="range"]')) return false;   // 滑桿：任何方向都放行
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (ax < 6 && ay < 6) return false;   // 方向還不明確（iOS 約 10px 才開始捲，這之前擋都來得及）
+  const horizontal = ax > ay * 2;       // 橫向要明顯為主才算橫向，斜著起手一律當直向
+  // 文字類輸入框：只在橫向為主（移游標、選字）時放行；直向照樣走祖先判準（textarea 自己捲得動時本來就會放行）
+  if (horizontal && near('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
+  return horizontal ? !anyAncestorCanScroll(overlay, target, dx, 0) : !anyAncestorCanScroll(overlay, target, 0, dy);
+}
+
+/** 從 target 往上到 overlay（不含）之間，有沒有元素往 (dx, dy) 還捲得動。滾輪與觸控兩個判準共用這一份。 */
+function anyAncestorCanScroll(overlay: Element, target: Element, dx: number, dy: number): boolean {
+  for (let el: Element | null = target; el && el !== overlay; el = el.parentElement) {
+    if (canScrollToward(el, dx, dy)) return true;
+  }
+  return false;
+}
+// <<< v6736-touch-guard
 export function shouldBlockWheel(overlay: Element, target: Element | null, dx: number, dy: number, ctrlKey = false): boolean {
   if (ctrlKey || !target) return false;
   if (target === overlay || target.closest('[data-scroll-outside]')) return false;
-  for (let el: Element | null = target; el && el !== overlay; el = el.parentElement) {
-    if (canScrollToward(el, dx, dy)) return false;
-  }
-  return true;
+  return !anyAncestorCanScroll(overlay, target, dx, dy);
 }
 
+// >>> v6736-touch-guard
+/**
+ * ⭐v6.736 選項：
+ *   body: false ⇒ 不動 body／html（不鎖整頁），改在節點上攔觸控拖曳（shouldBlockTouchMove）；桌機滾輪擋板與關閉後還焦點照舊。
+ *     給 iOS 上會跳動的地方用（帳號選單、帳號面板、從那裡打開的視窗）。
+ *   alsoBlock：開著時另外擋掉落在這些元素（CSS 選擇器）上的觸控拖曳，例：帳號面板開著時的底部選單（.sbn）不在遮罩裡。
+ */
+export interface PageScrollLockOptions { body?: boolean; alsoBlock?: string }
+// <<< v6736-touch-guard
+
 /** Svelte action：掛在彈出視窗的遮罩上。 */
-export function pageScrollLock(node: HTMLElement) {
-  const release = lockPageScroll();
+export function pageScrollLock(node: HTMLElement, opts?: PageScrollLockOptions) {
+  // >>> v6736-touch-guard
+  const keepBody = opts?.body === false;
+  const release = keepBody ? () => {} : lockPageScroll();
+  let tx = 0, ty = 0;
+  const onTouchStart = (e: TouchEvent) => { const t = e.touches[0]; if (t) { tx = t.clientX; ty = t.clientY; } };
+  const onTouchMove = (e: TouchEvent) => {
+    if (e.touches.length !== 1 || !e.cancelable) return;   // 雙指縮放不擋；已經開始捲動（不可取消）也不管
+    const t = e.touches[0];
+    // 手指往上拖 ＝ 內容要往下捲（dy > 0）
+    if (shouldBlockTouchMove(node, e.target as Element | null, tx - t.clientX, ty - t.clientY)) e.preventDefault();
+  };
+  const onOutsideMove = (e: TouchEvent) => {
+    const el = e.target as Element | null;
+    if (opts?.alsoBlock && e.cancelable && el && typeof el.closest === 'function' && el.closest(opts.alsoBlock) && !node.contains(el)) e.preventDefault();
+  };
+  if (keepBody && typeof window !== 'undefined') {
+    node.addEventListener('touchstart', onTouchStart, { passive: true });
+    node.addEventListener('touchmove', onTouchMove, { passive: false });
+    if (opts?.alsoBlock) document.addEventListener('touchmove', onOutsideMove, { passive: false });
+  }
+  // <<< v6736-touch-guard
   // ⭐v6.487 可及性：記下打開視窗前的焦點（通常是剛按的那顆按鈕），視窗關掉時還給它 ⇒ 鍵盤使用者不會被丟回頁面最上方。
   //   ⚠ 原本的焦點是輸入框時（例：搜尋框）、而且是觸控裝置 ⇒ 不還（還焦點會把手機鍵盤彈出來）。
   const prevFocus = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null;
@@ -108,6 +165,13 @@ export function pageScrollLock(node: HTMLElement) {
     destroy() {
       release();
       if (onWheel) node.removeEventListener('wheel', onWheel);
+      // >>> v6736-touch-guard
+      if (keepBody && typeof window !== 'undefined') {
+        node.removeEventListener('touchstart', onTouchStart);
+        node.removeEventListener('touchmove', onTouchMove);
+        if (opts?.alsoBlock) document.removeEventListener('touchmove', onOutsideMove);
+      }
+      // <<< v6736-touch-guard
       restoreFocusAfterModal(prevFocus, node);
     },
   };

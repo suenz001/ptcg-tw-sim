@@ -206,7 +206,7 @@
 {#if open}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
-    use:pageScrollLock
+    use:pageScrollLock={{ body: false }}
     class="ppm-backdrop"
     role="presentation"
     onclick={onclose}

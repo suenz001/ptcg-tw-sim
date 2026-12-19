@@ -8,6 +8,7 @@
    */
   import { untrack } from 'svelte';
   import { afterNavigate, replaceState } from '$app/navigation';
+  // ⭐v6.736 用 body:false 模式（不鎖 body，iOS Safari 才不會整頁往上跳）；開著時底部選單（.sbn）與頂端列（.stb，iPad 橫向會露出來）上的拖曳也擋
   import { pageScrollLock } from '$lib/page-scroll-lock';
   import {
     accountPage, accountPanel, writeAccountCache, maskEmail, parseAcctIntent,
@@ -82,8 +83,9 @@
 </script>
 
 {#if panel && content}
-  <button class="aph-dim" type="button" tabindex="-1" aria-label="關閉帳號面板" onclick={close}></button>
-  <section class="aph" role="dialog" aria-modal="false" aria-label={TITLES[panel]} use:pageScrollLock>
+  <div class="aph-wrap" use:pageScrollLock={{ body: false, alsoBlock: '.sbn, .stb' }}>
+  <button class="aph-dim" data-scroll-outside type="button" tabindex="-1" aria-label="關閉帳號面板" onclick={close}></button>
+  <section class="aph" role="dialog" aria-modal="false" aria-label={TITLES[panel]}>
     <header class="aph-head">
       <button class="aph-back" type="button" onclick={close} aria-label="回到原頁面">←</button>
       <b class="aph-title">{TITLES[panel]}</b>
@@ -99,14 +101,16 @@
       {@render content()}
     </div>
   </section>
+  </div>
 {/if}
 
 <style>
-  .aph-dim { position: fixed; inset: 0; z-index: 44; background: rgba(0, 0, 0, .28); border: 0; padding: 0; margin: 0; cursor: default; }
+  .aph-dim { position: fixed; inset: 0; z-index: 44; background: rgba(0, 0, 0, .28); border: 0; padding: 0; margin: 0; cursor: default; touch-action: none; }
   .aph { position: fixed; z-index: 45; display: flex; flex-direction: column; background: var(--ui-bg, #f3f6f4); color: var(--ui-text, #1d2b22);
     font-family: system-ui, -apple-system, 'Microsoft JhengHei', sans-serif; }
+  /* ⭐v6.736 遮罩與頁首都捲不動：touch-action:none 兜底（iOS 快速起手時 JS 擋板可能來不及） */
   .aph-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--ui-border, #d5ddd8);
-    background: var(--ui-bg-elev, #fff); flex: none; }
+    background: var(--ui-bg-elev, #fff); flex: none; touch-action: none; }
   .aph-title { font-size: 16px; }
   .aph-back, .aph-x { border: 0; background: none; color: inherit; font: inherit; font-size: 20px; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
   .aph-back:hover, .aph-x:hover { background: var(--ui-bg-sunken, #eef1ee); }

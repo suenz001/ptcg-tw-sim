@@ -82,7 +82,7 @@
 
 <!-- >>> v6652-google-management -->
 {#if dialog}
-  <dialog class="google-dialog" aria-label={dialog === 'link' ? '確認綁定 Google' : '解除 Google 綁定'} use:mountDialog use:pageScrollLock oncancel={cancelDialog}>
+  <dialog class="google-dialog" aria-label={dialog === 'link' ? '確認綁定 Google' : '解除 Google 綁定'} use:mountDialog use:pageScrollLock={{ body: false }} oncancel={cancelDialog}>
     <div class="google-dialog-panel">
     {#if dialog === 'link'}
       <h3>確認綁定 Google</h3>

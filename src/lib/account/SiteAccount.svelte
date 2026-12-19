@@ -14,7 +14,8 @@
     acctMenuAction, acctView, accountMenuRequest, type AcctIntent,
   } from './account-store';
   import type { UiTheme } from '$lib/site-theme';
-  import { pageScrollLock } from '$lib/page-scroll-lock';   // 手機選單開著時背景不捲動（v6.457 規則）
+  // ⭐v6.736 手機選單開著時背景不捲動：用 body:false 模式（不把 body 改成 position:fixed，否則 iOS Safari 整頁連同選單往上跳）
+  import { pageScrollLock } from '$lib/page-scroll-lock';
 
   let { variant, base, theme = 'light', ontoggle = undefined }: {
     variant: 'top' | 'bottom';
@@ -216,9 +217,9 @@
       <span class="sbn-lb sa-tab-lb">{!mounted ? '帳號' : loggedIn ? name : '登入'}</span>
     </button>
     {#if open}
-      <div class="sa-portal" use:toBody>
-        <button class="sa-dim" type="button" tabindex="-1" aria-label="關閉帳號選單" onclick={closeMenu}></button>
-        <div class="sa-menu sa-sheet" role="menu" aria-label="帳號" bind:this={menuEl} use:pageScrollLock>{@render menuBody()}</div>
+      <div class="sa-portal" use:toBody use:pageScrollLock={{ body: false }}>
+        <button class="sa-dim" data-scroll-outside type="button" tabindex="-1" aria-label="關閉帳號選單" onclick={closeMenu}></button>
+        <div class="sa-menu sa-sheet" role="menu" aria-label="帳號" bind:this={menuEl}>{@render menuBody()}</div>
       </div>
     {/if}
   {/if}
@@ -277,7 +278,7 @@
   .sa-tab-ico { display: inline-flex; height: 24px; align-items: center; font-size: 20px; line-height: 1; }
   .sa-tab-lb { max-width: 100%; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* 手機選單在 body 底下（toBody）：高於帳號面板（45）、低於各頁彈出視窗（≥100） */
-  .sa-dim { position: fixed; inset: 0; z-index: 61; background: rgba(0, 0, 0, .35); border: 0; padding: 0; margin: 0; cursor: default; }
+  .sa-dim { position: fixed; inset: 0; z-index: 61; background: rgba(0, 0, 0, .35); border: 0; padding: 0; margin: 0; cursor: default; touch-action: none; }
   .sa-sheet { position: fixed; left: 0; right: 0; top: auto; width: auto; z-index: 62; overscroll-behavior: contain;
     bottom: calc(56px + var(--safe-bottom, 0px)); border-radius: 18px 18px 0 0; padding: 10px 16px 8px;
     max-height: calc(100dvh - 56px - var(--safe-bottom, 0px) - var(--safe-top, 0px) - 12px); overflow-y: auto; }

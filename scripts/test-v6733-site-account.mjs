@@ -170,7 +170,8 @@ chk('C6 顯示只走 acctView（不在元件裡自己判斷登入）；?acct= �
   && /afterNavigate\(\(nav\) => \{\s*if \(nav\.type !== 'enter'\) \{ pending = null; accountPanel\.set\(null\); return; \}/.test(APHc)
   && /untrack\(\(\) => a\.fn\(\)\)/.test(APHc));
 chk('C7 手機選單搬到 body 底下（不被底部選單的疊層困住）且背景不捲動；打開選單先收起帳號面板',
-  /<div class="sa-portal" use:toBody>/.test(SAc) && /use:pageScrollLock/.test(SAc) && /if \(open\) \{\s*\/\/[^\n]*\n\s*accountPanel\.set\(null\);/.test(SA));
+  // ⭐v6.736（Rule 40）背景不捲動改用 pageScrollLock 的 body:false 模式（把 body 改成 fixed 會讓 iOS 整頁上跳）；意圖不變，細節由 test-v6736 守
+  /<div class="sa-portal" use:toBody use:pageScrollLock=\{\{ body: false \}\}>/.test(SAc) && /if \(open\) \{\s*\/\/[^\n]*\n\s*accountPanel\.set\(null\);/.test(SA));
 
 // ── D 對戰頁 ──
 console.log('D 對戰頁');

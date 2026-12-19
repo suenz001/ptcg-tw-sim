@@ -2,6 +2,7 @@
 //   歷史守衛的還原鏈由新到舊：revert-v6734 先呼叫本檔，把 v6.735 的改動退回 v6.734。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6736IfPresent } from './revert-v6736-account-sheet.mjs';   // ⭐v6.736：還原鏈由新到舊，先退回 v6.735
 
 export const V6735_EDITS = {
  "oracle-admin/admin.html": {
@@ -119,7 +120,7 @@ export const V6735_EDITS = {
 
 export function revertV6735IfPresent(path, source) {
   const edit = V6735_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6736IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     assert.equal(text.split(from).length, 2, 'v6735 還原錨點：' + path);

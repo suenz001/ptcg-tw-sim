@@ -1,4 +1,8 @@
 <details open>
+        <summary><span class="ver-badge">v6.736</span> <b>修正手機打開帳號選單時，畫面與選單有時會往上跳</b><br>手機打開帳號選單或帳號面板時，頁面位置不再跳動。</summary>
+        <div class="log-body"><ul><li>📱 iPhone 等手機打開帳號選單、名片／好友／通知面板時，頁面內容與底部選單不會再往上跳，也不會在底部留下一條空白。</li><li>👆 選單開著時拖曳背景不會捲動頁面；面板裡的內容照常可以捲。</li></ul></div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.735</span> <b>對戰結算畫面整理：按鈕分成主要與次要兩排，拿掉匯出 log</b><br>結算畫面改得更清楚，常用的按鈕放在最前面。</summary>
         <div class="log-body"><ul><li>🔁 再來一局、離開房間、返回賽事大廳等主要按鈕排在同一排。</li><li>🎞️ 下載復盤檔、👥 加為好友、🏠 回首頁收成下方一排小按鈕；復盤的保存狀態只顯示一行。</li><li>📄 拿掉「匯出 log（.txt／.json）」：完整的對戰過程都在復盤檔裡，可到「開始對戰 → 🎞️ 復盤」逐步回看。</li></ul></div>
       </details>
@@ -42,9 +46,8 @@
         <summary><span class="ver-badge">v6.720</span> <b>錦標賽回放上鎖的判定更準確</b><br>賽程表上標著🔒的回放也可以按，由伺服器確認是否真的是本輪對手的場次；被鎖住或需要登入時會說明原因。</summary>
         <div class="log-body"><ul><li>🔒 只是提示：同名玩家或配對剛更新時，按下去由伺服器判斷，能看的就直接開啟。</li><li>本輪已棄賽的玩家不受回放上鎖限制。</li><li>對局結束時下載復盤若遇到上鎖或需要登入，會顯示對應的說明。</li></ul></div>
       </details>
-      <details>
+      <details data-ver="v6.719">
         <summary><span class="ver-badge">v6.719</span> <b>錦標賽進行中，本輪對手打過的場次暫時不能看回放</b><br>下一輪對手公布後，對手之前打過的場次回放會先上鎖，雙方這一輪打完就開放；賽事進行中看回放需要登入。觀戰照常。</summary>
-        <div class="log-body"><ul><li>賽程表上，本輪對手打過的場次回放鈕會顯示「🔒回放」。雙方這一輪打完、或自己已淘汰，就會解鎖。</li><li>自己的場次、和本輪對手無關的場次照常可以看。</li><li>賽事進行中看錦標賽回放需要用 email 帳號登入；賽事結束後的回放維持免登入。</li><li>觀戰不受影響，正在進行的對戰都可以觀戰。</li></ul></div>
       </details>
       <details data-ver="v6.718">
         <summary><span class="ver-badge">v6.718</span> <b>強制更新的說明文字更清楚</b><br>首頁「強制更新」的確認視窗改寫說明：清除的只是本網站暫存的版本、對戰程式與圖檔，不會動到瀏覽器其他內容。</summary>
@@ -111,9 +114,6 @@
       </details>
       <details data-ver="v6.683">
         <summary><span class="ver-badge">v6.683</span> <b>撤退時可以選擇要丟棄哪一張特殊能量</b><br>身上附有兩種不同的特殊能量時，撤退會讓玩家選要丟哪一張，不會自動丟棄。</summary>
-      </details>
-      <details data-ver="v6.682">
-        <summary><span class="ver-badge">v6.682</span> <b>新卡空白、無法出招：卡片資料下載後會核對內容</b><br>瀏覽器存到錯誤版本的卡片資料時，現在會自動發現並重新下載，不必清除資料。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →
