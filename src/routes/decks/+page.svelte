@@ -29,6 +29,7 @@
   // ⭐ v6.194 下架卡：全站唯一述詞。牌池(pool)＝玩家「可以挑的卡」，
   //   poolById＝「畫得出來的卡」——**兩者刻意不同**，見下方 onMount 的註解。
   import { filterPlayerSelectable, resolvePlayerFacingCardId } from '$lib/cards/visibility';
+  import { buildPrintingIndex, findPrinting, firstPrintingCard, otherPrintingLabels } from '$lib/cards/printing';   // ⭐v6.739 同一印刷對應哪張卡：全站唯一判準
   import {
     loadDecks,
     saveDecksChecked,
@@ -617,10 +618,10 @@
     active ? validateDeck(active, poolById) : null
   );
 
-  /** 二級索引：`${setCode}-${collectorNumber}` → Card（供文字格式匯入用） */
-  const poolBySetNum = $derived(
-    new Map(pool.map((c) => [`${c.setCode}-${c.collectorNumber}`, c]))
-  );
+  /** 二級索引：`${setCode}-${collectorNumber}` → 該印刷的所有卡（供文字格式／官網代碼匯入用）。
+   *  ⭐v6.739：以前是「卡包-卡號 → 最後一張」，不看卡名（「樂園度假地 M-P-J M-P」被對成同卡號的勝利之證），
+   *  同一印刷多個 id 時也跟 admin 預組選的不同。查卡一律走 $lib/cards/printing 的 findPrinting（全站唯一判準）。 */
+  const poolBySetNum = $derived(buildPrintingIndex(pool));
 
   // v5.381：去藝術版本後綴（例：「老大的指令（赤日）」→「老大的指令」）。
   // ⚠ v6.192 收斂：這條規則**同時**是牌組「同名 4 張」的分組 key（站長裁定
@@ -1741,7 +1742,7 @@
         // v6.194：官網理論上不會回港版 id，但這條也走同一份述詞（冪等，不在表上原樣回傳）。
         let card = poolById.get(resolvePlayerFacingCardId(e.cardId));
         if (!card && e.setCode && e.collectorNumber) {
-          card = poolBySetNum.get(`${e.setCode}-${e.collectorNumber}`);
+          card = findPrinting(poolBySetNum, e.name, e.setCode, e.collectorNumber);
         }
         // v5.381：第三層 fallback — 舊版/未收錄印刷版（常 setCode/collectorNumber 為 null）
         //   以「去後綴卡名」對應到本站同名的合法版（好友寶芬 / 高級球 / 老大的指令 / 基本能量 等）。
@@ -1979,7 +1980,7 @@
         countStr = mFull[1];
         const setCode = mFull[3];
         const collectorNumber = mFull[4];
-        card = poolBySetNum.get(`${setCode}-${collectorNumber}`);
+        card = findPrinting(poolBySetNum, mFull[2], setCode, collectorNumber);
         label = `${setCode} ${collectorNumber}`;
         // v6.194：卡包代號／卡號會因為官方 metadata 更正而改變（本版就把 8 張基本能量的
         //   卡號改成官方的 GRA/FIR/… 字母編號、並把另外 8 張搬到 SV-P-J）。舊的文字牌表
@@ -1989,11 +1990,11 @@
           const nm = mFull[2].trim();
           const exact = pool.filter(c => c.name === nm);
           if (exact.length >= 1) {
-            card = exact[0];
+            card = firstPrintingCard(exact);   // ⭐v6.739：同印刷多 id 與主路徑選同一個
             ambiguities.push({
               name: nm,
-              used: `${card.setCode} · ${card.collectorNumber}（自動替代，原 ${setCode} ${collectorNumber} 不在牌池）`,
-              alternatives: exact.slice(1).map(c => `${c.setCode} · ${c.collectorNumber}`),
+              used: `${card!.setCode} · ${card!.collectorNumber}（自動替代，原 ${setCode} ${collectorNumber} 不在牌池）`,
+              alternatives: otherPrintingLabels(exact, card),
             });
           }
         }
@@ -2017,12 +2018,14 @@
         } else if (exact.length === 1) {
           card = exact[0];
         } else {
-          // 多個版本：取第一張，並收集歧義提示
-          card = exact[0];
-          ambiguities.push({
+          // 多個版本：取第一張（⭐v6.739：同印刷多 id 時用中央 firstPrintingCard 固定選同一個），並收集歧義提示
+          card = firstPrintingCard(exact);
+          // ⭐v6.739：同名的卡其實都是同一個印刷（只是官網給了多個 id）⇒ 沒有真的歧義，不跳確認視窗
+          const others = otherPrintingLabels(exact, card);
+          if (others.length > 0) ambiguities.push({
             name,
-            used: `${exact[0].setCode} · ${exact[0].collectorNumber}`,
-            alternatives: exact.slice(1).map(c => `${c.setCode} · ${c.collectorNumber}`),
+            used: `${card!.setCode} · ${card!.collectorNumber}`,
+            alternatives: others,
           });
         }
       } else if (mNoCount) {
@@ -2031,12 +2034,12 @@
         const name = mNoCount[1].trim();
         const setCode = mNoCount[2];
         const collectorNumber = mNoCount[3];
-        card = poolBySetNum.get(`${setCode}-${collectorNumber}`);
+        card = findPrinting(poolBySetNum, name, setCode, collectorNumber);
         label = `${setCode} ${collectorNumber}`;
         // v6.194：同 Format A —— 官方 metadata 更正後舊牌表的 (setCode, 卡號) 會對不上，退回卡名比對。
         if (!card) {
           const exact = pool.filter(c => c.name === name);
-          if (exact.length >= 1) card = exact[0];
+          if (exact.length >= 1) card = firstPrintingCard(exact);   // ⭐v6.739
         }
         if (card) {
           ambiguities.push({
@@ -2052,17 +2055,17 @@
         const setCode = mAdmin[2];
         const collectorNumber = mAdmin[3];
         countStr = mAdmin[5];
-        card = poolBySetNum.get(`${setCode}-${collectorNumber}`);
+        card = findPrinting(poolBySetNum, name, setCode, collectorNumber);
         label = `${setCode} ${collectorNumber}`;
         if (!card) {
           // fallback：同名取一張（與 Format B 行為一致）
           const exact = pool.filter(c => c.name === name);
           if (exact.length >= 1) {
-            card = exact[0];
+            card = firstPrintingCard(exact);   // ⭐v6.739
             ambiguities.push({
               name,
-              used: `${card.setCode} · ${card.collectorNumber}（自動替代，原 ${setCode}-${collectorNumber} 不在牌池）`,
-              alternatives: exact.slice(1).map(c => `${c.setCode} · ${c.collectorNumber}`),
+              used: `${card!.setCode} · ${card!.collectorNumber}（自動替代，原 ${setCode}-${collectorNumber} 不在牌池）`,
+              alternatives: otherPrintingLabels(exact, card),
             });
           }
         }
@@ -2085,7 +2088,7 @@
     if (ambiguities.length > 0) {
       const msg = `⚠ 以下 ${ambiguities.length} 張卡有多個版本，已自動取第一張：\n\n`
         + ambiguities.map(a =>
-            `• ${a.name}\n   使用：${a.used}\n   其他版本：${a.alternatives.join(', ')}`
+            `• ${a.name}\n   使用：${a.used}` + (a.alternatives.length ? `\n   其他版本：${a.alternatives.join(', ')}` : '')
           ).join('\n\n')
         + `\n\n若要使用特定版本，請改用「卡名 #cardId」格式（建議從官方網站透過書籤列匯入，會自動帶 cardId）。\n\n要繼續匯入嗎？`;
       if (!(await uiConfirm(msg, { okText: '繼續匯入' }))) return;

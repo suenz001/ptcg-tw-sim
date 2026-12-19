@@ -1,5 +1,14 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.739（admin v1.99）五項（站長 2026-12-20）
+- 上一版：`bb5e7682`（v6.738）
+- ① iPhone 重複按右下角帳號鈕無法關閉（Windows 縮成手機寬度可以）。根因：手機選單的遮罩蓋住整個畫面含帳號鈕，SiteAccount 在 document 的 pointerdown（capture）就把選單收起 ⇒ 遮罩當場移除；iOS 接著送出的 click 以 touchend 位置重新命中，落到底下的帳號鈕 ⇒ toggleMenu 又打開。滑鼠的 click 送到按下／放開目標的共同祖先，所以桌機沒事。修法：遮罩上的 pointerdown 不處理，由遮罩自己的 onclick 收起（click 時遮罩還在）。Chromium 觸控模擬可重現（修前連點 4 下全開、修後開關交替）。
+- ② 牌組編輯器文字匯入「樂園度假地 M-P-J M-P」被對成勝利之證：poolBySetNum 只用「卡包-卡號」不看卡名，M-P-J 的 M-P 底下同時有 19670 與 6 張勝利之證。③ 同印刷多 id 編輯器取最後、admin 取最小（517 組中 358 組不同）。⇒ 新增中央 src/lib/cards/printing.ts（canonicalCard：排除下架卡後取最小、非數字 id 排後；buildPrintingIndex；findPrinting：先照卡名挑、卡名全不中時候選同名才採用），編輯器四個查卡點與 managed-presets 共用。
+- ④ 新上架的預組 unshift 到目錄最前面（玩家端照目錄順序）。⑤ admin「📚 預設牌組」每列 ⤒↑↓⤓（action move，to＝整份目錄含已下架的索引）、「把已下架的全部移到最後」（action sinkDeleted，相對順序不變）；伺服器沿用 CAS，小秘書的上架權限仍只放行預覽／新增。admin v1.99。
+- 現有目錄裡之前 admin 新增的預組仍在原位置（接在最後），可用新排序鈕調整。
+- 守衛 test-v6739-printing-order-ios-tap.mjs（樂園度假地、全卡庫每組同印刷兩邊選同一 id 且非下架、編輯器四點接線、新增排最前、move／sinkDeleted 行為與擋錯、admin 按鈕、真瀏覽器觸控連點開關交替／點遮罩收起／滑鼠零回歸）；Rule 40：test-v6602 新增後 id 改看 decks[0]。
+- 部署：redeploy-oracle.bat（玩家前端）＋ update-tournament.bat（伺服器引擎 managed-presets／admin.html）。
+
 ## v6.738（hidden，admin v1.98）預設牌組匯入（站長 2026-12-20）
 - 上一版：`93c0dd3e`（v6.737）
 - 站長把牌組編輯器「匯出文字」貼進 admin「📚 預設牌組」被擋：「第 8 行有多個版本，請使用『張數 卡名 #卡片ID』」。

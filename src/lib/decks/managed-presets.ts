@@ -2,7 +2,8 @@
 import type { Card } from '$lib/cards/types';
 import type { Deck } from './types';
 import { validateDeck } from './validation';
-import { isHiddenFromPlayers, resolvePlayerFacingCardId } from '../cards/visibility';
+import { resolvePlayerFacingCardId } from '../cards/visibility';
+import { canonicalCard } from '../cards/printing';
 
 export function parsePresetText(name: string, text: string, pool: Map<string, Card>): Deck {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) throw new Error('請填寫 1～100 字的牌組名稱');
@@ -25,14 +26,10 @@ export function parsePresetText(name: string, text: string, pool: Map<string, Ca
       if (byId.name !== exact[2].trim()) throw new Error(`第 ${i + 1} 行：#${exact[3]}${id !== exact[3] ? `（本站對應 #${id}）` : ' '}在本站的卡名是「${byId.name}」，不是「${exact[2].trim()}」`);
       cards = [byId];
     } else if (full) {
-      cards = [...pool.values()].filter(c => c.name === full[2].trim() && c.setCode === full[3] && c.collectorNumber === full[4] && !isHiddenFromPlayers(c.id));
-      // ⭐v6.738：同一個「卡名＋卡包＋卡號」官網常有好幾個 id（全卡庫 517 組；例：謝米 M2a 012/193 有 3 個、裁判 MC 711/742 有 2 個）。
-      //   這些 id 的規則欄位（HP、招式、特性、標記、弱點、撤退…）全部相同，只有 77 組繪師或卡圖不同 ⇒ 對戰上選哪個都一樣：
-      //   排除下架卡後固定取數字最小的（非純數字 id 退回字串比較），同一份牌表每次結果相同，不再當成「多個版本」擋下。
-      //   站長 2026-12-20 用牌組編輯器匯出的文字貼進 admin 預組匯入時被擋（牌組編輯器的文字匯入本來就接受）。
-      const key = (c: Card) => (/^\d+$/.test(c.id) ? [0, Number(c.id), ''] as const : [1, 0, c.id] as const);
-      const before = (a: Card, b: Card) => { const x = key(a), y = key(b); return x[0] !== y[0] ? x[0] < y[0] : x[0] === 0 ? x[1] <= y[1] : x[2] <= y[2]; };
-      if (cards.length > 1) cards = [cards.reduce((a, b) => (before(a, b) ? a : b))];
+      // ⭐v6.738／v6.739：同一個「卡名＋卡包＋卡號」常有好幾個 id（規則欄位全同）⇒ 交給全站唯一的 canonicalCard
+      //   （排除下架卡後取最小 id；牌組編輯器的文字匯入用同一支，兩邊選到同一張）。卡名必須完全相同（admin 從嚴，不做卡名退回）。
+      const one = canonicalCard([...pool.values()].filter(c => c.name === full[2].trim() && c.setCode === full[3] && c.collectorNumber === full[4]));
+      cards = one ? [one] : [];
     }
     else cards = [...pool.values()].filter(c => c.name === simple![2].trim());
     if (cards.length !== 1) throw new Error(`第 ${i + 1} 行${cards.length ? '有多個版本' : '找不到精確卡片'}，請使用「張數 卡名 #卡片ID」`);
@@ -67,7 +64,19 @@ export function createPresetService(collection: any, seeds: Deck[]) {
       const deck = parse();
       if (decks.some((d: any) => d.id === '__preset_admin_' + input.requestId)) throw new Error('此匯入識別碼已使用，請重新載入');
       if (decks.some((d: any) => d.name === deck.name && !d.deleted)) throw new Error('已有同名預組，請改名或先下架');
-      decks.push({ ...deck, id: '__preset_admin_' + input.requestId, deleted: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      // ⭐v6.739 站長：「越新的牌組應該要放在越上面」⇒ 新上架的放在目錄最前面（玩家端照目錄順序顯示）
+      decks.unshift({ ...deck, id: '__preset_admin_' + input.requestId, deleted: false, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    } else if (input.action === 'move') {
+      // ⭐v6.739 站長：admin 可以調整預組順序（上架中、已下架的都可以），玩家端照這個順序顯示
+      const from = decks.findIndex((d: any) => d.id === input.id);
+      if (from < 0) throw new Error('找不到預組');
+      if (!Number.isInteger(input.to) || input.to < 0 || input.to >= decks.length) throw new Error('目標位置錯誤');
+      const [moved] = decks.splice(from, 1);
+      decks.splice(input.to, 0, moved);
+    } else if (input.action === 'sinkDeleted') {
+      // ⭐v6.739 站長：「為了美觀，把已經移除只剩還原的牌組移動到最後面」⇒ 已下架的全部移到最後（各自相對順序不變）
+      const live = decks.filter((d: any) => !d.deleted), gone = decks.filter((d: any) => d.deleted);
+      decks.splice(0, decks.length, ...live, ...gone);
     } else {
       if (!['delete', 'restore'].includes(input.action)) throw new Error('操作不支援');
       const deck = decks.find((d: any) => d.id === input.id);

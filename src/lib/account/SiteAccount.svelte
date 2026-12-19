@@ -112,6 +112,10 @@
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node | null;
       if (t && ((rootEl && rootEl.contains(t)) || (menuEl && menuEl.contains(t)))) return;
+      // ⭐v6.739（站長 iPhone 回報：重複按帳號鈕關不掉）：手機選單的遮罩蓋住整個畫面（含底部帳號鈕），
+      //   以前在 pointerdown 就收起 ⇒ 遮罩當場消失，iOS Safari 接著送出的 click 落到遮罩底下的帳號鈕 ⇒ 又打開了。
+      //   遮罩改由它自己的 click（onclick={closeMenu}）收起：click 發生時遮罩還在，點擊不會穿透到帳號鈕。
+      if (t instanceof Element && t.closest('.sa-dim')) return;
       // Google 連結的確認視窗、站內確認視窗（位於選單外）裡的點擊不收起選單
       if (t instanceof Element && t.closest('[role="dialog"], [role="alertdialog"], .ui-dialog')) return;
       open = false;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG Oracle Admin v1.98</title>
+<title>PTCG Oracle Admin v1.99</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -523,7 +523,7 @@ body.admin-workspace-ready { line-height:1.5; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.98</span></h1>
+    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.99</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -1513,6 +1513,8 @@ window.seasonAdminAction = async function(action) {
 
 // >>> v6602-admin-presets
 let presetAdminData = null, presetAdminBusy = false;
+// ⭐admin v1.99（v6.739 審查 P2）排序／下架／復原後重新載入時，停在「剛剛操作的那一副」所在的分頁（通用分頁每次重建清單都會回第 1 頁）
+let presetFocusId = null;
 async function loadPresetDecks() {
   const el = document.getElementById('tab-preset-decks');
   const data = await api('/api/admin-preset-decks');
@@ -1523,16 +1525,31 @@ async function loadPresetDecks() {
     // ⭐admin v6.738：官網牌組代碼 → 轉成「張數 卡名 #卡片ID」填進下面的文字框，再照常預覽（用玩家端同一支 /api/decode-tw-deck）
     + '<p><label>或貼台灣官網牌組代碼 <input id="preset-twcode" placeholder="XXXXXX-XXXXXX-XXXXXX" maxlength="20"></label> <button id="preset-twcode-btn" onclick="presetFromTwCode()">用官網代碼填入</button></p>'
     + '<textarea id="preset-text" rows="12" style="width:100%;box-sizing:border-box;" aria-label="牌表文字"></textarea>'
-    + '<button onclick="presetPreview()">預覽並匯入</button><div id="preset-preview" style="white-space:pre-wrap;"></div><div id="preset-list"></div>';
+    + '<button onclick="presetPreview()">預覽並匯入</button><div id="preset-preview" style="white-space:pre-wrap;"></div>'
+    // ⭐admin v1.99（v6.739）調整順序：玩家端照這裡的順序顯示；新上架的預組自動排在最上面
+    + '<p>順序＝玩家看到的順序（新上架的自動排最上面）。<button id="preset-sink-btn" onclick="presetSinkDeleted()">把已下架的全部移到最後</button></p>'
+    + '<div id="preset-list"></div>';
   const list = document.getElementById('preset-list');
-  data.decks.forEach(d => {
+  const last = data.decks.length - 1;
+  data.decks.forEach((d, i) => {
     const row = document.createElement('p');
     const label = document.createElement('span');
-    label.textContent = d.name + '（' + d.entries.reduce((s,e) => s+e.count,0) + ' 張）' + (d.deleted ? ' 已下架 ' : ' ');
+    label.textContent = (i + 1) + '. ' + d.name + '（' + d.entries.reduce((s,e) => s+e.count,0) + ' 張）' + (d.deleted ? ' 已下架 ' : ' ');
     const button = document.createElement('button'); button.textContent = d.deleted ? '復原' : '下架';
     button.onclick = () => presetChange(d.deleted ? 'restore' : 'delete', d);
-    row.append(label, button); list.append(row);
+    row.append(label, button);
+    // 排序鈕：⤒ 最上、↑ 上移、↓ 下移、⤓ 最下（位置＝整份目錄含已下架的索引）
+    for (const [txt, to, tip] of [['⤒', 0, '移到最上面'], ['↑', i - 1, '上移一格'], ['↓', i + 1, '下移一格'], ['⤓', last, '移到最下面']]) {
+      const b = document.createElement('button'); b.textContent = txt; b.title = tip; b.className = 'preset-move';
+      b.disabled = to < 0 || to > last || to === i;
+      b.onclick = () => presetMove(d, to);
+      row.append(' ', b);
+    }
+    list.append(row);
   });
+  const focusIdx = presetFocusId == null ? -1 : data.decks.findIndex(d => d.id === presetFocusId);
+  presetFocusId = null;
+  if (focusIdx >= 0) list.dataset.focusIndex = String(focusIdx);   // listPager 讀了就刪
 }
 // ⭐admin v6.738：官網牌組代碼匯入（站長 2026-12-20 建議）。只負責把代碼轉成文字填進文字框；合法性一律交給「預覽並匯入」的伺服器檢查。
 window.presetFromTwCode = async function() {
@@ -1580,12 +1597,28 @@ window.presetPreview = async function() {
     if (result.error) alert(result.error); else await loadPresetDecks();
   } finally { presetAdminBusy = false; }
 };
+async function presetMove(deck, to) {
+  if (presetAdminBusy) return;
+  presetAdminBusy = true;
+  try {
+    const r = await api('/api/admin-preset-decks', { method:'POST', body:JSON.stringify({ action:'move', id:deck.id, to, revision:presetAdminData.revision, requestId:crypto.randomUUID() }) });
+    if (r.error) alert(r.error); else { presetFocusId = deck.id; await loadPresetDecks(); }
+  } finally { presetAdminBusy = false; }
+}
+window.presetSinkDeleted = async function() {
+  if (presetAdminBusy || !confirm('把所有已下架的預組移到最後面？（上架中的順序不變）')) return;
+  presetAdminBusy = true;
+  try {
+    const r = await api('/api/admin-preset-decks', { method:'POST', body:JSON.stringify({ action:'sinkDeleted', revision:presetAdminData.revision, requestId:crypto.randomUUID() }) });
+    if (r.error) alert(r.error); else await loadPresetDecks();
+  } finally { presetAdminBusy = false; }
+};
 async function presetChange(action, deck) {
   if (presetAdminBusy || !confirm('確認' + (action === 'delete' ? '下架' : '復原') + '「' + deck.name + '」？')) return;
   presetAdminBusy = true;
   try {
     const r = await api('/api/admin-preset-decks', { method:'POST', body:JSON.stringify({ action, id:deck.id, revision:presetAdminData.revision, requestId:crypto.randomUUID() }) });
-    if (r.error) alert(r.error); else await loadPresetDecks();
+    if (r.error) alert(r.error); else { presetFocusId = deck.id; await loadPresetDecks(); }   // ⭐v6.739：停在原分頁
   } finally { presetAdminBusy = false; }
 }
 // <<< v6602-admin-presets
@@ -5161,7 +5194,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.738';
+window.SITE_VERSION_HINT = '6.739';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
@@ -10552,6 +10585,7 @@ window.toggleSupportTag = async function(cardId) {
       list.before(before);list.after(after);state={page:1,rows:[],before,after};listStates.set(list,state);
     }
     if(state.rows.length!==rows.length||state.rows[0]!==rows[0]||state.rows.at(-1)!==rows.at(-1))state.page=1;
+    if(list.dataset.focusIndex){state.page=Math.floor(Number(list.dataset.focusIndex)/pageSize)+1;delete list.dataset.focusIndex;}
     state.rows=rows;const pages=Math.max(1,Math.ceil(rows.length/pageSize));state.page=Math.min(state.page,pages);
     rows.forEach((row,i)=>row.classList.toggle('admin-list-hidden',Math.floor(i/pageSize)!==state.page-1));
     for(const pager of[state.before,state.after]){

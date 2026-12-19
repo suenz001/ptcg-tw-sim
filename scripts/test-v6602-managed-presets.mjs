@@ -49,7 +49,7 @@ try {
   await test('舊revision不可覆蓋',async()=>assert.rejects(()=>service.mutate({revision:1,requestId:'delete002',action:'delete',id:valid.id},'admin',()=>{})));
   await test('同一請求重送不重複操作',async()=>{const before=doc.revision;await service.mutate({revision:1,requestId:'delete001',action:'delete',id:valid.id},'admin',()=>{});assert.equal(doc.revision,before);});
   await test('復原保留精確牌表',async()=>{await service.mutate({revision:doc.revision,requestId:'restore01',action:'restore',id:valid.id},'admin',()=>{});assert.deepEqual(doc.decks.find(x=>x.id===valid.id).entries,valid.entries);});
-  await test('新增經驗證且給穩定預組ID',async()=>{await service.mutate({revision:doc.revision,requestId:'adding001',action:'add'},'admin',()=>api.parsePresetText('管理預組',text,pool));assert.equal(doc.decks.at(-1).id,'__preset_admin_adding001');});
+  await test('新增經驗證且給穩定預組ID',async()=>{await service.mutate({revision:doc.revision,requestId:'adding001',action:'add'},'admin',()=>api.parsePresetText('管理預組',text,pool));/* ⭐v6.739（Rule 40）站長：越新的預組放越上面 ⇒ 新增的在目錄最前面；意圖（穩定 id、有寫入）不變 */assert.equal(doc.decks[0].id,'__preset_admin_adding001');});
   await test('重名不暗中覆寫',async()=>assert.rejects(()=>service.mutate({revision:doc.revision,requestId:'adding002',action:'add'},'admin',()=>api.parsePresetText('管理預組',text,pool))));
   await test('中間經別的操作後重送同ID不得撞key',async()=>{await service.mutate({revision:doc.revision,requestId:'delete003',action:'delete',id:valid.id},'admin',()=>{});await assert.rejects(()=>service.mutate({revision:doc.revision,requestId:'adding001',action:'add'},'admin',()=>api.parsePresetText('另一副',text,pool)),/識別碼已使用/);});
   await test('損壞快照與重複ID拒絕，空目錄接受',()=>{

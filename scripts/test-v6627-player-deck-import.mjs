@@ -1,6 +1,6 @@
 // v6.627：實跑玩家查詢牌組的複製出口與既有匯入器，保留舊格式相容。
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -36,9 +36,12 @@ async function saved(entries,name='測試牌組') {
 // v6.717（Rule 40）：importFromText 改成 async（確認改 await uiConfirm）⇒ 錨點不含 async 前綴，改用 AsyncFunction 跑並注入 uiConfirm／uiAlert
 const importCode=transformSync('async '+block(page,'function importFromText()', '\n  // ── Auth actions'),{loader:'ts',target:'es2022'}).code;
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+// ⭐v6.739（Rule 40）匯入查卡改走中央 src/lib/cards/printing.ts（poolBySetNum 變成「卡包-卡號 → 多張」索引＋findPrinting 照卡名挑）
+//   ⇒ 注入產品自己的那一份（舊產品沒有這支檔 ⇒ 沿用舊的單張 Map）；意圖（匯出的文字精確匯回）不變。
+const PRINTING=existsSync(join(PRODUCT,'src/lib/cards/printing.ts'))?load('src/lib/cards/printing.ts'):null;
 async function imported(text) {
   let result=null;const warnings=[];
-  await new AsyncFunction('pool','poolById','poolBySetNum','resolvePlayerFacingCardId','splitTwoCardStadiumEntries','newDeck','addDeckOnTop','setDirty','confirm','alert','uiConfirm','uiAlert','input',`let importTextInput=input, activeId='', showTextModal=true; ${importCode}; await importFromText();`)(pool,new Map(pool.map(c=>[c.id,c])),new Map(pool.map(c=>[`${c.setCode}-${c.collectorNumber}`,c])),resolvePlayerFacingCardId,splitTwoCardStadiumEntries,name=>({id:'fixture',name,entries:[]}),d=>{result=d;},()=>{},m=>{warnings.push(m);return false;},m=>warnings.push(m),async m=>{warnings.push(m);return false;},async m=>{warnings.push(m);},text);
+  await new AsyncFunction('pool','poolById','poolBySetNum','resolvePlayerFacingCardId','splitTwoCardStadiumEntries','newDeck','addDeckOnTop','setDirty','confirm','alert','uiConfirm','uiAlert','input','findPrinting','firstPrintingCard','otherPrintingLabels',`let importTextInput=input, activeId='', showTextModal=true; ${importCode}; await importFromText();`)(pool,new Map(pool.map(c=>[c.id,c])),PRINTING?PRINTING.buildPrintingIndex(pool):new Map(pool.map(c=>[`${c.setCode}-${c.collectorNumber}`,c])),resolvePlayerFacingCardId,splitTwoCardStadiumEntries,name=>({id:'fixture',name,entries:[]}),d=>{result=d;},()=>{},m=>{warnings.push(m);return false;},m=>warnings.push(m),async m=>{warnings.push(m);return false;},async m=>{warnings.push(m);},text,PRINTING?.findPrinting,PRINTING?.firstPrintingCard,PRINTING?.otherPrintingLabels);
   return {deck:result,warnings};
 }
 const normalized=entries=>entries.map(e=>[e.cardId,e.count]).sort((a,b)=>a[0].localeCompare(b[0]));
