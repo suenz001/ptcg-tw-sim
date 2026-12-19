@@ -1,5 +1,14 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.737 公佈欄明細長網址（站長 2026-12-19 iPhone 截圖）
+- 上一版：`68d2059e`（v6.736）
+- 站長截圖：小秘書投稿的說明含來源網址，明細視窗整個可以左右滑（內容被往左推）。
+- 根因：.notes-full 只有 white-space:pre-wrap，不含空白的長網址無法斷行，撐寬內容；.modal 的 overflow-y:auto 讓橫向也可捲。原本就有，今天第一次出現這麼長的網址。
+- 修法：.notes-full 加 overflow-wrap:anywhere＋word-break:break-word；.modal 加 overflow-x:hidden 當保險。
+- Opus 獨立審查（P1 0／P2 1／P3 4，已全修）：「我的投稿」卡片沒有 .post-card-copy 外層，手機上說明的長網址一樣撐寬整頁 ⇒ 通用 .notes 加斷行；明細不再左右捲後，nowrap 的比賽徽章（最多 60 字）、40 字英數牌組名會被裁掉 ⇒ .meta .badge／.author 可換行、.modal-head h2 min-width:0＋斷行；守衛合成 DOM 補徽章、長牌組名、deck-table、對戰紀錄、留言，補 B0b（只拿掉換行 ⇒ 偵測到被裁）、B0c（我的投稿）正對照。
+- 複審（P1／P2 0，P3 2，已修）：沒有封面的列表卡與「我的投稿」第一列的比賽徽章仍 nowrap、「我的投稿」英數長牌組名不斷行 ⇒ .row1 .badge 可換行、.mine-card overflow-wrap:anywhere；守衛突變逐處斷言命中、拿掉保險只改 .modal 那一條。
+- 守衛 test-v6737-deck-post-long-note.mjs：抽正式樣式組明細視窗，390／375／320／1280 量 scrollWidth、說明框右緣、任何元素不得被裁掉；拿掉保險只靠斷行也成立；B0 突變正對照（拿掉兩條宣告 ⇒ 390 寬會左右捲）。
+
 ## v6.736 手機帳號選單上跳（站長 2026-12-19 iPhone 截圖）
 - 上一版：`4bff9f13`（v6.735）
 - 站長：「手機版點選排版有的時候會異常，內容往上跳，選單介面也會往上跳」；截圖可見底部選單被推高、下方多一條空白、頁首被切掉。

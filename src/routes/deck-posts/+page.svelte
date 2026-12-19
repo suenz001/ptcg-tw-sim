@@ -1809,6 +1809,9 @@
   .with-post-cover .post-meta { gap: 4px; }
   .row1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .deck-name { font-weight: 600; }
+  /* ⭐v6.737 列表卡（沒有封面的卡、「我的投稿」）的比賽徽章與英數長牌組名也要能換行，不撐寬整頁 */
+  .row1 .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .mine-card { overflow-wrap: anywhere; }
   .row2 { display: flex; align-items: center; gap: 6px; font-size: .8rem; opacity: .75; margin-top: 4px; }
   /* ⭐v6.468：作者名稱很長時日期被折成「2026-10-」「03」兩行 ⇒ 日期不換行、作者名稱用省略號 */
   .row2 .date { white-space: nowrap; flex-shrink: 0; }
@@ -1820,7 +1823,8 @@
   .spacer { flex: 1; }
   .stat { white-space: nowrap; }
   .dot { opacity: .5; }
-  .notes { margin: 6px 0 0; font-size: .82rem; opacity: .8; line-height: 1.5; }
+  /* ⭐v6.737 列表（含「我的投稿」：它沒有包 .post-card-copy）的說明也要讓長網址斷行 */
+  .notes { margin: 6px 0 0; font-size: .82rem; opacity: .8; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; }
 
   .badge { font-size: .72rem; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
   .badge.tourn { background: rgba(220,160,40,.2); border: 1px solid rgba(220,160,40,.5); }
@@ -1857,6 +1861,7 @@
     max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 32px - 34px);
     margin: auto;
     overflow-y: auto; padding: 16px 18px 18px;
+    overflow-x: hidden; /* ⭐v6.737 保險：任何內容超寬都不讓整個視窗左右滑 */
     overscroll-behavior: contain; /* ⭐v6.457 捲到底不把整頁帶走 */
   }
   /* 標題列（含 ✕）在視窗裡捲動時固定在上方：長牌組往下看也隨時按得到關閉；✕ 放大到 44×44（手機好按，同 /cards 的關閉鈕尺寸） */
@@ -1865,10 +1870,13 @@
   /* <<< v6598-modal-top-safe */
   :global(html.dark) .modal { background: #1c1f24; }
   .modal-head { display: flex; align-items: center; gap: 12px; }
-  .modal-head h2 { margin: 0; font-size: 1.1rem; flex: 1; }
+  .modal-head h2 { margin: 0; font-size: 1.1rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .close { background: transparent; border: none; font-size: 1.1rem; cursor: pointer; color: inherit; padding: 4px 8px; }
   .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .82rem; opacity: .8; margin: 6px 0 10px; }
-  .notes-full { font-size: .88rem; line-height: 1.6; background: rgba(128,128,128,.08); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; white-space: pre-wrap; }
+  /* ⭐v6.737 明細視窗不再左右捲 ⇒ 很長的比賽名稱徽章、作者名、牌組名（.modal-head h2 那條）要能換行（否則會被裁掉） */
+  .meta .badge, .meta .author { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  /* ⭐v6.737 說明裡的長網址會把視窗撐寬、整個視窗可以左右滑（站長 2026-12-19 iPhone 截圖）⇒ 允許在任意位置斷行 */
+  .notes-full { font-size: .88rem; line-height: 1.6; background: rgba(128,128,128,.08); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 
   .deck-table { display: flex; flex-direction: column; gap: 12px; }
   .deck-table section h3 { font-size: .85rem; margin: 0 0 4px; opacity: .7; }
