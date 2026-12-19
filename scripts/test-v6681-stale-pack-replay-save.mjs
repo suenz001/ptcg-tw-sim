@@ -23,6 +23,7 @@ import { build, transformSync } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { extractBaseArchive } from './lib/base-archive.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6735IfPresent } from './lib/revert-v6735-gameover.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = '07ad2512';   // v6.680（main 上）
@@ -258,7 +259,9 @@ const J = (r) => ({
   C1: r.C1 === 'gz:true,plain:true,bigfile:true,plainbig:true,plainhuge:true,bomb:true,limits:true',
   C2: r.C2 === true,
 });
-const H = await judge(ROOT, readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8')), HJ = J(H);
+// ⭐v6.735（Rule 40，站長 2026-12-19）結算視窗的復盤狀態與下載鈕收進兩個視窗共用的 gameoverExtras（只寫一份）：
+//   本守衛數「兩個視窗各一份」守的是 v6.734 以前的結構 ⇒ 先退回 v6.735 的改動再驗；現行結構由 test-v6735-gameover-tidy.mjs B1／C1／C4 守。
+const H = await judge(ROOT, revertV6735IfPresent('src/routes/game/+page.svelte', readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8'))), HJ = J(H);
 for (const k of Object.keys(LABEL)) ok(LABEL[k], HJ[k], JSON.stringify(H[k]));
 {
   const pkg = readFileSync(join(ROOT, 'package.json'), 'utf8');

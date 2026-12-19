@@ -23,6 +23,7 @@ import { hasBaseCommit, shallowSkip, readBaseBlob } from './lib/base-blob.mjs';
 import { buildAiBundle, loadLivePool, presetById, playGame, firstPlayerOf } from './lib/ai-sim-harness.mjs';
 import { pwChromium, pwLaunchWith } from './lib/pw.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6735IfPresent } from './lib/revert-v6735-gameover.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ⚠⚠ BASE_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）：v6.559。
@@ -247,7 +248,8 @@ async function scenarios(L, srcRoot) {
     r.P3n = JSON.stringify(calls);
   }
   // W：對戰頁接線
-  const pg = readFileSync(join(srcRoot, 'src/routes/game/+page.svelte'), 'utf8').replace(/\r\n/g, '\n');
+  // ⭐v6.735（Rule 40，站長 2026-12-19）結算視窗的下載鈕收進兩個視窗共用的 gameoverExtras ⇒ 先退回 v6.735 再驗（現行由 test-v6735 B1／C1 守）
+  const pg = revertV6735IfPresent('src/routes/game/+page.svelte', readFileSync(join(srcRoot, 'src/routes/game/+page.svelte'), 'utf8').replace(/\r\n/g, '\n'));
   const a = pg.indexOf('// >>> v6560-casual-replay'), b = pg.indexOf('// <<< v6560-casual-replay');
   const blk = a >= 0 && b > a ? pg.slice(a, b) : '';
   // ⭐v6.563（Rule 40，站長改需求）：只記休閒線上對戰，本機雙人／vs AI 不記

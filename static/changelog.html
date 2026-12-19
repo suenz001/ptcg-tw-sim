@@ -1,4 +1,8 @@
 <details open>
+        <summary><span class="ver-badge">v6.735</span> <b>對戰結算畫面整理：按鈕分成主要與次要兩排，拿掉匯出 log</b><br>結算畫面改得更清楚，常用的按鈕放在最前面。</summary>
+        <div class="log-body"><ul><li>🔁 再來一局、離開房間、返回賽事大廳等主要按鈕排在同一排。</li><li>🎞️ 下載復盤檔、👥 加為好友、🏠 回首頁收成下方一排小按鈕；復盤的保存狀態只顯示一行。</li><li>📄 拿掉「匯出 log（.txt／.json）」：完整的對戰過程都在復盤檔裡，可到「開始對戰 → 🎞️ 復盤」逐步回看。</li></ul></div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.734</span> <b>帳號選單修正：手機選單會自動收起、老會員正確顯示登入狀態</b><br>修正上一版帳號選單的幾個問題。</summary>
         <div class="log-body"><ul><li>📱 手機的帳號選單開著時，進入對戰畫面或切換成電腦版畫面會自動收起，不再殘留遮罩、畫面也能正常捲動。</li><li>👤 還沒進過對戰頁的會員，在首頁、卡牌等頁面也會正確顯示已登入，不再出現「登入／建立帳號」。</li><li>💬 私訊在載入途中關掉好友面板，不會再在背景繼續讀取。</li><li>☁️ 牌組編輯器與對戰頁的帳號區塊恢復顯示「⬜ 本機」同步狀態；用不到的選單項目不再顯示。</li></ul></div>
       </details>
@@ -42,9 +46,8 @@
         <summary><span class="ver-badge">v6.719</span> <b>錦標賽進行中，本輪對手打過的場次暫時不能看回放</b><br>下一輪對手公布後，對手之前打過的場次回放會先上鎖，雙方這一輪打完就開放；賽事進行中看回放需要登入。觀戰照常。</summary>
         <div class="log-body"><ul><li>賽程表上，本輪對手打過的場次回放鈕會顯示「🔒回放」。雙方這一輪打完、或自己已淘汰，就會解鎖。</li><li>自己的場次、和本輪對手無關的場次照常可以看。</li><li>賽事進行中看錦標賽回放需要用 email 帳號登入；賽事結束後的回放維持免登入。</li><li>觀戰不受影響，正在進行的對戰都可以觀戰。</li></ul></div>
       </details>
-      <details>
+      <details data-ver="v6.718">
         <summary><span class="ver-badge">v6.718</span> <b>強制更新的說明文字更清楚</b><br>首頁「強制更新」的確認視窗改寫說明：清除的只是本網站暫存的版本、對戰程式與圖檔，不會動到瀏覽器其他內容。</summary>
-        <div class="log-body"><ul><li>原本寫「清除瀏覽器快取」，容易讓人以為整個瀏覽器的資料都被清掉；實際上只清除本網站暫存的版本、對戰程式與圖檔，牌組與帳號資料都會保留。</li></ul></div>
       </details>
       <details data-ver="v6.717">
         <summary><span class="ver-badge">v6.717</span> <b>牌組頁的提示與確認也改用網站自己的視窗</b><br>牌組構築、牌組公布欄與首頁「強制更新」的瀏覽器灰色小框（刪除牌組、匯入錯誤、貼官網代碼等），換成跟網站主題同色的視窗。</summary>
@@ -111,9 +114,6 @@
       </details>
       <details data-ver="v6.682">
         <summary><span class="ver-badge">v6.682</span> <b>新卡空白、無法出招：卡片資料下載後會核對內容</b><br>瀏覽器存到錯誤版本的卡片資料時，現在會自動發現並重新下載，不必清除資料。</summary>
-      </details>
-      <details data-ver="v6.681">
-        <summary><span class="ver-badge">v6.681</span> <b>新卡資料不完整時正確重抓；復盤沒存成功會照實提示</b><br>網路不穩時新卡的資料會自動補齊；線上對戰結束後的復盤要真的存好才顯示「已存」。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →

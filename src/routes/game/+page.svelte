@@ -3721,74 +3721,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     }
   }
 
-  // 對戰結束後匯出 log（.txt 給玩家肉眼復盤；.json 給外部工具分析）
-  // v5.090：strip cardLink marker（\uE100<iid>\uE101<name>\uE102 PUA 字元）→ 純 name。
-  //   匯出 log 時若不處理，PUA 字元在文字編輯器顯示「?」+ 後續 iid 亂碼（玩家回報）。
-  //   tokenizer 在 UI 端正常解析 marker 顯示卡名 button，但匯出純文字檔需手動 strip。
-  function stripCardLinkMarkers(s: string): string {
-    if (!s) return s;
-    // capture group 1 = name；group 0 = 整個 marker（含 iid + PUA boundary）
-    return s.replace(/\uE100[^\uE100\uE101\uE102]+\uE101([^\uE100\uE101\uE102]+)\uE102/g, '$1');
-  }
-  function exportLogAs(format: 'txt' | 'json') {
-    if (!game) return;
-    const ts = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const stamp = `${ts.getFullYear()}${pad(ts.getMonth()+1)}${pad(ts.getDate())}-${pad(ts.getHours())}${pad(ts.getMinutes())}${pad(ts.getSeconds())}`;
-    const p0 = game.players[0]?.name ?? 'P0';
-    const p1 = game.players[1]?.name ?? 'P1';
-    const winnerName = game.winner !== null && game.winner !== undefined ? (game.players[game.winner]?.name ?? '?') : '?';
-    const reason = game.winReason ?? '';
-    let blob: Blob;
-    let filename: string;
-    if (format === 'txt') {
-      const lines: string[] = [];
-      lines.push(`=== PTCG 對戰紀錄 ===`);
-      lines.push(`匯出時間：${ts.toISOString()}`);
-      lines.push(`玩家：${p0}（P0）vs ${p1}（P1）`);
-      lines.push(`勝者：${winnerName}`);
-      lines.push(`原因：${reason}`);
-      lines.push(`版本：v${VERSION}`);
-      lines.push(`==================`);
-      for (const e of (game.log ?? [])) {
-        const who = e.playerIndex === 0 ? `[T${e.turn} P0:${p0}]`
-                  : e.playerIndex === 1 ? `[T${e.turn} P1:${p1}]`
-                  : `[T${e.turn} —]`;
-        // v2.130：玩家匯出時自己看私有訊息；對手看公開版
-        const text = (e.privateMessage && e.playerIndex === myIdx) ? e.privateMessage : e.message;
-        lines.push(`${who} ${stripCardLinkMarkers(text ?? '')}`);
-      }
-      blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-      filename = `ptcg-log-${stamp}.txt`;
-    } else {
-      // v5.090：JSON 匯出也 strip 一份 message（保留原 message 做 raw 欄位，新增 messageDisplay 為純文字）
-      const cleanLog = (game.log ?? []).map(e => ({
-        ...e,
-        message: stripCardLinkMarkers(e.message ?? ''),
-        ...(e.privateMessage ? { privateMessage: stripCardLinkMarkers(e.privateMessage) } : {}),
-      }));
-      const payload = {
-        meta: {
-          exportedAt: ts.toISOString(),
-          version: VERSION,
-          players: [p0, p1],
-          winner: game.winner,
-          winnerName,
-          winReason: reason,
-          finalTurn: game.turn,
-        },
-        log: cleanLog,
-      };
-      blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-      filename = `ptcg-log-${stamp}.json`;
-    }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  // ⭐v6.735 站長 2026-12-19：結算視窗的「匯出 log（.txt／.json）」拿掉（復盤檔已涵蓋完整對戰紀錄，可在「開始對戰 → 🎞️ 復盤」逐步回看）。
 
   function openZoom(cardId: string, inst: CardInstance | null = null) {
     const c = pool.get(cardId);
@@ -12547,6 +12480,30 @@ function _setupSelfPending(g: any, seat: number): string | null {
   </div>
 {/if}
 
+<!-- ⭐v6.735 結算視窗整理（站長 2026-12-19：「很多功能一直加上去，很亂」）：勝負與平手兩個視窗共用這一份。
+     主要動作（再來一局／離開房間／返回賽事大廳）在上面那一排；這裡是次要的小按鈕列與一行復盤狀態。 -->
+{#snippet gameoverExtras()}
+  <!-- （審查 P3）一顆都沒有時（例：錦標賽測試房）整列不畫，不留一條空的分隔線 -->
+  {#if (replayForThisGame && !isTReplay) || tournReplayMatchId || (friendsBattleOn && friendsBattleTarget) || !isTournament}
+  <div class="go-extras">
+    {#if replayForThisGame && !isTReplay}<button class="go-link" onclick={downloadLastReplay} title="下載這場的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">🎞️ 下載復盤檔</button>{/if}
+    {#if tournReplayMatchId}<button class="go-link" disabled={tournReplayDl.busy} onclick={downloadTournReplay} title="下載這場錦標賽的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">{tournReplayDl.busy ? '⏳ 下載中…' : '🎞️ 下載復盤檔'}</button>{/if}
+    {#if friendsBattleOn && friendsBattleTarget}
+      <button class="go-link" onclick={addOpponentAsFriend} disabled={friendReqState === 'busy' || friendReqState === 'done'} aria-live="polite" title="送出好友邀請（雙方都同意才會成為好友）">
+        {#if friendReqState === 'idle'}👥 加為好友{:else if friendReqState === 'busy'}⏳ 送出中…{:else}{friendReqMsg}{/if}
+      </button>
+    {/if}
+    {#if !isTournament}<a href="{base}/" class="go-link">🏠 回首頁</a>{/if}
+  </div>
+  {/if}
+  {#if tournReplayMatchId && tournReplayDl.msg && tournReplayDl.mid === tournReplayMatchId}<p class="go-note">{tournReplayDl.msg}</p>
+  {:else if replayForThisGame && !isTReplay && replaySaveState === 'saving'}<p class="go-note">🎞️ 正在存到這台裝置的復盤紀錄…</p>
+  {:else if replayForThisGame && !isTReplay && replaySaveState === 'failed'}<p class="go-note">⚠️ 沒能存到這台裝置（儲存空間不足或被封鎖），想留存請按「下載復盤檔」</p>
+  {:else if replayForThisGame && !isTReplay && lastReplayStored}<p class="go-note">🎞️ 已自動存到這台裝置的復盤紀錄（開始對戰 → 🎞️ 復盤）</p>
+  {:else if replayForThisGame && !isTReplay && replaySaveState === 'local'}<p class="go-note">🎞️ 本機對戰不會自動保存，想留存請按「下載復盤檔」</p>
+  {/if}
+{/snippet}
+
 <!-- ══ ⭐v6.733 全站帳號面板（名片／好友／通知）的內容 ══════════════════════════════
      由 registerAccountPage 交給 layout 的 AccountPanelHost 顯示（網頁版右側面板／手機整頁），
      狀態與請求仍在這一頁 ⇒ 打開面板不換頁，在等待室裡打開也不會離開房間。
@@ -17753,32 +17710,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <p class="winner-text">本局平手！</p>
         <p class="muted">{game.winReason}</p>
         {#if rkResultText && rkRoomCode && roomCode === rkRoomCode && (!rkResultGameId || String(game.id ?? '') === rkResultGameId)}<p class="rk-result">{rkResultText}</p>{/if}<!-- ⭐v6.693 積分賽結算 -->
-        <div class="lobby-btns export-btns">
-          <button class="btn-secondary" onclick={()=>exportLogAs('txt')} title="匯出純文字 log 供復盤">
-            📄 匯出 log（.txt）
-          </button>
-          <button class="btn-secondary" onclick={()=>exportLogAs('json')} title="匯出結構化 log 供外部工具分析">
-            🧾 匯出 log（.json）
-          </button>
-          {#if replayForThisGame && !isTReplay}<button class="btn-secondary" onclick={downloadLastReplay} title="下載這場的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">🎞️ 下載復盤檔</button>{/if}
-          {#if tournReplayMatchId}<button class="btn-secondary" disabled={tournReplayDl.busy} onclick={downloadTournReplay} title="下載這場錦標賽的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">{tournReplayDl.busy ? '⏳ 下載中…' : '🎞️ 下載復盤檔'}</button>{/if}<!-- ⭐v6.595 -->
-        </div>
-        {#if tournReplayMatchId && tournReplayDl.msg && tournReplayDl.mid === tournReplayMatchId}<p class="muted small replay-saved-note">{tournReplayDl.msg}</p>{/if}
-        {#if replayForThisGame && !isTReplay && replaySaveState === 'saving'}<p class="muted small replay-saved-note">🎞️ 正在把這場存到這台裝置的復盤紀錄…</p>{/if}
-        {#if replayForThisGame && !isTReplay && replaySaveState === 'failed'}<p class="muted small replay-saved-note">⚠️ 這場沒能存進這台裝置的復盤紀錄（可能是瀏覽器儲存空間不足或被封鎖）；想留存請按「下載復盤檔」。</p>{/if}
-        {#if replayForThisGame && !isTReplay && lastReplayStored}<p class="muted small replay-saved-note">🎞️ 這場已自動存到這台裝置的復盤紀錄（最近 {MAX_SAVED_REPLAYS} 場），可到「開始對戰 → 🎞️ 復盤」逐步回看。</p>{/if}
-        {#if replayForThisGame && !isTReplay && replaySaveState === 'local'}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」，之後可到「開始對戰 → 🎞️ 復盤 → 📂 匯入復盤檔」回看。</p>{/if}
         {#if mode === 'online' || roomCode}
-          <div class="lobby-btns">
+          <div class="lobby-btns go-main">
             <button class="btn-secondary" onclick={() => { game = null; leaveOnlineGame(); }}>離開房間</button>
           </div>
-          <a href="{base}/" class="back-home-link">回首頁</a>
         {:else}
-          <div class="lobby-btns">
+          <div class="lobby-btns go-main">
             <button class="btn-primary" onclick={() => { game = null; }}>再來一局</button>
-            <a href="{base}/" class="btn-secondary">回首頁</a>
           </div>
         {/if}
+        {@render gameoverExtras()}
       </div>
     </div>
   {/if}
@@ -17807,27 +17748,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </p>
         <p class="muted">{game.winReason}</p>
         {#if rkResultText && rkRoomCode && roomCode === rkRoomCode && (!rkResultGameId || String(game.id ?? '') === rkResultGameId)}<p class="rk-result">{rkResultText}</p>{/if}<!-- ⭐v6.693 積分賽結算 -->
-        <div class="lobby-btns export-btns">
-          <button class="btn-secondary" onclick={()=>exportLogAs('txt')} title="匯出純文字 log 供復盤">
-            📄 匯出 log（.txt）
-          </button>
-          <button class="btn-secondary" onclick={()=>exportLogAs('json')} title="匯出結構化 log 供外部工具分析">
-            🧾 匯出 log（.json）
-          </button>
-          {#if replayForThisGame && !isTReplay}<button class="btn-secondary" onclick={downloadLastReplay} title="下載這場的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">🎞️ 下載復盤檔</button>{/if}
-          {#if tournReplayMatchId}<button class="btn-secondary" disabled={tournReplayDl.busy} onclick={downloadTournReplay} title="下載這場錦標賽的復盤檔（可在「開始對戰 → 🎞️ 復盤」匯入）">{tournReplayDl.busy ? '⏳ 下載中…' : '🎞️ 下載復盤檔'}</button>{/if}<!-- ⭐v6.595 -->
-        </div>
-        {#if tournReplayMatchId && tournReplayDl.msg && tournReplayDl.mid === tournReplayMatchId}<p class="muted small replay-saved-note">{tournReplayDl.msg}</p>{/if}
-        {#if replayForThisGame && !isTReplay && replaySaveState === 'saving'}<p class="muted small replay-saved-note">🎞️ 正在把這場存到這台裝置的復盤紀錄…</p>{/if}
-        {#if replayForThisGame && !isTReplay && replaySaveState === 'failed'}<p class="muted small replay-saved-note">⚠️ 這場沒能存進這台裝置的復盤紀錄（可能是瀏覽器儲存空間不足或被封鎖）；想留存請按「下載復盤檔」。</p>{/if}
-        {#if replayForThisGame && !isTReplay && lastReplayStored}<p class="muted small replay-saved-note">🎞️ 這場已自動存到這台裝置的復盤紀錄（最近 {MAX_SAVED_REPLAYS} 場），可到「開始對戰 → 🎞️ 復盤」逐步回看。</p>{/if}
-        {#if replayForThisGame && !isTReplay && replaySaveState === 'local'}<p class="muted small replay-saved-note">🎞️ 本機雙人對戰不會自動保存；想留存請按「下載復盤檔」，之後可到「開始對戰 → 🎞️ 復盤 → 📂 匯入復盤檔」回看。</p>{/if}
         {#if isTournament}
-          <div class="lobby-btns">
+          <div class="lobby-btns go-main">
             <button class="btn-primary" onclick={tLeaveMatch}>🏆 返回賽事大廳</button>
           </div>
         {:else if mode === 'online' || roomCode}
-          <div class="lobby-btns">
+          <div class="lobby-btns go-main">
             {#if !(rkRoomCode && roomCode === rkRoomCode)}<!-- ⭐v6.693 積分賽一場配對只計一局：不提供再來一局 -->
             <button
               class="btn-primary"
@@ -17851,24 +17777,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {:else if myRematchReady && oppRematchReady}
             <p class="muted rematch-hint">🎉 雙方都已準備，房間即將重置...</p>
           {/if}
-          <a href="{base}/" class="back-home-link">回首頁</a>
         {:else}
-          <div class="lobby-btns">
+          <div class="lobby-btns go-main">
             <button class="btn-primary" onclick={() => { game = null; }}>再來一局</button>
-            <a href="{base}/" class="btn-secondary">回首頁</a>
           </div>
         {/if}
-        <!-- v6.284 賽後「將對手加為好友」—— 放在既有按鈕**之後**：modal 是 fixed 置中＋max-height/overflow-y:auto，
-             長高只會讓整體上移、既有四顆鈕彼此的相對位置不變（量測見 docs/changelog-internal.md v6.284）。
-             這段與上面一樣在兩套對戰版面分支**之外** ⇒ 手機直式與桌機三版面共用同一份。
-             匿名／哨兵未知／觀戰／本機對戰／錦標賽測試房 ⇒ 整顆不渲染。送出後同一顆鈕換成狀態文字（同高，不二次位移）。 -->
-        {#if friendsBattleOn && friendsBattleTarget}
-          <div class="lobby-btns">
-            <button class="btn-secondary" onclick={addOpponentAsFriend} disabled={friendReqState === 'busy' || friendReqState === 'done'} style={friendReqState === 'done' ? 'cursor:default' : undefined} aria-live="polite" title="送出好友邀請（雙方都送出才會成為好友）">
-              {#if friendReqState === 'idle'}👥 將對手加為好友{:else if friendReqState === 'busy'}⏳ 送出中…{:else}{friendReqMsg}{/if}
-            </button>
-          </div>
-        {/if}
+        {@render gameoverExtras()}
       </div>
     </div>
   {/if}
@@ -18561,7 +18475,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .replay-list{ list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:.5rem; }
   .replay-list li{ padding:.55rem .7rem; border:1px solid #2a3a2a; border-radius:8px; background:rgba(0,0,0,.25); }
   .replay-actions{ display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.35rem; }
-  .replay-saved-note{ margin:.4rem 0 0; }
   .mode-cards.compact{ max-width:500px; }
   .mode-card{
     background:#2a3a2a; border:1px solid #3a5a3a; border-radius:12px;
@@ -19483,15 +19396,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .btn-primary:disabled{ opacity:0.4; cursor:not-allowed; }
   .btn-secondary{ display:inline-block; background:#2a3a5a; color:#ccddff; border:1px solid #4a5a8a; border-radius:8px; padding:0.5rem 1.2rem; font:inherit; cursor:pointer; text-decoration:none; }
   .lobby-btns{ display:flex; gap:1rem; margin-top:1.5rem; align-items:center; }
-  .export-btns{ margin-top:1rem; }
-  .export-btns .btn-secondary{ font-size:.9rem; padding:.5rem .9rem; }
   .winner-text{ font-size:1.4rem; font-weight:700; color:#ffdd55; }
   /* v3.96 再來一局（對稱設計）UI 樣式 */
   .btn-primary.rematch-ready { background:#2a8a3a; border-color:#3aaa4a; }
   .btn-primary.rematch-ready:hover { background:#3a9a4a; }
   .rematch-hint { font-size:.95rem; margin-top:.8rem; text-align:center; color:#aacccc; }
-  .back-home-link { display:inline-block; margin-top:.6rem; color:#88aacc; font-size:.85rem; text-decoration:underline; }
-  .back-home-link:hover { color:#bbccdd; }
 
   /* v3.992 觀戰功能 UI */
   .open-room-row.playing-row { border-left: 3px solid #c4a84a; background: rgba(196, 168, 74, 0.05); }
@@ -19844,7 +19753,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .gameover-modal-body .muted { font-size: 0.85rem; margin: 0.3rem 0 0.8rem; }
   .gameover-modal-body .lobby-btns { display: flex; gap: 0.6rem; justify-content: center; flex-wrap: wrap; margin-top: 0.6rem; }
   .gameover-modal-body .rematch-hint { font-size: 0.78rem; margin-top: 0.4rem; }
-  .gameover-modal-body .back-home-link { display: inline-block; margin-top: 0.6rem; font-size: 0.8rem; color: #88aacc; }
+  /* ⭐v6.735 結算視窗整理：主要動作一排（大按鈕）→ 次要小按鈕列（復盤檔／加好友／回首頁）→ 一行復盤狀態 */
+  .gameover-modal-body .go-main { margin-top: 0.9rem; }
+  /* （審查 P2）不可以 flex-basis 0＋min-width 0：會把「✓ 已準備（取消）」壓得比文字還窄而溢出；放不下時寧可換行 */
+  .gameover-modal-body .go-main > :global(button) { flex: 1 1 auto; max-width: 14rem; padding-left: 0.7rem; padding-right: 0.7rem; white-space: nowrap; }
+  .gameover-modal-body .go-extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-top: 1rem;
+    padding-top: 0.75rem; border-top: 1px solid var(--bt-border, rgba(255, 255, 255, 0.12)); }
+  .gameover-modal-body .go-link { background: none; border: 1px solid var(--bt-border, rgba(255, 255, 255, 0.18)); border-radius: 999px; color: var(--bt-text, #c9d8e8);
+    font: inherit; font-size: 0.8rem; padding: 0.35rem 0.75rem; min-height: 2.25rem; max-width: 100%;
+    display: inline-flex; align-items: center; justify-content: center; white-space: normal; overflow-wrap: anywhere; cursor: pointer; text-decoration: none; line-height: 1.3; }
+  .gameover-modal-body .go-link:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+  .gameover-modal-body .go-link:disabled { opacity: 0.75; cursor: default; }
+  .gameover-modal-body .go-note { margin: 0.55rem 0 0; font-size: 0.75rem; color: var(--bt-muted, #9fb0a8); line-height: 1.45; }
   @media (max-width: 600px) and (orientation: portrait) {
     /* v5.032：max-height 從 92vh 縮到 calc(100vh - safe-area-top - safe-area-bottom - 24px)
        避免 modal 上緣壓到 iOS 動態島 / 瀏海，下緣壓到 home indicator。 */

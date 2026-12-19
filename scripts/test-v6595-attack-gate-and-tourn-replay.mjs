@@ -26,6 +26,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6735IfPresent } from './lib/revert-v6735-gameover.mjs';
 import { stripCommentsBlank } from './lib/strip-comments.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -254,7 +255,8 @@ const RR = await tournReplayChecks(M);
 ok('★★★ R1 錦標賽回放 → 復盤檔：kind tournament、攤開、下載者座位、名字與勝者、時間、缺 logLen 補順序、壞格子略過', RR.R1 === true, RR.R1n);
 ok('★★ R2 沒有任何盤面 ⇒ null；對戰房 id 只認 mr_<matchId>', RR.R2 === true);
 if (RR.R3 === 'skip') shallowSkip('R3（Node 沒有 CompressionStream）'); else ok('★★★ R3 下載的檔案用一般對戰的匯入流程（parseReplayBytes）讀得回來', RR.R3 === true);
-const S = staticChecks(R('src/lib/game/engine.ts'), R('src/routes/game/+page.svelte'), R('src/lib/game/timeout-action.ts'));
+// ⭐v6.735（Rule 40，站長 2026-12-19）結算視窗的下載鈕收進兩個視窗共用的 gameoverExtras ⇒ 先退回 v6.735 再驗（現行由 test-v6735 B1／C1 守）
+const S = staticChecks(R('src/lib/game/engine.ts'), revertV6735IfPresent('src/routes/game/+page.svelte', R('src/routes/game/+page.svelte')), R('src/lib/game/timeout-action.ts'));
 ok('★★★ S1 引擎：所有宣告檢查（無法使用招式、招式被鎖、冷卻、雷電在地、使用條件、能量）都在擲幣之前；招式失敗在混亂之前；混亂在重試徽章快照之前', S.S1 === true, S.S1n);
 ok('★★ S2 引擎入口：已通過擲幣時其他動作原樣不動（attackGateAllows）', S.S2 === true);
 ok('★★★ S3 對戰頁：按招式走 uiAttackStep、接回走 gateReopenTarget；五個取消函式與 6 顆取消鈕都被鎖住', S.S3 === true);

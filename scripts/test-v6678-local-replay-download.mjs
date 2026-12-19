@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6735IfPresent } from './lib/revert-v6735-gameover.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE_SHA = 'dbd4b42f';   // v6.677（main 上）
@@ -59,7 +60,9 @@ const LABEL = {
   A4: '★★ A4 終局視窗：存了才說已存；本機雙人提示要下載；下載鈕兩處都在',
   A5: '★★★ A5 終局視窗只認這一局的復盤檔（換到 vs AI／錦標賽不會出現上一局的下載鈕）',
 };
-const H = judge(readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8'));
+// ⭐v6.735（Rule 40，站長 2026-12-19）結算視窗的復盤狀態與下載鈕收進兩個視窗共用的 gameoverExtras（只寫一份）：
+//   本守衛數「兩個視窗各一份」守的是 v6.734 以前的結構 ⇒ 先退回 v6.735 的改動再驗；現行結構由 test-v6735-gameover-tidy.mjs B1／C1／C4 守。
+const H = judge(revertV6735IfPresent('src/routes/game/+page.svelte', readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8')));
 for (const k of Object.keys(LABEL)) ok(LABEL[k], H[k] === true);
 {
   const pkg = readFileSync(join(ROOT, 'package.json'), 'utf8');
