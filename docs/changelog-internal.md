@@ -1,6 +1,24 @@
 # 內部改版紀錄（不打包進網站）
 
 
+
+## server v2.14：小秘書的「預組上架專用權限」（2026-12-19，站長同意；admin-only，不寫對外 changelog、不 bump 前端版本）
+- 站長：「那就幫我開啟小秘書的admin帳號權限，他的信箱是admin@ptcg-tw-sim.com」。說明 admin 是全有全無（ADMIN_EMAILS）後，站長選「只開預組上架」。
+- /api/admin-preset-decks：GET 與 POST preview／add 放行 `isPresetEditor`（Firebase 憑證驗證＋emailVerified===true＋信箱在寫死名單 PRESET_EDITOR_EMAILS）；delete／restore 與其他動作 403。管理員行為不變。位置在錦標賽鎖區塊之前（不動 28 把鎖）。
+- 上架工具 scripts/sim/upload-preset.mjs：Firebase 登入（密碼只從 PTCG_PASSWORD）→ 預覽 → 加 --yes 才讀目錄版本並新增。
+- 守衛 test-server-v214-preset-editor（10 條：小秘書可讀／預覽／新增、不可下架復原、沒驗證信箱或別的信箱 403、管理員零回歸、isPresetEditor 只在預組區塊、伺服器仍重新驗證牌表；突變：拿掉 emailVerified 檢查、拿掉動作限制都會紅；HEAD-FAIL 6 條紅）；test-sim-practice 9a～9d（本機假伺服器：沒密碼拒跑、沒 --yes 只預覽、--yes 帶版本與識別碼、密碼不出現在輸出）。
+- 資安審查（P2 4／P3 7，已全修）：
+  - 一副含傳說競技場右半（id 非純數字）的合法牌會讓玩家端 parsePresetCatalog 判整份目錄壞 ⇒ 上架前用同一支檢查（伺服器引擎新匯出 parsePresetCatalog），管理員與小秘書都擋；舊引擎小秘書 fail-closed。
+  - 300 套上限可被灌滿 ⇒ 小秘書的操作識別碼必須 muse_ 開頭，上架中 ≤20、累計 ≤60；每 2 秒 1 次；牌表 ≤80 行（parsePresetText 對全卡池線性掃描，防拖慢事件迴圈）；名稱 ≤30 字、擋控制／零寬／方向覆寫字元。
+  - 只靠信箱字串認人 ⇒ 另外向 Firebase Auth getUserByEmail 再查：uid 必須是該信箱正式帳號、未停用、信箱仍已驗證（同時解決撤銷／停用後舊 token 還能用）。
+  - upload-preset 的 --api／--auth-url 可被改到別處而送出密碼或 token ⇒ 寫死白名單（只放行本機給守衛）、送出前檢查；牌表檔限 .txt ≤20KB；README 改用 read -rs。
+  - 守衛補：Firebase 再查四種失敗、六項限制、真的 createPresetService（記憶體資料庫：同名擋、重送不重寫）、tournIdentity 匿名與 emailVerified 字面釘、上架工具白名單／錯密碼／輸出不含密碼與 token；test-v6602 第 87 行（Rule 40）改驗「非管理員唯一放行條件＋動作白名單」。
+- 資安複審（P1 1／P3 4，已全修）：P1 上架工具「預覽→讀目錄→新增」中，預覽先吃掉 2 秒額度 ⇒ 新增必被擋 ⇒ 預覽與新增各自計頻，補守衛 L7（照工具順序不等待跑真路由要 200）；名稱改擋整類 \p{Cc}\p{Cf}\p{Zl}\p{Zp}；Firebase 再查快取 30 秒；註解寫明「只撤銷 refresh token 舊 ID token 仍可用 1 小時，要立刻收回請停用帳號」；工具加 redirect:'error'、本機替換只在 SIM_UPLOAD_TEST=1 時開放、註解名稱上限改 30。
+  - 待站長確認：ptcg-tw-sim.com 的收信（MX／轉寄）由誰控制、有沒有萬用轉寄——能收 admin@ 信的人可以重設這個帳號的密碼。
+- 還原鏈：新增 scripts/lib/revert-sv214-preset-editor.mjs（工具產生、當場驗證逐位元還原），revert-v6737 先呼叫它（約 20 支釘整檔 server patch 的歷史守衛靠這條鏈）。
+- 給小秘書的提示詞：docs/muse-practice-prompt.md。
+- 部署：站長跑 update-tournament.bat（會同步 GitHub、重建伺服器引擎並重啟）。
+
 ## 工具：AI 練習場 scripts/sim/（2026-12-19，不 bump：只有 scripts／文件，玩家端零改動）
 - 站長需求：讓小秘書在與正式站隔離的環境自己試 AI 打法、改 AI 並驗證；成果寫 md 報告交維護 AI 審核上線。
 - 站長同意的做法：小秘書在自己的雲端電腦 clone 公開 repo 離線跑（Node 24、git 2.43 已備），**不開任何新權限**；不放 Oracle 主機（大量對局會吃 CPU 造成玩家 lag），不架測試站。

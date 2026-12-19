@@ -171,6 +171,65 @@ console.log('7 評估電池');
   chk('7 沒給 --opp-ai ⇒ 拒跑（對手 AI 一定要釘版）', r.status === 1 && /--opp-ai 必填/.test(r.stderr), r.stderr);
 }
 
+console.log('9 上架工具 upload-preset（連本機假伺服器，不碰正式站）');
+{
+  const { createServer } = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const reqs = [];
+  const srv = createServer((req, res) => {
+    let body = ''; req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      reqs.push({ method: req.method, url: req.url, auth: req.headers.authorization ?? null, body: body ? JSON.parse(body) : null });
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url.startsWith('/auth')) {
+        if (reqs.at(-1).body?.password === 'wrong') { res.statusCode = 400; return res.end(JSON.stringify({ error: { message: 'INVALID_LOGIN_CREDENTIALS' } })); }
+        return res.end(JSON.stringify({ idToken: 'TOKEN123' }));
+      }
+      if (req.method === 'GET') return res.end(JSON.stringify({ revision: 7, decks: [] }));
+      const b = reqs.at(-1).body;
+      if (b.action === 'preview') return res.end(JSON.stringify({ deck: {}, cards: [{ name: '凱西', setCode: 'M1S', collectorNumber: '036/063', count: 60 }] }));
+      return res.end(JSON.stringify({ ok: true, revision: 8 }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  const deckF = join(TMP, 'up.txt'); writeFileSync(deckF, '60 凱西 #14056\n');
+  const up = (extra, env) => new Promise((res) => {
+    const p = spawn(process.execPath, [join(ROOT, 'scripts/sim/upload-preset.mjs'), '--deck', deckF, '--name', '測試', '--api', `http://127.0.0.1:${port}`, '--auth-url', `http://127.0.0.1:${port}/auth`, ...extra],
+      { cwd: ROOT, env: (() => { const e = { ...process.env, SIM_UPLOAD_TEST: '1', ...env }; if (!env.PTCG_PASSWORD) delete e.PTCG_PASSWORD; return e; })() });
+    let out = ''; p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
+    p.on('close', (code) => res({ code, out }));
+  });
+  const SECRET = 'pw-should-not-print-9f3';
+  let r = await up([], {});
+  chk('9a 沒給 PTCG_PASSWORD ⇒ 拒跑、零請求', r.code === 1 && /PTCG_PASSWORD/.test(r.out) && reqs.length === 0, r.out);
+  r = await up([], { PTCG_PASSWORD: SECRET });
+  const dryOut = r.out;
+  const dry = reqs.splice(0);
+  chk('9b 沒加 --yes ⇒ 只登入＋預覽，沒有新增', r.code === 0 && dry.length === 2 && dry[0].url === '/auth' && dry[0].body.password === SECRET
+    && dry[1].body.action === 'preview' && dry[1].auth === 'Bearer TOKEN123' && /只是預覽/.test(r.out), JSON.stringify(dry) + r.out);
+  r = await up(['--yes'], { PTCG_PASSWORD: SECRET });
+  const real = reqs.splice(0);
+  const add = real.find((q) => q.body?.action === 'add')?.body;
+  chk('9c 加 --yes ⇒ 預覽→讀目錄→新增，帶目錄版本與合格的操作識別碼', r.code === 0 && real.map((q) => q.body?.action ?? q.method).join(',') === 'POST,preview,GET,add'
+    && add?.revision === 7 && /^[a-zA-Z0-9_-]{8,80}$/.test(add?.requestId ?? '') && add?.name === '測試' && /已上架/.test(r.out), JSON.stringify({ code: r.code, seq: real.map((q) => q.body?.action ?? q.method).join(',') }));
+  const outs = [r.out];
+  chk('9d（--yes 那次）密碼與登入憑證都不會出現在輸出', !r.out.includes(SECRET) && !r.out.includes('TOKEN123'));
+  r = await up([], { PTCG_PASSWORD: 'wrong' }); outs.push(r.out); reqs.splice(0);
+  chk('9e 密碼錯 ⇒ 登入失敗、不送任何網站請求、輸出不含密碼', r.code === 1 && /登入失敗/.test(r.out) && !r.out.includes('wrong'), r.out);
+  for (const [flag, url] of [['--api', 'https://evil.example.com'], ['--auth-url', 'https://evil.example.com/steal']]) {
+    const p = spawnSync(process.execPath, [join(ROOT, 'scripts/sim/upload-preset.mjs'), '--deck', deckF, '--name', '測試', flag, url], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PTCG_PASSWORD: SECRET }, timeout: 60000 });
+    chk(`9f ${flag} 改到別的網址 ⇒ 送出任何請求前就拒絕（防止把密碼／憑證送走）`, p.status === 1 && /只能是/.test(p.stderr) && !(p.stdout + p.stderr).includes(SECRET), p.stdout + p.stderr);
+  }
+  const noFlag = spawnSync(process.execPath, [join(ROOT, 'scripts/sim/upload-preset.mjs'), '--deck', deckF, '--name', '測試', '--api', `http://127.0.0.1:${port}`], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PTCG_PASSWORD: SECRET, SIM_UPLOAD_TEST: '' }, timeout: 60000 });
+  chk('9f3 平常（沒有測試旗標）連本機也不行', noFlag.status === 1 && /只能是/.test(noFlag.stderr), noFlag.stderr);
+  const notTxt = join(TMP, 'secret.json'); writeFileSync(notTxt, '{}');
+  const q = spawnSync(process.execPath, [join(ROOT, 'scripts/sim/upload-preset.mjs'), '--deck', notTxt, '--name', '測試'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PTCG_PASSWORD: SECRET }, timeout: 60000 });
+  chk('9g 牌表檔不是 .txt ⇒ 拒絕（避免把別的檔案當牌表送出去）', q.status === 1 && /\.txt/.test(q.stderr), q.stderr);
+  chk('9h 預覽那次的輸出也不含密碼與登入憑證', [dryOut, ...outs].every((o) => !o.includes(SECRET) && !o.includes('TOKEN123')));
+  srv.close();
+}
+
 console.log('8 不改 repo');
 chk('8a 跑完之後已追蹤的檔案沒有被改', before === null || gitStatus() === before, gitStatus());
 const left = readdirSync(ROOT).filter((f) => pids.some((p) => f.startsWith(`.x-aish-${p}-`)));

@@ -2868,6 +2868,8 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 | 唯讀程式 | `/usr/local/bin/ptcg-readonly-api`：六條本機 GET（公開 champions：冠軍／四強／牌組原型＋代表卡；admin 牌組統計三支：使用率與勝率、常用牌組對戰勝率、先攻／後攻勝率）。舊版 `.bak-20261214` | v6.721、v6.725 |
 | 唯讀權杖 | `/opt/ptcg/api/.readonly-stats-token`（ubuntu:muse、640）；server v2.07 `requireFirebaseAdmin` 開頭的閘只放行「本機來源＋權杖＋GET」；從外部帶權杖經 Cloudflare 或 nginx 一律 401 | v6.725 |
 | Firebase | `admin@ptcg-tw-sim.com`（站長 12/14 02:37 自建）只設 `emailVerified=true`，**沒有 admin 權限** | 2026-12-14 |
+| 預組上架 | `admin@ptcg-tw-sim.com` 有「預組上架專用權限」：`/api/admin-preset-decks` 只能讀目錄、預覽、新增（add）；**不能下架／復原**，也**不在 ADMIN_EMAILS**（其他 admin 端點一律 403）。身分要憑證驗證＋`emailVerified === true`＋向 Firebase Auth 再查（uid 必須是該信箱正式帳號、未停用、仍已驗證）。要立刻收回請在 Firebase 停用帳號（只撤銷 token 時舊 ID token 最多還能用 1 小時）。限制：預覽與新增各自每 2 秒 1 次、名稱 ≤30 字、牌表 ≤80 行、操作識別碼 `muse_` 開頭、上架中 ≤20／累計 ≤60 副；會讓玩家端目錄判壞的牌（例：傳說競技場右半）一律擋。名單寫死在 server_admin_patch.js `PRESET_EDITOR_EMAILS`（哨兵 v214-preset-editor）；上架工具 `scripts/sim/upload-preset.mjs`（密碼只從環境變數讀）。守衛 test-server-v214-preset-editor | server v2.14（2026-12-19 站長同意「只開預組上架」） |
+| AI 練習場 | 在小秘書自己的雲端電腦 clone 公開 repo 離線跑（`scripts/sim/`），**沒有開任何主機或資料庫權限**；成果寫 md 報告交維護 AI 審核上線 | 2026-12-19 |
 | 對戰紀錄 | `/api/ro/battle-matches`、`/api/ro/battle-replay`、`/api/ro/battle-steps`（`/usr/local/bin/ptcg-ro-battle.mjs`）：只讀已歸檔錦標賽，不限歷史日期，半回合與逐動作盤面快照永久保存（取消自動過期，須站長同意才可清理已完賽快照）。清單新增分頁、系統原型及勝局篩選；內部本機權杖 GET 限 `/api/ro/battle-matches`、`/api/ro/tourn-match-access`、`/api/ro/tourn-step-batches`。台北 18:30～24:00 拒絕，其餘時間均可循序讀；清單 ≤200 場、每次最多處理 4 賽事／400 候選對局、同時一個＋間隔 1.5 秒、輸出刪識別欄位。逐動作直接讀已保存批次，不補寫；無一般對戰擴充。副本與說明見 `docs/muse-readonly/` | v6.732（2026-12-18 站長同意） |
 
 1. 要加新路徑／新權限：先問站長 → 改唯讀程式（舊版備份 `.bak-YYYYMMDD`）→ 以 `sudo -u muse` 實測新舊路徑 → **外部帶權杖必須 401** → 更新本表與長期記憶。

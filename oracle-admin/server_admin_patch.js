@@ -9286,10 +9286,59 @@ import('firebase-admin').then(async ({ default: admin }) => {
         res.json(presetCache.data);
       } catch (e) { res.status(503).json({ error: e.message }); }
     });
+    // >>> v214-preset-editor
+    // ⭐server v2.14（2026-12-19，站長核准）：小秘書（admin@ptcg-tw-sim.com）可以自己上架預設牌組，但**只有這一項**。
+    //   站長：「讓小祕書可以自己組，組好以後再回饋到正式網站當作新的預組」「只開預組上架」。
+    //   ⚠ 不是 admin：不在 ADMIN_EMAILS、其他 admin 端點一律照舊 403。這裡只放行：讀目錄、預覽、新增（add）。
+    //     下架／復原（delete／restore）仍只限管理員 ⇒ 小秘書不能把站長或別人上架的預組拿掉；上錯的由站長在 admin 下架。
+    //   身分（資安審查後）：①登入憑證驗證過＋token 的信箱已驗證＋信箱在寫死名單；②再向 Firebase Auth 查一次：
+    //     這個信箱的正式帳號 uid 必須就是這個 token 的 uid、帳號沒停用、信箱仍已驗證（同信箱的另一個帳號、被停用都擋；
+    //     只撤銷 refresh token 而沒停用時，舊的 ID token 最多還能用 1 小時 ⇒ 要立刻收回請「停用」帳號）。查詢結果快取 30 秒。
+    //   限制（防止灌爆或拖慢）：預覽與新增各自每 2 秒 1 次（上架工具是「預覽 → 讀目錄 → 新增」，兩者不共用額度）；操作識別碼必須以 muse_ 開頭（⇒ 預組 id 為 __preset_admin_muse_…，數得出是小秘書上架的）；
+    //     上架中最多 20 副、累計（含已下架）最多 60 副；牌表最多 80 行；名稱最多 30 字、不可有控制／零寬／方向覆寫字元。
+    const PRESET_EDITOR_EMAILS = ['admin@ptcg-tw-sim.com'];
+    const PE_ID_PREFIX = 'muse_', PE_MAX_ACTIVE = 20, PE_MAX_TOTAL = 60, PE_MAX_LINES = 80, PE_NAME_MAX = 30, PE_MIN_GAP_MS = 2000;
+    const _peLast = new Map(), _peOk = new Map();
+    function isPresetEditor(id) { return !!(id && !id.error && id.verified && id.emailVerified === true && id.email && PRESET_EDITOR_EMAILS.includes(String(id.email).toLowerCase())); }
+    async function presetEditorAccountOk(id) {
+      const hit = _peOk.get(id.uid);
+      if (hit && Date.now() - hit.at < 30000) return hit.ok;   // 只快取「同一個 uid」的結果；名單只有一個帳號，Map 不會長大
+      const fa = typeof TADMIN !== 'undefined' ? TADMIN : null;
+      let ok = false;   // 查不到 Firebase Auth、查詢失敗 ⇒ 不放行（fail-closed）
+      if (fa) {
+        try {
+          const u = await fa.auth().getUserByEmail(String(id.email).toLowerCase());
+          ok = u.uid === id.uid && !u.disabled && u.emailVerified === true;
+        } catch { ok = false; }
+      }
+      if (fa) _peOk.set(id.uid, { at: Date.now(), ok });
+      return ok;
+    }
+    /** 小秘書的請求逐項檢查；回傳錯誤訊息或 null。doc 只在新增時需要（數量上限）。 */
+    function presetEditorReject(id, b, doc) {
+      if (b.action !== 'preview' && b.action !== 'add') return '預組上架權限只能預覽與新增；下架／復原請找站長';
+      const key = id.uid + '|' + b.action, now = Date.now(), last = _peLast.get(key) || 0;   // 預覽與新增各自計算
+      if (now - last < PE_MIN_GAP_MS) return '太頻繁了，請 2 秒後再試';
+      _peLast.set(key, now);
+      const name = typeof b.name === 'string' ? b.name.trim() : '';
+      if (!name || name.length > PE_NAME_MAX) return `名稱要 1～${PE_NAME_MAX} 字`;
+      if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(b.name)) return '名稱不可含控制字元、隱形字元或換行';   // 控制、格式（零寬、方向覆寫…）、行／段分隔
+      if (typeof b.text !== 'string' || b.text.split(/\r?\n/).filter((l) => l.trim()).length > PE_MAX_LINES) return `牌表最多 ${PE_MAX_LINES} 行`;
+      if (b.action === 'add') {
+        if (typeof b.requestId !== 'string' || !b.requestId.startsWith(PE_ID_PREFIX)) return '操作識別碼必須以 ' + PE_ID_PREFIX + ' 開頭';
+        const mine = (doc?.decks || []).filter((d) => String(d.id).startsWith('__preset_admin_' + PE_ID_PREFIX));
+        if (mine.filter((d) => !d.deleted).length >= PE_MAX_ACTIVE) return `小秘書上架中的預組已達 ${PE_MAX_ACTIVE} 副，請先請站長下架一些`;
+        if (mine.length >= PE_MAX_TOTAL) return `小秘書累計上架已達 ${PE_MAX_TOTAL} 副，請找站長`;
+      }
+      return null;
+    }
+    // <<< v214-preset-editor
     app.get('/api/admin-preset-decks', async (req, res) => {
       try {
         const id = await tournIdentity(req);
-        if (id.error || !isTournAdmin(id)) return res.status(403).json({ error: '需要管理員權限' });
+        if (id.error || !isTournAdmin(id)) {   // ⭐v2.14 預組上架專用權限也可讀目錄
+          if (!isPresetEditor(id) || !(await presetEditorAccountOk(id))) return res.status(403).json({ error: '需要管理員權限' });
+        }
         res.set('Cache-Control', 'no-store');
         const d = await presetService().read();
         res.json({ revision: d.revision, decks: d.decks });
@@ -9298,9 +9347,23 @@ import('firebase-admin').then(async ({ default: admin }) => {
     app.post('/api/admin-preset-decks', async (req, res) => {
       try {
         const id = await tournIdentity(req);
-        if (id.error || !isTournAdmin(id)) return res.status(403).json({ error: '需要管理員權限' });
         const b = req.body || {};
-        const parse = () => TENG.parsePresetText(b.name, b.text, TPOOL);
+        const admin = !id.error && isTournAdmin(id);
+        if (!admin) {
+          // ⭐v2.14 預組上架專用權限：只能預覽與新增（含上面的各項限制）；下架／復原仍要管理員
+          if (!isPresetEditor(id) || !(await presetEditorAccountOk(id))) return res.status(403).json({ error: '需要管理員權限' });
+          const why = presetEditorReject(id, b, b.action === 'add' ? await presetService().read() : null);
+          if (why) return res.status(b.action === 'preview' || b.action === 'add' ? 400 : 403).json({ error: why });
+        }
+        // ⭐v2.14：上架前用「玩家端讀目錄的同一支檢查」（parsePresetCatalog）驗這副牌，避免一副牌讓全站預組目錄判壞
+        //   （例：傳說競技場右半的卡片 id 不是純數字）。舊引擎沒有這支：管理員照舊放行，小秘書一律擋（fail-closed）。
+        const parse = () => {
+          const d = TENG.parsePresetText(b.name, b.text, TPOOL);
+          if (typeof TENG.parsePresetCatalog !== 'function') { if (!admin) throw new Error('伺服器引擎太舊，請站長更新後再上架'); return d; }
+          const probe = TENG.presetPublicCatalog({ revision: 1, decks: [{ ...d, id: '__preset_admin_probe', deleted: false }] });
+          if (!TENG.parsePresetCatalog(probe)) throw new Error('這副牌含有預組目錄不支援的卡片（例如傳說競技場的右半），玩家端會讀不到整份預組，暫時不能上架');
+          return d;
+        };
         if (b.action === 'preview') {
           const d = parse();
           return res.json({ deck: d, cards: d.entries.map(e => ({ name: TPOOL.get(e.cardId).name, setCode: TPOOL.get(e.cardId).setCode, collectorNumber: TPOOL.get(e.cardId).collectorNumber, cardId: e.cardId, count: e.count })) });
