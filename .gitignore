@@ -101,3 +101,7 @@ __*/
 
 # ⭐v6.632 新卡包暫存（爬蟲先寫到這裡，檢查完才併進 static/cards）
 .new-set/
+
+# AI 練習場：harness 打包暫存（程序被強制結束時可能殘留）與 scripts/sim 的預設輸出資料夾
+.x-aish-*
+/out/

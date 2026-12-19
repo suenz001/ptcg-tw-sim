@@ -66,6 +66,14 @@ export async function buildAiBundle(root, { withBaseline = false, extraExports =
     "export { __harnessResetSimSeed as __resetNew } from './src/lib/game/ai-eval';",
     withBaseline ? `export { getAIAction as aiOld } from ${JSON.stringify(join(baseDir, 'ai.ts'))};` : 'export const aiOld = null;',
     withBaseline ? `export { __harnessResetSimSeed as __resetOld } from ${JSON.stringify(join(baseDir, 'ai-eval.ts'))};` : 'export const __resetOld = null;',
+    // ⭐ AI 練習場（scripts/sim）用：ai-gust 的跨局快取歸零、兩版各自的打法表設定（只新增匯出，其他腳本行為不變）
+    "export { __harnessResetGust as __resetGustNew } from './src/lib/game/ai-gust';",
+    withBaseline && aiFiles.includes('ai-gust.ts') ? `export { __harnessResetGust as __resetGustOld } from ${JSON.stringify(join(baseDir, 'ai-gust.ts'))};` : 'export const __resetGustOld = null;',
+    // 命名空間匯出：不綁死個別名稱 ⇒ 舊版（還沒有某個函式）或日後改名都不會讓打包失敗，缺的由呼叫端自己判斷
+    "export * as pbNew from './src/lib/game/ai-playbook';",
+    withBaseline && aiFiles.includes('ai-playbook.ts')
+      ? `export * as pbOld from ${JSON.stringify(join(baseDir, 'ai-playbook.ts'))};`
+      : 'export const pbOld = null;',
     "export { getCardRole } from './src/lib/game/ai-roles';",
     "export { PRESET_DECKS } from './src/lib/decks/presets';",
     // 診斷腳本需要的額外匯出（例如 ai-eval 的 evaluateAttack），逐行附加；不影響其他腳本
@@ -94,6 +102,12 @@ export async function buildAiBundle(root, { withBaseline = false, extraExports =
         const m = /let _simSeed = (0x[0-9a-fA-F]+|\d+);/.exec(src);
         if (!m) throw new Error('ai-eval.ts 找不到 `let _simSeed = …;`（改名了？請更新 ai-sim-harness）');
         return { contents: src + `\nexport function __harnessResetSimSeed() { _simSeed = ${m[1]}; }\n`, loader: 'ts' };
+      });
+      // ③ ai-gust.ts 附加跨局快取歸零函式（只新增匯出、不呼叫 ⇒ 既有腳本行為不變；練習場每局開頭呼叫，讓「批次第 i 場」＝「單獨重跑第 i 場」）
+      b.onLoad({ filter: /[\\/]ai-gust\.ts$/ }, (args) => {
+        const src = readFileSync(args.path, 'utf8');
+        const vars = ['_planCache', '_lastWorthPlan'].filter((v) => new RegExp(`^let ${v}\\b`, 'm').test(src));
+        return { contents: src + `\nexport function __harnessResetGust() { ${vars.map((v) => v + ' = null;').join(' ')} }\n`, loader: 'ts' };
       });
     },
   };

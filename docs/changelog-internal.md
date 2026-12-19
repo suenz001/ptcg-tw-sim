@@ -1,5 +1,17 @@
 # 內部改版紀錄（不打包進網站）
 
+
+## 工具：AI 練習場 scripts/sim/（2026-12-19，不 bump：只有 scripts／文件，玩家端零改動）
+- 站長需求：讓小秘書在與正式站隔離的環境自己試 AI 打法、改 AI 並驗證；成果寫 md 報告交維護 AI 審核上線。
+- 站長同意的做法：小秘書在自己的雲端電腦 clone 公開 repo 離線跑（Node 24、git 2.43 已備），**不開任何新權限**；不放 Oracle 主機（大量對局會吃 CPU 造成玩家 lag），不架測試站。
+- 新增：sim-batch.mjs（指定牌組／預組或牌表檔、種子、先後攻、批次彙總、逐場 log：動作＋引擎訊息＋可選盤面、commit／AI 指紋標示、--verify-repro、程序內封鎖所有網路請求）；sim-battery.mjs（題庫 battery.json v0 暫代 7 副，對手 AI 強制 --opp-ai 釘版）；sim-compare.mjs（同種子配對比較，門檻：總退步 >2pp 擋下、單對局 >8pp 不通過、+3pp 才可宣稱變強、<500 場僅參考）；README.md（給小秘書的說明書）。
+- 守衛 test-sim-practice.mjs（17 條：隔離正對照、重現、牌組座位、先攻、彙總、比較門檻、電池拒跑、不留殘檔）；突變 7 種全殺。
+- Opus 獨立審查（P1 1／P2 6／P3 11，已全修）：練習場原本沒載入打法表（正式站開局會 prepareAIPlaybook）⇒ 依雙方牌組各自載入、每次決策前設定該側的表，基準版用那一版的表，指紋含打法表，加 --no-playbook；harness 暫存檔與 out/ 加進 .gitignore、守衛第 8 條改看已追蹤檔＋子程序暫存檔；compare 加「沒分出變多擋下」「引擎與卡表指紋不同拒比」「對手 AI same 拒比」「比解析後的 sha」「樣本不足不給 🟢」；log 整理錯誤只記在該步；電池收子程序 stderr、相對路徑轉絕對、--jobs 驗證；網路封鎖補 tls／Socket／http2／dgram／dns／WebSocket＋syncBuiltinESMExports；每局 Date.now 換成種子決定的假時鐘（鬼之假面等用時間產生 iid）、ai-gust 跨局快取歸零（harness 只新增匯出，既有腳本行為不變）、--verify-repro 第二次倒著跑；avgTurns 只算分出勝負的場次。
+- Opus 複審（P1 0／P2 2／P3 5，已全修）：牌表內容進指紋（entriesHash）、compare 比牌表內容與工具指紋；樣本門檻改看 --games（沒分出另有閘，否則 500 場有 1 場沒分出就永遠拿不到 🟢）；全部沒分出直接報錯；harness 改成命名空間匯出（舊版缺 KNOWN_PLAYBOOK_KEYS 時其他腳本不會打包失敗）；指紋用 git ls-files -co --exclude-standard 並統一換行（Windows／Linux 同 commit 同指紋）；git show 的錯誤訊息不印到終端。
+  - 突變：拿掉 setPlaybook、沒分出閘、引擎指紋閘、樣本不足 🟢 都會紅；拿掉 tls 封鎖（tls 內部走已封鎖的 Socket.connect）、拿掉倒序重跑（目前沒有跨局殘留可抓）為等價突變；假時鐘與 gust 歸零目前題庫沒有會觸發的卡，未能以行為證明。
+- 站長（22:11）：「讓小祕書可以自己組，組好以後再回饋到正式網站當作新的預組」⇒ 加 --check-deck（用 admin 新增預組同一支 parsePresetText 檢查合法性，印出可直接貼到 admin「📚 預設牌組」的「張數 卡名 #id」標準格式）；README 第 3 節寫流程：小秘書組牌、測試、寫進報告 → 站長在 admin 貼上上架（不需改程式或部署）；小秘書沒有 admin 權限，不能自己上架。守衛 7a1～7a4（不合法拒絕、合法 60 張、標準格式再餵回仍合法）。
+- 下一批：構造盤面只走一步、AI 決策候選與分數輸出（後者要在 ai.ts 加零行為掛勾，走完整審查）。
+
 ## v6.737 公佈欄明細長網址（站長 2026-12-19 iPhone 截圖）
 - 上一版：`68d2059e`（v6.736）
 - 站長截圖：小秘書投稿的說明含來源網址，明細視窗整個可以左右滑（內容被往左推）。

@@ -1,0 +1,13 @@
+{
+  "version": "v0（暫代）",
+  "note": "評估電池（固定題庫）。v0 先用站上現有的內建預組暫代；小秘書定版牌表後，把牌表放在 scripts/sim/decks/ 並把 deck 改成檔案路徑，version 升成 v1，基準要重跑。貓老大目前沒有內建預組，待小秘書提供。",
+  "opponents": [
+    { "key": "01-mega-lucario", "deck": "超級路卡利歐", "why": "速攻，使用率第 1（v0 暫代：站上預組未必是路卡Z／巨金怪版本）" },
+    { "key": "02-blaziken-dragapult", "deck": "火焰雞多龍", "why": "抽牌引擎＋物品封鎖，使用率第 2" },
+    { "key": "03-alakazam", "deck": "胡地", "why": "干擾型" },
+    { "key": "05-hisui", "deck": "大師亞軍化隱", "why": "封鎖型" },
+    { "key": "06-slowking", "deck": "呆呆王", "why": "坦克／借招" },
+    { "key": "07-n-zoroark", "deck": "N的索羅亞克", "why": "唯一已有 playbook 表" },
+    { "key": "08-thunder-drum", "deck": "猛雷鼓ex", "why": "坦克磨局（v0 暫代：不是猛雷鼓／超級袋獸版本）" }
+  ]
+}
