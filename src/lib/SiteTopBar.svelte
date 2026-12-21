@@ -36,6 +36,7 @@
       <a class="stb-link" class:active={active === '/decks'} href="{base}/decks" aria-current={active === '/decks' ? 'page' : undefined}>牌組編輯器</a>
       <a class="stb-link" class:active={active === '/deck-posts'} href="{base}/deck-posts" aria-current={active === '/deck-posts' ? 'page' : undefined}>牌組公布欄</a>
       <a class="stb-link" class:active={active === '/game'} href="{base}/game" aria-current={active === '/game' ? 'page' : undefined}>對戰演練</a>
+      <a class="stb-link" class:active={active === '/ranked'} href="{base}/ranked" aria-current={active === '/ranked' ? 'page' : undefined}>積分賽</a>
       <a class="stb-link" class:active={active === '/tournament'} href="{base}/tournament" aria-current={active === '/tournament' ? 'page' : undefined}>錦標賽</a>
     </nav>
     <div class="stb-tools">

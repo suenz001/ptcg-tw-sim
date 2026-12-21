@@ -32,6 +32,7 @@ export const ROUTE_HTML = {
   'decks.html': 'src/routes/decks/+page.svelte',
   'deck-posts.html': 'src/routes/deck-posts/+page.svelte',
   'friends.html': 'src/routes/friends/+page.svelte',
+  'ranked.html': 'src/routes/ranked/+page.svelte',   // ⭐v6.743 積分賽頁
 };
 const LAYOUT = 'src/routes/+layout.svelte';
 const MARK_A = '<!-- route-preload:start -->';

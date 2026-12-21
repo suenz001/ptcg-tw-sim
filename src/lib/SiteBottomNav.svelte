@@ -22,6 +22,7 @@
   <a class="sbn-link" class:active={active === '/decks'} href="{base}/decks" aria-current={active === '/decks' ? 'page' : undefined}><span class="sbn-ico" aria-hidden="true">🧩</span><span class="sbn-lb">牌組</span></a>
   <a class="sbn-link" class:active={active === '/deck-posts'} href="{base}/deck-posts" aria-current={active === '/deck-posts' ? 'page' : undefined}><span class="sbn-ico" aria-hidden="true">📋</span><span class="sbn-lb">公布欄</span></a>
   <a class="sbn-link" class:active={active === '/game'} href="{base}/game" aria-current={active === '/game' ? 'page' : undefined}><span class="sbn-ico" aria-hidden="true">⚔️</span><span class="sbn-lb">對戰</span></a>
+  <a class="sbn-link" class:active={active === '/ranked'} href="{base}/ranked" aria-current={active === '/ranked' ? 'page' : undefined}><span class="sbn-ico" aria-hidden="true">🎖️</span><span class="sbn-lb">積分賽</span></a>
   <a class="sbn-link" class:active={active === '/tournament'} href="{base}/tournament" aria-current={active === '/tournament' ? 'page' : undefined}><span class="sbn-ico" aria-hidden="true">🏆</span><span class="sbn-lb">錦標賽</span></a>
   <SiteAccount variant="bottom" {base} {theme} {ontoggle} />
 </nav>

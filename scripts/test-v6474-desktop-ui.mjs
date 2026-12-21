@@ -73,7 +73,8 @@ function judge(M) {
     && M.parseStoredTheme(null) === null && M.parseStoredTheme('') === null
     && M.resolveTheme(null, true) === 'dark' && M.resolveTheme(null, false) === 'light'
     && M.resolveTheme('light', true) === 'light' && M.resolveTheme('dark', false) === 'dark';
-  r.A5 = Array.isArray(M.NAV_ITEMS) && M.NAV_ITEMS.map((x) => x.href).join(',') === '/cards,/decks,/deck-posts,/game,/tournament';
+  // Rule 40（v6.743）：站長 2026-12-21 新增「積分賽」分頁（對戰演練與錦標賽之間）⇒ 意圖仍是「導覽項目＝這份清單、同順序」
+  r.A5 = Array.isArray(M.NAV_ITEMS) && M.NAV_ITEMS.map((x) => x.href).join(',') === '/cards,/decks,/deck-posts,/game,/ranked,/tournament';
   return r;
 }
 
@@ -87,7 +88,7 @@ ok('★★[A2] 目前所在頁：/card/123 算卡牌資料庫、/deck-posts 不�
 ok('★★[A3] 已接主題：全站（含對戰／錦標賽大廳、好友）；後台不在清單', !!J.A3);
 ok('★★★[A8] 牌桌畫面判準：休閒＝有盤面、錦標賽＝tStep playing；非對戰路由一律否', !!J.A8);
 ok('★★[A4] 主題：玩家選過用玩家的、沒選過跟作業系統、壞值當沒選過', !!J.A4);
-ok('★[A5] 導覽項目＝首頁五個入口、同順序', !!J.A5);
+ok('★[A5] 導覽項目＝NAV_ITEMS 清單、同順序（v6.743 起含積分賽）', !!J.A5);
 ok('★★[A6] 牌桌畫面判準沿用 viewport-zoom 的 isBattleRoute（不另寫一份）', /import \{ isBattleRoute \} from '\$lib\/viewport-zoom'/.test(ST) && /if \(!isBattleRoute\(pathname, base\)\) return false;/.test(ST));
 
 // HEAD-FAIL：同一份判準餵 BASE 必須紅（BASE 沒有這套規則）

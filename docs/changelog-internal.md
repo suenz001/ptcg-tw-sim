@@ -1,5 +1,45 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.743 積分賽玩家端：我的積分、最近 20 場、排行榜、階級外框（server v2.15；站長 2026-12-21）
+- 上一版：`0bc1dd9f`（v6.742）
+- 站長：「選單上的積分賽分頁、我的積分、排行榜、階級外框等等，而且必須請新的 ai 先給我預覽看看新的版面，我要先確認」；預覽（桌機／手機 390、淺色／深色）站長回「版面ok」。同日裁定：增加積分賽到導覽（擔心手機太擠 ⇒ 量 320／360／390 寬）、選單一直顯示、管理員發的外框仍優先、大廳加「我的積分・排行榜 →」連結；定級賽維持 5 場不動。
+- 伺服器（server_admin_patch.js，哨兵 v215-ranked-player-pages／v215-profile-admin-frame，都在錦標賽區塊之前，28 把鎖不動）：
+  - GET /api/ranked/leaderboard：本季前 leaderboardSize 名；濾掉定級中、禁賽、保留中、分數壞掉的玩家；全站共用 60 秒快取＋同時請求合併；一次重建＝禁賽 1 發＋排名 1 發（{seasonId, rating} 既有索引）＋名片 1 發（主鍵 $in）；有登入多回 myRank；回應白名單不含 email。
+  - 季末結算改呼叫同一支 _rkStandingsRows（Rule 38）；上榜門檻 _rkBoardMinGames＝max(1, 定級場數)（定級 5 場時與舊版相同；設 0 時 0 場的人不上榜）。
+  - GET /api/ranked/history：本人本季最近 20 場（要登入）；配對新索引 {a.email, createdAt}／{b.email, createdAt}（各取 40）＋比賽與名片主鍵 $in；每人 15 秒快取；沒開打就作廢（沒有比賽紀錄）的配對不列；不含 email、不帶計畫（plan）。
+  - POST /api/ranked/frame：戴上／卸下已解鎖的階級外框（解鎖判準沿用 _rkUnlockedFrames）；名片新增 rankedFrame／adminFrame；顯示用的 avatarFrame＝管理員外框優先，沒有時是玩家選的；每人 2 秒 1 次。
+  - 管理員設外框（/api/admin/player-profile/frame）：另存 adminFrame；移除時名片改回玩家自己戴的積分賽外框；查詢回管理員那一個。舊名片沒有 adminFrame 欄位 ⇒ avatarFrame 視為管理員的（_profAdminFrameOf，判準只有一份）。
+  - status：帶 ?frame=1（只有名片編輯器）才多讀一次名片回 myFrame；大廳讀狀態查詢數不變。me 多回 todayScored（同一筆資料）、多回 dailyScoredCap。
+  - 配對寫入帶雙方暱稱（a.nick／b.nick）；結算計畫把暱稱記到 rankedPlayers.nick（排行榜／最近 20 場沒有名片時的備用暱稱）。
+- 前端：NAV_ITEMS 新增 /ranked（對戰演練與錦標賽之間；頂端列、手機底部導覽 8 格）；THEMED_ROUTES 加 /ranked；/ranked 頁（prerender 殼、ssr=false；狀態＋排行榜＋最近 20 場各讀一次、不輪詢）；ranked-view.ts 純函式；名片編輯器外框選擇（只有選擇變了才送）；大廳積分賽卡片下方連結（沿用 btn-link，不新增 CSS）；route-preload 登記 ranked.html。
+- Rule 92 評估：排行榜最多每分鐘重建一次（3 發主鍵／索引查詢）；最近 20 場只在打開積分賽頁時讀；大廳與對戰中零新增請求。
+- 守衛 test-v6743-ranked-player-pages.mjs（A 伺服器真 handler 實跑 13 條、B HEAD-FAIL、C 12 個突變、D 純函式、E 接線、F Playwright 量 320／360／390 底部導覽）。
+- 部署：update-tournament.bat → redeploy-oracle.bat（伺服器＋玩家前端）。測試站（GitHub Pages）沒有 Oracle API，積分賽頁會顯示「還沒有開放」，請在正式站驗收。
+- 獨立審查（Opus，第一輪）結果與處理（Rule 82／96：一次修完）：
+  - P1-1 test-v6698 Z2 釘住積分賽路由 ⇒ 依 Rule 40 加 V6743_PLAYER 三條白名單（不放寬成 /api/ranked/ 全部）。已修。
+  - P1-2 test-v6699 J2 的突變錨點因排行榜端點抄了狀態頁同樣兩行而不唯一 ⇒ 排行榜端點改寫成不同文字（idxOk），舊守衛不動。已修。
+  - P1-3 test-v6474 A5 寫死 5 個導覽項目 ⇒ 依 Rule 40 改成含 /ranked 的新清單。已修。
+  - P2-1 外框不會過季失效 ⇒ 名片編輯器讀狀態（?frame=1）時重驗並卸下；建立新賽季時重驗全部戴著的名片（_rkRevalidateFrames，最多 5000 筆、每 200 筆讓路，只在管理員建賽季時跑）。兩季之間（沒有賽季）不重驗。已修。
+  - P2-2 守衛安慰劑（快取鍵、換季、可見閘門、限流、keepPrev、今日計分換日）⇒ 補 A14～A19 與 C2（13 個子行程突變，逐一確認指定斷言翻紅）。已修。
+  - P3-1 外框寫入競態 ⇒ 玩家端條件寫入（讀到的 avatarFrame／adminFrame 不變才寫，否則 409）；管理員端維持原寫法（管理員手動操作，機率極低）。
+  - P3-2 history 對手階級沿用 showOppTier 與定級中規則；自己定級中不給分數。已修。
+  - P3-3 名片編輯器 each 鍵改用序號（階級可同名）。已修。
+  - P3-4 排行榜回應 Cache-Control: private, no-store。已修。
+  - P3-5 排行榜重建失敗時回舊榜、10 秒內不重試。已修。
+  - P3-6 新索引改為 {a.email／b.email, seasonId, createdAt}。已修。
+  - P3-7 頁面：開始配對鈕只在看得到且有賽季時顯示；沒有賽季、狀態讀取失敗分開提示；今日上限不再寫死預設值。已修。另：頁首捷徑改用 PageHeader 的統一膠囊樣式（本機截圖發現自訂樣式在淺色主題字看不清楚）。
+  - P3-8 玩家 history 與 admin 查玩家各有一份座位判斷（admin 那份是舊程式）⇒ 記錄不修，下次動 admin 查玩家時收斂。
+  - 審查結論：熱路徑查詢數不變、沒有實質加重伺服器負擔。
+- 複審（同一位審查者，第二輪）：第一輪 P1 全部修好、沒有 P1。處理：
+  - P2-1 排定「未來才開始」的賽季時會提早卸下所有外框 ⇒ 建賽季時不再重驗；改成賽季真正開始後，排行榜第一次被讀到時重驗一次（_rkMaybeRevalidateFrames：記憶體判斷＋賽季文件 framesRevalidated 條件寫入搶，只跑一次；只掛在積分賽頁的排行榜，大廳狀態頁查詢數不變）。已修。
+  - P3-1 卸下外框的寫入只比對 rankedFrame ⇒ 加比對 avatarFrame／adminFrame（不會用舊的管理員外框蓋掉新發的）。已修。
+  - P3-2 管理員外框端點先讀再寫 ⇒ 以 rankedFrame 為條件寫入，衝突時重讀重寫（最多 3 次）。已修。
+  - P3-3 自己定級中的計分場次顯示「±0」⇒ 伺服器多回 placing，畫面顯示「定級／定級賽」。已修。
+  - P3-4 守衛缺口（失敗退避、兩季之間不重驗、定級邊界、private 標頭、卸下條件寫入）⇒ 補進 A15／A16／A18 與 C2 突變（現在 20 個子行程突變）。已修。
+  - P3-5 重驗超過 5000 筆時記 log。已修；_rkProfilesOf 失敗不回舊榜（影響小）記錄不修。
+- 第三輪確認（同一位審查者）：修法都正確、沒有新的 P1／P2。三個 P3 一併修完：①重驗搶到旗標後中途失敗 ⇒ 旗標放回 false（不用 $unset），下次補跑；②管理員端 3 次都撞到競態時回 409，不再假裝成功；③管理員端條件寫入補守衛（A13）與 C2 突變。伺服器負擔：沒有加重。
+- 本機事故（已處理）：清除暫用 git worktree 時，worktree 內指向主工作樹 node_modules 的 junction 被 `git worktree remove --force` 一起清空 ⇒ 當場告知站長並以 `npm ci` 依 package-lock 裝回（835 個套件）。之後工作副本改用自己的 node_modules，不再用 junction 指向主工作樹。
+
 ## v6.742 積分賽正式入口（站長 2026-12-21）
 - 上一版：`8439b7db`（v6.741）
 - 站長：「先直接把測試的入口改成正式入口，讓玩家們能先玩，之後積分、排行榜階級外框再慢慢做」。

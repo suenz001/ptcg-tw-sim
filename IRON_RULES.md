@@ -2875,3 +2875,12 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 1. 要加新路徑／新權限：先問站長 → 改唯讀程式（舊版備份 `.bak-YYYYMMDD`）→ 以 `sudo -u muse` 實測新舊路徑 → **外部帶權杖必須 401** → 更新本表與長期記憶。
 2. 權杖、金鑰內容一律不讀、不印、不貼；只用 `ls -l`／`stat` 確認存在與權限。
 3. 改 `requireFirebaseAdmin` 或唯讀閘的版本要補「外部來源帶真權杖仍 401」的守衛（test-v6725）。
+
+## Rule 100（2026-12-21）：Windows 上不可以用 `git worktree remove --force`／遞迴刪除去清「含 junction 的資料夾」（v6.743 事故）
+
+- 事故：在 `E:\ptcg-tw-sim-local\` 開暫用 worktree，裡面的 `node_modules` 用 `mklink /J` 指向主工作樹 `E:\ptcg-tw-sim\node_modules`；
+  `git worktree remove --force` 刪 worktree 時穿過 junction，把**主工作樹的 node_modules 整個清空**（當場告知站長，`npm ci` 依 lock 裝回）。
+- 規定：
+  1. 暫用工作副本一律**自己 `npm ci`** 一份 node_modules，不要用 junction 指向站長的主工作樹。
+  2. 真的有 junction 的資料夾，要先 `cmd /c rmdir <junction>`（只拆連結、不刪內容）再刪整個資料夾；不可以 `git worktree remove --force`、`Remove-Item -Recurse`、`rm -rf` 直接刪。
+  3. `scripts/run-tests.mjs` 的沙盒 junction 由它自己管理，不要手動刪沙盒資料夾；要重建用它的 `--sandbox-root` 換新位置。

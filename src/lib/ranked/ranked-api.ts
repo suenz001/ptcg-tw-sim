@@ -22,9 +22,40 @@ export interface RankedStatus {
   season?: { id: string; name: string; startAt: number; endAt: number } | null;
   tiers?: RankedTier[];
   placementGames?: number;
+  /** 開放時段（台北時間；伺服器 v1.90 起就有回） */
+  windows?: { days: number[]; start: string; end: string }[];
   /** hold：有一場結果等管理員確認（⭐v6.695），確認前不能排隊 */
-  me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null; hold?: boolean } | null;
+  me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null; hold?: boolean; todayScored?: number } | null;
+  /** ⭐v6.743 每人每日計分上限 */
+  dailyScoredCap?: number;
   frames?: string[];
+  /** ⭐v6.743 名片編輯器讀狀態時帶 frame:true 才有：自己選戴的積分賽外框、管理員外框是否生效 */
+  myFrame?: { rankedFrame: string | null; adminFrame: boolean };
+}
+/** ⭐v6.743 排行榜的一列（伺服器白名單：不含 email） */
+export interface RankedBoardRow {
+  rank: number; nick: string; profileKey: string;
+  avatar: { cardId: string; x: number; y: number; zoom: number } | null; avatarFrame: string | null;
+  tier: number; rating: number; wins: number; losses: number;
+}
+export interface RankedBoard {
+  visible: boolean;
+  season?: { id: string; name: string } | null;
+  size?: number;
+  /** 上榜門檻（打滿定級場數，而且至少 1 場） */
+  minGames?: number;
+  updatedAt?: number;
+  myRank?: number | null;
+  rows?: RankedBoardRow[];
+}
+/** ⭐v6.743 最近 20 場的一列。state：scored 計分／unscored 不計分／voided 作廢／pending 結算中 */
+export interface RankedHistoryRow {
+  at: number | null; won: boolean | null;
+  state: 'scored' | 'unscored' | 'voided' | 'pending';
+  blockReason: string | null; before: number | null; after: number | null;
+  /** 自己當時還在定級（計分了，但定級完成前不顯示分數） */
+  placing?: boolean;
+  oppNick: string; oppTier: number | null;
 }
 export interface RankedResultView {
   /** 計分的是哪一局（伺服器記下的 gameState.id；作廢時為 null） */
@@ -75,10 +106,35 @@ async function call(method: 'GET' | 'POST', path: string, body?: Record<string, 
   } finally { if (timer) clearTimeout(timer); }
 }
 
-/** 打開積分賽入口時讀一次（不輪詢）。 */
-export async function rankedStatus(): Promise<RankedStatus | null> {
-  const r = await call('GET', '/api/ranked/status');
+/** 打開積分賽入口時讀一次（不輪詢）。⭐v6.743 名片編輯器帶 frame:true（多回 myFrame）。 */
+export async function rankedStatus(opts?: { frame?: boolean }): Promise<RankedStatus | null> {
+  const r = await call('GET', '/api/ranked/status' + (opts && opts.frame ? '?frame=1' : ''));
   return r.ok ? (r.data as RankedStatus) : null;
+}
+
+/** ⭐v6.743 本季排行榜（伺服器全站共用 60 秒快取）；有登入就多回「我的名次」。打開積分賽頁時讀一次，不輪詢。 */
+export async function rankedLeaderboard(): Promise<RankedBoard | null> {
+  const r = await call('GET', '/api/ranked/leaderboard');
+  return r.ok ? (r.data as RankedBoard) : null;
+}
+
+/** ⭐v6.743 本人本季最近 20 場（要登入）。打開積分賽頁時讀一次，不輪詢。 */
+export async function rankedHistory(): Promise<{ visible: boolean; rows: RankedHistoryRow[] } | null> {
+  const r = await call('GET', '/api/ranked/history');
+  if (!r.ok || !r.data) return null;
+  return { visible: r.data.visible === true, rows: Array.isArray(r.data.rows) ? r.data.rows : [] };
+}
+
+/** ⭐v6.743 戴上（或卸下：null）已解鎖的積分賽階級外框。 */
+export async function rankedSetFrame(frame: string | null): Promise<{ ok: boolean; error: string; avatarFrame: string | null; adminFrame: boolean }> {
+  const r = await call('POST', '/api/ranked/frame', { frame });
+  return { ok: r.ok, error: (r.data && r.data.error) || (r.ok ? '' : '設定外框失敗，請稍後再試'),
+    avatarFrame: (r.data && r.data.avatarFrame) || null, adminFrame: !!(r.data && r.data.adminFrame) };
+}
+
+/** ⭐v6.743 最近 20 場「不計分」的原因（與結算畫面同一份文字表 BLOCK_TEXT）。 */
+export function rankedBlockText(reason: string | null | undefined): string {
+  return reason && BLOCK_TEXT[reason] ? BLOCK_TEXT[reason] : '';
 }
 
 /** ⭐v6.694 積分賽對局「雙方完成開局」時登記一次（伺服器鎖定第一次正式開局的對局 id）。失敗不影響對戰。 */

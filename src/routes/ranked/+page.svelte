@@ -1,0 +1,349 @@
+<script lang="ts">
+  // ⭐v6.743 積分賽頁（站長 2026-12-21 確認預覽：我的積分、最近 20 場、排行榜、階級與外框）。
+  //   ・請求：打開本頁時讀一次狀態＋排行榜＋（有登入才）最近 20 場；不輪詢。登入狀態改變（登入／換帳號）才重讀一次。
+  //     伺服器端排行榜是全站共用 60 秒快取、最近 20 場每人 15 秒快取（Rule 92）。
+  //   ・桌機（≥1024px）左右兩欄；手機用「我的積分／排行榜」兩個分頁切換。寬窄判斷用 JS（matchMedia(WIDE_QUERY)，斷點只有一份）。
+  //   ・全頁零 at-html：暱稱是玩家自由輸入。
+  import { onMount } from 'svelte';
+  import { onAuthStateChanged } from 'firebase/auth';
+  import { auth } from '$lib/firebase';
+  import { base } from '$app/paths';
+  import PageHeader from '$lib/ui/PageHeader.svelte';
+  import AvatarCircle from '$lib/profile/AvatarCircle.svelte';
+  import PlayerProfileModal from '$lib/profile/PlayerProfileModal.svelte';
+  import type { ProfileLookupTarget } from '$lib/profile/profile-api';
+  import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';
+  import { WIDE_QUERY } from '$lib/site-theme';
+  import {
+    rankedStatus, rankedLeaderboard, rankedHistory, rankedBlockText,
+    type RankedStatus, type RankedBoard, type RankedHistoryRow,
+  } from '$lib/ranked/ranked-api';
+  import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText } from '$lib/ranked/ranked-view';
+
+  let wide = $state(false);
+  let tab = $state<'me' | 'board'>('me');
+  let loading = $state(true);
+  let status = $state<RankedStatus | null>(null);
+  let board = $state<RankedBoard | null>(null);
+  let hist = $state<RankedHistoryRow[] | null>(null);
+  let uid = $state('');
+  let loggedIn = $state(false);
+  let profileTarget = $state<ProfileLookupTarget | null>(null);
+  let loadSeq = 0;
+
+  async function load(isLogged: boolean) {
+    const seq = ++loadSeq;
+    loading = true;
+    const [st, lb, hs] = await Promise.all([
+      rankedStatus(),   // 沒登入也讀（階級名稱、開放時段要用；伺服器沒有 token 時不讀個人資料）
+      rankedLeaderboard(),
+      isLogged ? rankedHistory() : Promise.resolve(null),
+    ]);
+    if (seq !== loadSeq) return;   // 讀取期間換了帳號 ⇒ 舊結果不採用
+    status = st; board = lb; hist = hs ? hs.rows : null;
+    loading = false;
+  }
+
+  onMount(() => {
+    const mq = matchMedia(WIDE_QUERY);
+    const onMq = () => { wide = mq.matches; };
+    onMq();
+    mq.addEventListener('change', onMq);
+    let lastUid: string | null = null;
+    const unsub = onAuthStateChanged(auth, (u) => {
+      const logged = !!u && !u.isAnonymous;
+      const id = logged && u ? u.uid : '';
+      if (id === lastUid) return;
+      lastUid = id;
+      uid = id; loggedIn = logged;
+      void load(logged);
+    });
+    return () => { unsub(); mq.removeEventListener('change', onMq); loadSeq++; };
+  });
+
+  const visible = $derived(!!(board?.visible || status?.visible));
+  const tiers = $derived(status?.tiers ?? []);
+  const me = $derived(status?.me ?? null);
+  const prog = $derived(me && !me.placement ? rankedProgress(me.rating, tiers) : null);
+  const tierName = (i: number | null | undefined) => (i != null && tiers[i] ? tiers[i].name : '');
+  const winRate = $derived(me && me.wins + me.losses > 0 ? Math.round((me.wins / (me.wins + me.losses)) * 100) : null);
+  const myFrame = $derived(me && !me.placement && me.tier != null && tiers[me.tier] ? tiers[me.tier].frame : null);
+  const unlocked = $derived(new Set(status?.frames ?? []));
+  const placementGames = $derived(status?.placementGames ?? 0);
+
+  function histDelta(r: RankedHistoryRow): string {
+    if (r.placing) return '定級';
+    if (r.state !== 'scored' || r.before == null || r.after == null) return '±0';
+    const d = r.after - r.before;
+    return (d >= 0 ? '+' : '') + d;
+  }
+  function histNote(r: RankedHistoryRow): string {
+    if (r.placing) return '定級賽';
+    if (r.state === 'voided') return '已作廢';
+    if (r.state === 'pending') return '結算中';
+    if (r.state === 'unscored') return '不計分' + (rankedBlockText(r.blockReason) ? '（' + rankedBlockText(r.blockReason) + '）' : '');
+    return '';
+  }
+  function openCard(profileKey: string, nick: string) {
+    if (profileKey) profileTarget = { profileKey, fallbackNick: nick };
+  }
+</script>
+
+<svelte:head>
+  <title>積分賽 — PTCG 實體賽事演練</title>
+  <meta name="robots" content="noindex" />
+</svelte:head>
+
+<main class="rk-page" class:wide>
+  <PageHeader title="🎖️ 積分賽" cls="page-head">
+    {#snippet sub()}
+      {#if status?.season || board?.season}<span class="chip">{(status?.season ?? board?.season)?.name}</span>{/if}
+      {#if status}
+        {#if status.open}<span class="chip open">● 開放中 {rankedWindowText(status.windows)}</span>
+        {:else}<span class="chip">休息中（開放時段 {rankedWindowText(status.windows)}）</span>{/if}
+      {/if}
+    {/snippet}
+    {#snippet actions()}
+      {#if status?.visible && status.season}<a href="{base}/game?mode=online">⚔️ 開始積分賽配對</a>{/if}
+    {/snippet}
+  </PageHeader>
+
+  {#if loading}
+    <p class="rk-muted">讀取中…</p>
+  {:else if !visible}
+    <section class="card"><p class="rk-muted">積分賽目前還沒有開放。</p></section>
+  {:else}
+    {#if !wide}
+      <div class="seg" role="tablist" aria-label="積分賽">
+        <button type="button" role="tab" aria-selected={tab === 'me'} class:on={tab === 'me'} onclick={() => { tab = 'me'; }}>我的積分</button>
+        <button type="button" role="tab" aria-selected={tab === 'board'} class:on={tab === 'board'} onclick={() => { tab = 'board'; }}>排行榜</button>
+      </div>
+    {/if}
+    <div class="grid" class:wide>
+      {#if wide || tab === 'me'}
+        <div class="col">
+          <section class="card" aria-label="我的積分">
+            <h2>📊 我的積分</h2>
+            {#if !loggedIn}
+              <p class="rk-muted">登入帳號後就能查看自己的積分與最近的對戰紀錄。</p>
+            {:else if !status}
+              <p class="rk-muted">暫時讀不到自己的積分，請稍後再試。</p>
+            {:else if !status.season}
+              <p class="rk-muted">目前沒有進行中的賽季。</p>
+            {:else if !me}
+              <p class="rk-muted">本季還沒有打過積分賽。打完第一場就會出現在這裡。</p>
+            {:else}
+              <div class="me">
+                <AvatarCircle frame={myFrame} name="我" size={72} />
+                <div class="me-info">
+                  {#if me.placement}
+                    <span class="placing">定級中</span>
+                    <div class="me-place">定級賽 {me.games} ／ {placementGames} 場</div>
+                  {:else}
+                    <span class="tier-pill {rankedTierClass(me.tier)}">{tierName(me.tier)}</span>
+                    <div class="me-rating">{me.rating}{#if me.peakTier != null}<small>本季最高：{tierName(me.peakTier)}</small>{/if}</div>
+                  {/if}
+                </div>
+              </div>
+              {#if me.placement}
+                <div class="dots" aria-hidden="true">{#each Array.from({ length: placementGames }) as _, i (i)}<i class:on={i < me.games}></i>{/each}</div>
+                <p class="note">再打 {Math.max(0, placementGames - me.games)} 場完成定級，之後才會顯示積分、階級與排行榜名次。</p>
+              {:else if prog}
+                <div class="prog" aria-hidden="true"><i style:width={prog.pct + '%'}></i></div>
+                <div class="prog-txt">
+                  {#if prog.next}
+                    <span>{prog.cur.name} {prog.cur.min}</span><span>距離 <b>{prog.next.name}</b> 還差 <b>{prog.need}</b> 分</span><span>{prog.next.name} {prog.next.min}</span>
+                  {:else}
+                    <span>已達最高階級 <b>{prog.cur.name}</b></span>
+                  {/if}
+                </div>
+              {/if}
+              <div class="stats">
+                <div class="stat"><b>{me.games}</b><span>場數</span></div>
+                <div class="stat"><b>{me.wins}</b><span>勝</span></div>
+                <div class="stat"><b>{me.losses}</b><span>敗</span></div>
+                <div class="stat"><b>{board?.myRank ? '#' + board.myRank : '—'}</b><span>名次</span></div>
+              </div>
+              <p class="note">
+                {#if winRate != null}勝率 {winRate}%。{/if}{#if status?.dailyScoredCap}今天已計分 {me.todayScored ?? 0} ／ {status.dailyScoredCap} 場。{/if}
+                {#if me.hold}<br />有一場結果正在等管理員確認，確認前不能排積分賽。{/if}
+              </p>
+            {/if}
+          </section>
+
+          {#if !wide && tiers.length}
+            {@render tierCard()}
+          {/if}
+
+          {#if loggedIn}
+            <section class="card" aria-label="最近 20 場">
+              <h2>🕘 最近 20 場 <small>只算積分賽</small></h2>
+              {#if !hist}
+                <p class="rk-muted">暫時讀不到對戰紀錄，請稍後再試。</p>
+              {:else if !hist.length}
+                <p class="rk-muted">本季還沒有對戰紀錄。</p>
+              {:else}
+                <ul class="hist">
+                  {#each hist as r, i (i)}
+                    <li>
+                      <span class="res" class:w={r.state === 'scored' && r.won === true} class:l={r.state === 'scored' && r.won === false}>{r.won === true ? '勝' : r.won === false ? '敗' : '—'}</span>
+                      <div class="h-main">
+                        <div class="h-opp">vs {r.oppNick}{#if tierName(r.oppTier)}<span class="h-tier">{tierName(r.oppTier)}</span>{/if}</div>
+                        <div class="h-sub">{rankedTimeText(r.at)}{#if histNote(r)}・{histNote(r)}{/if}</div>
+                      </div>
+                      <div class="h-delta">
+                        <b class:up={r.state === 'scored' && r.after != null && r.before != null && r.after >= r.before} class:dn={r.state === 'scored' && r.after != null && r.before != null && r.after < r.before}>{histDelta(r)}</b>
+                        {#if r.state === 'scored' && r.before != null && r.after != null}<span>{r.before} → {r.after}</span>{/if}
+                      </div>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+          {/if}
+        </div>
+      {/if}
+
+      {#if wide || tab === 'board'}
+        <div class="col">
+          <section class="card" aria-label="排行榜">
+            <h2>🏅 排行榜 <small>前 {board?.size ?? 100} 名・每分鐘更新</small></h2>
+            {#if loggedIn && me}
+              <div class="mine-bar">
+                <AvatarCircle frame={myFrame} name="我" size={26} />
+                <span>我的名次</span>
+                <b>{board?.myRank ? '#' + board.myRank : me.placement ? '定級中' : '未進前 ' + (board?.size ?? 100) + ' 名'}</b>
+                {#if !me.placement}<span class="mine-rt">{me.rating} 分</span>{/if}
+              </div>
+            {/if}
+            {#if !board || !board.rows}
+              <p class="rk-muted">暫時讀不到排行榜，請稍後再試。</p>
+            {:else if !board.season}
+              <p class="rk-muted">目前沒有進行中的賽季。</p>
+            {:else if !board.rows.length}
+              <p class="rk-muted">本季還沒有玩家完成定級。</p>
+            {:else}
+              <table class="lb">
+                <thead><tr><th class="rk">名次</th><th>玩家</th><th>階級</th>{#if wide}<th class="num">戰績</th>{/if}<th class="num">積分</th></tr></thead>
+                <tbody>
+                  {#each board.rows as r (r.rank)}
+                    <tr class:me-row={board.myRank === r.rank}>
+                      <td class="rk">{#if r.rank <= 3}<span class="medal" aria-label={'第 ' + r.rank + ' 名'}>{r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉'}</span>{:else}{r.rank}{/if}</td>
+                      <td>
+                        <button type="button" class="pl" onclick={() => openCard(r.profileKey, r.nick)} disabled={!r.profileKey} title={r.profileKey ? '查看名片' : ''}>
+                          <AvatarCircle avatar={r.avatar} frame={r.avatarFrame} name={r.nick} size={30} />
+                          <span class="pl-nick">{r.nick}</span>
+                        </button>
+                      </td>
+                      <td><span class="tier-pill {rankedTierClass(r.tier)}">{tierName(r.tier)}</span></td>
+                      {#if wide}<td class="num">{r.wins} 勝 {r.losses} 敗</td>{/if}
+                      <td class="num rt">{r.rating}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+              <p class="lb-foot">只列入已完成定級的玩家（定級中、禁賽、保留中不列入）</p>
+            {/if}
+          </section>
+          {#if wide && tiers.length}
+            {@render tierCard()}
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+  <PlayerProfileModal open={!!profileTarget} target={profileTarget} viewerUid={uid} getAuthCtx={friendsCtxFromAuth} onclose={() => { profileTarget = null; }} />
+</main>
+
+{#snippet tierCard()}
+  <section class="card" aria-label="階級與外框">
+    <h2>🎖️ 階級與外框 <small>達到階級即解鎖，到名片設定自己選戴</small></h2>
+    <div class="tiers">
+      {#each tiers as t, i (i)}
+        <div class="tier" class:cur={!!me && !me.placement && me.tier === i} class:locked={!!t.frame && !unlocked.has(t.frame)}>
+          <AvatarCircle frame={t.frame} name={t.name} size={44} />
+          <b>{t.frame && unlocked.has(t.frame) ? '✓ ' : t.frame ? '🔒 ' : ''}{t.name}</b>
+          <span>{i === 0 ? '起始' : t.min + ' 分'}</span>
+        </div>
+      {/each}
+    </div>
+  </section>
+{/snippet}
+
+<style>
+  .rk-page { max-width: 1180px; margin: 0 auto; padding: calc(16px + var(--safe-top, 0px)) 12px 24px; color: var(--ui-text); }
+  .rk-page.wide { padding: 24px 24px 40px; }
+  .rk-muted { color: var(--ui-text-muted); margin: 4px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--ui-bg-elev); font-size: 13px; color: var(--ui-text-muted); }
+  .chip.open { color: var(--ui-accent); border-color: var(--ui-accent); font-weight: 600; }
+  .seg { display: flex; background: var(--ui-bg-sunken); border: 1px solid var(--ui-border); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+  .seg button { flex: 1; padding: 9px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text-muted); font: inherit; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+  .grid.wide { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .col { min-width: 0; }
+  .card { background: var(--ui-bg-elev); border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: var(--ui-shadow); padding: 14px; margin-bottom: 12px; }
+  .grid.wide .card { padding: 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: baseline; gap: 8px; }
+  .card h2 small { margin-left: auto; font-weight: 400; color: var(--ui-text-muted); font-size: 12px; text-align: right; }
+  .me { display: flex; align-items: center; gap: 22px; padding-left: 10px; }
+  .me-info { min-width: 0; flex: 1; }
+  .me-rating { font-size: 40px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .me-rating small { font-size: 13px; font-weight: 500; color: var(--ui-text-muted); margin-left: 6px; }
+  .me-place { font-size: 20px; font-weight: 700; margin-top: 6px; }
+  .placing { display: inline-block; font-weight: 700; padding: 1px 10px; border-radius: 999px; font-size: 13px; background: var(--ui-bg-sunken); border: 1px dashed var(--ui-text-muted); color: var(--ui-text-muted); }
+  .dots { display: flex; gap: 6px; margin: 12px 0 4px; }
+  .dots i { flex: 1; height: 8px; border-radius: 999px; background: var(--ui-bg-sunken); border: 1px solid var(--ui-border); }
+  .dots i.on { background: var(--ui-accent); border-color: var(--ui-accent); }
+  .prog { margin: 14px 0 4px; height: 10px; border-radius: 999px; background: var(--ui-bg-sunken); border: 1px solid var(--ui-border); overflow: hidden; }
+  .prog i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7dd3fc, #0284c7); }
+  .prog-txt { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ui-text-muted); }
+  .prog-txt b { color: var(--ui-text); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  .stat { background: var(--ui-bg-sunken); border-radius: 10px; padding: 8px 4px; text-align: center; }
+  .stat b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--ui-text-muted); }
+  .note { font-size: 12px; color: var(--ui-text-muted); margin: 10px 0 0; }
+  /* 階級顏色（依階級序號；兩個主題各自挑過對比） */
+  .tier-pill { display: inline-block; font-weight: 700; padding: 1px 10px; border-radius: 999px; font-size: 13px; border: 1px solid currentColor; color: var(--ui-text-muted); white-space: nowrap; }
+  .tier-pill.t0 { color: #8a5a2b; } .tier-pill.t1 { color: #4b6a86; } .tier-pill.t2 { color: #8a6100; }
+  .tier-pill.t3 { color: #3f51b5; } .tier-pill.t4 { color: #a12a72; } .tier-pill.t5 { color: #b4370f; }
+  :global(html[data-theme='dark']) .tier-pill.t0 { color: #e0b58a; } :global(html[data-theme='dark']) .tier-pill.t1 { color: #bcd4ea; }
+  :global(html[data-theme='dark']) .tier-pill.t2 { color: #ffd35a; } :global(html[data-theme='dark']) .tier-pill.t3 { color: #b9c3ff; }
+  :global(html[data-theme='dark']) .tier-pill.t4 { color: #ffb0dc; } :global(html[data-theme='dark']) .tier-pill.t5 { color: #ffb08a; }
+  .hist { list-style: none; margin: 0; padding: 0; }
+  .hist li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--ui-border); }
+  .hist li:first-child { border-top: 0; }
+  .res { flex: none; width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; background: var(--ui-bg-sunken); color: var(--ui-text-muted); }
+  .res.w { background: var(--ui-accent-soft); color: var(--ui-accent); }
+  .res.l { background: var(--ui-bg-sunken); color: var(--ui-danger); }
+  .h-main { min-width: 0; flex: 1; }
+  .h-opp { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-tier { font-weight: 400; font-size: 12px; color: var(--ui-text-muted); margin-left: 6px; }
+  .h-sub { font-size: 12px; color: var(--ui-text-muted); }
+  .h-delta { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .h-delta b { display: block; font-size: 14px; color: var(--ui-text-muted); }
+  .h-delta b.up { color: var(--ui-accent); } .h-delta b.dn { color: var(--ui-danger); }
+  .h-delta span { font-size: 12px; color: var(--ui-text-muted); }
+  .tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid.wide .tiers { grid-template-columns: repeat(6, 1fr); }
+  .tier { display: flex; flex-direction: column; align-items: center; padding: 14px 4px 8px; border-radius: 12px; background: var(--ui-bg-sunken); border: 1px solid transparent; }
+  .tier.cur { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+  .tier.locked :global(.prof-av-wrap) { filter: grayscale(1); opacity: 0.45; }
+  .tier b { display: block; margin-top: 12px; font-size: 13px; }
+  .tier span { font-size: 11px; color: var(--ui-text-muted); }
+  .mine-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--ui-accent-soft); border: 1px solid var(--ui-accent); margin-bottom: 10px; font-size: 13px; }
+  .mine-bar b { font-size: 15px; }
+  .mine-rt { margin-left: auto; }
+  .lb { width: 100%; border-collapse: collapse; }
+  .lb th { font-size: 12px; color: var(--ui-text-muted); font-weight: 600; text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--ui-border); }
+  .lb td { padding: 7px 6px; border-bottom: 1px solid var(--ui-border); vertical-align: middle; }
+  .lb tr.me-row td { background: var(--ui-accent-soft); }
+  .lb .rk { width: 40px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; }
+  .lb .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lb .rt { font-weight: 800; font-size: 15px; }
+  .medal { font-size: 18px; }
+  .pl { display: flex; align-items: center; gap: 12px; padding: 2px 0 2px 6px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; min-width: 0; max-width: 100%; }
+  .pl:disabled { cursor: default; }
+  .pl-nick { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb-foot { text-align: center; color: var(--ui-text-muted); font-size: 12px; margin: 10px 0 0; }
+</style>

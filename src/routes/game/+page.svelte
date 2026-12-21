@@ -13544,6 +13544,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
                   </span>
                   <span class="cri-chevron">▾</span>
                 </button>
+                <!-- ⭐v6.743 站長 2026-12-21：大廳的積分賽卡片下方加「我的積分・排行榜」連結（沿用既有 btn-link 樣式，不新增 CSS） -->
+                <a class="btn-link rk-board-link" href="{base}/ranked">📊 我的積分・排行榜 →</a>
               {/if}
             {:else}
               <div class="create-room-inline">

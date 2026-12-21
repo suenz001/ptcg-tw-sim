@@ -19,6 +19,7 @@
     PROF_CARD_HW,
     PROF_DEFAULT_CROP,
     clampAvatarCrop,
+    clampAvatarFrame,
     buildSelfProfilePreview,
     formatProfilePostEngagement,
     cardImageUrlFromId,
@@ -35,6 +36,7 @@
     type ProfileAuthCtx,
     type ProfileHonor,
   } from './profile-api';
+  import { rankedStatus, rankedSetFrame, type RankedTier } from '$lib/ranked/ranked-api';   // ⭐v6.743 積分賽階級外框
 
   const STAGE_PX = 224;
   const RING_PX = 168;
@@ -74,6 +76,17 @@
   let postEngagementTouched = $state(false);
   let showOfficialCrowns = $state(true);
   let showCommunityCrowns = $state(true);
+  // ⭐v6.743 積分賽階級外框（站長 2026-12-21：依本季最高階級解鎖、玩家自己選戴；管理員發的外框仍優先）
+  //   名片讀好之後才讀一次積分賽狀態（帶 frame:true）；積分賽看不到／沒有任何階級外框 ⇒ 整塊不顯示。
+  let rkTiers = $state<RankedTier[]>([]);
+  let rkUnlocked = $state<string[]>([]);
+  let rkChosen = $state<string | null>(null);
+  let rkSaved = $state<string | null>(null);
+  let rkAdmin = $state(false);
+  let rkReady = $state(false);
+  const rkTierFrames = $derived(rkTiers.filter((t) => !!t.frame));
+  // 預覽用的外框：有管理員外框 ⇒ 照樣顯示管理員的；否則顯示現在選的
+  const previewFrame = $derived(rkReady && !rkAdmin ? clampAvatarFrame(rkChosen) : (serverProfile?.avatarFrame ?? null));
 
   // 卡池選擇器（打開時才懶載入）
   let pickerOpen = $state(false);
@@ -113,7 +126,7 @@
       pinnedHonorIds: [],
       availableHonors: [],
     };
-    return buildSelfProfilePreview(base, {
+    return buildSelfProfilePreview({ ...base, avatarFrame: previewFrame }, {
       nick: effectiveNick,
       bio,
       avatar,
@@ -191,9 +204,22 @@
       showOfficialCrowns = p.showOfficialCrowns !== false;
       showCommunityCrowns = p.showCommunityCrowns !== false;
       onloaded?.(p);
+      void loadRankedFrames();
     } finally {
       loading = false;
     }
+  }
+
+  /** ⭐v6.743 讀一次積分賽狀態（解鎖了哪些階級外框、自己選了哪一個）。失敗或看不到 ⇒ 不顯示外框區塊。 */
+  async function loadRankedFrames() {
+    const st = await rankedStatus({ frame: true });
+    if (!active || !st || !st.visible || !st.myFrame) return;
+    rkTiers = Array.isArray(st.tiers) ? st.tiers : [];
+    rkUnlocked = Array.isArray(st.frames) ? st.frames : [];
+    rkChosen = st.myFrame.rankedFrame;
+    rkSaved = st.myFrame.rankedFrame;
+    rkAdmin = st.myFrame.adminFrame;
+    rkReady = true;
   }
 
   async function saveProfile() {
@@ -236,7 +262,19 @@
       showCommunityCrowns = p.showCommunityCrowns !== false;
       saveOk = true;
       saveMsg = '✅ 已儲存個人名片';
-      onsaved?.(p);
+      // ⭐v6.743 外框選擇有變才送（每人 2 秒 1 次）；送失敗不影響名片本身已儲存
+      if (rkReady && rkChosen !== rkSaved) {
+        const fr = await rankedSetFrame(rkChosen);
+        if (!active) return;
+        if (fr.ok) {
+          rkSaved = rkChosen; rkAdmin = fr.adminFrame;
+          serverProfile = { ...p, avatarFrame: clampAvatarFrame(fr.avatarFrame) };
+        } else {
+          saveOk = false;
+          saveMsg = '名片已儲存，但外框沒有套用：' + fr.error;
+        }
+      }
+      onsaved?.(serverProfile ?? p);
     } finally {
       saving = false;
     }
@@ -458,8 +496,8 @@
   {:else if serverProfile}
     <!-- 名片預覽列（即使設定區收合，仍保留摘要與查看自己名片鈕） -->
     <div class="ppe-preview-bar" class:is-collapsed={collapsible && collapsed}>
-      <AvatarCircle {avatar} frame={serverProfile.avatarFrame} name={effectiveNick} size={56} ring />
-      <AvatarCircle {avatar} frame={serverProfile.avatarFrame} name={effectiveNick} size={28} />
+      <AvatarCircle {avatar} frame={previewFrame} name={effectiveNick} size={56} ring />
+      <AvatarCircle {avatar} frame={previewFrame} name={effectiveNick} size={28} />
       <div class="ppe-pv-info">
         <div class="ppe-pv-nick">{effectiveNick}</div>
         <div class="ppe-pv-crowns" role="group" aria-label="點擊切換名片統計顯示與隱藏">
@@ -641,6 +679,30 @@
         </div>
       {/if}
     </div>
+
+    {#if rkReady && rkTierFrames.length}
+      <!-- ⭐v6.743 積分賽階級外框：已解鎖的可以選，沒解鎖的變灰並寫「達到 X 解鎖」 -->
+      <div class="ppe-section">
+        <div class="ppe-label-row">
+          <span class="ppe-label">🎖️ 頭像外框 <small>（積分賽達到階級即解鎖，以本季最高階級為準）</small></span>
+        </div>
+        <div class="ppe-fr-grid" role="radiogroup" aria-label="頭像外框">
+          <button type="button" class="ppe-fr" class:sel={rkChosen === null} role="radio" aria-checked={rkChosen === null} onclick={() => { rkChosen = null; saveMsg = ''; }}>
+            <AvatarCircle {avatar} frame={null} name={effectiveNick} size={40} />
+            <b>不戴外框</b><span>&nbsp;</span>
+          </button>
+          {#each rkTierFrames as t, ti (ti)}
+            {@const ok = rkUnlocked.includes(t.frame ?? '')}
+            <button type="button" class="ppe-fr" class:sel={rkChosen === t.frame} class:locked={!ok} disabled={!ok} role="radio" aria-checked={rkChosen === t.frame}
+              onclick={() => { if (ok) { rkChosen = t.frame ?? null; saveMsg = ''; } }}>
+              <AvatarCircle {avatar} frame={t.frame} name={effectiveNick} size={40} />
+              <b>{ok ? '' : '🔒 '}{t.name}外框</b><span>{ok ? '已解鎖' : '達到' + t.name + '解鎖'}</span>
+            </button>
+          {/each}
+        </div>
+        <p class="ppe-hint">戴上的外框會出現在名片、排行榜與對戰畫面。{#if rkAdmin}目前有管理員發給的外框，會優先顯示管理員的外框。{:else}管理員發給的外框會優先顯示。{/if}按下方「儲存」後生效。</p>
+      </div>
+    {/if}
 
     <!-- 代表榮譽勾選（網站賽＋社群賽冠軍，最多 10 筆） -->
     <div class="ppe-section">
@@ -862,6 +924,17 @@
     padding-top: 12px;
     border-top: 1px solid rgba(120, 196, 138, 0.18);
   }
+  /* ⭐v6.743 積分賽階級外框選擇 */
+  .ppe-fr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .ppe-fr { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 4px 8px; border-radius: 10px;
+    border: 2px solid transparent; background: rgba(255, 255, 255, 0.05); color: inherit; font: inherit; cursor: pointer; }
+  .ppe-fr b { margin-top: 10px; font-size: 0.78rem; }
+  .ppe-fr span { font-size: 0.7rem; opacity: 0.78; }
+  .ppe-fr.sel { border-color: #7ee2a8; background: rgba(126, 226, 168, 0.12); }
+  .ppe-fr.locked { opacity: 0.55; cursor: default; }
+  .ppe-fr.locked :global(.prof-av-wrap) { filter: grayscale(1); }
+  :global(html[data-theme='light']:not([data-battle-view])) .ppe-fr { background: rgba(16, 36, 26, 0.05); }
+  :global(html[data-theme='light']:not([data-battle-view])) .ppe-fr.sel { border-color: #236447; background: #d7e6dc; }
   .ppe-label-row {
     display: flex;
     align-items: center;

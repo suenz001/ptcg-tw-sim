@@ -213,6 +213,8 @@ function makeFakeDb() {
       if ('$gte' in cond) return val >= cond.$gte;
       if ('$not' in cond) return !matchCond(val, cond.$not);
     }
+    // Rule 40（v6.743）：與真 Mongo 相同，{ 欄位: null } 也比對「欄位不存在」（v6.743 管理員外框改為條件寫入 { _id, rankedFrame: null }）
+    if (cond === null) return val == null;
     if (Array.isArray(val)) return val.includes(cond);
     return val === cond;
   };
@@ -775,6 +777,9 @@ async function buildUiBundle(modalSrcOverride) {
     const stubLock = join(dir, 'lock.js');
     const stubDecks = join(dir, 'decks.js');
     const stubPool = join(dir, 'pool.js');
+    // Rule 98.2（v6.743）：名片編輯器多 import 積分賽 API（讀不到狀態 ⇒ 不顯示外框區塊，本守衛量的行為不變）
+    const stubRanked = join(dir, 'ranked.js');
+    writeFileSync(stubRanked, "export async function rankedStatus(){ return null; }\nexport async function rankedSetFrame(){ return { ok: false, error: '', avatarFrame: null, adminFrame: false }; }\n");
     writeFileSync(stubThumb, 'export const cardThumb = (u) => u;\n');
     writeFileSync(stubRetry, 'export function retryImg(){ return { update(){}, destroy(){} }; }\n');
     writeFileSync(stubLock, 'export function pageScrollLock(){ return { destroy(){} }; }\n');
@@ -793,6 +798,7 @@ async function buildUiBundle(modalSrcOverride) {
         '$lib/page-scroll-lock': stubLock,
         '$lib/decks/storage': stubDecks,
         '$lib/cards/pool': stubPool,
+        '$lib/ranked/ranked-api': stubRanked,
       },
       nodePaths: [join(ROOT, 'node_modules')],
       loader: { '.ts': 'ts' },
