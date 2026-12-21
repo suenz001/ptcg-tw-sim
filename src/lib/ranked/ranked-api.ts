@@ -5,6 +5,8 @@
  *   ⇒ 本模組的任何請求，只有在 rankedEntryRequested() 為真時才會發出：
  *      B 版只認隱藏網址 `?ranked=1`（站長／測試名單自己打開測試用）；C 版再加 admin 公開旗標。
  *   一般玩家打開網站時，這裡一個請求都不發。
+ *   ⭐v6.742 起（站長 2026-12-21 正式開放）：已登入玩家進線上對戰大廳（或人在積分賽房裡）時讀一次狀態，不輪詢；
+ *     總開關關閉且測試名單空時，伺服器零 DB 直接回不可見。
  *
  * 排隊／配對／建房沿用 $lib/casual-match/match-api.ts（kind = 'ranked'，回應形狀與一般自動配對相同）。
  */
@@ -35,7 +37,7 @@ function apiBase(): string {
   return (((import.meta as unknown) as { env?: { VITE_ORACLE_API_URL?: string } }).env?.VITE_ORACLE_API_URL) || '';
 }
 
-/** 這次開啟頁面是不是要顯示積分賽入口（B 版：只有隱藏網址 ?ranked=1）。純函式，不發請求。 */
+/** 網址是不是帶了隱藏參數 ?ranked=1（舊測試入口；⭐v6.742 起線上大廳本身就是正式入口，見 game 頁 rkEntry）。純函式，不發請求。 */
 export function rankedEntryRequested(search: string | null | undefined): boolean {
   if (!search) return false;
   try { return new URLSearchParams(search).get('ranked') === '1'; } catch { return false; }

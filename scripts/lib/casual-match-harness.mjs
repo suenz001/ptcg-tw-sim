@@ -58,9 +58,13 @@ export async function pageBlockJs(pageSrc) {
   let code = blk
     .replace(/\$state<[^>]*?>\(/g, '(').replace(/\$state\(/g, '(')
     .replace(/const cmActive = \$derived\(([\s\S]*?)\);\n/, 'const __cmActive = () => ($1);\n')
+    // ⭐v6.742（Rule 40，意圖不變）：積分賽入口 rkEntry 改成 $derived（線上大廳就是正式入口）⇒ 跟 cmActive 一樣轉成函式；
+    //   替身給 isTournament: true ⇒ 入口關閉、不發積分賽請求，一般自動配對的流程與斷言一個字都不改（積分賽入口由 test-v6742 驗）。
+    .replace(/const rkEntry = \$derived\(([^\n]*)\);\n/, 'const __rkEntry = () => ($1);\n')
     .replace(/onDestroy\(\(\) => cmStop\(true\)\);/, '__onDestroy(() => cmStop(true));')
     .replace(/\$effect\(/g, '__effect(');
   code = code.replace(/\bcmActive\b/g, '__cmActive()');
+  code = code.replace(/\brkEntry\b/g, '__rkEntry()');
   const r = await transform(code, { loader: 'ts' });
   return r.code;
 }
@@ -102,6 +106,7 @@ export async function makePlayer(js, server, clock, me, shared) {
     //   它在頁面上讀 ranked-api 的四個函式與 firebaseUser。這裡給「沒帶 ?ranked=1」的替身（入口關閉、不發請求），
     //   一般自動配對的流程與斷言一個字都不改；積分賽本身由 test-v6693 實跑。
     rankedEntryRequested: () => false,
+    isTournament: true,   // ⭐v6.742 見 pageBlockJs 的說明（rkEntry 永遠為假；mode 替身本來就有）
     rankedStatus: async () => { st.calls.push('rankedStatus'); return null; },
     rankedReport: async () => { st.calls.push('rankedReport'); return { ok: false, status: 0, result: null, error: '' }; },
     rankedResultText: () => '',

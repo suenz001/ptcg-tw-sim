@@ -1,5 +1,13 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.742 積分賽正式入口（站長 2026-12-21）
+- 上一版：`8439b7db`（v6.741）
+- 站長：「先直接把測試的入口改成正式入口，讓玩家們能先玩，之後積分、排行榜階級外框再慢慢做」。
+- game/+page.svelte：rkEntry 由「只認 ?ranked=1」改成 $derived：?ranked=1 或「非錦標賽、mode==='online'、onlineStep 是 join／choose／create（線上大廳）」。/api/ranked/status 仍只在 rkEntry 為真、已登入、非匿名時發一次、不輪詢；按鈕仍要伺服器回 visible（總開關開或在測試名單）。本機對戰、錦標賽、房間內都不發。伺服器沒改。
+- 開放前 VM 唯讀查核（2026-12-21 16:1x）：v3 腳本全部走索引、needsReview false；第一季「波導探求者」（rs_mxwzbbyd，openEnded）已建；站長測試對局 rqmxwzoyow1 scored，雙方 1500 → 1662／1338，rankedPlayers 兩筆正確；總開關仍 false、測試名單 4 人。
+- 守衛 test-v6742-ranked-public-entry.mjs（rkEntry 條件代入 8 種情境實際求值、請求閘門、4 個突變全紅；HEAD-FAIL：舊版沒有 $derived 入口）。
+- 部署：redeploy-oracle.bat（只有玩家前端）。
+
 ## v6.741（hidden，SEO）SEO 與 AI 搜尋引擎定位強化（全自動規則引擎說明＋FAQPage＋llms.txt）（2026-12-21）
 - 上一版：`917c5a06`（v6.740）
 - 背景：Google 搜尋 AI 將 `ptcg-tw-sim.com` 誤歸類為「手動桌面／半自動沙盒」，主因為站內 meta / JSON-LD / `<noscript>` 完全未明示「全自動規則引擎／自動結算」。

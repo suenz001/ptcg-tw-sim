@@ -268,7 +268,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     type Room, type Seat, type ChatMessage,
   } from '$lib/game/room';
   import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, type CasualMatchView, type MatchKind } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
-  import { rankedEntryRequested, rankedStatus, rankedReport, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（只在隱藏網址 ?ranked=1 才發請求）
+  import { rankedEntryRequested, rankedStatus, rankedReport, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（⭐v6.742 起：線上大廳／積分賽房才發狀態請求）
   import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
   // ⭐v6.525 回到我之前的房間（中央模組）
   import { myRoomsFromList, mergeMyOldRooms, fetchMyCasualRoom, reclaimCasualSeat, releasableOldRooms, type MyOldRoom } from '$lib/game/casual-reclaim';
@@ -10237,8 +10237,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // <<< v6646-automatch-firstpref
   // >>> v6693-ranked-queue
   // ⭐v6.693 積分賽 B 版：排隊／配對／建房沿用上面整套自動配對流程，只換伺服器路徑（cmKind = 'ranked'）。
-  //   ⚠ 站長：「沒開啟積分賽前，伺服器的狀況都會跟現在一模一樣」⇒ 入口只在隱藏網址 ?ranked=1 出現，
-  //     沒帶這個參數時 rkEntry 為 false，積分賽的請求一個都不發。
+  //   ⚠ v6.693～v6.741：入口只在隱藏網址 ?ranked=1 出現。⭐v6.742 起改成線上大廳的正式入口（見 rkEntry）。
   let cmKind = $state<MatchKind>('casual');
   let cmFormKind = $state<MatchKind>('casual');   // 展開的表單是哪一種（一般自動配對／積分賽）
   function rkTierName(i: number | null | undefined): string { return i != null && rkStatus?.tiers?.[i] ? rkStatus.tiers[i].name : ''; }
@@ -10246,7 +10245,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!ms) return '';
     try { return new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } catch { return ''; }
   }
-  const rkEntry = rankedEntryRequested(typeof location !== 'undefined' ? location.search : '');
+  // ⭐v6.742（站長 2026-12-21：「先直接把測試的入口改成正式入口，讓玩家們能先玩」）
+  //   入口條件：隱藏網址 ?ranked=1（舊測試方式，保留），或「已登入、在線上對戰的大廳（加入／選擇／建立房間）」，
+  //   或「人在積分賽房裡」（對戰中重新整理後也要讀到階級名稱，結算文字才完整；審查 P3）。
+  //   請求仍只發一次（rkStatusLoaded）、不輪詢；伺服器在總開關關閉且測試名單空時直接回不可見。
+  //   本機對戰、錦標賽、一般房間內都不發。按鈕仍要伺服器回「看得到」（總開關開或在測試名單）才出現。
+  const rkEntryUrl = rankedEntryRequested(typeof location !== 'undefined' ? location.search : '');
+  const rkEntry = $derived(rkEntryUrl || (!isTournament && mode === 'online' && (onlineStep === 'join' || onlineStep === 'choose' || onlineStep === 'create')) || (!!rkRoomCode && roomCode === rkRoomCode));
   let rkStatus = $state<RankedStatus | null>(null);
   let rkStatusLoaded = false;
   // 這一間是積分賽房（對局結束時要回報）。存在本分頁的 sessionStorage：重新整理後仍認得（不發請求）
@@ -10256,10 +10261,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let rkReportedFor = '';                // 已回報過的房號（一場配對只計一局，回報一次）
   let rkResultText = $state('');
   let rkResultGameId = $state('');       // 結算結果屬於哪一局（「再來一局」之後不顯示上一局的分數）
+  // ⭐v6.742（審查 P3）換帳號（登出再登入別的帳號）⇒ 清掉上一個帳號的積分賽狀態、重讀一次
+  let rkStatusUid = '';
+  // 換帳號後才回來的舊請求不可蓋掉新帳號的狀態（複審 P3）：回應時帳號還是同一個才採用
+  function rkAdoptStatusFor(uid: string) { return (st: RankedStatus | null) => { if ((firebaseUser?.uid ?? '') === uid) rkStatus = st; }; }
+  let rkStatusNonce = $state(0);   // 打完一場結算成功後 +1 ⇒ 重讀一次（大廳按鈕上的本季分數／勝敗才會更新）
   $effect(() => {
+    const uid = firebaseUser?.uid ?? '';
+    if (uid === rkStatusUid) return;
+    rkStatusUid = uid;
+    rkStatusLoaded = false;
+    rkStatus = null;
+    rkStatusNonce++;   // 讀取 effect 讀過一次後只追蹤 nonce／rkEntry（rkStatusLoaded 不是 $state）⇒ 用 nonce 叫它重跑（複審 P2）
+  });
+  $effect(() => {
+    void rkStatusNonce;
     if (!rkEntry || rkStatusLoaded || !firebaseUser || isAnonymous) return;
     rkStatusLoaded = true;
-    void rankedStatus().then((st) => { rkStatus = st; });
+    void rankedStatus().then(rkAdoptStatusFor(firebaseUser.uid));
   });
   // ⭐v6.694 積分賽房的對局「雙方都完成開局」⇒ 登記一次（伺服器鎖定第一次正式開局的對局，之後換局不計分）
   let rkBoundFor = '';
@@ -10295,6 +10314,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         if (r.ok) {
           if (r.result?.gameId) rkResultGameId = r.result.gameId;   // 伺服器計的是哪一局就顯示在哪一局
           rkResultText = rankedResultText(r.result, rkStatus?.tiers) || '🏆 積分賽：已結算';
+          rkStatusLoaded = false; rkStatusNonce++;   // ⭐v6.742：分數變了 ⇒ 重讀一次狀態（一場只多一個請求）
           return;
         }
         if (r.status !== 409 && r.status !== 0 && r.status < 500) { rkResultText = '🏆 積分賽：' + (r.error || '無法結算這場'); return; }
@@ -13514,7 +13534,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 </span>
                 <span class="cri-chevron">▾</span>
               </button>
-              <!-- ⭐v6.693 積分賽（測試中）：只有隱藏網址 ?ranked=1、而且伺服器回「看得到」（總開關開或在測試名單）才出現 -->
+              <!-- ⭐v6.693 積分賽；⭐v6.741 起線上大廳就是正式入口：伺服器回「看得到」（總開關開或在測試名單）才出現 -->
               {#if rkEntry && rkStatus?.visible}
                 <button class="btn-create-room-cta cm-cta rk-cta" onclick={() => { cmFormKind = 'ranked'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
                   <span class="cri-icon">🏆</span>
