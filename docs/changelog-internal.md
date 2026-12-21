@@ -1,5 +1,13 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.740 三項（站長 2026-12-20／21）
+- 上一版：`18932c9e`（v6.739）
+- ① 小秘書（muse）AI 強化 patch（ai-exp2-14，基準 93c0dd3，ai.ts 自 93c0dd3 起未變動，git apply 乾淨）。維護 AI 調整：(a) 原 patch 有幾處不限牌組（金屬怪暫緩進化、進化排序、謝米不下備戰、支援者排序、滿充保留、道具附著目標）⇒ 一律加 `_museAxis`／`_drag||_lucZ` 限定只在路卡Z／巨金怪、多龍／火焰雞兩副生效（其他牌組沒量測過；兩副牌的行為與小秘書量測版完全相同）；(b) 鋼能量判定改走中央 hostEnergyCardsOfType／getBasicEnergyType（test-v6398 C1、test-v6702 S2 要求；基本鋼能量結果相同）；(c) 謝米註解錯誤：花之帷幔（14672）擋的是對手**招式**對備戰（無規則）的傷害，不是特性 ⇒ 註解標明，行為暫照小秘書量測版保留、待小秘書確認理由。電池 v1（9 個檔，小秘書提供，未進 repo）seed 1、各 500 場、--opp-ai 93c0dd3 重跑結果見下方。
+- ② 預組目錄 PresetCatalog：有快照時背景靜默更新，不再顯示「正在更新預設牌組…」（原本每次進頁面都在頁首插一行、更新完再拿掉 ⇒ 抖動）；提示改成 position:fixed 浮在畫面下方，「已下架」提示加「知道了」鈕。
+- ③ 開局音效：sfx.ts 同時發聲上限 32，coin-spin 一次排 40 個振盪器 ⇒ 最舊的 ready-go 被 stop()。上限改 64、錄音檔節點（ready-go）不可被擠掉。
+- 守衛 test-v6740-presets-toast-sfx-ai.mjs（S 假 AudioContext 實跑、P 真瀏覽器量版面位移、A getAIAction 實跑：路卡Z不超填、金屬怪暫緩進化、其他牌組照舊進化）。HEAD-FAIL 7 條紅；小秘書原版（無軸向限定）A3、A4 紅。
+- 部署：redeploy-oracle.bat（玩家前端）；ai.ts 也打包進伺服器引擎 ⇒ 建議 update-tournament.bat。
+
 ## v6.739（admin v1.99）五項（站長 2026-12-20）
 - 上一版：`bb5e7682`（v6.738）
 - ① iPhone 重複按右下角帳號鈕無法關閉（Windows 縮成手機寬度可以）。根因：手機選單的遮罩蓋住整個畫面含帳號鈕，SiteAccount 在 document 的 pointerdown（capture）就把選單收起 ⇒ 遮罩當場移除；iOS 接著送出的 click 以 touchend 位置重新命中，落到底下的帳號鈕 ⇒ toggleMenu 又打開。滑鼠的 click 送到按下／放開目標的共同祖先，所以桌機沒事。修法：遮罩上的 pointerdown 不處理，由遮罩自己的 onclick 收起（click 時遮罩還在）。Chromium 觸控模擬可重現（修前連點 4 下全開、修後開關交替）。

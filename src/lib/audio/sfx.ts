@@ -83,17 +83,25 @@ const recentSfx = new Map<SfxName, number>();
 const THROTTLE_MS = 100;
 
 const activeNodes = new Set<AudioScheduledSourceNode>();
-const MAX_ACTIVE = 32;
+// ⭐v6.740（站長 2026-12-20：開局「遊戲開始」音效被擲硬幣聲蓋掉）
+//   根因：開局先播 ready-go（錄音檔，1 個節點），緊接著 coin-spin 一次排好 10 聲 × 4 個振盪器＝40 個節點
+//   ⇒ 立刻超過舊上限 32，「最舊的」ready-go 被 stop() 掉；coin-spin 自己最前面幾聲也被擠掉。
+//   修法：① 上限提高到 64（coin-spin＋起手發牌＋ready-go 同時也放得下）；
+//         ② 錄音檔類（ready-go）標成不可擠掉：超過上限時跳過它，改擠最舊的合成短音。
+const MAX_ACTIVE = 64;
+const noEvict = new WeakSet<AudioScheduledSourceNode>();
 
-function trackNode(node: AudioScheduledSourceNode): void {
+function trackNode(node: AudioScheduledSourceNode, keep = false): void {
   activeNodes.add(node);
+  if (keep) noEvict.add(node);
   node.addEventListener('ended', () => activeNodes.delete(node));
-  // 超過上限 → dequeue 最舊（Set iteration order = insertion order）
+  // 超過上限 → dequeue 最舊、且不是錄音檔的節點（Set iteration order = insertion order）
   if (activeNodes.size > MAX_ACTIVE) {
-    const oldest = activeNodes.values().next().value;
-    if (oldest) {
+    for (const oldest of activeNodes) {
+      if (noEvict.has(oldest)) continue;
       try { oldest.stop(); } catch { /* already stopped */ }
       activeNodes.delete(oldest);
+      break;
     }
   }
 }
@@ -823,5 +831,5 @@ function playReadyGo(c: AudioContext, out: GainNode, t: number): void {
   src.buffer = readyGoBuffer;
   src.connect(out);
   src.start(t);
-  trackNode(src);
+  trackNode(src, true);   // ⭐v6.740：開始音效不可被同時發出的擲硬幣聲擠掉
 }

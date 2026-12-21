@@ -25,9 +25,9 @@ import {
 import { findMainAttackers } from './ai-roles';
 import { pickFewestEnergyCards } from './energy-selection';
 // >>> v6686-opponent-energy-ai-import
-import { chooseOpponentEnergyReturn } from './effects';
+import { chooseOpponentEnergyReturn, hostEnergyCardsOfType } from './effects';
 // <<< v6686-opponent-energy-ai-import
-import { ATTACK_PRE_DISCARD_CHOICE, getEnergyDiscardUnits, preDiscardOptInThreshold, damageCounterCount } from './effects/_shared';   // ⭐v6.456 若希望全有或全無門檻（與引擎／畫面同一支）
+import { ATTACK_PRE_DISCARD_CHOICE, getEnergyDiscardUnits, preDiscardOptInThreshold, damageCounterCount, cardPrintsAbility } from './effects/_shared';   // ⭐v6.456 若希望全有或全無門檻（與引擎／畫面同一支）
 // v6.202：「這隻場上寶可夢的這個特性此刻是否生效」中央述詞（v6.196 建立於 defense.ts）。
 //   ai.ts 已經 import engine（engine 也 import defense）⇒ 不是新的相依方向、無循環風險。
 import { hasEffectiveAbilityByInst } from './defense';
@@ -41,7 +41,7 @@ import { getPlaybook, benchScoreOf } from './ai-playbook';
 // v6.039 批次4c：場面評估（引擎試打）。方向嚴格單向 ai.ts → ai-eval.ts → engine，
 //   ai-eval 不得反向 import ai.ts（會造成 module-init 循環，見 v5.985 TDZ 事故）。
 import { copyAttackCandidates } from './copy-attack';   // ⭐v6.553 借招候選唯一來源（leaf，不會成環）
-import { actionLosesGameNow, actionWeakensAttackThisTurn, estimateIfPromoted, evaluateAttack, isInSimResolve, isPointlessAttack, LOSE_SCORE, PRIZE_SCORE_UNIT, setSimSelectionResolver, type AttackEval } from './ai-eval';
+import { actionLosesGameNow, actionWeakensAttackThisTurn, bestNowOutcome, estimateIfPromoted, evaluateAttack, isInSimResolve, isPointlessAttack, LOSE_SCORE, PRIZE_SCORE_UNIT, setSimSelectionResolver, type AttackEval } from './ai-eval';
 // ⭐v6.429 呆呆王「牌庫頂借招」打法（站長說明）；只對場上／手上有會耀閃挑戰寶可夢的一方生效
 import {
   isTopCopyPlayer, topCopyUser, bestKnownTopCopy, valueAsTop, pickCipherArrange,
@@ -302,10 +302,40 @@ export function getAIAction(
   //   （牌庫＋獎賞卡一起看＝牌組清單扣掉看得到的，玩家本來就知道；不單看牌庫）
   const _tcDeck = _tc || [...player.hand, ...player.deck, ...player.prizes].some(c => pool.get(c.cardId)?.attacks?.some(a => a.name === TOP_COPY_ATTACK_NAME));
 
+  // ⭐v6.740 小秘書 AI 強化（實驗 2～14）只在小秘書量測過的兩副牌生效（超級路卡利歐Z／巨金怪、多龍巴魯托／火焰雞）。
+  //   其他牌組維持原本行為：它們沒有量測過，不能讓沒驗證過的改動影響（評估只能否決不能認可）。
+  const _museAxis = isLucarioZMetagross(player, pool) || isBlazikenDragapult(player, pool);
   // 進化
-  const evoTargets = getEvolvableTargets(state, pool);
+  const evoTargets = getEvolvableTargets(state, pool).filter(t => {
+    if (!_museAxis) return true;   // ⭐v6.740：限兩副量測過的牌
+    // 實驗3b（2026-12-20 Chang）：金屬怪是填能引擎（金屬製造者），不急著進化巨金怪。
+    //   保留金屬怪，只在：場上還有另一隻金屬怪接續製造／該金屬怪鋼≥3（金屬之錘將成）／
+    //   它在戰鬥場／我方獎勵剩≤2（終局集中）時才進化。
+    const from = [player.active, ...player.bench].find(c => c?.iid === t.fromIid);
+    // ⭐v6.740：只認印有「金屬製造者」的金屬怪（同名其他印刷沒有這個特性；test-v6257 E2）
+    if (!from || pool.get(from.cardId)?.name !== '金屬怪' || !cardPrintsAbility(pool.get(from.cardId), '金屬製造者')) return true;
+    const toName = pool.get(player.hand.find(c => c.iid === t.toIids[0])?.cardId ?? '')?.name;
+    if (toName !== '巨金怪') return true;
+    const otherMetang = player.bench.some(c => c.iid !== from.iid && cardPrintsAbility(pool.get(c.cardId), '金屬製造者') && pool.get(c.cardId)?.name === '金屬怪');
+    const steel = hostEnergyCardsOfType(from, 'Metal', pool).length;   // ⭐v6.740：走中央 host-aware 述詞（基本鋼能量結果相同）
+    return otherMetang || steel >= 3 || player.active?.iid === from.iid || player.prizes.length <= 2;
+  });
   if (evoTargets.length > 0) {
-    const t = evoTargets[0];
+    // 實驗9（2026-12-21）：進化優先序——原本取第一個目標無判準。主攻線二階/最終型優先
+    //   （多龍巴魯托ex/火焰雞ex/超級路卡利歐Zex/巨金怪）> 主攻線一階（多龍奇/力壯雞/金屬怪）
+    //   > 其他；同級戰鬥場優先、已附能量多者優先（接力線先成型）。
+    const evoScore = (t: typeof evoTargets[number]): number => {
+      const toName = pool.get(player.hand.find(c => c.iid === t.toIids[0])?.cardId ?? '')?.name ?? '';
+      const from = [player.active, ...player.bench].find(c => c?.iid === t.fromIid);
+      let s = 0;
+      if (['多龍巴魯托ex', '火焰雞ex', '超級路卡利歐Zex', '巨金怪'].includes(toName)) s += 300;
+      else if (['多龍奇', '力壯雞', '金屬怪'].includes(toName)) s += 200;
+      else if (toName.endsWith('ex')) s += 100;
+      if (player.active?.iid === t.fromIid) s += 10;
+      s += (from?.energyAttached.length ?? 0);
+      return s;
+    };
+    const t = _museAxis ? [...evoTargets].sort((a, b) => evoScore(b) - evoScore(a))[0] : evoTargets[0];   // ⭐v6.740：其他牌組維持取第一個
     return { type: 'EVOLVE', fromIid: t.fromIid, toIid: t.toIids[0] };
   }
 
@@ -314,7 +344,18 @@ export function getAIAction(
   //   太保守。改為 < 5 放滿備戰，但**特別偏好「能進化」或「N/火箭隊冠名」的基礎**，
   //   讓 N 索羅亞克 暗黑底牌 / 火箭羽毛 / R指令 等「依賴備戰多寶可夢」招式更強。
   if (player.bench.length < 5) {
-    const basics = getPlayableBasics(state, pool);
+    // 實驗5（2026-12-20 小秘書）dominated-action mask：謝米（花之帷幔防特性傷害）只在對手場上
+    //   有特性傷害威脅（願增猿/黑夜魔靈/彷徨夜靈）時才下備戰；無威脅下備戰＝白送獎勵靶＋占位。
+    //   ⚠ v6.740 查卡面（static/cards 14672）：花之帷幔是「自己的備戰寶可夢（擁有規則的除外）不會受到對手**招式**的傷害」，
+    //     不是防特性；上面三隻的特性（移動／放置傷害指示物）它擋不到。這條是小秘書量測有效的行為，先原樣保留（只限兩副牌），
+    //     判準的理由待小秘書重新確認。
+    const _oppField = [state.players[(1 - myIdx) as 0 | 1].active, ...state.players[(1 - myIdx) as 0 | 1].bench];
+    const _abilityDmgThreat = _oppField.some(c => c && ['願增猿', '黑夜魔靈', '彷徨夜靈'].includes(pool.get(c.cardId)?.name ?? ''));
+    const basics = getPlayableBasics(state, pool).filter(iid => {
+      const inst = player.hand.find(c => c.iid === iid);
+      if (_museAxis && inst && cardPrintsAbility(pool.get(inst.cardId), '花之帷幔') && pool.get(inst.cardId)?.name === '謝米' && !_abilityDmgThreat) return false;   // ⭐v6.740：限兩副量測過的牌
+      return true;
+    });
     if (basics.length > 0) {
       // 排序：能進化的優先 → 冠名前綴（N的/火箭隊的/竹蘭的等）優先 → HP 高優先
       const handEvolutionTargets = new Set<string>();
@@ -366,10 +407,15 @@ export function getAIAction(
     }
   }
   if (!player.energyAttachedThisTurn && player.active) {
-    if (isMarruneDragapult(player, pool)) {
+    if (isMarruneDragapult(player, pool) || isBlazikenDragapult(player, pool)) {
       const dragapultAct = dragapultEnergyAction(state, player, pool, myIdx);
       if (dragapultAct) return dragapultAct;
-      // 沒目標 → 跳過附能量（不亂填）
+    } else if (isLucarioZMetagross(player, pool)
+      // ⭐v6.740（審查 P3）手上沒有基本【鋼】能量時（玩家自組的同軸牌組帶別種能量）回到通用附能邏輯，不整回合不附
+      && aiAttachableHandEnergies(state, myIdx, pool).some(e => getBasicEnergyType(pool.get(e.cardId)) === 'Metal')) {
+      const lucAct = lucarioZEnergyAction(state, player, pool, myIdx);
+      if (lucAct) return lucAct;
+      // 沒目標 → 跳過附能量（不亂填、不超填）
     } else {
     const availableAttacks = getAvailableAttacks(state, pool);
     // 若已有招式可发，不附能量（能量应留给真正需要的宝可梦）
@@ -516,11 +562,80 @@ export function getAIAction(
   // <<< v6676-ai-hot-blood
   trainerIids = trainerIids.filter(iid => !actionWeakensAttackThisTurn(state, myIdx, { type: 'PLAY_TRAINER', iid }, pool));
   if (trainerIids.length > 0) {
+    // 實驗7（2026-12-20 小秘書）支援者優先序：依盤面選支援者，無用時保留不用
+    //   赤松：棄牌有基本能量且備戰有缺能攻擊手才打，否則保留；滿充：戰鬥場受傷才打，否則保留；
+    //   莉莉艾手牌≤4 優先、手牌多降優先；裁判手牌≤3 優先；搜尋系（小剛/拉姆達/空手道王）前期優先。
+    //   老大的指令已由 planGust 中央判定（能收獎優先、否則保留），不在此列。
+    const _nameOf = (iid: string) => pool.get(player.hand.find(h => h.iid === iid)?.cardId ?? '')?.name ?? '';
+    const _discardBasicEnergy = player.discard.filter(c => { const cc = pool.get(c.cardId); return cc?.supertype === 'Energy' && cc?.subtype === 'Basic'; }).length;
+    const _benchNeedsEnergy = player.bench.some(b => {
+      const bc = pool.get(b.cardId);
+      return !!bc?.attacks?.length && Math.max(...bc.attacks.map(a => a.cost?.length ?? 0)) > b.energyAttached.length;
+    });
+    // 實驗7b：多龍 -2.33pp 觸擋（赤松保留/莉莉艾降優先有害），路卡Z +0.38pp；
+    //   赤松保留與莉莉艾/裁判分級只在路卡Z軸生效，多龍維持原行為。
+    const _lucZ = isLucarioZMetagross(player, pool);
+    // 實驗12（2026-12-21）物品保留/順序：原本物品一律 5 分排支援者後、無保留判準。
+    //   夜間擔架棄牌無主攻線/基本能量先保留；神奇糖果只給主攻二階；寶芬備戰滿保留；
+    //   搜尋物品（寶芬/平板/高級球）排在抽牌支援者前先展開，糖果最高。
+    const _drag = isBlazikenDragapult(player, pool);
+    const _mainLine = _drag
+      ? ['多龍梅西亞', '多龍奇', '多龍巴魯托ex', '火稚雞', '力壯雞', '火焰雞ex', '願增猿', '含羞苞']
+      : ['利歐路', '超級路卡利歐Zex', '鐵啞鈴', '金屬怪', '巨金怪'];
+    const _fieldNames = [player.active, ...player.bench].filter(Boolean).map(c => pool.get(c!.cardId)?.name ?? '');
+    const _handNames = player.hand.map(h => pool.get(h.cardId)?.name ?? '');
+    trainerIids = trainerIids.filter(iid => {
+      const n = _nameOf(iid);
+      if (!_drag && !_lucZ) return true;
+      if (n === '夜間擔架') {
+        return player.discard.some(c => _mainLine.includes(pool.get(c.cardId)?.name ?? ''))
+          || _discardBasicEnergy >= 1;
+      }
+      if (n === '神奇糖果') {
+        return (_handNames.includes('多龍巴魯托ex') && _fieldNames.includes('多龍梅西亞'))
+          || (_handNames.includes('火焰雞ex') && _fieldNames.includes('火稚雞'));
+      }
+      if (n === '好友寶芬') return player.bench.length < 5;
+      return true;
+    });
+    trainerIids = trainerIids.filter(iid => {
+      const n = _nameOf(iid);
+      if (n === '赤松' && _lucZ) return _discardBasicEnergy >= 1 && _benchNeedsEnergy;
+      if (n === '滿充的體貼' && (_drag || _lucZ)) return (player.active?.damage ?? 0) > 0 && player.bench.length > 0;   // ⭐v6.740：限兩副量測過的牌
+      return true;
+    });
     const sorted = [...trainerIids].sort((a, b) => {
       const scoreOf = (iid: string) => {
         const c = pool.get(player.hand.find(h => h.iid === iid)?.cardId ?? '');
-        if (c?.subtype === 'Supporter') return 10; // 支援者優先
+        if (c?.subtype === 'Supporter' && !(_drag || _lucZ)) return 10;   // ⭐v6.740：其他牌組維持原本「支援者一律 10」
+        if (c?.subtype === 'Supporter') {
+          const hand = player.hand.length;
+          switch (c.name) {
+            case '赤松': return _lucZ ? 30 : 10;
+            case '滿充的體貼': return (player.active?.damage ?? 0) >= 60 ? 25 : 8;
+            case '莉莉艾的決意': return _lucZ ? (hand <= 4 ? 25 : hand <= 6 ? 12 : 4) : 10;
+            case '裁判': return _lucZ ? (hand <= 3 ? 20 : 6) : 10;
+            case '小剛的發掘': case '火箭隊的拉姆達': case '空手道王的演練':
+              return player.prizes.length >= 5 ? 18 : 10;
+            default: return 10;
+          }
+        }
         if (c?.supertype === 'Energy') return 0;
+        // 實驗12：物品依缺口排序（搜尋展開先於抽牌支援者，糖果進化最高）
+        if (_drag || _lucZ) {
+          switch (c?.name) {
+            case '神奇糖果': return 28;
+            case '好友寶芬': return player.bench.length <= 3 ? 26 : 14;
+            case '寶可平板': return 24;
+            case '高級球': return player.hand.length >= 5 ? 22 : 12;
+            case '夜間擔架': return 16;
+            case '能量回收器': return _discardBasicEnergy >= 3 ? 15 : 4;
+            // 實驗14：競技場早打（壓對手競技場/先建立場地），不排在所有物品後
+            case '阻礙之塔': case '火箭隊的監視塔': case '引力山岳':
+              return state.activeStadium ? 15 : 18;
+            default: return 5;
+          }
+        }
         return 5;
       };
       return scoreOf(b) - scoreOf(a);
@@ -645,6 +760,23 @@ export function getAIAction(
     return { type: 'USE_STADIUM' };
   }
 
+  // 實驗8（2026-12-20 小秘書）撤退保獎勵（多龍 -0.22pp、路卡Z +0.18pp，限路卡Z軸）：戰鬥場規則寶可夢殘血（remHP≤140）下回合大概率被收、
+  //   本回合攻擊拿不到獎賞、備戰有已填能接力、撤退費≤1 ⇒ 先撤退保獎勵，不站著送。
+  if (isLucarioZMetagross(player, pool) && player.active && player.bench.length > 0 && canRetreat(state, pool)
+      && computeActiveRetreatCostFor(state, myIdx, pool) <= 1
+      && isRulePokemon(pool.get(player.active.cardId))
+      && _remHP(player.active, pool, state) <= 140
+      && player.active.damage > 0) {
+    const _ready = player.bench.find(b => {
+      const bc = pool.get(b.cardId);
+      return !!bc?.attacks?.length && b.energyAttached.length >= Math.min(...bc.attacks.map(a => a.cost?.length ?? 99));
+    });
+    if (_ready) {
+      let _canKo = false;
+      try { _canKo = bestNowOutcome(state, myIdx, pool).prizes >= 0.99; } catch { _canKo = false; }
+      if (!_canKo) return { type: 'RETREAT', newActiveIid: _ready.iid };
+    }
+  }
   // >>> v6689-ai-attack-select
   const attackAction = pickBattleAttack(state, pool, myIdx, _tc, _tcProtect);
   if (attackAction) return attackAction;
@@ -973,6 +1105,28 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       const _usefulness = (inst: CardInstance): number => {
         const card = pool.get(inst.cardId);
         if (!card || card.supertype !== 'Pokemon') return 1;  // 非寶可夢中性
+        // 實驗10（2026-12-21）：搜尋目標依缺口選（多龍/路卡Z軸）——
+        //   缺主攻基礎 > 缺主攻進化（上一階在場）> 缺封鎖手含羞苞 > 其他基礎 > 針對卡。
+        //   原本只有基礎3/可進化2/無用0＋HP排序，寶芬常抓高HP副手而非缺的主攻基礎。
+        if (isBlazikenDragapult(actorPlayer, pool) || isLucarioZMetagross(actorPlayer, pool)) {
+          const mainBasics = ['多龍梅西亞', '火稚雞', '利歐路', '鐵啞鈴'];
+          const mainEvos = ['多龍奇', '多龍巴魯托ex', '力壯雞', '火焰雞ex', '金屬怪', '超級路卡利歐Zex', '巨金怪'];
+          const fieldNames = new Set([
+            actorPlayer.active ? pool.get(actorPlayer.active.cardId)?.name : null,
+            ...actorPlayer.bench.map(c => pool.get(c.cardId)?.name),
+          ].filter((n): n is string => !!n));
+          if (mainBasics.includes(card.name)) return _fieldHandNames.has(card.name) ? 20 : 50;
+          if (mainEvos.includes(card.name)) {
+            if (card.evolvesFrom && fieldNames.has(card.evolvesFrom)) return 40;
+            if (card.evolvesFrom && _fieldHandNames.has(card.evolvesFrom)) return 25;
+            return 8;
+          }
+          if (card.name === '含羞苞') return _fieldHandNames.has('含羞苞') ? 5 : 35;
+          if (cardPrintsAbility(card, '花之帷幔') && card.name === '謝米') return 5;   // ⭐v6.740：只認有花之帷幔的印刷
+          if (Boolean(isBasicPokemonCard(card))) return 15;
+          if (card.evolvesFrom && _fieldHandNames.has(card.evolvesFrom)) return 10;
+          return 0;
+        }
         if (_lineNeed && ((_lineNeed.needBasic && card.name === _lineNeed.basicName) || (_lineNeed.needEvo && card.name === _lineNeed.evoName))) return 5;
         // ⚠ isBasicPokemonCard 是型別述詞（card is Card）。card 在上一行已排除 undefined，
         //   直接寫 if 會讓 else 分支被窄成 never，下一行的 card.evolvesFrom 就編不過。
@@ -1077,6 +1231,43 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
         if (benchOnly.length) return { type: 'RESOLVE_SELECTION', selectedIids: [benchOnly[0].iid] };
       }
       // <<< v6673-ai-no-self-loss
+      // ⭐v6.740（審查 P2）小秘書 patch 的「實驗11 道具附著目標」已移除：附道具的選擇視窗類型是 heal-target（effects/cards/tools.ts），
+      //   不是 bench-choose ⇒ 那段永遠不會執行，量測數字也不含它。要做道具目標請改在 heal-target 分支、重新量測。
+      // 實驗13：附能類 bench 選擇依預想表選主攻缺能者，不取第一隻
+      //   ⚠ v6.740 查證：實際走到這裡的是 bench-choose 型的附能（能量硬幣、能量貼紙、女服務生等）；
+      //     沸騰鬥志（blaziken-boiling-attach）是 heal-target、金屬製造者是 deck-search，都不經過這段。
+      if ((sel.effectKey ?? '').includes('attach')
+        && isBlazikenDragapult(actorPlayer, pool)) { // 實驗13b 限多龍軸
+        const attachScore = (c: CardInstance): number => {
+          const card = pool.get(c.cardId);
+          const name = card?.name ?? '';
+          let s = 0;
+          if (['多龍巴魯托ex', '超級路卡利歐Zex'].includes(name)) s += 100;
+          else if (['火焰雞ex', '巨金怪'].includes(name)) s += 80;
+          else if (['多龍奇', '力壯雞', '金屬怪'].includes(name)) s += 50;
+          else if (['含羞苞', '謝米', '願增猿'].includes(name)) s -= 100;
+          const maxCost = Math.max(0, ...(card?.attacks ?? []).map(a => a.cost?.length ?? 0));
+          if (c.energyAttached.length >= maxCost) s -= 200; // 已湊滿不超填
+          if (actorPlayer.active?.iid === c.iid) s += 20;
+          return s;
+        };
+        const pick = [...bench].sort((a, b) => attachScore(b) - attachScore(a))[0];
+        return { type: 'RESOLVE_SELECTION', selectedIids: [pick.iid] };
+      }
+      // 實驗14：換位上場選已填能主攻手，不取第一隻（工具怪殿後）
+      if ((sel.effectKey ?? '').includes('switch')
+        && (isBlazikenDragapult(actorPlayer, pool) || isLucarioZMetagross(actorPlayer, pool))) {
+        const switchScore = (c: CardInstance): number => {
+          const name = pool.get(c.cardId)?.name ?? '';
+          let s = c.energyAttached.length * 30 - c.damage / 10;
+          if (['多龍巴魯托ex', '超級路卡利歐Zex'].includes(name)) s += 100;
+          else if (['火焰雞ex', '巨金怪'].includes(name)) s += 80;
+          else if (['含羞苞', '謝米', '願增猿', '金屬怪'].includes(name)) s -= 80;
+          return s;
+        };
+        const pick = [...bench].sort((a, b) => switchScore(b) - switchScore(a))[0];
+        return { type: 'RESOLVE_SELECTION', selectedIids: [pick.iid] };
+      }
       // 單選：選 HP 剩最少（最危險的）給支援
       const pick = bench[0];
       return { type: 'RESOLVE_SELECTION', selectedIids: [pick.iid] };
@@ -1138,7 +1329,8 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       // v3.43 魔靈多龍 願增猿腎上腺腦力 — 優先壓 KO 線
       if (sel.effectKey === 'adrenal-brain-target') {
         const me = state.players[sel.actorIdx];
-        if (isMarruneDragapult(me, pool)) {
+        // 實驗13：火焰雞軸願增猿搬傷也走 KO 線判準（原本只認魔靈軸，其餘選殘血最少）
+        if (isMarruneDragapult(me, pool) || isBlazikenDragapult(me, pool)) {
           const amount = (sel.params?.amount as number) ?? 30;
           const tgt = dragapultAdrenalTarget(amount, srcPlayer.active, srcPlayer.bench, pool, state);
           if (tgt && oppPool.some(p => p.iid === tgt.iid)) {
@@ -1392,6 +1584,36 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       if (validIids.length === 0 || totalCount <= 0) {
         return { type: 'RESOLVE_SELECTION', selectedIids: [] };
       }
+      // 實驗13：多龍/路卡Z軸依預想表分配（主攻缺能優先、湊滿招式費用就停），不平均散
+      if (isBlazikenDragapult(actorPlayer, pool)) { // 實驗13b：路卡Z -3.20pp 觸擋，限多龍軸
+        const field = [actorPlayer.active, ...actorPlayer.bench].filter(Boolean) as CardInstance[];
+        const targets = validIids
+          .map(iid => field.find(c => c.iid === iid))
+          .filter(Boolean) as CardInstance[];
+        const prio = (c: CardInstance) => {
+          const name = pool.get(c.cardId)?.name ?? '';
+          if (['多龍巴魯托ex', '超級路卡利歐Zex'].includes(name)) return 100;
+          if (['火焰雞ex', '巨金怪'].includes(name)) return 80;
+          if (['多龍奇', '力壯雞', '金屬怪'].includes(name)) return 50;
+          if (['含羞苞', '謝米', '願增猿'].includes(name)) return -100;
+          return 10;
+        };
+        const needOf = (c: CardInstance) => {
+          const card = pool.get(c.cardId);
+          const maxCost = Math.max(0, ...(card?.attacks ?? []).map(a => a.cost?.length ?? 0));
+          return Math.max(0, maxCost - c.energyAttached.length);
+        };
+        const sorted = [...targets].sort((a, b) => prio(b) - prio(a));
+        const out: string[] = [];
+        for (const t of sorted) {
+          const give = Math.min(needOf(t), totalCount - out.length);
+          for (let i = 0; i < give; i++) out.push(t.iid);
+          if (out.length >= totalCount) break;
+        }
+        let i = 0;
+        while (out.length < totalCount && sorted.length) { out.push(sorted[i % sorted.length].iid); i++; }
+        if (out.length) return { type: 'RESOLVE_SELECTION', selectedIids: out };
+      }
       // round-robin：把 totalCount 個 counter 平均散在 validIids 上
       // （AI 簡化：不挑「最該附能的主打手」— 先求能跑完 chain，後續優化見 TODO）
       const out: string[] = [];
@@ -1565,6 +1787,25 @@ function isMarruneDragapult(player: PlayerState, pool: Map<string, Card>): boole
   return false;
 }
 
+// 實驗2（2026-12-20 小秘書）：火焰雞軸多龍也走能量預想表特化（原本只有魔靈軸）。
+//   判準：牌組含多龍巴魯托ex＋火焰雞ex＋含羞苞。
+function isBlazikenDragapult(player: PlayerState, pool: Map<string, Card>): boolean {
+  const all = [
+    ...(player.active ? [player.active] : []),
+    ...player.bench, ...player.hand, ...player.deck, ...player.discard, ...player.prizes,
+  ];
+  let hasDragapult = false, hasBlaziken = false, hasBudew = false;
+  for (const c of all) {
+    const n = pool.get(c.cardId)?.name;
+    if (!n) continue;
+    if (n === '多龍巴魯托ex') hasDragapult = true;
+    else if (n === '火焰雞ex') hasBlaziken = true;
+    else if (n === '含羞苞') hasBudew = true;
+    if (hasDragapult && hasBlaziken && hasBudew) return true;
+  }
+  return false;
+}
+
 // v3.71：用 getEffectiveHP 含 Tool/Stadium/passive 加成
 //   原本只取 card.hp - damage 會在對手裝英雄斗篷(+100)/激動競技場(+30)等場景算錯 KO 線。
 //   減傷類效果（莓榴果 -60 對龍、damageReduceNextHit -N 等）不在 HP 計算內。
@@ -1674,11 +1915,21 @@ function dragapultEnergyAction(
         if (isPsy  && p < 1) return { type: 'ATTACH_ENERGY', energyIid: eInst.iid, targetIid: t.iid };
       }
     } else if (isDark) {
-      // 惡 → 願增猿（1 顆即可，腎上腺腦力觸發條件）
+      // 惡 → 願增猿（1 顆即可，腎上腺腦力觸發條件）；絕不預埋多龍奇/巴魯托（能量預想表）
       for (const t of allMine) {
         if (pool.get(t.cardId)?.name !== '願增猿') continue;
         if (t.cantAttachEnergyThisTurn) continue;  // v5.151 詛咒根等鎖能量
         if (countOn(t, 'Darkness') >= 1) continue;
+        return { type: 'ATTACH_ENERGY', energyIid: eInst.iid, targetIid: t.iid };
+      }
+    }
+    // 實驗2（2026-12-20）：火能量在多龍線已滿（1火+1超）時改給火焰雞ex（燃燒旋踢火+無），
+    //   含羞苞零費招式/撤退永遠不填（此函式本就不填含羞苞）。
+    if (isFire) {
+      for (const t of allMine) {
+        if (pool.get(t.cardId)?.name !== '火焰雞ex') continue;
+        if (t.cantAttachEnergyThisTurn) continue;
+        if (countOn(t, 'Fire') >= 1) continue;
         return { type: 'ATTACH_ENERGY', energyIid: eInst.iid, targetIid: t.iid };
       }
     }
@@ -1692,6 +1943,58 @@ function dragapultEnergyAction(
       && !player.active.cantAttachEnergyThisTurn
       && energies.length > 0) {
     return { type: 'ATTACH_ENERGY', energyIid: energies[0].iid, targetIid: player.active.iid };
+  }
+  return null;
+}
+
+// 實驗3（2026-12-20 小秘書）：超級路卡利歐Z／巨金怪能量預想表特化（原本無特化，走通用邏輯）。
+//   三池：主攻池舞力拳鋼鋼2顆湊滿就停；接力池第二路卡Z 2／巨金怪線預埋至金屬之錘4顆湊滿就停；
+//   副攻池（蓋諾/盔甲鳥/大嘴娃）只填戰鬥場當回合收獎手至招式費用上限；
+//   利歐路（鬥費招）/謝米不填鋼。原則（Chang）：能量不超過招式所需，多的留接力線。
+function isLucarioZMetagross(player: PlayerState, pool: Map<string, Card>): boolean {
+  const all = [
+    ...(player.active ? [player.active] : []),
+    ...player.bench, ...player.hand, ...player.deck, ...player.discard, ...player.prizes,
+  ];
+  let hasLucario = false, hasMetagrossLine = false;
+  for (const c of all) {
+    const n = pool.get(c.cardId)?.name;
+    if (n === '超級路卡利歐Zex') hasLucario = true;
+    else if (n === '巨金怪' || n === '金屬怪') hasMetagrossLine = true;
+    if (hasLucario && hasMetagrossLine) return true;
+  }
+  return false;
+}
+
+function lucarioZEnergyAction(
+  state: GameState, player: PlayerState, pool: Map<string, Card>, me: 0 | 1,
+): GameAction | null {
+  const energies = aiAttachableHandEnergies(state, me, pool);
+  const steel = energies.find(e => getBasicEnergyType(pool.get(e.cardId)) === 'Metal');   // ⭐v6.740：手牌的基本【鋼】能量（中央判準）
+  if (!steel) return null;
+  const allMine = [...(player.active ? [player.active] : []), ...player.bench];
+  const nameOf = (t: CardInstance) => pool.get(t.cardId)?.name;
+  const steelOn = (t: CardInstance) => hostEnergyCardsOfType(t, 'Metal', pool).length;   // ⭐v6.740：中央 host-aware 述詞
+  // [名稱, 上限] 依優先序：戰鬥場路卡Z → 備戰路卡Z → 巨金怪 → 金屬怪（預埋）→ 戰鬥場副攻
+  const pools: Array<[string, number, boolean]> = [
+    ['超級路卡利歐Zex', 2, true],
+    ['超級路卡利歐Zex', 2, false],
+    ['巨金怪', 4, false],
+    ['金屬怪', 4, false],
+    ['蓋諾賽克特ex', 3, true],
+    ['超級盔甲鳥ex', 3, true],
+    ['超級大嘴娃ex', 3, true],
+  ];
+  for (const [name, cap, activeOnly] of pools) {
+    for (const t of allMine) {
+      if (nameOf(t) !== name) continue;
+      const isActive = player.active?.iid === t.iid;
+      if (activeOnly !== isActive && name === '超級路卡利歐Zex') continue;
+      if (activeOnly && !isActive) continue;
+      if (t.cantAttachEnergyThisTurn) continue;
+      if (steelOn(t) >= cap) continue; // 湊滿招式費用就停，不超填
+      return { type: 'ATTACH_ENERGY', energyIid: steel.iid, targetIid: t.iid };
+    }
   }
   return null;
 }
