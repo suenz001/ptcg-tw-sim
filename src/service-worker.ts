@@ -58,7 +58,7 @@ const VERSIONED_DATA = (u: string) =>
 //   幾乎每天出版 ⇒ 超過一天沒來的玩家每次 install 都重抓、跟進站搶頻寬。玩家的畫面從來不會載入它們；
 //   萬一被請求，fetch handler 照舊 network-first（用到才快取）。
 //   ⚠ 用 endsWith：測試站（GitHub Pages）的路徑前面帶 base path。
-const CRAWLER_ONLY = (u: string) => u.endsWith('/og-image.png') || u.endsWith('.xml') || u.endsWith('/robots.txt') || /\/google[0-9a-f]+\.html$/.test(u);
+const CRAWLER_ONLY = (u: string) => u.endsWith('/og-image.png') || u.endsWith('.xml') || u.endsWith('/robots.txt') || u.endsWith('/llms.txt') || /\/google[0-9a-f]+\.html$/.test(u);
 // <<< v6467-sw-crawler-only
 const PRECACHE: string[] = [...build, ...files.filter(f => !HEAVY_MEDIA(f) && !VERSIONED_DATA(f) && !CRAWLER_ONLY(f)), ...prerendered.filter(p => !IS_CARD_PAGE(p) && !CRAWLER_ONLY(p))];
 

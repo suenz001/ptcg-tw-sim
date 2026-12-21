@@ -1,5 +1,17 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.741（hidden，SEO）SEO 與 AI 搜尋引擎定位強化（全自動規則引擎說明＋FAQPage＋llms.txt）（2026-12-21）
+- 上一版：`917c5a06`（v6.740）
+- 背景：Google 搜尋 AI 將 `ptcg-tw-sim.com` 誤歸類為「手動桌面／半自動沙盒」，主因為站內 meta / JSON-LD / `<noscript>` 完全未明示「全自動規則引擎／自動結算」。
+- 改動：
+  - `src/app.html`：更新 `meta description`、`meta keywords`、`og:description`、`twitter:description`、`WebApplication` JSON-LD（`alternateName`、`description`、`featureList`）與 `<noscript>` 說明，並新增 `FAQPage` JSON-LD（含「手動／半自動沙盒 vs 全自動規則模擬器」問答）；保留 `<title>`、`viewport`、`preconnect`、icon/manifest `?v=6.183` 與 `#app-splash` 不動。
+  - `scripts/seo-prerender-meta.mjs`：同步 `HOME.desc`、`HOME.ogDesc`、`HOME.twDesc`、`HOME.noscriptP` 與 `src/app.html` 逐字一致，維持 `cards`/`decks`/`tournament` 10 項替換與卡片頁 4 項替換。
+  - `static/llms.txt`（新增）：提供 AI 搜尋引擎讀取的簡明定位文件，明確定義本站為繁體中文全自動規則引擎 PTCG 模擬器（非手動桌面沙盒）並列出主要路由。
+  - `src/service-worker.ts`：於單行 `CRAWLER_ONLY` 補上 `|| u.endsWith('/llms.txt')`，避免玩家 SW install 預快取純爬蟲檔案。
+  - `static/sitemap.xml`：更新 `/` 與 `/game` 的 `<lastmod>` 為 `2026-12-21`。
+- 守衛：`scripts/test-v6741-seo-automated-rules.mjs`（含 JSON-LD 解析、`seo-prerender-meta` 替換數驗證、`llms.txt`、`CRAWLER_ONLY`、`sitemap.xml` 與對 `917c5a06` 的 HEAD-FAIL 反證）；不動公開三檔 changelog 與 `test-v6264` pin。
+- 部署：`redeploy-oracle.bat`（上線前端 SEO、`llms.txt` 與 `sitemap.xml`）；若要同步後台 `admin.html` 版本提示，先跑 `update-tournament.bat` 再跑 `redeploy-oracle.bat`。
+
 ## v6.740 三項（站長 2026-12-20／21）
 - 上一版：`18932c9e`（v6.739）
 - ① 小秘書（muse）AI 強化 patch（ai-exp2-14，基準 93c0dd3，ai.ts 自 93c0dd3 起未變動，git apply 乾淨）。維護 AI 調整：(a) 原 patch 有幾處不限牌組（金屬怪暫緩進化、進化排序、謝米不下備戰、支援者排序、滿充保留、道具附著目標）⇒ 一律加 `_museAxis`／`_drag||_lucZ` 限定只在路卡Z／巨金怪、多龍／火焰雞兩副生效（其他牌組沒量測過；兩副牌的行為與小秘書量測版完全相同）；(b) 鋼能量判定改走中央 hostEnergyCardsOfType／getBasicEnergyType（test-v6398 C1、test-v6702 S2 要求；基本鋼能量結果相同）；(c) 謝米註解錯誤：花之帷幔（14672）擋的是對手**招式**對備戰（無規則）的傷害，不是特性 ⇒ 註解標明，行為暫照小秘書量測版保留、待小秘書確認理由。電池 v1（9 個檔，小秘書提供，未進 repo）seed 1、各 500 場、--opp-ai 93c0dd3 重跑結果見下方。

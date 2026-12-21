@@ -6,8 +6,8 @@
 
     <!-- ── 基本 SEO ── -->
     <title>PTCG 實體賽事演練 — 寶可夢集換式卡牌對戰模擬器 | Pokémon TCG Simulator</title>
-    <meta name="description" content="專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費網頁版對戰模擬器。支援 H / I / J 標準賽制環境、繁體中文卡牌資料庫、牌組構築、實戰模擬，免安裝、免登入、即開即戰。Free online Pokémon TCG simulator (PTCG sim) — build decks and battle in your browser, no download required." />
-    <meta name="keywords" content="PTCG, 寶可夢卡牌, 寶可夢集換式卡牌, Pokemon TCG, 網頁模擬器, 線上對戰, 牌組構築, 牌組測試, 台灣, 繁體中文, 標準賽, H 標, I 標, J 標, simulator, Pokemon TCG simulator, PTCG simulator, pokemon tcg sim, Pokemon card game online, Pokemon TCG online, deck builder, online, free" />
+    <meta name="description" content="專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費繁體中文全自動規則對戰模擬器（非手動桌面沙盒）。內建完整規則引擎，系統自動判定合法操作並結算招式傷害、弱點／抵抗力、特性效果、異常狀態與抽濾洗牌；支援 H / I / J 標準賽制、繁體中文卡牌資料庫、牌組構築、AI 練習、線上對戰與錦標賽，免安裝即開即戰。Free online Pokémon TCG simulator with a fully automated rules engine (not a manual sandbox) — build decks and battle in your browser." />
+    <meta name="keywords" content="PTCG, 寶可夢卡牌, 寶可夢集換式卡牌, Pokemon TCG, 網頁模擬器, 全自動模擬器, 全自動規則, 自動結算, 非手動沙盒, 線上對戰, 牌組構築, 牌組測試, 台灣, 繁體中文, 標準賽, H 標, I 標, J 標, simulator, Pokemon TCG simulator, PTCG simulator, pokemon tcg sim, automated Pokemon TCG simulator, automated rules engine, Pokemon card game online, Pokemon TCG online, deck builder, online, free" />
     <meta name="author" content="suenz001" />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://www.ptcg-tw-sim.com/" />
@@ -23,7 +23,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="PTCG 實體賽事演練" />
     <meta property="og:title" content="PTCG 實體賽事演練 — 寶可夢集換式卡牌對戰模擬器 | Pokémon TCG Simulator" />
-    <meta property="og:description" content="專為台灣 PTCG 玩家打造的線上對戰演練平台，支援 H / I / J 標環境，免安裝、即開即戰。" />
+    <meta property="og:description" content="專為台灣 PTCG 玩家打造的免費全自動規則對戰模擬器（非手動沙盒）：自動結算傷害、弱點抵抗力、特性與異常狀態，支援 H / I / J 標環境，免安裝即開即戰。" />
     <meta property="og:url" content="https://www.ptcg-tw-sim.com/" />
     <meta property="og:locale" content="zh_TW" />
     <meta property="og:image" content="https://www.ptcg-tw-sim.com/og-image.png" />
@@ -34,7 +34,7 @@
     <!-- ── Twitter / X 預覽 ── -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PTCG 實體賽事演練 — 寶可夢集換式卡牌模擬器" />
-    <meta name="twitter:description" content="台灣 PTCG 玩家專屬的免費網頁版對戰演練 — 牌組構築 + 實戰模擬。" />
+    <meta name="twitter:description" content="台灣 PTCG 玩家專屬的免費全自動規則網頁模擬器（非手動沙盒）— 自動結算傷害與效果、牌組構築、線上對戰。" />
     <meta name="twitter:image" content="https://www.ptcg-tw-sim.com/og-image.png" />
 
     <!-- ── iOS PWA：加入主畫面後可全螢幕運作，隱藏 Safari UI ── -->
@@ -61,14 +61,61 @@
       "@context": "https://schema.org",
       "@type": "WebApplication",
       "name": "PTCG 實體賽事演練 — 寶可夢集換式卡牌對戰模擬器",
-      "alternateName": "Pokémon TCG Simulator (PTCG Sim)",
+      "alternateName": ["Pokémon TCG Automated Simulator", "PTCG 台灣全自動模擬器", "ptcg-tw-sim"],
       "url": "https://www.ptcg-tw-sim.com/",
       "applicationCategory": "GameApplication",
       "operatingSystem": "Web browser",
       "inLanguage": "zh-Hant",
       "image": "https://www.ptcg-tw-sim.com/og-image.png",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "TWD" },
-      "description": "\u514d\u8cbb\u7db2\u9801\u7248\u5bf6\u53ef\u5922\u96c6\u63db\u5f0f\u5361\u724c\uff08PTCG\uff09\u5c0d\u6230\u6a21\u64ec\u5668\uff0c\u652f\u63f4 H / I / J \u6a19\u6e96\u8cfd\u5236\u3001\u7e41\u9ad4\u4e2d\u6587\u5361\u5eab\u3001\u724c\u7d44\u69cb\u7bc9\u8207\u7dda\u4e0a\u5c0d\u6230\u3002Free online Pok\u00e9mon TCG simulator and deck builder."
+      "description": "專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費繁體中文全自動規則對戰模擬器（非手動桌面沙盒）。內建完整規則引擎，系統自動判定合法操作並結算招式傷害、弱點／抵抗力、特性效果、異常狀態與抽濾洗牌；支援 H / I / J 標準賽制、牌組構築、AI 練習、線上對戰與錦標賽。Free online Pokémon TCG simulator with a fully automated rules engine (not a manual sandbox).",
+      "featureList": [
+        "內建全自動規則引擎與合法操作判定（非手動／半自動桌面沙盒）",
+        "自動結算招式傷害、弱點與抵抗力、特性效果、異常狀態與抽濾洗牌",
+        "繁體中文 H / I / J 標準賽制卡牌資料庫",
+        "牌組構築、AI 練習、單人雙開試牌、真人線上對戰與錦標賽"
+      ]
+    }
+    </script>
+    <!-- v6.741 FAQPage 結構化資料：明確區隔全自動規則引擎與手動／半自動沙盒 -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "PTCG 實體賽事演練（ptcg-tw-sim）是手動／半自動沙盒，還是全自動規則模擬器？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "本站是「全自動規則模擬器」（Fully Automated Rules Engine），並非手動或半自動桌面沙盒。系統內建完整寶可夢卡牌規則引擎，會自動執行抽牌洗牌、能量與進化合法性判定，並自動結算招式傷害、弱點與抵抗力、特性觸發、異常狀態與獎賞卡拿取，不需手動計算傷害或自行拖放結算；同時支援與 AI 練習、真人線上對戰、錦標賽及單人雙開試牌。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "這是什麼？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "一個免費的繁體中文網頁版寶可夢集換式卡牌（PTCG）全自動規則對戰模擬器，可直接在瀏覽器遊玩。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "需要安裝或付費嗎？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "完全免費、免安裝，打開網頁即可使用基本功能。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "支援哪些賽制？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "支援目前台灣標準賽 H / I / J 標環境，使用繁體中文卡牌資料。"
+          }
+        }
+      ]
     }
     </script>
 
@@ -127,18 +174,19 @@
     <noscript>
       <div style="max-width:900px;margin:0 auto;padding:28px 24px;font-family:system-ui,'Noto Sans TC',sans-serif;line-height:1.7;color:#1a1a1a;">
         <h1>PTCG 實體賽事演練 — 免費線上寶可夢集換式卡牌對戰模擬器（Pokémon TCG Simulator）</h1>
-        <p>專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費網頁版對戰模擬器。支援 H / I / J 標準賽制環境、繁體中文卡牌資料庫、牌組構築與線上對戰，免安裝、免登入、即開即戰。A free online Pokémon TCG simulator and deck builder — build decks and battle in your browser, no download required.</p>
+        <p>專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費繁體中文全自動規則對戰模擬器（非手動／半自動桌面沙盒）。內建完整規則引擎，系統自動判定合法操作並結算招式傷害、弱點／抵抗力、特性效果、異常狀態與抽濾洗牌；支援 H / I / J 標準賽制、繁體中文卡牌資料庫、牌組構築、AI 練習、線上對戰與錦標賽，免安裝即開即戰。A free online Pokémon TCG simulator with a fully automated rules engine (not a manual tabletop sandbox) — build decks and battle in your browser, no download required.</p>
         <h2>主要功能</h2>
         <ul>
           <li><a href="https://www.ptcg-tw-sim.com/cards">卡牌資料庫</a>：完整繁體中文卡牌資料，標準賽 H / I / J 標。</li>
           <li><a href="https://www.ptcg-tw-sim.com/decks">牌組構築</a>：線上組牌、測試與分享你的牌組。</li>
-          <li><a href="https://www.ptcg-tw-sim.com/game">對戰模擬</a>：與好友或線上玩家進行實戰演練。</li>
+          <li><a href="https://www.ptcg-tw-sim.com/game">對戰模擬</a>：全自動規則結算，支援 AI 練習、本機雙開試牌與真人線上對戰。</li>
           <li><a href="https://www.ptcg-tw-sim.com/tournament">錦標賽</a>：報名瑞士制或淘汰制賽事，與其他玩家競技。</li>
         </ul>
         <h2>常見問題 FAQ</h2>
-        <p><strong>這是什麼？</strong>一個免費的網頁版寶可夢集換式卡牌（PTCG）對戰模擬器，可直接在瀏覽器遊玩。</p>
-        <p><strong>需要安裝或付費嗎？</strong>完全免費、免安裝、免登入，打開網頁即可使用。</p>
-        <p><strong>支援哪些賽制？</strong>支援目前標準賽 H / I / J 標環境，使用繁體中文卡牌資料。</p>
+        <p><strong>PTCG 實體賽事演練（ptcg-tw-sim）是手動／半自動沙盒，還是全自動規則模擬器？</strong>本站是「全自動規則模擬器」（Fully Automated Rules Engine），並非手動或半自動桌面沙盒。系統內建完整寶可夢卡牌規則引擎，會自動執行抽牌洗牌、能量與進化合法性判定，並自動結算招式傷害、弱點與抵抗力、特性觸發、異常狀態與獎賞卡拿取，不需手動計算傷害或自行拖放結算；同時支援與 AI 練習、真人線上對戰、錦標賽及單人雙開試牌。</p>
+        <p><strong>這是什麼？</strong>一個免費的繁體中文網頁版寶可夢集換式卡牌（PTCG）全自動規則對戰模擬器，可直接在瀏覽器遊玩。</p>
+        <p><strong>需要安裝或付費嗎？</strong>完全免費、免安裝，打開網頁即可使用基本功能。</p>
+        <p><strong>支援哪些賽制？</strong>支援目前台灣標準賽 H / I / J 標環境，使用繁體中文卡牌資料。</p>
         <p>請啟用 JavaScript 以使用完整的模擬器功能。Please enable JavaScript to use the full simulator.</p>
       </div>
     </noscript>

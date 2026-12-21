@@ -20,17 +20,17 @@ const SITE = 'https://www.ptcg-tw-sim.com';
 
 const HOME = {
   title: 'PTCG 實體賽事演練 — 寶可夢集換式卡牌對戰模擬器 | Pokémon TCG Simulator',
-  desc: '專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費網頁版對戰模擬器。支援 H / I / J 標準賽制環境、繁體中文卡牌資料庫、牌組構築、實戰模擬，免安裝、免登入、即開即戰。Free online Pokémon TCG simulator (PTCG sim) — build decks and battle in your browser, no download required.',
+  desc: '專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費繁體中文全自動規則對戰模擬器（非手動桌面沙盒）。內建完整規則引擎，系統自動判定合法操作並結算招式傷害、弱點／抵抗力、特性效果、異常狀態與抽濾洗牌；支援 H / I / J 標準賽制、繁體中文卡牌資料庫、牌組構築、AI 練習、線上對戰與錦標賽，免安裝即開即戰。Free online Pokémon TCG simulator with a fully automated rules engine (not a manual sandbox) — build decks and battle in your browser.',
   canonical: SITE + '/',
   ogTitle: 'PTCG 實體賽事演練 — 寶可夢集換式卡牌對戰模擬器 | Pokémon TCG Simulator',
-  ogDesc: '專為台灣 PTCG 玩家打造的線上對戰演練平台，支援 H / I / J 標環境，免安裝、即開即戰。',
+  ogDesc: '專為台灣 PTCG 玩家打造的免費全自動規則對戰模擬器（非手動沙盒）：自動結算傷害、弱點抵抗力、特性與異常狀態，支援 H / I / J 標環境，免安裝即開即戰。',
   ogUrl: SITE + '/',
   ogImage: SITE + '/og-image.png',
   twTitle: 'PTCG 實體賽事演練 — 寶可夢集換式卡牌模擬器',
-  twDesc: '台灣 PTCG 玩家專屬的免費網頁版對戰演練 — 牌組構築 + 實戰模擬。',
+  twDesc: '台灣 PTCG 玩家專屬的免費全自動規則網頁模擬器（非手動沙盒）— 自動結算傷害與效果、牌組構築、線上對戰。',
   twImage: SITE + '/og-image.png',
   noscriptH1: 'PTCG 實體賽事演練 — 免費線上寶可夢集換式卡牌對戰模擬器（Pokémon TCG Simulator）',
-  noscriptP: '專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費網頁版對戰模擬器。支援 H / I / J 標準賽制環境、繁體中文卡牌資料庫、牌組構築與線上對戰，免安裝、免登入、即開即戰。A free online Pokémon TCG simulator and deck builder — build decks and battle in your browser, no download required.',
+  noscriptP: '專為台灣寶可夢集換式卡牌（PTCG）玩家打造的免費繁體中文全自動規則對戰模擬器（非手動／半自動桌面沙盒）。內建完整規則引擎，系統自動判定合法操作並結算招式傷害、弱點／抵抗力、特性效果、異常狀態與抽濾洗牌；支援 H / I / J 標準賽制、繁體中文卡牌資料庫、牌組構築、AI 練習、線上對戰與錦標賽，免安裝即開即戰。A free online Pokémon TCG simulator with a fully automated rules engine (not a manual tabletop sandbox) — build decks and battle in your browser, no download required.',
 };
 
 const ROUTES = {
