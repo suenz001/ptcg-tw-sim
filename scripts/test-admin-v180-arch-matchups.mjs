@@ -133,7 +133,7 @@ const TRULES_FAKE = { find: (f) => { const rows = RULES.filter((r) => r.enabled 
 function buildServer(PATCH, opts) {
   const o = opts || {};
   const fns = ['deckToSets', 'deckMatchesRule', 'ruleStrictness', 'ruleRank', 'classifyDeck', 'casualSideResult',
-    'tournSideResult', 'buildCasualCleanFilter', 'archTournMatchCounts', 'casualNoShowExcludeClause'].map((n) => grabFn(PATCH, n)).filter(Boolean).join('\n');   // v1.59：archTournMatchCounts
+    'tournSideResult', 'buildCasualCleanFilter', 'archTournMatchCounts', 'casualNoShowExcludeClause'].map((n) => grabFn(PATCH, n)).filter(Boolean).join('\n') + '\n' + (sentinel(PATCH, 'v222-arch-sources') || '');   // v1.59：archTournMatchCounts
   const stats = grabBlock(PATCH, "app.get('/api/admin/deck-archetype-stats'") || '';
   const mu = sentinel(PATCH, 'v158-arch-matchups') || '';
   const handlers = {};
@@ -203,7 +203,7 @@ async function judgeServer(PATCH) {
     const got = muQ && JSON.stringify(muQ.filter, (k, v) => (v instanceof RegExp ? String(v) : v));
     const proj = muQ && muQ.opts && muQ.opts.projection;
     const tq = S.log.filter((x) => x.name === 'tournamentArchives').pop();
-    r.S3 = !!want && got === want && !!proj && Object.keys(proj).sort().join(',') === 'firstSeat,p1.cardCounts,p2.cardCounts,winner'   /* v1.59：多 firstSeat */
+    r.S3 = !!want && got === want && !!proj && Object.keys(proj).sort().join(',') === 'firstSeat,p1.cardCounts,p2.cardCounts,ranked,winner'   /* v1.59：多 firstSeat；v6.751：多 ranked */
       && !!(tq && tq.filter && tq.filter.finishedAt && tq.filter.finishedAt.$gte === 7)
       && JSON.stringify(M.names) === JSON.stringify({ k1: '袋獸型', k2: '老大型' }) && M.unclassifiedKey === '_u';
     r.S3d = JSON.stringify({ got, want, proj, names: M.names });

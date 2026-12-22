@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { uiConfirm } from '$lib/game/battle-dialog';   // ⭐v6.717 原生 confirm 換成頁內視窗（畫面由 +layout 掛）
+  import { askHardRefresh } from '$lib/hard-refresh-ask';   // ⭐v6.751 全站共用（實際動作仍是 $lib/hard-refresh 的 hardRefreshNow()）
   import { pageScrollLock } from '$lib/page-scroll-lock'; // ⭐v6.457 彈出視窗開著時手機不捲到背景（中央）
   import { onMount } from 'svelte';
   import { changelogTitlesOnly } from '$lib/changelog-titles';   // ⭐v6.567 首頁更新記錄只顯示大標題
@@ -15,7 +15,6 @@
   //   ⚠ 站長在後台改賽季之後，其他頁面即時跟上，首頁這行要等下一次版本更新才會變。
   import { DEFAULT_CARD_POLICY } from '$lib/cards/regulation';
   const STD_MARKS_LABEL = DEFAULT_CARD_POLICY.allowedMarks.join(' / ');
-  import { hardRefreshNow } from '$lib/hard-refresh';   // v6.160 清快取唯一實作（與錦標賽報到共用）
   // v6.264 較舊 changelog 條目的補充說明「展開才取得」（純函式抽在 lib，守衛可直接執行）
   import { CHANGELOG_BODIES_FILE, isValidChangelogVer, pickChangelogBody } from '$lib/changelog-lazy';
   // v6.273 首頁 changelog override 的 localStorage TTL 快取（省最大宗 Firestore 讀取）
@@ -358,10 +357,8 @@
   let hardRefreshing = $state(false);
   async function hardRefresh() {
     if (hardRefreshing) return;
-    const ok = await uiConfirm('將清除本網站的快取並重新載入網頁，取得最新版本。\n\n✅ 您的牌組與帳號資料會保留\n❌ 本網站暫存的版本 / 對戰程式 / 圖檔會清除並且更新\n\n確定要強制更新嗎？', { title: '強制更新', okText: '清除並重新載入' });
-    if (!ok || hardRefreshing) return;   // ⭐v6.717 頁內視窗不凍結頁面 ⇒ 確定時再檢查一次
     hardRefreshing = true;
-    await hardRefreshNow();
+    try { await askHardRefresh(); } finally { hardRefreshing = false; }   // ⭐v6.751 詢問視窗與動作改用全站共用的一支（每一頁都能更新）
   }
 </script>
 
@@ -369,21 +366,24 @@
   <!-- ══ v6.044 首頁（單一版面）══════════════════════════════════════════
        v6.042 曾同時提供新舊兩版與切換鈕；Wilson 實測後認為兩版差異不大，
        決定**只保留新版**並移除切換機制（少一套版面就少一份日後的維護與漂移）。
-       ⚠強制更新鈕改放 hero 右上（原切換鈕的位置）—— 它是 iOS PWA 卡在舊版時
+       ⚠更新鈕放在 hero 標題的版本號旁邊—— 它是 iOS PWA 卡在舊版時
          玩家唯一的自救管道，必須一進站在最上面就看得到，不能藏在頁尾。 -->
   <div class="hm-hero">
     <!-- ⭐v6.474 網頁版 hero 的 logo（手機版 display:none，版面不變）。
          ⚠ 刻意用 app.html 載入畫面「同一個 URL」（含 ?v=）⇒ 瀏覽器早就有這張圖，不多發請求、也不增加 SW 預快取。 -->
     <img class="hm-logo" src="{base}/icons/icon-192.png?v=6.183" alt="" width="72" height="72" />
     <div class="hm-hero-text">
-      <h1>PTCG 實體賽事演練 <span class="version">v{VERSION}</span></h1>
+      <div class="hm-title-row">
+        <h1>PTCG 實體賽事演練</h1>
+        <!-- ⭐v6.751（玩家建議）版本號旁邊就是更新；其他頁：網頁版按頂端列的版本號、手機在帳號選單 -->
+        <button class="hard-refresh-btn hm-refresh-top" onclick={hardRefresh} disabled={hardRefreshing}
+          title="清快取並重新載入網頁（iOS PWA 加入主畫面後若卡舊版，點此可強制更新）">
+          <span class="version">v{VERSION}</span>{hardRefreshing ? '⏳ 更新中…' : '🔄更新'}
+        </button>
+      </div>
       <p class="subtitle">免費線上・寶可夢集換式卡牌對戰模擬器 ｜ Pokémon TCG Simulator</p>
       <p class="tagline">Deck building testing and card database 牌組構築測試與卡牌資料庫</p>
     </div>
-    <button class="hard-refresh-btn hm-refresh-top" onclick={hardRefresh} disabled={hardRefreshing}
-      title="清快取並重新載入網頁（iOS PWA 加入主畫面後若卡舊版，點此可強制更新）">
-      {hardRefreshing ? '⏳ 更新中…' : '🔄 強制更新版本（清快取）'}
-    </button>
   </div>
 
   <nav class="hm-grid" aria-label="主要功能入口">
@@ -391,7 +391,7 @@
       <span class="hm-icon" aria-hidden="true">🃏</span>
       <span class="hm-body">
         <span class="hm-title">卡牌資料庫</span>
-        <span class="hm-desc">標準賽 {STD_MARKS_LABEL} 標，繁體中文</span>
+        <span class="hm-desc">標準賽 {STD_MARKS_LABEL} 標</span>
       </span>
       <span class="hm-arrow" aria-hidden="true">→</span>
     </a>
@@ -399,7 +399,7 @@
       <span class="hm-icon" aria-hidden="true">🛠️</span>
       <span class="hm-body">
         <span class="hm-title">牌組編輯器</span>
-        <span class="hm-desc">支援 Email 帳號跨裝置同步</span>
+        <span class="hm-desc">登入後跨裝置同步</span>
       </span>
       <span class="hm-arrow" aria-hidden="true">→</span>
     </a>
@@ -419,11 +419,19 @@
       </span>
       <span class="hm-arrow" aria-hidden="true">→</span>
     </a>
+    <a class="hm-card hm-card-ranked" href="{base}/ranked">
+      <span class="hm-icon" aria-hidden="true">🎖️</span>
+      <span class="hm-body">
+        <span class="hm-title">積分賽</span>
+        <span class="hm-desc">自動配對，累積積分</span>
+      </span>
+      <span class="hm-arrow" aria-hidden="true">→</span>
+    </a>
     <a class="hm-card hm-card-tourn" href="{base}/tournament">
       <span class="hm-icon" aria-hidden="true">🏆</span>
       <span class="hm-body">
         <span class="hm-title">錦標賽</span>
-        <span class="hm-desc">瑞士制／淘汰制・線上即時對戰</span>
+        <span class="hm-desc">瑞士制／淘汰制</span>
       </span>
       <span class="hm-arrow" aria-hidden="true">→</span>
     </a>
@@ -1110,8 +1118,14 @@
   .hm-hero-text .subtitle { margin: 0 0 .3rem; }
   .hm-hero-text .tagline { margin: 0; }
 
-  /* 強制更新鈕放在 hero 右上：玩家一進站在最上面就按得到（原本在頁尾太深） */
-  .hm-refresh-top { flex-shrink: 0; white-space: nowrap; }
+  /* 更新鈕在版本號旁邊（放不下就換到下一行）：玩家一進站在最上面就按得到 */
+  .hm-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-bottom: .4rem; }
+  .hm-title-row h1 { margin-bottom: 0; }
+  .hm-refresh-top { flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; }
+  /* 版本號與更新是同一顆按鈕：裡面的版本號不再另畫底色，手機才放得進標題同一行 */
+  .hm-title-row .hm-refresh-top { padding: .25rem .5rem; font-size: .78rem; gap: .3rem; }
+  @media (max-width: 1023px) { .hm-title-row .hm-refresh-top { min-height: 40px; } }
+  .hm-title-row .hm-refresh-top .version { margin: 0; padding: 0; border: 0; background: none; font-size: .74rem; }
 
   .hm-grid {
     margin-top: 0;
@@ -1145,6 +1159,7 @@
   .hm-card-cards .hm-icon { background: #eaf2fe; }
   .hm-card-decks .hm-icon { background: #eaf7ee; }
   .hm-card-game  .hm-icon { background: #fdeeec; }
+  .hm-card-ranked .hm-icon { background: #f1ecfd; }
   .hm-card-tourn .hm-icon { background: #fdf4e3; }
 
 
@@ -1155,7 +1170,6 @@
   @media (max-width: 720px) {
     .hm-hero { flex-direction: column; gap: .8rem; padding: 1.2rem 1rem 1.1rem; }
     .hm-hero-text h1 { font-size: 1.35rem; }
-    .hm-refresh-top { align-self: flex-start; }
     .hm-grid { grid-template-columns: 1fr; gap: .7rem; }
     /* 手機改橫式列，整列可點；高度足夠拇指點擊 */
     .hm-card { min-height: 76px; padding: .9rem 1rem; }
@@ -1293,6 +1307,7 @@
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
     }
     .hm-hero-text { flex: 1; }
+    .hm-refresh-top { display: none; }   /* ⭐v6.751（站長）網頁版的更新鈕在最上方標題列的版本號旁邊（每一頁都有）⇒ 首頁不重複放；手機沒有標題列，照舊在這裡 */
     .hm-hero-text h1 { font-size: 1.9rem; color: var(--ui-text); letter-spacing: 0.5px; }
     .subtitle { color: var(--ui-text); opacity: 0.88; }
     .tagline { color: var(--ui-text-muted); }
@@ -1316,24 +1331,22 @@
       color: var(--ui-text);
     }
 
-    /* ── 功能入口：上排三格（卡牌／牌組／公布欄）、下排兩格主要動作（對戰／錦標賽） ── */
+    /* ── 功能入口：上排三格（卡牌／牌組／公布欄）、下排三格主要動作（對戰／積分賽／錦標賽；⭐v6.751 加上積分賽，六格同寬） ── */
     .hm-grid {
       margin: 0;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       grid-auto-rows: 1fr;
       gap: 16px;
     }
-    .hm-card { grid-column: span 2; }
-    .hm-card-game, .hm-card-tourn { grid-column: span 3; }
-    /* 上排三格改直式（圖示在上、箭頭在右上）：欄寬只有約 250px，橫排會把說明擠成三行 */
-    .hm-card-cards, .hm-card-decks {
+    /* 直式（圖示在上、箭頭在右上）：欄寬只有約 250px，橫排會把說明擠成三行 */
+    .hm-card {
       position: relative;
       flex-direction: column;
       align-items: flex-start;
       justify-content: flex-start;
       gap: 12px;
     }
-    .hm-card-cards .hm-arrow, .hm-card-decks .hm-arrow { position: absolute; top: 18px; right: 18px; margin: 0; }
+    .hm-arrow { position: absolute; top: 18px; right: 18px; margin: 0; }
     .hm-card {
       padding: 18px 18px;
       border-radius: 14px;
@@ -1353,18 +1366,18 @@
     .hm-arrow { color: var(--ui-text-muted); }
     .hm-card:hover .hm-arrow { color: var(--ui-accent); }
     .hm-card-cards .hm-icon, .hm-card-decks .hm-icon { background: var(--ui-accent-soft); }
-    /* 對戰／錦標賽＝主要動作：淡綠（淺色主題）／深綠（深色主題）的漸層卡＋綠框，比上排三格醒目。
+    /* 對戰／積分賽／錦標賽＝主要動作：淡綠（淺色主題）／深綠（深色主題）的漸層卡＋綠框，比上排三格醒目。
        ⭐v6.475（站長：「對戰演練和錦標賽在淺色主題還是深綠色的」）⇒ 顏色全部讀 --ui-cta-*，跟著主題變。 */
-    .hm-card-game, .hm-card-tourn {
+    .hm-card-game, .hm-card-ranked, .hm-card-tourn {
       background: var(--ui-cta-bg);
       border-color: var(--ui-cta-border);
     }
-    .hm-card-game .hm-title, .hm-card-tourn .hm-title { color: var(--ui-cta-text); font-size: 1.15rem; }
-    .hm-card-game .hm-desc, .hm-card-tourn .hm-desc { color: var(--ui-cta-desc); }
-    .hm-card-game .hm-arrow, .hm-card-tourn .hm-arrow { color: var(--ui-cta-desc); }
-    .hm-card-game:hover .hm-arrow, .hm-card-tourn:hover .hm-arrow { color: var(--ui-accent); }
-    .hm-card-game .hm-icon, .hm-card-tourn .hm-icon { background: var(--ui-cta-icon-bg); }
-    .hm-card-game:hover, .hm-card-tourn:hover { border-color: var(--ui-accent); }
+    .hm-card-game .hm-title, .hm-card-ranked .hm-title, .hm-card-tourn .hm-title { color: var(--ui-cta-text); font-size: 1.15rem; }
+    .hm-card-game .hm-desc, .hm-card-ranked .hm-desc, .hm-card-tourn .hm-desc { color: var(--ui-cta-desc); }
+    .hm-card-game .hm-arrow, .hm-card-ranked .hm-arrow, .hm-card-tourn .hm-arrow { color: var(--ui-cta-desc); }
+    .hm-card-game:hover .hm-arrow, .hm-card-ranked:hover .hm-arrow, .hm-card-tourn:hover .hm-arrow { color: var(--ui-accent); }
+    .hm-card-game .hm-icon, .hm-card-ranked .hm-icon, .hm-card-tourn .hm-icon { background: var(--ui-cta-icon-bg); }
+    .hm-card-game:hover, .hm-card-ranked:hover, .hm-card-tourn:hover { border-color: var(--ui-accent); }
     .hm-card:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 
     /* ── 最新影片（HomeVideo 元件；從這裡用 :global 改外觀，元件本身不動） ── */
@@ -1454,18 +1467,25 @@
   :global(html:not([data-ui-wide])) .hm-card-cards .hm-icon,
   :global(html:not([data-ui-wide])) .hm-card-decks .hm-icon { background: var(--ui-accent-soft); }
   :global(html:not([data-ui-wide])) .hm-card-game,
+  :global(html:not([data-ui-wide])) .hm-card-ranked,
   :global(html:not([data-ui-wide])) .hm-card-tourn { background: var(--ui-cta-bg); border-color: var(--ui-cta-border); }
   :global(html:not([data-ui-wide])) .hm-card-game .hm-title,
+  :global(html:not([data-ui-wide])) .hm-card-ranked .hm-title,
   :global(html:not([data-ui-wide])) .hm-card-tourn .hm-title { color: var(--ui-cta-text); }
   :global(html:not([data-ui-wide])) .hm-card-game .hm-desc,
+  :global(html:not([data-ui-wide])) .hm-card-ranked .hm-desc,
   :global(html:not([data-ui-wide])) .hm-card-tourn .hm-desc { color: var(--ui-cta-desc); }
   :global(html:not([data-ui-wide])) .hm-card-game .hm-arrow,
+  :global(html:not([data-ui-wide])) .hm-card-ranked .hm-arrow,
   :global(html:not([data-ui-wide])) .hm-card-tourn .hm-arrow { color: var(--ui-cta-desc); }
   :global(html:not([data-ui-wide])) .hm-card-game:hover .hm-arrow,
+  :global(html:not([data-ui-wide])) .hm-card-ranked:hover .hm-arrow,
   :global(html:not([data-ui-wide])) .hm-card-tourn:hover .hm-arrow { color: var(--ui-accent); }
   :global(html:not([data-ui-wide])) .hm-card-game .hm-icon,
+  :global(html:not([data-ui-wide])) .hm-card-ranked .hm-icon,
   :global(html:not([data-ui-wide])) .hm-card-tourn .hm-icon { background: var(--ui-cta-icon-bg); }
   :global(html:not([data-ui-wide])) .hm-card-game:hover,
+  :global(html:not([data-ui-wide])) .hm-card-ranked:hover,
   :global(html:not([data-ui-wide])) .hm-card-tourn:hover { border-color: var(--ui-accent); }
   :global(html:not([data-ui-wide])) main > :global(.hv-section) :global(.hv-title) { color: var(--ui-text); }
   :global(html:not([data-ui-wide])) main > :global(.hv-section) :global(.hv-hint) { color: var(--ui-text-muted); }

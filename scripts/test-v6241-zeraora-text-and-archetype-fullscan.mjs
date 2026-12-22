@@ -332,6 +332,8 @@ const stubs = {
   getSupportPokemonNames: async () => new Set(),
 };
 
+// v6.751 Rule 40：端點改用中央 v222-arch-sources（一般對戰／積分賽／錦標賽）⇒ 把出貨碼那一段一起帶進來跑
+const ARCH_SRC = (pat.split('// >>> v222-arch-sources')[1] || '').split('// <<< v222-arch-sources')[0];
 function buildHandler(arrowSrc, extra) {
   const spy = { materialised: 0, toArrayOf: {}, iterOf: {} };
   const arc = makeColl(archives, spy, 'finishedAt', 'tournamentArchives');
@@ -339,7 +341,7 @@ function buildHandler(arrowSrc, extra) {
   const db = { collection: (n) => (n === 'tournamentArchives' ? arc : casual) };
   const names = ['db', 'console', ...Object.keys(stubs), ...Object.keys(extra || {})];
   const vals = [db, console, ...Object.values(stubs), ...Object.values(extra || {})];
-  const h = new Function(...names, '"use strict"; return (' + arrowSrc + ');')(...vals);
+  const h = new Function(...names, '"use strict";' + ARCH_SRC + '\nreturn (' + arrowSrc + ');')(...vals);
   return { h, spy };
 }
 const call = async (h, query) => { const res = mkRes(); await h({ query }, res); assert.ok(res.body && !res.body.error, 'handler 回錯誤: ' + (res.body && res.body.error)); return res.body; };
@@ -413,7 +415,7 @@ await T('【B】⑤ admin.html：MI_SCAN_CAP.tourn 不得再寫 200（否則超�
   // ⚠ v6.242 更新：休閒側（matchRecords）也已改成 cursor 全量掃描（站長裁定「一起處理」）
   //   ⇒ 原本這裡斷言 casual 必須維持 20000（「不在本次裁定範圍」）已經過期，
   //   而且 regex 的 (\d+) 也吃不下 Infinity。本條只守原始意圖：tourn 不可以被改回 200。
-  const m = /const MI_SCAN_CAP = \{ casual: \['casualMatches', ([^\]]+)\], tourn: \['tournEvents', ([^\]]+)\] \};/.exec(adm);
+  const m = /const MI_SCAN_CAP = \{ casual: \['casualMatches', ([^\]]+)\],(?: ranked: \['rankedMatches', Infinity\],)? tourn: \['tournEvents', ([^\]]+)\] \};/.exec(adm);
   assert.ok(m, '找不到 MI_SCAN_CAP（寫法改了？）');
   assert.strictEqual(m[2].trim(), 'Infinity', '錦標賽側仍寫 ' + m[2] + ' —— 已經沒有查詢上限了');
 });
@@ -477,7 +479,7 @@ await T('⑦ benchmark：真的跑 handler —— 改前（toArray 200 筆）vs 
       : statsArrow;
     const names = ['db', 'console', '_archStatsCache', ...Object.keys(stubs)];
     const vals = [db, console, new Map(), ...Object.values(stubs)];
-    return { h: new Function(...names, '"use strict"; return (' + src + ');')(...vals), spy };
+    return { h: new Function(...names, '"use strict";' + ARCH_SRC + '\nreturn (' + src + ');')(...vals), spy };
   }
 
   const run = async (mode) => {

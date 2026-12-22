@@ -275,7 +275,7 @@ await T('B5 ⭐【HEAD-FAIL】入口都接上中央出口：牌組 modal（座�
   ok(/'archetype' in ls/.test(modal), '牌組 modal 的原型沒有沿用「欄位存在才顯示」語義');
   const stats = fnSrc(HTML, 'renderArchetypeStats'); ok(stats, '找不到 renderArchetypeStats');
   ok(stats.includes("event.stopPropagation(); draftRuleFromCard("), '高頻卡 chip 沒有「＋規則」或沒擋冒泡（會同時觸發設為支援型）');
-  ok((stats.match(/srcKey === 'casual' \? archRoomsLink\(/g) || []).length === 2, '「看房間」應只出現在休閒表的原型列與未分類列');
+  ok((stats.match(/srcKey !== 'tourn' \? archRoomsLink\(/g) || []).length === 2, '「看房間」應只出現在一般對戰與積分賽表（房間列表找得到；錦標賽找不到）的原型列與未分類列');
   const tab = fnSrc(HTML, 'renderRoomsTab'); ok(tab, '找不到 renderRoomsTab');
   ok(tab.includes('${archPickHtml}') && tab.includes("(source === 'oracle' && srv) ? archetypePickerHtml("), 'Oracle 原型下拉沒放進工具列');
   const seatDraft = fnSrc(HTML, 'draftRuleFromSeat'); ok(seatDraft && seatDraft.includes('mainPokemonCandidates(') && seatDraft.includes('openRuleDraft('), '牌組 modal 沒走中央出口');

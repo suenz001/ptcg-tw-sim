@@ -2721,6 +2721,7 @@ export function createGame(
   let firstPlayerIdx: 0 | 1;
   let coinWinnerIdx: 0 | 1 | null = null;
   let appliedPref: 'first' | 'second' | null = null;
+  let randomPick = false;   // ⭐v6.751 先後攻真的由系統隨機決定（不是玩家選的）
   if (options?.firstPlayerOverride !== undefined) {
     // 本機 / AI：玩家偏好已換算
     firstPlayerIdx = options.firstPlayerOverride;
@@ -2736,15 +2737,18 @@ export function createGame(
       appliedPref = 'first';
     } else if (winnerPref === 'opponent') {
       // v5.476 對手決定：贏擲幣方把先後攻決定權讓給對手(敗方)，用敗方的偏好換算。
-      //   敗方也選「對手決定」或「隨機」→ 隨機（勝方先攻；coinWinnerIdx 本就隨機，等同隨機結果）。
+      //   敗方也選「對手決定」或「隨機」→ 真的再抽一次（⭐v6.751，見下面「隨機」）。
       const loserIdx = (1 - coinWinnerIdx) as 0 | 1;
       const loserPref = options?.firstChoicePreferences?.[loserIdx] ?? 'random';
       if (loserPref === 'first') firstPlayerIdx = loserIdx;
       else if (loserPref === 'second') firstPlayerIdx = coinWinnerIdx;
-      else firstPlayerIdx = coinWinnerIdx;
+      else { firstPlayerIdx = Math.random() < 0.5 ? 0 : 1; randomPick = true; }
       appliedPref = firstPlayerIdx === coinWinnerIdx ? 'first' : 'second';
     } else {
-      firstPlayerIdx = coinWinnerIdx;
+      // ⭐v6.751（站長 2026-12-22：「先後攻選「隨機」要改成真的隨機」）擲贏又選隨機 ⇒ 再抽一次。
+      //   以前直接讓擲贏的人先攻：雙方都選隨機時看起來是 50/50，但對手選「後攻」時，選隨機的人會 100% 先攻。
+      firstPlayerIdx = Math.random() < 0.5 ? 0 : 1;
+      randomPick = true;
     }
   }
 
@@ -2832,7 +2836,7 @@ export function createGame(
     st = addLog(st, `🎯 ${state.players[firstPlayerIdx].name} 先手`, null);
   } else {
     const choseFirst = coinWinnerIdx === firstPlayerIdx;
-    st = addLog(st, `🪙 擲硬幣：${state.players[coinWinnerIdx].name} 獲勝，選擇${choseFirst ? '先攻' : '後攻'}`, null);
+    st = addLog(st, `🪙 擲硬幣：${state.players[coinWinnerIdx].name} 獲勝，${randomPick ? '隨機決定' : '選擇'}${choseFirst ? '先攻' : '後攻'}`, null);
   }
   // Mulligan log：依 NET 抵銷結果寫
   if (m1 > 0 && m2 > 0 && m1 === m2) {

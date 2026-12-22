@@ -3,7 +3,7 @@
   //   ⚠ 只在 @media (min-width:1024px) 才顯示 ⇒ 手機版面完全不變（DOM 在，但 display:none 不佔空間）。
   //   ⚠ logo 刻意用 app.html 載入畫面「同一個 URL」（含 ?v=），瀏覽器已經有它 ⇒ 不多發任何請求。
   //   ⚠ 不加 backdrop-filter／blur（低階筆電捲動會掉幀）；陰影只畫一次。
-  import { activeNavHref, focusMainContent, type UiTheme } from '$lib/site-theme';
+  import { activeNavHref, focusMainContent, runHardRefresh, type UiTheme } from '$lib/site-theme';
   import SiteAccount from '$lib/account/SiteAccount.svelte';   // ⭐v6.733 全站帳號區塊（最右邊）
 
   // ⚠ props 刻意「不給預設值」：給了預設值 Svelte 會用 $.prop() 執行期，它跟 app 入口共用 ⇒ 被拆成一個新 chunk
@@ -40,7 +40,7 @@
       <a class="stb-link" class:active={active === '/tournament'} href="{base}/tournament" aria-current={active === '/tournament' ? 'page' : undefined}>錦標賽</a>
     </nav>
     <div class="stb-tools">
-      {#if version}<span class="stb-ver">v{version}</span>{/if}
+      {#if version}<button class="stb-ver" type="button" onclick={() => runHardRefresh()} title="更新到最新版本（清快取並重新載入這一頁）" aria-label="目前版本 {version}，按下更新到最新版本">v{version} <span aria-hidden="true">🔄</span><b>更新</b></button>{/if}
       <button class="stb-theme" type="button" onclick={ontoggle}
         aria-label={theme === 'dark' ? '切換成淺色主題' : '切換成深色主題'}
         title={theme === 'dark' ? '切換成淺色主題' : '切換成深色主題'}>{theme === 'dark' ? '☀️' : '🌙'}</button>
@@ -123,7 +123,7 @@
       border-radius: 3px 3px 0 0;
       background: var(--ui-accent);
     }
-    .stb-link:focus-visible, .stb-brand:focus-visible, .stb-theme:focus-visible {
+    .stb-link:focus-visible, .stb-brand:focus-visible, .stb-theme:focus-visible, .stb-ver:focus-visible {
       outline: 2px solid var(--ui-accent);
       outline-offset: 2px;
     }
@@ -134,8 +134,13 @@
       color: var(--ui-topbar-muted);
       border: 1px solid var(--ui-topbar-border);
       border-radius: 999px;
-      padding: 2px 8px;
+      padding: 4px 9px;
+      background: transparent;
+      white-space: nowrap;
+      cursor: pointer;
     }
+    .stb-ver b { margin-left: 2px; font-family: system-ui, -apple-system, 'Microsoft JhengHei', sans-serif; color: var(--ui-topbar-text); }
+    .stb-ver:hover { background: var(--ui-topbar-hover); color: var(--ui-topbar-text); }
     .stb-theme {
       width: 36px; height: 36px;
       border-radius: 50%;
@@ -158,6 +163,7 @@
   @media (min-width: 1024px) and (max-width: 1199px) {
     .stb-inner { gap: 12px; padding: 0 16px; }
     .stb-link { padding: 6px 8px; font-size: 13px; }
+    .stb-ver b { display: none; }   /* 窄的時候只留 🔄，免得帳號名稱被擠掉 */
     .stb-link.active::after { left: 8px; right: 8px; }
   }
   @media (prefers-reduced-motion: reduce) {

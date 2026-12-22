@@ -578,7 +578,7 @@ function _waitingOnOpp(gs: any, seat: 0 | 1): boolean {
   if (meP && meP.active == null && (meP.bench?.length ?? 0) > 0) return false;
   return gs.activePlayerIndex === opp;
 }
-export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1): Promise<boolean> {
+export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1, stillOk?: (cur: GameState) => boolean): Promise<boolean> {
   const uid = auth.currentUser?.uid;
   if (!uid) return false;
   const ref = doc(db, 'rooms', roomCode.toUpperCase());
@@ -591,6 +591,7 @@ export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1): 
   const myGs = data.gameState;
   // v5.605：對手其實已行動(我方畫面 stale)→ 不判，回傳 false 讓前端重新同步+提示
   if (!_waitingOnOpp(myGs as any, mySeatIdx)) return false;
+  if (stillOk && !stillOk(myGs as GameState)) return false;   // ⭐v6.751
   const oppIdx = (1 - mySeatIdx) as 0 | 1;
   const oppName = myGs.players?.[oppIdx]?.name ?? `P${oppIdx + 1}`;
   const myName = myGs.players?.[mySeatIdx]?.name ?? `P${mySeatIdx + 1}`;

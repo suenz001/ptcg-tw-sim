@@ -37,7 +37,7 @@ function judgeStatic(get) {
   r.S1 = /background: var\(--ui-topbar-bg\);/.test(stbBlock) && !/background: #/.test(stbBlock)
     && /\.stb-name \{[^}]*color: var\(--ui-topbar-text\);/.test(TB) && /\.stb-link \{[^}]*color: var\(--ui-topbar-muted\);/.test(TB);
   // ① 首頁主要動作卡讀 --ui-cta-*，不寫死深綠
-  const cta = [...HOME.matchAll(/\.hm-card-game, \.hm-card-tourn \{[^}]*\}/g)].map((m) => m[0]).find((b) => /background/.test(b)) || '';
+  const cta = [...HOME.matchAll(/\.hm-card-game, (?:\.hm-card-ranked, )?\.hm-card-tourn \{[^}]*\}/g)].map((m) => m[0]).find((b) => /background/.test(b)) || '';
   r.S2 = /background: var\(--ui-cta-bg\);/.test(cta) && /border-color: var\(--ui-cta-border\);/.test(cta) && !/#0f2a1c|#1f4a33/.test(cta);
   return r;
 }

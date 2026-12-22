@@ -933,7 +933,7 @@ export interface GameState {
   currentTurnStartTime?: number;
   playerTurnTimeMs?: [number, number];
   /** ⭐v6.745 積分賽個人總時數計時（只有積分賽、且配對時有開才有；見 lib/ranked/ranked-clock.ts）。引擎不讀它。 */
-  rankedClock?: import('../tournament/player-clock').PlayerClockState & { auto?: number };   // auto：自動收尾的次數（auto-step.ts）
+  rankedClock?: import('../tournament/player-clock').PlayerClockState & { auto?: number; idle?: { run: [number, number]; key: [string, string] } };   // auto：自動收尾的次數（auto-step.ts）；idle：各座位連續幾個自己的回合都由電腦收尾（ranked-clock.ts）
   /** 由 createGame 擲硬幣決定的先手方 */
   firstPlayerIdx: 0 | 1;
   players: [PlayerState, PlayerState];

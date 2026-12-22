@@ -44,7 +44,7 @@
   const deckOf = (id: string) => [...(decks ?? []), ...presets].find((d) => d.id === id) ?? null;
   const count = (d: Deck) => d.entries.reduce((n, e) => n + (e.count ?? 0), 0);
 
-  let m = $state<RankedMatcherState>({ view: null, busy: false, answering: false, entered: false, error: '', notice: '' });
+  let m = $state<RankedMatcherState>({ view: null, busy: false, answering: false, entered: false, error: '', notice: '', unfinished: '' });
   let viewAt = $state(0), now = $state(0);   // 收到這份狀態的時刻（等待秒數、倒數用本機時間往前推，不必每秒問伺服器）
   let verAsk = $state(false), verBusy = $state(false);   // 舊版網頁 ⇒ 先提示更新（同大廳建房／加入／自動配對）
   let verPrompted = false, minVer: string | null = null;
@@ -219,6 +219,11 @@
     {#if status.clockMin}<p class="hint left">⏱ 每人每場總時間 {status.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。</p>{/if}
     {#if m.notice}<p class="hint left">{m.notice}</p>{/if}
     {#if m.error}<p class="err">{m.error}</p>{/if}
+    {#if m.unfinished}
+      <div class="uf" role="alert"><p>上一場積分賽（房號 {m.unfinished}）還沒有結束，結束後才能開始下一場。</p>
+        <a class="go" href="{base}/game?mode=online&rkback={encodeURIComponent(m.unfinished)}">⚔️ 回到那一場對戰</a>
+        <p class="s2">可以繼續打完，或在對戰中按「投降」結束這一場（算輸）；還沒開打的話，離開房間就可以重新配對。</p></div>
+    {/if}
     {#if verAsk}
       <p class="err">網站有新版本，建議先更新再配對，避免和對手的版本不同。</p>
       <div class="two"><button type="button" class="go" disabled={verBusy} onclick={refresh}>🔄 更新並重新載入</button><button type="button" class="cx" onclick={start}>先不更新</button></div>
@@ -232,8 +237,8 @@
   <div class="bk" role="dialog" aria-modal="true" aria-label="找到對手">
     <div class="dlg" use:focusFirst>
       <h3>⚔️ 找到對手！</h3>
-      <div class="o">{found.opponentNick}</div>
-      <p class="s">{#if found.opponentTier !== undefined}<span class="tier-pill {rankedTierClass(found.opponentTier)}">{found.opponentTier === null ? '定級中' : tierName(found.opponentTier)}</span>{/if}{#if found.opponentRating != null}<span class="pt">{found.opponentRating} 分</span>{/if}</p>
+      <p class="s">雙方都接受後，才會顯示對手的名稱。</p>
+      <p class="s">{#if found.opponentTier !== undefined}<span class="tier-pill {rankedTierClass(found.opponentTier)}">{found.opponentTier === null ? '定級中' : tierName(found.opponentTier)}</span>{/if}</p>
       <p class="s">剩下 {left} 秒</p>
       <div class="bar" aria-hidden="true"><i style:width={Math.min(100, (left / 15) * 100) + '%'}></i></div>
       {#if m.error}<p class="err">{m.error}</p>{/if}
@@ -275,9 +280,11 @@
   .bk { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
   .dlg { width: 100%; max-width: 340px; max-height: 100%; overflow: auto; box-sizing: border-box; padding: 20px; border-radius: 16px; border: 2px solid var(--ui-accent); background: var(--ui-bg-elev); color: var(--ui-text); text-align: center; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4); }
   .dlg h3 { margin: 0 0 10px; font-size: 19px; }
-  .o { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
+  .uf { margin: 0 0 4px; padding: 12px; border-radius: 12px; border: 1px solid var(--ui-accent); background: var(--ui-bg-sunken); }
+  .uf p { margin: 0; font-size: 14px; }
+  .uf .s2 { margin-top: 8px; font-size: 13px; color: var(--ui-text-muted); }
+  .uf .go { margin-top: 10px; box-sizing: border-box; text-align: center; text-decoration: none; }
   .s { margin: 8px 0; font-size: 13px; color: var(--ui-text-muted); }
-  .pt { margin-left: 8px; }
   .tier-pill { display: inline-block; font-weight: 700; padding: 1px 10px; border-radius: 999px; border: 1px solid currentColor; }
   .bar { height: 8px; border-radius: 999px; background: var(--ui-bg-sunken); overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--ui-accent); transition: width 1s linear; }

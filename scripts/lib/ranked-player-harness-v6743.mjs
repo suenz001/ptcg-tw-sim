@@ -44,7 +44,7 @@ export function load(src, seed = {}, opt = {}) {
     await h({ body, query, headers: auth && u ? { authorization: 'Bearer x' } : {} }, res);
     return res;
   };
-  return { ...M, routes, api, call };
+  return { ...M, routes, api, call, locals: app.locals };
 }
 export const ME = { uid: 'u1', email: 'p1@x.com' };
 export const ADMIN = { uid: 'ad', email: 'admin@x.com' };

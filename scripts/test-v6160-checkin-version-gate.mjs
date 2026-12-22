@@ -50,7 +50,7 @@ try {
 //   「這一版還沒做」必須看起來像測試沒過，不能看起來像測試環境壞了。
 const rd = (rel) => { try { return readFileSync(join(ROOT, rel), 'utf8'); } catch { return ''; } };
 const PAGE = rd('src/routes/game/+page.svelte');
-const HOME = rd('src/routes/+page.svelte');
+const HOME = rd('src/routes/+page.svelte'), ASK = rd('src/lib/hard-refresh-ask.ts');
 const HR = rd('src/lib/hard-refresh.ts');
 const SRV = rd('oracle-admin/server_admin_patch.js');
 const ADMIN = rd('oracle-admin/admin.html');
@@ -179,7 +179,8 @@ console.log('⑥ 清快取單一實作');
   ok('★不清 localStorage / IndexedDB（牌組與帳號資料要保留）',
     !/localStorage\.clear|indexedDB\.deleteDatabase/.test(HR));
   ok('★★首頁改用共用實作，沒有留下第二份清快取程式碼',
-    HOME.includes("from '$lib/hard-refresh'") && HOME.includes('await hardRefreshNow();')
+    // v6.751（Rule 40）：首頁改走全站共用的詢問視窗 hard-refresh-ask，由它呼叫唯一的 hardRefreshNow()
+    HOME.includes("from '$lib/hard-refresh-ask'") && HOME.includes('await askHardRefresh();') && ASK.includes("from '$lib/hard-refresh'") && ASK.includes('await hardRefreshNow();') && !ASK.includes('caches.delete')
     && !HOME.includes('caches.delete') && !HOME.includes('getRegistrations()'));
   ok('★★錦標賽頁也是 import 同一支（不是自己抄一份）',
     PAGE.includes("import { hardRefreshNow } from '$lib/hard-refresh';"));

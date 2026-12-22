@@ -154,3 +154,14 @@ export function focusMainContent(doc: Document = document): boolean {
   try { el.focus({ preventScroll: false }); } catch { el.focus(); }
   return doc.activeElement === el;
 }
+
+/**
+ * ⭐v6.751 每一頁都能按的「更新版本」（頂端列版本號、手機帳號選單）。放在這裡是因為 layout 本來就載入本檔 ⇒ 不多一個預載檔。
+ *   詢問視窗與清快取動態載入；載不到（網站剛更新、舊檔已下架）⇒ 先卸載 Service Worker 再重新載入，否則可能又拿到它快取的舊頁。
+ */
+export function runHardRefresh(): void {
+  import('$lib/hard-refresh-ask').then((m) => m.askHardRefresh(), async () => {
+    try { for (const r of (await navigator.serviceWorker?.getRegistrations()) ?? []) await r.unregister(); } catch { /* 沒有也照樣重新載入 */ }
+    location.reload();
+  });
+}

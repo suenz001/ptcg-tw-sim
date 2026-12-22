@@ -13,7 +13,8 @@
     accountPage, accountPanel, accountCache, accountInitial,
     acctMenuAction, acctView, accountMenuRequest, type AcctIntent,
   } from './account-store';
-  import type { UiTheme } from '$lib/site-theme';
+  import { runHardRefresh, type UiTheme } from '$lib/site-theme';
+  import { VERSION } from '$lib/version';
   // ⭐v6.736 手機選單開著時背景不捲動：用 body:false 模式（不把 body 改成 position:fixed，否則 iOS Safari 整頁連同選單往上跳）
   import { pageScrollLock } from '$lib/page-scroll-lock';
 
@@ -107,6 +108,8 @@
     }
   }
   function closeMenu() { open = false; }
+  // ⭐v6.751（玩家建議）手機沒有頂端列 ⇒ 更新版本放在每一頁都有的帳號選單
+  function refresh() { open = false; runHardRefresh(); }
   $effect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -181,6 +184,7 @@
       {theme === 'dark' ? '☀️ 淺色主題' : '🌙 深色主題'}<span class="sa-sw" class:on={theme === 'dark'} aria-hidden="true"></span>
     </button>
   {/if}
+  {#if variant === 'bottom'}<button class="sa-item" role="menuitem" type="button" onclick={refresh}>🔄 更新到最新版本<small class="sa-ver">目前 v{VERSION}</small></button>{/if}
   {#if loggedIn}
     {#if v.showPassword}<button class="sa-item" role="menuitem" type="button" onclick={() => run('password')} disabled={busy}>🔑 更改密碼</button>{/if}
     {#if GoogleBtn && reg?.googleUser && reg?.onGoogleComplete}
@@ -264,6 +268,7 @@
     color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .sa-item:hover:not(:disabled) { background: var(--ui-bg-sunken, #f2f4f2); }
   .sa-item:disabled { opacity: .55; cursor: default; }
+  .sa-ver { margin-left: auto; color: var(--ui-text-muted, #5b6472); font-size: 12px; }
   .sa-primary { color: var(--ui-accent, #22684a); font-weight: 700; }
   .sa-out { color: var(--ui-danger, #b3261e); }
   .sa-google { padding: 4px 8px; }

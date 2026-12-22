@@ -1272,6 +1272,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
     if (o.excludeAI !== false) q.roomCode = { $type: 'string' };
     if (o.since) q.endedAt = { $gte: o.since };
     if (o.winnerOnly) q.winner = { $in: [0, 1] };
+    // ⭐v2.22（站長 2026-12-22：原型統計「把積分賽和一般對戰分開」）積分賽對局的紀錄帶 ranked:true（v1.93 起由結算標記）。沒帶 ranked 的呼叫端輸出不變。
+    if (o.ranked === 'only') q.ranked = true;
+    else if (o.ranked === 'exclude') q.ranked = { $ne: true };
     q.$or = [
       { winReason: { $not: CASUAL_LEAVE_RE } },   // 不是離開場 → 一律納入（含無 winReason 的舊場）
       { finalTurn: { $gte: 3 } },                 // 是離開場但雙方各已完成 2 回合 → 仍納入
@@ -1289,6 +1292,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // <<< v159-arch-noshow
     return q;
   }
+  // >>> v222-arch-sources
+  /** ⭐v2.22 牌組原型統計的資料來源（統計、明細、對戰矩陣共用這一份）：一般對戰／積分賽／錦標賽；'all'＝三個都算（一般與積分賽只掃一次，逐筆分桶）。 */
+  const ARCH_SOURCES = ['casual', 'ranked', 'tourn'];
+  function archSourceOf(v) { const s = String(v); return ARCH_SOURCES.includes(s) ? s : 'all'; }
+  /** 這次要不要掃對戰紀錄；要的話回查詢條件（淨化規則仍只有 buildCasualCleanFilter 一份）。 */
+  function archRecordFilter(source, opts) {
+    if (source === 'tourn') return null;
+    return buildCasualCleanFilter({ ...opts, archNoShow: true, ...(source === 'ranked' ? { ranked: 'only' } : source === 'casual' ? { ranked: 'exclude' } : {}) });
+  }
+  const archRecordBucket = (m) => (m && m.ranked === true ? 'ranked' : 'casual');
+  // <<< v222-arch-sources
   // >>> v6626-clean-filter-bridge
   app.locals._buildCasualCleanFilter = buildCasualCleanFilter;
   // <<< v6626-clean-filter-bridge
@@ -3329,7 +3343,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
       const ruleId = String((req.query && req.query.ruleId) || '');
       if (!ruleId) return res.status(400).json({ error: '需要 ruleId' });
-      const source = String(req.query.source) === 'tourn' ? 'tourn' : 'casual';
+      const source = ['tourn', 'ranked'].includes(String(req.query.source)) ? String(req.query.source) : 'casual';
       const since = req.query.since ? parseInt(req.query.since) : 0;
       const excludeAI = req.query.excludeAI !== 'false';
       const ck = ruleId + '|' + source + '|' + since + '|' + excludeAI;
@@ -3385,8 +3399,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
           for (const [nm, v] of byName) bump(nm, v.id, v.copies, isWin, isWin);
         }
 
-        if (source === 'casual') {
-          const q = buildCasualCleanFilter({ excludeAI, since, archNoShow: true });   // v159-arch-noshow
+        if (source !== 'tourn') {
+          const q = archRecordFilter(source, { excludeAI, since });   // v159-arch-noshow；⭐v2.22 一般對戰與積分賽分開
           // v6.242：**移除 limit(20000)** —— 與 v6.241 對錦標賽側的處理同一個理由：
           //   這支算的是「這個原型內每張卡的採用率／眾數張數／條件勝率差」＝**統計聚合**，
           //   限制筆數不是「少顯示幾列」，而是讓統計數字本身失真（只算最新 20000 場）。
@@ -3636,6 +3650,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (p && typeof p === 'object') p.archetype = archetypeNameOf(_mrEntries(p.cardCounts), nameMap, rules);
         }
       }
+    };
+    // ⭐v2.22 積分賽統計用：回一支「牌表物件 {卡號: 張數} ⇒ 原型名稱」的函式（同一份中央分類；規則沒載入 ⇒ 一律 null）。
+    app.locals._archetypeClassifier = async () => {
+      const nameMap = await getCardNameMap();
+      const rules = nameMap.size ? await getEnabledRulesCached() : [];
+      return (cc) => archetypeNameOf(_mrEntries(cc), nameMap, rules);
     };
     //   v1.49：對戰紀錄要分類的兩副牌表（p1、p2）；原型搜尋交給中央 _archetypeScanIds（邊掃邊讓路）。
     app.locals._matchRecordEntriesList = (r) => ['p1', 'p2'].map((k) => (r && r[k] ? _mrEntries(r[k].cardCounts) : null));
@@ -4024,7 +4044,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
 
     app.get('/api/admin/deck-archetype-stats', requireFirebaseAdmin, async (req, res) => {
       if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
-      const source = ['casual', 'tourn', 'all'].includes(String(req.query.source)) ? String(req.query.source) : 'all';
+      const source = archSourceOf(req.query.source);
       const since = req.query.since ? parseInt(req.query.since) : 0;
       const excludeAI = req.query.excludeAI !== 'false';
       const ck = source + '|' + since + '|' + excludeAI;
@@ -4036,10 +4056,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (!nameMap.size) return res.status(503).json({ error: '伺服器卡名對照尚未載入，稍後再試' });
         const rules = (await TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray());
         const mk = () => ({ usage: 0, wins: 0, losses: 0, draws: 0 });
-        const stat = { casual: new Map(), tourn: new Map() };
-        const unclassified = { casual: { usage: 0, wins: 0, losses: 0, draws: 0, cardFreq: new Map() },
-                               tourn: { usage: 0, wins: 0, losses: 0, draws: 0, cardFreq: new Map() } };
-        const scanned = { casualMatches: 0, casualDecks: 0, tournEvents: 0, tournDecks: 0 };
+        const stat = { casual: new Map(), ranked: new Map(), tourn: new Map() };
+        const mkU = () => ({ usage: 0, wins: 0, losses: 0, draws: 0, cardFreq: new Map() });
+        const unclassified = { casual: mkU(), ranked: mkU(), tourn: mkU() };
+        const scanned = { casualMatches: 0, casualDecks: 0, rankedMatches: 0, rankedDecks: 0, tournEvents: 0, tournDecks: 0 };
         // v0.93：有幾副牌同時命中 >=2 條規則。為 0 就代表規則彼此互斥、完全不需要優先序。
         let multiHit = 0;
 
@@ -4058,24 +4078,26 @@ import('firebase-admin').then(async ({ default: admin }) => {
         }
 
         // ── 休閒（matchRecords）──沿用既有淨化規則（v0.98 只算有房號＝排 AI 與本機；v0.27/0.39 排中途離開）
-        if (source === 'casual' || source === 'all') {
+        // ⭐v2.22 積分賽（ranked:true）另記一桶；兩桶都要時只掃一次
+        if (source !== 'tourn') {
           // v0.91：改用中央 buildCasualCleanFilter（單一來源，含離開場 finalTurn 門檻）
-          const q = buildCasualCleanFilter({ excludeAI, since, archNoShow: true });   // v159-arch-noshow
+          const q = archRecordFilter(source, { excludeAI, since });   // v159-arch-noshow
           // v6.242：**移除 limit(20000)** —— 同明細端點：這是「每個原型的使用次數／勝負／
           //   勝率」的統計聚合，限制筆數＝統計數字本身失真（只算最新 20000 場）。
           // ⚠ cursor 逐筆（不 toArray）＋ 每 200 筆 adminScanYield 讓路（見該函式註解）。
           // ⚠ 下面的聚合（tally）**一字未動**；淨化規則仍走中央 buildCasualCleanFilter。
           const _cursor = db.collection('matchRecords')
-            .find(q, { projection: { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1 } })
+            .find(q, { projection: { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1, ranked: 1 } })
             .sort({ endedAt: -1 });
           for await (const m of _cursor) {
-            scanned.casualMatches++;
-            const _y = adminScanYield(scanned.casualMatches); if (_y) await _y;
+            const bk = archRecordBucket(m);
+            scanned[bk + 'Matches']++;
+            const _y = adminScanYield(scanned.casualMatches + scanned.rankedMatches); if (_y) await _y;
             for (const side of ['p1', 'p2']) {
               const cc = m[side] && m[side].cardCounts;
               if (!cc || !Object.keys(cc).length) continue;
-              scanned.casualDecks++;
-              tally('casual', cc, casualSideResult(m.winner, side === 'p1'));
+              scanned[bk + 'Decks']++;
+              tally(bk, cc, casualSideResult(m.winner, side === 'p1'));
             }
           }
         }
@@ -4136,8 +4158,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         };
 
         const data = { source, since, excludeAI, ruleCount: rules.length, scanned, multiHit,
-                       casual: (source === 'tourn') ? null : pack('casual'),
-                       tourn: (source === 'casual') ? null : pack('tourn') };
+                       ...Object.fromEntries(ARCH_SOURCES.map((k) => [k, source === 'all' || source === k ? pack(k) : null])) };
         _archStatsCache.set(ck, { at: now, data });
         if (_archStatsCache.size > 50) { const k = _archStatsCache.keys().next().value; _archStatsCache.delete(k); }
         res.json(data);
@@ -4371,7 +4392,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
   // <<< v159-first-seat
   app.get('/api/admin/deck-archetype-matchups', requireFirebaseAdmin, async (req, res) => {
     if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
-    const source = ['casual', 'tourn', 'all'].includes(String(req.query.source)) ? String(req.query.source) : 'all';
+    const source = archSourceOf(req.query.source);
     const since = req.query.since ? (parseInt(req.query.since) || 0) : 0;
     const excludeAI = req.query.excludeAI !== 'false';
     const ck = source + '|' + since + '|' + excludeAI;
@@ -4384,9 +4405,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
       // 與 deck-archetype-stats 同一份查詢（啟用中、依 priority）——不走 30 秒規則快取，規則一改立刻反映
       const rules = await TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray();
       const mkBucket = () => ({ usage: {}, pairs: {}, turnOrder: {} });   // v159：turnOrder[原型] = { first:[勝,負,和], second:[勝,負,和] }
-      const out = { casual: mkBucket(), tourn: mkBucket() };
+      const out = { casual: mkBucket(), ranked: mkBucket(), tourn: mkBucket() };
       const scanned = { casualMatches: 0, casualDecks: 0, casualPairs: 0, tournEvents: 0, tournDecks: 0, tournPairs: 0,
-                        casualTurnKnown: 0, tournTurnKnown: 0 };   // v159：知道誰先攻的對戰場數
+                        rankedMatches: 0, rankedDecks: 0, rankedPairs: 0,
+                        casualTurnKnown: 0, rankedTurnKnown: 0, tournTurnKnown: 0 };   // v159：知道誰先攻的對戰場數
       const keyOf = (deckRef) => {
         const c = classifyDeck(deckToSets(deckRef, nameMap), rules);
         return c.rule ? String(c.rule._id) : ARCH_MU_UNCLASSIFIED;
@@ -4431,19 +4453,20 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const hasDeck = (d) => !!d && (Array.isArray(d) ? d.length > 0 : Object.keys(d).length > 0);
 
       // ── 休閒：與 deck-archetype-stats 同一支 buildCasualCleanFilter、同樣只取牌表與勝方 ──
-      if (source === 'casual' || source === 'all') {
-        const q = buildCasualCleanFilter({ excludeAI, since, archNoShow: true });   // v159-arch-noshow
+      if (source !== 'tourn') {
+        const q = archRecordFilter(source, { excludeAI, since });   // v159-arch-noshow；⭐v2.22 積分賽另記一桶（只掃一次）
         const cur = db.collection('matchRecords')
-          .find(q, { projection: { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1, firstSeat: 1 } })
+          .find(q, { projection: { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1, firstSeat: 1, ranked: 1 } })
           .sort({ endedAt: -1 });
         for await (const m of cur) {
-          scanned.casualMatches++;
-          const _y = adminScanYield(scanned.casualMatches); if (_y) await _y;
+          const bk = archRecordBucket(m);
+          scanned[bk + 'Matches']++;
+          const _y = adminScanYield(scanned.casualMatches + scanned.rankedMatches); if (_y) await _y;
           const sides = ['p1', 'p2'].map((side) => {
             const cc = m[side] && m[side].cardCounts;
             return { deck: hasDeck(cc) ? cc : null, result: casualSideResult(m.winner, side === 'p1') };
           });
-          tallyMatch('casual', sides, 'casual', (m.firstSeat === 0 || m.firstSeat === 1) ? m.firstSeat : null);
+          tallyMatch(bk, sides, bk, (m.firstSeat === 0 || m.firstSeat === 1) ? m.firstSeat : null);
         }
       }
 
@@ -4499,13 +4522,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
 
       // 規則名稱（只列有出現的，依 priority 原順序）
       const seen = new Set();
-      for (const bk of ['casual', 'tourn']) for (const k of Object.keys(out[bk].usage)) seen.add(k);
+      for (const bk of ARCH_SOURCES) for (const k of Object.keys(out[bk].usage)) seen.add(k);
       const names = {};
       for (const r of rules) { const id = String(r._id); if (seen.has(id)) names[id] = r.name || ''; }
       const data = { source, since, excludeAI, ruleCount: rules.length, scanned, names,
                      unclassifiedKey: ARCH_MU_UNCLASSIFIED,
-                     casual: (source === 'tourn') ? null : out.casual,
-                     tourn: (source === 'casual') ? null : out.tourn, at: now };
+                     ...Object.fromEntries(ARCH_SOURCES.map((k) => [k, source === 'all' || source === k ? out[k] : null])), at: now };
       _archMatchupCache.set(ck, { at: now, data });
       if (_archMatchupCache.size > 30) { const k0 = _archMatchupCache.keys().next().value; _archMatchupCache.delete(k0); }
       res.json(data);
@@ -12067,7 +12089,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     const RK_ROOM_PROJ = { status: 1, createdAt: 1, updatedAt: 1, 'seats.uid': 1, 'seats.email': 1, 'gameState.id': 1, 'gameState.phase': 1,
       'gameState.winner': 1, 'gameState.turn': 1, 'gameState.winReason': 1, 'gameState.setupDone': 1 };
-    const RK_LOBBY_GIVEUP_MS = 10 * 60 * 1000;     // 配對後房間停在等待中超過這麼久 ⇒ 沒開打，作廢
+    const RK_LOBBY_GIVEUP_MS = 3 * 60 * 1000;     // 配對後房間停在等待中超過這麼久 ⇒ 沒開打，作廢（⭐v2.22：10 → 3 分鐘；自動配對進房後幾秒就開局，停這麼久就是有人沒進來，不要讓雙方被卡住）
+    const RK_JUST_PAIRED_MS = 15 * 1000;
     const RK_IDLE_GIVEUP_MS = 30 * 60 * 1000;      // 對戰中的房間 30 分鐘沒有任何更新（含心跳）⇒ 已無人在線，作廢
     /** 作廢（只有還在 playing 的配對可以作廢）。⭐v1.95 條件沒成立（配對已進入記帳或已結束）⇒ 回 null，呼叫端重讀配對照最新狀態走。 */
     async function _rkVoidPairing(p, reason, nowMs, room, extraCond) {
@@ -12088,7 +12111,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
      *   ⭐v1.95 結算與作廢只有一個有效結果：讀到終局後，先以條件更新把配對從 playing 改成 settling 並寫入「已接受的終局依據」
      *   （勝方、對局 id、結束原因…）；作廢只認 playing ⇒ 兩者互斥。之後的回報、排隊補算、重試、重啟都照這份依據續做。
      */
-    async function _rkSettlePairing(p, cfg, nowMs, reportedBy) {
+    async function _rkSettlePairing(p, cfg, nowMs, reportedBy, asker) {
       let waited = null;
       for (let k = 0; k < 8; k++) {
         if (!p) return { state: 'void', reason: 'missing' };
@@ -12154,7 +12177,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
             voided = null;   // 別的請求先作廢、先接受了終局，或首局剛鎖定 ⇒ 重讀
           }
         } else if (!sameRoom) voided = await _rkVoidPairing(p, 'room-gone', nowMs);
-        else if (room.status === 'lobby' && nowMs - (p.createdAt || 0) > RK_LOBBY_GIVEUP_MS) voided = await _rkVoidPairing(p, 'never-started', nowMs, room);
+        // ⭐v2.22 兩條「沒開打」都只動還沒鎖定首局的配對，寫入時再核對一次（讀房間與寫入之間剛好開局 ⇒ 不作廢）
+        else if (room.status === 'lobby' && !p.gameId && nowMs - (p.createdAt || 0) > RK_LOBBY_GIVEUP_MS) voided = await _rkVoidPairing(p, 'never-started', nowMs, room, { gameId: null });
+        // ⭐v2.22（玩家回報、紀錄證實）配對成功、房開好了但沒開打，玩家已經離開（座位上沒有他）又要排下一場 ⇒ 立刻作廢；
+        //   原本要等房間停滿 10 分鐘，這段時間一直被「還有一場積分賽對局沒有結束」擋住。asker＝正在排隊的本人；他還坐在裡面（別的分頁）⇒ 照舊擋。
+        // 登記過開局、房間卻退回等待中（積分賽畫面本來就擋「返回房間」，極少見）⇒ 照舊 10 分鐘上限，不可永遠卡住
+        else if (room.status === 'lobby' && p.gameId && nowMs - (p.createdAt || 0) > 10 * 60 * 1000) voided = await _rkVoidPairing(p, 'game-changed', nowMs, room, { gameId: p.gameId });
+        else if (asker && room.status === 'lobby' && !p.gameId && !(Array.isArray(room.seats) ? room.seats : []).slice(0, 2).some((x) => x && x.uid && _rkEmail(x.email) === asker)) {
+          // 剛成立 15 秒內：客人可能正在另一個分頁進房 ⇒ 先不作廢（否則那一場打完也不計分），請他稍等
+          if (nowMs - (p.createdAt || 0) < RK_JUST_PAIRED_MS) return { state: 'playing', fresh: true };
+          voided = await _rkVoidPairing(p, 'never-started', nowMs, room, { gameId: null });
+        }
         else {
           const lastActive = Number(room.updatedAt) || Number(p.createdAt) || 0;
           if (room.status !== 'lobby' && nowMs - lastActive > RK_IDLE_GIVEUP_MS) voided = await _rkVoidPairing(p, 'stale', nowMs, room);
@@ -13608,6 +13641,161 @@ import('firebase-admin').then(async ({ default: admin }) => {
           standings: Array.isArray(s.standings) ? s.standings : [] });
       } catch (e) { res.status(500).json({ rankedApi: 1, error: '讀取排名失敗' }); }
     });
+    // >>> v222-ranked-stats
+    // ⭐v2.22（站長 2026-12-22：「積分賽也要製作自己的統計分頁，讓我可以查詢玩家戰績、常用牌組、積分、email等等資訊」）管理員專用、只讀。
+    //   ⚠ Rule 92：
+    //     ・整季統計只在管理員打開分頁（或按重新整理）時算；結果快取 5 分鐘、同時的請求合併成一次；失敗 30 秒內不重試。
+    //     ・分批讀（每批 200 場、主鍵 $in）、批與批之間停 20 毫秒，逐筆分類也讓路 ⇒ 不會卡住玩家的請求。
+    //     ・不新增索引、不寫任何資料。單一玩家走既有索引 {a|b, seasonId, createdAt}，最多 300 場。
+    //     ・以賽季找整季比賽沒有專用索引（會掃過所有賽季的比賽結果）：只在管理員打開時、最多 5 分鐘一次，目前量很小；累積到數萬場時再評估加 {seasonId} 索引（要先問站長）。
+    //   資料來源：比賽結果 rankedMatches（勝敗、分數）＋配對 rankedPairings（雙方牌表、暱稱）＋對戰紀錄 matchRecords（先攻、時長；沒有就略過）。
+    const RK_STATS_TTL_MS = 5 * 60 * 1000, RK_STATS_FAIL_MS = 30 * 1000, RK_STATS_BATCH = 200, RK_STATS_PLAYER_MAX = 300;
+    const _rkStatsCache = new Map();   // 賽季 id → { at, data } 或 { failAt }
+    const _rkStatsIn = new Map();      // 賽季 id → Promise
+    const _rkStatsPause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const _rkStatsMatchProj = { a: 1, b: 1, seasonId: 1, roomCode: 1, gameId: 1, createdAt: 1, winner: 1, winReason: 1, finalTurn: 1, scored: 1, blockReason: 1, status: 1, voided: 1, 'before.rating': 1, 'after.rating': 1 };
+    /** 牌表字串（_rqDeckSig：卡號:張數,…）⇒ 物件。 */
+    function _rkDeckCounts(sig) {
+      const out = {};
+      if (typeof sig !== 'string') return out;
+      for (const x of sig.split(',')) { const i = x.lastIndexOf(':'); const n = Number(x.slice(i + 1)); if (i > 0 && n > 0) out[x.slice(0, i)] = n; }
+      return out;
+    }
+    /** 牌表 ⇒ 原型名稱（同一副牌只分類一次；null＝沒牌表或規則還沒載入）。 */
+    async function _rkStatsNamer() {
+      const mk = app.locals && app.locals._archetypeClassifier;
+      const f = typeof mk === 'function' ? await mk() : () => null;
+      const memo = new Map();
+      return (sig) => { if (!sig) return null; if (!memo.has(sig)) memo.set(sig, f(_rkDeckCounts(sig))); return memo.get(sig); };
+    }
+    /** 補上每場雙方的牌組、暱稱、先攻方、時長。先攻 first：0＝a 先攻、1＝b 先攻、null＝不知道。 */
+    async function _rkStatsEnrich(ms, nameOf) {
+      const ids = ms.map((m) => m._id), gids = ms.map((m) => m.gameId).filter((x) => typeof x === 'string' && x);
+      const [pairs, recs] = await Promise.all([
+        db.collection(RK_PAIR_COLL).find({ _id: { $in: ids } }, { projection: { 'a.deck': 1, 'b.deck': 1, 'a.nick': 1, 'b.nick': 1 } }).toArray(),
+        gids.length ? db.collection('matchRecords').find({ _id: { $in: gids } }, { projection: { firstSeat: 1, durationMs: 1, 'p1.email': 1, 'p2.email': 1 } }).toArray() : [],
+      ]);
+      const pm = new Map(pairs.map((x) => [x._id, x])), rm = new Map(recs.map((x) => [x._id, x]));
+      return ms.map((m) => {
+        const p = pm.get(m._id) || {}, r = rm.get(m.gameId) || null;
+        const e1 = r && r.p1 ? _rkEmail(r.p1.email) : null, e2 = r && r.p2 ? _rkEmail(r.p2.email) : null;
+        const seatA = e1 && e1 === m.a ? 0 : e2 && e2 === m.a ? 1 : e1 && e1 === m.b ? 1 : e2 && e2 === m.b ? 0 : null;   // a 坐在哪一席
+        const first = r && (r.firstSeat === 0 || r.firstSeat === 1) && seatA !== null ? (r.firstSeat === seatA ? 0 : 1) : null;
+        return { m, state: _rkHistState(m), decks: [nameOf(p.a && p.a.deck), nameOf(p.b && p.b.deck)], nicks: [_rkPairNick(p.a), _rkPairNick(p.b)],
+          first, dur: r && Number.isFinite(r.durationMs) && r.durationMs > 0 ? r.durationMs : null };
+      });
+    }
+    /** 名片暱稱 → 積分賽記下的 → 最近報名錦標賽的（與排行榜同一套順序）。分批查，回傳 (email) => 暱稱（查無＝''）。 */
+    async function _rkStatsNicks(emails, own) {
+      const all = [...new Set(emails)], prof = new Map();
+      for (let i = 0; i < all.length; i += 500) { for (const [k, v] of await _rkProfilesOf(all.slice(i, i + 500))) prof.set(k, v); if (all.length > 500) await _rkStatsPause(20); }
+      const nk = (e) => (prof.get(e) || {}).nick || own(e) || '';
+      const rest = all.filter((e) => !nk(e)); let reg = () => '';
+      for (let i = 0; i < rest.length; i += 500) { reg = await _rkRegNicks(rest.slice(i, i + 500)); if (rest.length > 500) await _rkStatsPause(20); }
+      return (e) => nk(e) || reg(e) || '';
+    }
+    const _rkWinnerOk = (m) => m.winner === 0 || m.winner === 1;
+    async function _rkStatsBuild(season, cfg) {
+      const y = app.locals && app.locals._adminScanYield, yieldAt = typeof y === 'function' ? y : (n) => (n % 200 ? null : new Promise((r) => setImmediate(r)));
+      const nameOf = await _rkStatsNamer();
+      const sum = { matches: 0, scored: 0, unscored: 0, voided: 0, pending: 0, turns: 0, turnN: 0, dur: 0, durN: 0, first: [0, 0], blocked: {}, voidPairs: {} };
+      const daily = new Map(), decks = new Map(), per = new Map();
+      const P = (e) => { let p = per.get(e); if (!p) { p = { decks: new Map(), opp: new Map(), first: [0, 0], second: [0, 0], nick: '', last: 0, un: 0 }; per.set(e, p); } return p; };
+      const D = (map, k) => { let d = map.get(k); if (!d) { d = { n: 0, w: 0, first: [0, 0], second: [0, 0] }; map.set(k, d); } return d; };
+      const handle = (x) => {
+        const m = x.m; sum.matches++; sum[x.state]++;
+        const day = _rkDayKey(m.createdAt || 0, 0); daily.set(day, (daily.get(day) || 0) + 1);
+        for (const i of [0, 1]) { const p = P(i ? m.b : m.a); if ((m.createdAt || 0) >= p.last) { p.last = m.createdAt || 0; if (x.nicks[i]) p.nick = x.nicks[i]; } }
+        if (x.state === 'voided' || !_rkWinnerOk(m)) return;   // 作廢的場次只算場數，不進勝敗與牌組
+        if (x.state === 'unscored') { const k = m.blockReason || 'other'; sum.blocked[k] = (sum.blocked[k] || 0) + 1; }
+        if (Number.isFinite(m.finalTurn) && m.finalTurn > 0) { sum.turns += m.finalTurn; sum.turnN++; }
+        if (x.dur !== null && x.dur < 4 * 3600000) { sum.dur += x.dur; sum.durN++; }
+        if (x.first !== null) sum.first[m.winner === x.first ? 0 : 1]++;
+        for (const i of [0, 1]) {
+          const won = m.winner === i, p = P(i ? m.b : m.a), o = i ? m.a : m.b, slot = x.first === null ? null : x.first === i ? 'first' : 'second';
+          if (x.state === 'unscored') p.un++;
+          p.opp.set(o, (p.opp.get(o) || 0) + 1);
+          if (slot) p[slot][won ? 0 : 1]++;
+          if (x.decks[i] === null) continue;
+          for (const map of [decks, p.decks]) { const d = D(map, x.decks[i]); d.n++; if (won) d.w++; if (slot) d[slot][won ? 0 : 1]++; }
+        }
+      };
+      let batch = [], seen = 0;
+      const flush = async () => { if (!batch.length) return; let k = 0; for (const x of await _rkStatsEnrich(batch, nameOf)) { handle(x); const w = yieldAt(++k); if (w) await w; } batch = []; await _rkStatsPause(20); };
+      const cur = db.collection(RK_MATCH_COLL).find({ seasonId: season._id }, { projection: _rkStatsMatchProj });
+      for await (const m of cur) {
+        const w = yieldAt(++seen); if (w) await w;
+        if (!m || !m.a || !m.b || m.a === m.b) continue;
+        batch.push(m); if (batch.length >= RK_STATS_BATCH) await flush();
+      }
+      await flush();
+      for await (const p of db.collection(RK_PAIR_COLL).find({ status: 'void', seasonId: season._id }, { projection: { voidReason: 1 } })) { const w = yieldAt(++seen); if (w) await w; const k = p.voidReason || 'other'; sum.voidPairs[k] = (sum.voidPairs[k] || 0) + 1; }
+      const docs = [];
+      for await (const p of db.collection(RK_PLAYER_COLL).find({ seasonId: season._id }, { projection: { email: 1, rating: 1, rd: 1, games: 1, wins: 1, losses: 1, peakTier: 1, peakRating: 1, holds: 1, nick: 1, lastPlayedAt: 1 } })) { const w = yieldAt(++seen); if (w) await w; if (p && p.email) docs.push(p); }
+      const banned = new Set((await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 } }).limit(5000).toArray()).map((b) => b._id));
+      const own = new Map(docs.map((p) => [p.email, _rkPairNick(p) || (per.get(p.email) || {}).nick || '']));
+      const nick = await _rkStatsNicks(docs.map((p) => p.email), (e) => own.get(e) || '');
+      const deckRow = ([name, d]) => ({ name, n: d.n, w: d.w, first: d.first, second: d.second });
+      const byN = (a, b) => b.n - a.n || (a.name < b.name ? -1 : 1);
+      const players = docs.map((p) => {
+        const s = per.get(p.email), top = s ? [...s.opp.entries()].sort((a, b) => b[1] - a[1])[0] : null;
+        return { email: p.email, nick: nick(p.email), rating: Number.isFinite(p.rating) ? Math.round(p.rating) : null, rd: Number.isFinite(p.rd) ? Math.round(p.rd) : null,
+          games: p.games || 0, wins: p.wins || 0, losses: p.losses || 0, unscored: s ? s.un : 0, tier: _rkTierIndex(cfg, p.rating), placement: _rkIsPlacement(cfg, p.games),
+          peakTier: Number.isInteger(p.peakTier) ? p.peakTier : -1, peakRating: Number.isFinite(p.peakRating) ? Math.round(p.peakRating) : null, last: p.lastPlayedAt || null,
+          hold: _rkOnHold(p), banned: banned.has(p.email), decks: s ? [...s.decks.entries()].map(deckRow).sort(byN).slice(0, 5).map((d) => ({ name: d.name, n: d.n, w: d.w })) : [],
+          deckKinds: s ? s.decks.size : 0, first: s ? s.first : [0, 0], second: s ? s.second : [0, 0], opponents: s ? s.opp.size : 0, topOpp: top ? { email: top[0], n: top[1] } : null };
+      }).sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      return { season: { id: season._id, name: season.name, startAt: season.startAt, endAt: season.endAt, settled: season.settled === true, endedEarly: season.endedEarly === true }, at: Date.now(),
+        tiers: cfg.tiers.map((t) => ({ name: t.name, min: t.min })), placementGames: cfg.placementGames, summary: sum,
+        daily: [...daily.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([day, n]) => ({ day, n })), decks: [...decks.entries()].map(deckRow).sort(byN), players };
+    }
+    /** 重新整理失敗 ⇒ 原本那份還留著給一般讀取用。 */
+    function _rkStatsFor(season, cfg, fresh) {
+      const id = season._id, c = _rkStatsCache.get(id), now = Date.now();
+      if (c && c.data && now - c.at < (fresh ? 30 * 1000 : RK_STATS_TTL_MS)) return Promise.resolve(c.data);   // 按「重新整理」也至少隔 30 秒才重算
+      if (_rkStatsIn.has(id)) return _rkStatsIn.get(id);
+      if (c && c.failAt && now - c.failAt < RK_STATS_FAIL_MS) return Promise.reject(new Error('stats backoff'));
+      const p = _rkStatsBuild(season, cfg).then((data) => { if (_rkStatsCache.size > 8) _rkStatsCache.clear(); _rkStatsCache.set(id, { at: Date.now(), data }); return data; },
+        (e) => { const o = _rkStatsCache.get(id); _rkStatsCache.set(id, { ...(o && o.data ? { at: o.at, data: o.data } : {}), failAt: Date.now() }); throw e; }).finally(() => { _rkStatsIn.delete(id); });
+      _rkStatsIn.set(id, p);
+      return p;
+    }
+    // GET /api/admin/ranked/stats?season=：整季統計＋玩家清單（不給 season ⇒ 目前這一季；沒有就最近一季）
+    app.get('/api/admin/ranked/stats', async (req, res) => {
+      try {
+        if (!(await _rkAdmin(req, res))) return;
+        res.set && res.set('Cache-Control', 'private, no-store');
+        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽索引尚未就緒，請稍後再試' });
+        const now = Date.now(), seasons = await _rkSeasonsLite(), want = String((req.query && req.query.season) || '');
+        const lite = seasons.map((s) => ({ id: s._id, name: s.name, startAt: s.startAt, endAt: s.endAt, settled: s.settled === true }));
+        const season = want ? seasons.find((s) => s._id === want) : (seasons.find((s) => _rkSeasonLive(s, now)) || seasons.find((s) => s.startAt <= now) || null);
+        if (!season) return want ? res.status(404).json({ rankedApi: 1, error: '找不到賽季' }) : res.json({ rankedApi: 1, ok: true, rankedStats: 1, seasons: lite, stats: null });
+        const cfg = await _rkGetConfig();
+        res.json({ rankedApi: 1, ok: true, rankedStats: 1, seasons: lite, stats: await _rkStatsFor(season, cfg, String((req.query && req.query.fresh) || '') === '1') });
+      } catch (e) { console.warn('[ranked] stats failed:', e && e.message); res.status(503).json({ rankedApi: 1, error: '積分賽統計暫時算不出來，請 30 秒後再試' }); }
+    });
+    // GET /api/admin/ranked/player-stats?email=&season=：一位玩家在這一季的每一場（最多 300 場，新到舊）
+    app.get('/api/admin/ranked/player-stats', async (req, res) => {
+      try {
+        if (!(await _rkAdmin(req, res))) return;
+        res.set && res.set('Cache-Control', 'private, no-store');
+        const email = _rkEmail(req.query && req.query.email), sid = String((req.query && req.query.season) || '');
+        if (!email || !sid) return res.status(400).json({ rankedApi: 1, error: '請指定玩家與賽季' });
+        if (!(await _rkHistEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽索引尚未就緒，請稍後再試' });
+        const [ma, mb] = await Promise.all(['a', 'b'].map((k) => db.collection(RK_MATCH_COLL).find({ [k]: email, seasonId: sid }, { projection: _rkStatsMatchProj }).sort({ createdAt: -1 }).limit(RK_STATS_PLAYER_MAX).toArray()));
+        const all = [...ma, ...mb].filter((m) => m.a !== m.b).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)), ms = all.slice(0, RK_STATS_PLAYER_MAX);
+        const xs = ms.length ? await _rkStatsEnrich(ms, await _rkStatsNamer()) : [];
+        const oppOf = (m) => (m.a === email ? m.b : m.a), pairN = new Map();
+        for (const x of xs) for (const [e, n] of [[x.m.a, x.nicks[0]], [x.m.b, x.nicks[1]]]) if (n && !pairN.has(e)) pairN.set(e, n);   // 新到舊 ⇒ 留最近一次用的
+        const nick = await _rkStatsNicks([email, ...ms.map(oppOf)], (e) => pairN.get(e) || '');
+        const rt = (arr, i) => (Array.isArray(arr) && arr[i] && Number.isFinite(arr[i].rating) ? Math.round(arr[i].rating) : null);
+        res.json({ rankedApi: 1, ok: true, email, nick: nick(email), season: sid, truncated: all.length > ms.length || ma.length >= RK_STATS_PLAYER_MAX || mb.length >= RK_STATS_PLAYER_MAX,
+          matches: xs.map((x) => { const m = x.m, i = m.a === email ? 0 : 1;
+            return { id: m._id, at: m.createdAt || null, roomCode: m.roomCode || null, state: x.state, blockReason: m.blockReason || null, won: _rkWinnerOk(m) ? m.winner === i : null, reason: m.winReason || '', turn: m.finalTurn || null,
+              dur: x.dur, before: rt(m.before, i), after: m.scored ? rt(m.after, i) : null, deck: x.decks[i], opp: oppOf(m), oppNick: nick(oppOf(m)), oppDeck: x.decks[1 - i], oppRating: rt(m.before, 1 - i), first: x.first === null ? null : x.first === i }; }) });
+      } catch (e) { console.warn('[ranked] player stats failed:', e && e.message); res.status(500).json({ rankedApi: 1, error: '讀取玩家積分賽紀錄失敗' }); }
+    });
+    // <<< v222-ranked-stats
     // POST /api/admin/ranked/manage：{ action: 'adjust' | 'void' | 'ban' | 'unban' | 'settle', ... }
     let _rkManageBusy = false;
     app.post('/api/admin/ranked/manage', async (req, res) => {
@@ -13908,10 +14096,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (m && m.phase !== 'cancelled') {
         const me = m.a.uid === uid ? m.a : m.b, opp = me === m.a ? m.b : m.a;
         const isHost = m.hostUid === uid;
-        const oppInfo = { opponentNick: opp.nick };
+        // ⭐v2.22（站長 2026-12-22）按「接受」之前不給對手名稱（避免看到強的玩家就故意不接受）；分數對照排行榜就知道是誰 ⇒ 一樣不給。雙方都接受後（建房起）才給。
+        const hideOpp = m.phase === 'accept';
+        const oppInfo = hideOpp ? {} : { opponentNick: opp.nick };
         const oppPlacement = _rkIsPlacement(cfg, opp.games);
         if (cfg && cfg.showOppTier) oppInfo.opponentTier = oppPlacement ? null : _rkTierIndex(cfg, opp.rating);
-        if (cfg && cfg.showOppRating) oppInfo.opponentRating = oppPlacement ? null : Math.round(opp.rating);
+        if (cfg && cfg.showOppRating && !hideOpp) oppInfo.opponentRating = oppPlacement ? null : Math.round(opp.rating);
         if (m.phase === 'accept') return { ...base, state: 'found', matchId: m.id, ...oppInfo, accepted: m.acc[uid] === true, msLeft: Math.max(0, m.deadline - now), notice };
         if (m.phase === 'create' || m.phase === 'verifying') return { ...base, state: isHost ? 'host' : 'wait-host', matchId: m.id, ...oppInfo, msLeft: Math.max(0, m.deadline - now), notice };
         if (m.phase === 'done') return { ...base, state: isHost ? 'hosting' : 'join', matchId: m.id, ...oppInfo, roomCode: m.roomCode, notice };
@@ -13979,12 +14169,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const act = await db.collection(RK_PAIR_COLL).find({ $or: [{ 'a.email': me.email, status: { $in: [...RK_PAIR_LIVE, 'conflict'] } }, { 'b.email': me.email, status: { $in: [...RK_PAIR_LIVE, 'conflict'] } }] }).limit(5).toArray();
         // ⭐v1.97 這個人自己的配對逐筆處理（有界：最多 5 筆）：一筆失敗不擋其他筆（公平續跑），失敗的那筆退避一段時間才再試；
         //   只在這個人自己的排隊請求裡做，不在輪詢或一般對戰入口順手掃描，也沒有全站計時器。
-        let _busyCode = null, _failed = false;
+        let _busyCode = null, _failed = false, _fresh = false;
         for (const ap of act) {
           const bo = _rqSettleBackoff.get(ap._id);
           if (bo && now < bo.until) { _failed = true; continue; }
           let st;
-          try { st = await _rkSettlePairing(ap, cfg, now, 'auto'); }
+          try { st = await _rkSettlePairing(ap, cfg, now, 'auto', me.email); }
           catch (e) {
             const n = Math.min(6, ((bo && bo.n) || 0) + 1);
             _rqSettleBackoff.set(ap._id, { n, until: Date.now() + Math.min(60000, 2000 * Math.pow(2, n - 1)) });
@@ -13992,9 +14182,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
             _failed = true; continue;
           }
           _rqSettleBackoff.delete(ap._id);
-          if (st.state === 'playing' && !_busyCode) _busyCode = ap.roomCode;
+          if (st.state === 'playing' && st.fresh) _fresh = true;
+          else if (st.state === 'playing' && !_busyCode) _busyCode = ap.roomCode;
         }
-        if (_busyCode) return _rqErr(res, 409, 'ranked-busy', '還有一場積分賽對局沒有結束（房號 ' + _busyCode + '）');
+        if (_busyCode) return _rqErr(res, 409, 'ranked-busy', '還有一場積分賽對局沒有結束（房號 ' + _busyCode + '）', { roomCode: _busyCode });   // ⭐v2.22 附房號 ⇒ 積分賽頁給「回到對戰」按鈕
+        if (_fresh) return _rqErr(res, 409, 'ranked-just-paired', '剛剛的配對才成立，請等 15 秒再重新配對');
         if (_failed) return _rqErr(res, 503, 'ranked-not-ready', '上一場積分賽還在結算，請稍後再試');
         // 結算完才讀分數與場數（補算後的最新值）
         const p = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) },

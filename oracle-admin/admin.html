@@ -546,6 +546,7 @@ body.admin-workspace-ready { line-height:1.5; }
     <div class="tab" data-tab="tournament" onclick="switchTab('tournament')">🏆 賽事</div>
     <div class="tab" data-tab="tournament-stats" onclick="switchTab('tournament-stats')">📈 賽事統計</div>
     <div class="tab" data-tab="ranked" onclick="switchTab('ranked')">🎖️ 積分賽</div>
+    <div class="tab" data-tab="ranked-stats" onclick="switchTab('ranked-stats')">📊 積分賽統計</div>
     <div class="tab" data-tab="monitor" onclick="switchTab('monitor')">📡 監控</div>
     <div class="tab" data-tab="preset-decks" onclick="switchTab('preset-decks')">📚 預設牌組</div>
     <div class="tab" data-tab="deck-rules" onclick="switchTab('deck-rules')">🎴 牌組原型</div>
@@ -566,6 +567,7 @@ body.admin-workspace-ready { line-height:1.5; }
     <div id="tab-tournament" class="tab-content" style="display:none;"></div>
     <div id="tab-tournament-stats" class="tab-content" style="display:none;"></div>
     <div id="tab-ranked" class="tab-content" style="display:none;"></div>
+    <div id="tab-ranked-stats" class="tab-content" style="display:none;"></div>
     <div id="tab-preset-decks" class="tab-content" style="display:none;"></div>
     <div id="tab-deck-rules" class="tab-content" style="display:none;"></div>
     <div id="tab-changelog" class="tab-content" style="display:none;"></div>
@@ -1404,6 +1406,163 @@ window.rkUnban = async function() {
   await rkManage({ action:'unban', email: d.email, reason }, () => '已解除禁賽。');
 };
 // <<< v199-ranked-admin-ui
+
+// >>> v202-ranked-stats-ui
+// ⭐v2.02（v6.751，server v2.22；站長 2026-12-22：「積分賽也要製作自己的統計分頁，讓我可以查詢玩家戰績、常用牌組、積分、email等等資訊」）
+//   只讀。整季統計伺服器快取 5 分鐘（按「重新整理」最快 30 秒重算一次）；玩家的每一場在點開時才讀。
+const rks = { seasons: [], sel: '', st: null, seq: 0, player: null };
+const RKS_STATE = { scored: '計分', unscored: '不計分', voided: '作廢', pending: '處理中' };
+const RKS_BLOCK = { 'not-started': '開局前就結束', 'early-idle': '第 2 回合前無回應', 'daily-cap': '當天計分場數已達上限', 'pair-cap': '同一對手當天已達上限', unbound: '開局沒有完成登記', 'seat-changed': '座位與登記不符', unverifiable: '無法判定勝負', abandoned: '沒有正常結束', 'game-changed': '不是配對的那一局', conflict: '衝突待處置', 'admin-reverted': '管理員撤銷' };
+const rksPct = (w, n) => (n > 0 ? Math.round(w / n * 1000) / 10 + '%' : '—');
+const rksWL = a => (a && a[0] + a[1] > 0 ? rksPct(a[0], a[0] + a[1]) + '（' + a[0] + '／' + a[1] + '）' : '—');
+const rksDeck = n => (n === null || n === undefined ? '（牌型未知）' : n);
+const rksTier = i => { const t = rks.st && rks.st.tiers[i]; return t ? t.name : '—'; };
+/** 橫條清單（分布圖共用）：[[標籤, 數值]] */
+function rksBars(rows) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  return '<div style="display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;">' + rows.map(r =>
+    '<span class="small">' + escapeHtml(r[0]) + '</span><span style="background:#eef1f5;border-radius:4px;height:12px;overflow:hidden;"><span style="display:block;height:100%;width:' + (r[1] / max * 100).toFixed(1) + '%;background:#7c6bd6;"></span></span><span class="small"><b>' + r[1] + '</b></span>').join('') + '</div>';
+}
+/** 分數分布：每 100 分一格（中間沒有人的格子也列出來）。 */
+function rksHistogram(players) {
+  const xs = players.map(p => p.rating).filter(Number.isFinite).map(r => Math.floor(r / 100) * 100);
+  if (!xs.length) return [];
+  const out = [];
+  for (let v = Math.max(...xs), lo = Math.min(...xs); v >= lo; v -= 100) out.push([v + '～' + (v + 99), xs.filter(x => x === v).length]);
+  return out;
+}
+/** 從玩家的每一場算出各牌組、先後攻、常遇對手（作廢與還沒結算完的不算）。 */
+function rksPlayerAgg(ms) {
+  const decks = new Map(), vs = new Map(), opp = new Map(), first = [0, 0], second = [0, 0];
+  const add = (map, k, won, extra) => { const d = map.get(k) || Object.assign({ n: 0, w: 0 }, extra); d.n++; if (won) d.w++; map.set(k, d); };
+  for (const m of ms) {
+    if (m.won === null || (m.state !== 'scored' && m.state !== 'unscored')) continue;
+    add(decks, rksDeck(m.deck), m.won); add(vs, rksDeck(m.oppDeck), m.won); add(opp, m.opp, m.won, { nick: m.oppNick });
+    if (m.first !== null) (m.first ? first : second)[m.won ? 0 : 1]++;
+  }
+  const list = map => [...map.entries()].map(([k, d]) => Object.assign({ k }, d)).sort((a, b) => b.n - a.n);
+  return { decks: list(decks), vs: list(vs), opp: list(opp), first, second };
+}
+/** 分數走勢（舊到新，只取計分場）。 */
+function rksSpark(ms) {
+  const xs = ms.filter(m => m.state === 'scored' && Number.isFinite(m.after)).map(m => m.after).reverse();
+  if (xs.length < 2) return '';
+  const lo = Math.min(...xs), hi = Math.max(...xs), W = 600, H = 90, pts = xs.map((v, i) => (i / (xs.length - 1) * W).toFixed(1) + ',' + (H - 6 - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * (H - 12)).toFixed(1)).join(' ');
+  return '<div class="small muted">分數走勢（最高 ' + hi + '、最低 ' + lo + '、最近 ' + xs[xs.length - 1] + '）</div><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" style="width:100%;height:90px;background:#f8fafc;border:1px solid #e3e8ef;border-radius:6px;"><polyline points="' + pts + '" fill="none" stroke="#7c6bd6" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+}
+window.loadRankedStats = async function(fresh) {
+  const panel = document.getElementById('tab-ranked-stats'), seq = ++rks.seq;
+  if (!panel) return;
+  if (!rks.st) panel.innerHTML = '<div class="empty">統計中…（第一次會久一點）</div>';
+  else { const m = document.getElementById('rks-msg'); if (m) m.textContent = '更新中…'; }
+  try {
+    const d = rkCheck(await api('/api/admin/ranked/stats?season=' + encodeURIComponent(rks.sel) + (fresh ? '&fresh=1' : '')));
+    if (seq !== rks.seq) return;
+    if (d.rankedStats !== 1) throw new Error('伺服器尚未提供積分賽統計，請先執行 update-tournament.bat 更新伺服器。');
+    rks.seasons = d.seasons || []; rks.st = d.stats; if (d.stats) rks.sel = d.stats.season.id;
+    rksRender();
+  } catch (e) {
+    if (seq !== rks.seq) return;
+    const m = document.getElementById('rks-msg');
+    if (rks.st && m) m.textContent = '讀取失敗：' + e.message;
+    else panel.innerHTML = '<div class="empty">讀取失敗：' + escapeHtml(e.message) + '　<button onclick="loadRankedStats()">重試</button></div>';
+  }
+};
+window.rksSeason = function(id) { rks.sel = id; rks.st = null; rks.player = null; return window.loadRankedStats(); };
+function rksRender() {
+  const panel = document.getElementById('tab-ranked-stats'), s = rks.st;
+  if (!s) { panel.innerHTML = '<div class="empty">還沒有任何賽季。請先到「🎖️ 積分賽」建立賽季。</div>'; return; }
+  const u = s.summary, ps = s.players, active = ps.filter(p => p.last && s.at - p.last < 7 * 86400000).length, turn = u.first[0] + u.first[1];
+  const card = (label, value, note) => '<div class="stat-card"><div class="stat-label">' + label + '</div><div class="stat-value">' + value + '</div>' + (note ? '<div class="small muted">' + note + '</div>' : '') + '</div>';
+  const voids = Object.values(u.voidPairs).reduce((a, b) => a + b, 0);
+  const tiers = s.tiers.map((t, i) => [t.name, ps.filter(p => !p.placement && p.tier === i).length]).reverse();
+  if (s.placementGames > 0) tiers.push(['定級中', ps.filter(p => p.placement).length]);
+  const deckN = s.decks.reduce((a, d) => a + d.n, 0);
+  const reasons = (o, names) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => escapeHtml(names[k] || k) + ' ' + n).join('、');
+  panel.innerHTML = '<div class="card"><h2>📊 積分賽統計</h2><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
+    + '<label class="small" style="margin:0;">賽季：</label><select id="rks-season" onchange="rksSeason(this.value)">' + rks.seasons.map(x => '<option value="' + escapeHtml(x.id) + '"' + (x.id === s.season.id ? ' selected' : '') + '>' + escapeHtml(x.name) + '</option>').join('') + '</select>'
+    + '<button onclick="loadRankedStats(true)">🔄 重新整理</button><button onclick="rksCsv()">⬇️ 下載玩家清單（CSV）</button><button class="ghost" onclick="switchTab(\'ranked\')">🎖️ 到積分賽管理</button>'
+    + '<span class="small muted" id="rks-msg">資料時間 ' + escapeHtml(rkTime(s.at)) + '</span></div></div>'
+    + '<div class="stats-grid" style="margin:12px 0;">'
+    + card('參賽玩家', ps.length, '近 7 天有打 ' + active + ' 人') + card('對戰場數', u.matches, '計分 ' + u.scored + '／不計分 ' + u.unscored + '／作廢 ' + u.voided + (u.pending ? '／處理中 ' + u.pending : ''))
+    + card('沒打成的配對', voids, reasons(u.voidPairs, RK_VOID_REASONS)) + card('平均回合', u.turnN ? (u.turns / u.turnN).toFixed(1) : '—', u.durN ? '平均時間 ' + _tsFmtDuration(u.dur / u.durN) : '')
+    + card('先攻勝率', rksPct(u.first[0], turn), '知道誰先攻的 ' + turn + ' 場') + card('平均每人場數', ps.length ? (2 * u.matches / ps.length).toFixed(1) : '—', '') + '</div>'
+    + (u.unscored ? '<p class="small muted">不計分的原因：' + reasons(u.blocked, RKS_BLOCK) + '</p>' : '')
+    + '<div class="card"><h2>👤 玩家</h2><p class="small muted">可以用暱稱、Email 或牌組名稱搜尋；點「明細」看這位玩家的每一場、各牌組勝率、先後攻與常遇對手。點欄位標題可排序。</p><div id="rks-player"></div>'
+    + tvSearchBoxSafe('rksPlayers', '暱稱、Email、牌組') + '<div id="tv-mount-rksPlayers" class="table-wrap" style="overflow-x:auto;"></div></div>'
+    + '<div class="card" style="margin-top:20px;"><h2>🎴 本季牌組</h2><p class="small muted">每一場雙方各算一副（作廢的不算）。跨賽季、可選時間範圍的統計在「🎴 牌組原型」。</p><div id="tv-mount-rksDecks" class="table-wrap" style="overflow-x:auto;"></div></div>'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:20px;"><div class="card"><h2>階級分布</h2>' + rksBars(tiers) + '</div><div class="card"><h2>分數分布</h2>' + rksBars(rksHistogram(ps)) + '</div>'
+    + '<div class="card"><h2>每日場數（最近 30 天）</h2>' + rksBars(s.daily.slice(-30).reverse().map(x => [x.day, x.n])) + '</div></div>';
+  rksTables(s, deckN);
+  if (rks.player) rksPlayerRender();
+}
+function tvSearchBoxSafe(id, ph) { if (!tableViews[id]) rksDefine(); return tvSearchBox(id, ph); }
+function rksDefine() {
+  const n = x => x || 0;
+  tvDefine({
+    id: 'rksPlayers',
+    columns: { rating: { get: r => r.rating }, nick: { get: r => r.nick || null, str: true }, email: { get: r => r.email, str: true }, games: { get: r => n(r.games) }, rate: { get: r => (r.games ? r.wins / r.games : null) },
+      deck: { get: r => (r.decks[0] ? r.decks[0].name : null), str: true }, last: { get: r => r.last } },
+    defaultSort: ['rating', 'desc'],
+    searchText: r => (r.nick + ' ' + r.email + ' ' + r.decks.map(d => d.name).join(' ')).toLowerCase(),
+    mount: () => document.getElementById('tv-mount-rksPlayers'),
+    render: v => !v.total ? '<div class="empty">沒有符合的玩家。</div>' : '<table class="data-table"><thead><tr>' + tvTh('rksPlayers', 'rating', '積分') + '<th>階級</th>' + tvTh('rksPlayers', 'nick', '暱稱') + tvTh('rksPlayers', 'email', 'Email')
+      + tvTh('rksPlayers', 'games', '計分場數') + '<th>勝／敗</th>' + tvTh('rksPlayers', 'rate', '勝率') + tvTh('rksPlayers', 'deck', '常用牌組') + '<th>先攻／後攻勝率</th>' + tvTh('rksPlayers', 'last', '最近對戰') + '<th></th></tr></thead><tbody>'
+      + v.pageRows.map(r => '<tr><td><b>' + (r.rating === null ? '—' : r.rating) + '</b><br><span class="small muted">最高 ' + (r.peakRating === null ? '—' : r.peakRating) + '</span></td><td>' + (r.placement ? '定級中' : escapeHtml(rksTier(r.tier))) + '</td><td>' + escapeHtml(r.nick || '（沒有暱稱）')
+        + (r.banned ? ' <b style="color:#c62828">禁賽中</b>' : '') + (r.hold ? ' <b style="color:#b45309">保留中</b>' : '') + '</td><td>' + playerLink(r.email) + '</td><td>' + r.games + (r.unscored ? '<br><span class="small muted">另不計分 ' + r.unscored + '</span>' : '') + '</td><td>' + r.wins + '／' + r.losses + '</td><td>' + rksPct(r.wins, r.games) + '</td>'
+        + '<td>' + (r.decks.slice(0, 3).map(d => escapeHtml(d.name) + ' <span class="small muted">' + d.n + ' 場 ' + rksPct(d.w, d.n) + '</span>').join('<br>') || '—') + '</td><td class="small">' + rksWL(r.first) + '<br>' + rksWL(r.second) + '</td><td class="small">' + escapeHtml(rkTime(r.last)) + '</td>'
+        + '<td><button onclick="rksPlayer(' + jsArgAttr(r.email) + ')">明細</button></td></tr>').join('') + '</tbody></table>',
+  });
+  tvDefine({
+    id: 'rksDecks',
+    columns: { name: { get: r => r.name, str: true }, n: { get: r => r.n }, rate: { get: r => (r.n ? r.w / r.n : null) } },
+    defaultSort: ['n', 'desc'],
+    mount: () => document.getElementById('tv-mount-rksDecks'),
+    render: (v, tv) => !v.total ? '<div class="empty">還沒有資料。</div>' : '<table class="data-table"><thead><tr><th>#</th>' + tvTh('rksDecks', 'name', '牌組原型') + tvTh('rksDecks', 'n', '使用次數') + '<th>使用率</th>' + tvTh('rksDecks', 'rate', '勝率') + '<th>先攻勝率</th><th>後攻勝率</th></tr></thead><tbody>'
+      + v.pageRows.map((r, i) => '<tr><td>' + (v.startIndex + i + 1) + '</td><td>' + escapeHtml(r.name) + '</td><td>' + r.n + '</td><td>' + rksPct(r.n, tv.totalN) + '</td><td' + (r.n < 10 ? ' class="small muted" title="樣本少於 10 副，僅供參考"' : '') + '>' + rksPct(r.w, r.n) + '</td><td class="small">' + rksWL(r.first) + '</td><td class="small">' + rksWL(r.second) + '</td></tr>').join('') + '</tbody></table>',
+  });
+}
+function rksTables(s, deckN) { rksDefine(); tableViews.rksDecks.totalN = deckN; tvSetRows('rksPlayers', s.players); tvSetRows('rksDecks', s.decks); }
+window.rksPlayer = async function(email) {
+  const box = document.getElementById('rks-player'), sid = rks.st && rks.st.season.id; if (!box || !sid) return;
+  rks.player = null; const seq = rks.pseq = (rks.pseq || 0) + 1;
+  box.innerHTML = '<div class="empty">讀取 ' + escapeHtml(email) + ' 的每一場…</div>'; box.scrollIntoView?.({ block: 'nearest' });
+  try {
+    const d = rkCheck(await api('/api/admin/ranked/player-stats?email=' + encodeURIComponent(email) + '&season=' + encodeURIComponent(sid)));
+    if (seq !== rks.pseq || !rks.st || rks.st.season.id !== sid) return;
+    rks.player = d; rksPlayerRender();
+  } catch (e) { if (seq === rks.pseq) { const b = document.getElementById('rks-player'); if (b) b.innerHTML = '<div class="empty">讀取失敗：' + escapeHtml(e.message) + '</div>'; } }
+};
+window.rksPlayerClose = function() { rks.player = null; rks.pseq = (rks.pseq || 0) + 1; const b = document.getElementById('rks-player'); if (b) b.innerHTML = ''; };
+window.rksManage = async function(email) { await switchTab('ranked'); await window.rkPlayerLookup(email); };
+function rksPlayerRender() {
+  const box = document.getElementById('rks-player'), d = rks.player; if (!box || !d) return;
+  const p = (rks.st.players || []).find(x => x.email === d.email), a = rksPlayerAgg(d.matches);
+  const tbl = (title, rows, label) => '<div><h3>' + title + '</h3>' + (rows.length ? '<table class="data-table"><tbody>' + rows.slice(0, 10).map(r => '<tr><td>' + label(r) + '</td><td>' + r.n + ' 場</td><td>' + rksPct(r.w, r.n) + '</td></tr>').join('') + '</tbody></table>' : '<p class="small muted">沒有資料</p>') + '</div>';
+  const res = m => m.state === 'voided' ? '作廢' : m.won === null ? RKS_STATE[m.state] : (m.won ? '<b style="color:#2e7d32">勝</b>' : '<b style="color:#c62828">敗</b>') + (m.state === 'scored' ? (m.before !== null && m.after !== null ? '　' + m.before + ' → ' + m.after + '（' + (m.after >= m.before ? '+' : '') + (m.after - m.before) + '）' : '') : '　<span class="small muted">' + RKS_STATE[m.state] + (m.blockReason ? '：' + escapeHtml(RKS_BLOCK[m.blockReason] || m.blockReason) : '') + '</span>');
+  box.innerHTML = '<div style="border:1px solid #cfc6f5;border-radius:8px;padding:12px;margin:10px 0;background:#fbfaff;"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><h3 style="margin:0;">' + escapeHtml((p && p.nick) || d.nick || '（沒有暱稱）') + '</h3>' + playerLink(d.email)
+    + '<button onclick="rksManage(' + jsArgAttr(d.email) + ')">🎖️ 調分／禁賽／作廢</button><button class="ghost" onclick="rksPlayerClose()">關閉</button></div>'
+    + (p ? '<p>積分 <b>' + p.rating + '</b>（RD ' + p.rd + '，最高 ' + (p.peakRating === null ? '—' : p.peakRating) + '）｜' + (p.placement ? '定級中' : escapeHtml(rksTier(p.tier))) + '｜計分 ' + p.games + ' 場 ' + p.wins + ' 勝 ' + p.losses + ' 敗（' + rksPct(p.wins, p.games) + '）｜先攻 ' + rksWL(a.first) + '｜後攻 ' + rksWL(a.second) + '</p>' : '')
+    + (d.truncated ? '<p class="small muted">只列最近 ' + d.matches.length + ' 場。</p>' : '') + rksSpark(d.matches)
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">' + tbl('使用的牌組', a.decks, r => escapeHtml(r.k)) + tbl('對上的牌組', a.vs, r => escapeHtml(r.k)) + tbl('常遇對手', a.opp, r => escapeHtml(r.nick || '（沒有暱稱）') + '<br>' + '<span class="small muted">' + escapeHtml(r.k) + '</span>') + '</div>'
+    + '<h3>每一場</h3><div class="table-wrap" style="max-height:420px;overflow:auto;"><table class="data-table"><thead><tr><th>時間</th><th>結果</th><th>使用牌組</th><th>對手</th><th>對手牌組</th><th>先後攻</th><th>回合</th><th>結束原因</th></tr></thead><tbody>'
+    + (d.matches.map(m => '<tr><td class="small">' + escapeHtml(rkTime(m.at)) + '<br><span class="muted">' + escapeHtml(m.roomCode || '') + '</span></td><td>' + res(m) + '</td><td>' + escapeHtml(rksDeck(m.deck)) + '</td><td>' + escapeHtml(m.oppNick || '（沒有暱稱）') + (m.oppRating === null ? '' : '（' + m.oppRating + '）') + '<br><span class="small muted">' + escapeHtml(m.opp) + '</span></td><td>' + escapeHtml(rksDeck(m.oppDeck)) + '</td><td>' + (m.first === null ? '—' : m.first ? '先攻' : '後攻') + '</td><td>' + (m.turn || '—') + (m.dur ? '<br><span class="small muted">' + _tsFmtDuration(m.dur) + '</span>' : '') + '</td><td class="small">' + escapeHtml(m.reason) + '</td></tr>').join('') || '<tr><td colspan="8">沒有對局</td></tr>') + '</tbody></table></div></div>';
+}
+/** CSV 一格：= + - @ 開頭的文字前面加 '，避免試算表當成公式執行（暱稱是玩家自己填的）。 */
+function rksCsvCell(v) { let t = v === null || v === undefined ? '' : String(v); if (typeof v === 'string' && /^\s*[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; }
+function rksCsvText(s) {
+  const iso = ms => (ms ? new Date(ms + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '');
+  const rows = [['名次（依積分）', '積分', '最高積分', '階級', '暱稱', 'Email', '計分場數', '勝', '敗', '勝率', '不計分場數', '常用牌組', '常用牌組場數', '先攻勝', '先攻敗', '後攻勝', '後攻敗', '最近對戰（台灣時間）', '狀態']];
+  s.players.forEach((p, i) => rows.push([i + 1, p.rating, p.peakRating, p.placement ? '定級中' : (s.tiers[p.tier] || {}).name, p.nick, p.email, p.games, p.wins, p.losses, p.games ? (p.wins / p.games).toFixed(3) : '', p.unscored, p.decks[0] ? p.decks[0].name : '', p.decks[0] ? p.decks[0].n : '',
+    p.first[0], p.first[1], p.second[0], p.second[1], iso(p.last), [p.banned ? '禁賽中' : '', p.hold ? '保留中' : ''].filter(Boolean).join('、')]));
+  return '\uFEFF' + rows.map(r => r.map(rksCsvCell).join(',')).join('\r\n');
+}
+window.rksCsv = function() {
+  if (!rks.st) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rksCsvText(rks.st)], { type: 'text/csv;charset=utf-8' }));
+  a.download = '積分賽玩家-' + String(rks.st.season.name).replace(/[\\/:*?"<>|]/g, '_') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+// <<< v202-ranked-stats-ui
 
 
 // ── API wrapper (Firebase ID token) ──────────────────────────────
@@ -3058,6 +3217,7 @@ window.loadActive = function(forceRefresh = false) {
   else if (currentTab === 'tournament-stats') p = loadTournamentStats(forceRefresh);  // 賽事統計
   else if (currentTab === 'monitor') p = loadMonitor();  // v1.67 對戰連線監控
   else if (currentTab === 'ranked') p = loadRankedAdmin();  // ⭐v1.94 積分賽管理
+  else if (currentTab === 'ranked-stats') p = loadRankedStats(forceRefresh);  // ⭐v2.02 積分賽統計
   document.getElementById('last-update').textContent = 'Updated: ' + new Date().toLocaleTimeString('zh-TW');
   return p;
 };
@@ -4320,8 +4480,9 @@ function renderDeckRules(el) {
       <label class="small" style="margin:0;">資料來源：</label>
       <select id="mx-src" style="padding:5px 8px;border:1px solid #d6dbe3;border-radius:6px;">
         <option value="casual">一般對戰</option>
+        <option value="ranked">積分賽</option>
         <option value="tourn">錦標賽</option>
-        <option value="all">一般對戰＋錦標賽</option>
+        <option value="all">全部（三種合計）</option>
       </select>
       <label class="small" style="margin:0;">前</label>
       <select id="mx-topn" style="padding:5px 8px;border:1px solid #d6dbe3;border-radius:6px;">
@@ -5201,7 +5362,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.750';
+window.SITE_VERSION_HINT = '6.751';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
@@ -5424,6 +5585,7 @@ const MI = {
   },
   SRC: {
     casual: { label: '一般對戰', a1: '#3ED6C0', a2: '#57B8F0' },
+    ranked: { label: '積分賽', a1: '#B79CFF', a2: '#8F7BF0' },   // ⭐v2.02 積分賽從一般對戰分出來
     tourn: { label: '錦標賽', a1: '#F5C044', a2: '#F09A3E' },
   },
 };
@@ -5435,7 +5597,7 @@ const MI = {
 //     2 萬筆，明明已經是全量掃描，趨勢箭頭卻會被永遠關掉並謊稱「已達伺服器查詢上限」。
 //   ⚠ 機制本身**刻意保留**（不是死碼）：只要哪天有人把 limit 加回去，把這裡的數字換回
 //     那個上限，整張報告圖的趨勢就會自動停用。守衛用突變測試證明它還按得動（Rule 33 正對照）。
-const MI_SCAN_CAP = { casual: ['casualMatches', Infinity], tourn: ['tournEvents', Infinity] };
+const MI_SCAN_CAP = { casual: ['casualMatches', Infinity], ranked: ['rankedMatches', Infinity], tourn: ['tournEvents', Infinity] };
 
 /** 圓角矩形。⚠不用 ctx.roundRect —— VM 端的瀏覽器版本不確定，自己畫 8 行最保險。 */
 function miRR(ctx, x, y, w, h, r) {
@@ -5490,7 +5652,7 @@ function miStamp(ms) {
 //    只驗「字串存在」的守衛擋不住「接線沒接上」。
 
 /** 該資料源在 scanned 裡的副數欄位名。（miTrend 與 miComputeRows 共用，避免兩份字面量。） */
-function miDeckKey(srcKey) { return srcKey === 'casual' ? 'casualDecks' : 'tournDecks'; }
+function miDeckKey(srcKey) { return srcKey === 'casual' ? 'casualDecks' : srcKey === 'ranked' ? 'rankedDecks' : 'tournDecks'; }
 
 /**
  * 報告圖的資料底：rows（後端已依 usage 由大到小排序）＋分母＋佔比函式。
@@ -5533,11 +5695,11 @@ function mpNumber(pages) {
 
 /**
  * 環境報告完整版的頁面計畫。**不截斷任何一筆**（單頁版是 slice(0, MI.TOPN)）。
- * 一般對戰的所有頁 → 錦標賽的所有頁；名次在各資料源內跨頁連續。
+ * 一般對戰的所有頁 → 積分賽的所有頁 → 錦標賽的所有頁；名次在各資料源內跨頁連續。
  */
 function mpPlanMeta(cur, per) {
   const pages = [];
-  ['casual', 'tourn'].forEach(function (srcKey) {
+  ['casual', 'ranked', 'tourn'].forEach(function (srcKey) {
     const st = miComputeRows(srcKey, cur);
     if (!st) return;
     // ⚠ 長條的滿長基準必須是**全體**最大佔比（不是本頁最大）——
@@ -5919,7 +6081,7 @@ async function miDraw(srcKey, cur, trend, days) {
 
 // ── 匯出流程 ────────────────────────────────────────────────────────────────
 let _miBusy = false;
-let _miOut = { casual: null, tourn: null, stamp: '' };
+let _miOut = { casual: null, ranked: null, tourn: null, stamp: '' };
 
 window.openMetaImageExport = async function () {
   if (_miBusy) return;                       // 連點防呆
@@ -5943,11 +6105,13 @@ window.openMetaImageExport = async function () {
     }
     _miOut = {
       casual: await miDraw('casual', cur, miTrend(days, cur, wide, 'casual'), days),
+      ranked: await miDraw('ranked', cur, miTrend(days, cur, wide, 'ranked'), days),
       tourn: await miDraw('tourn', cur, miTrend(days, cur, wide, 'tourn'), days),
       stamp: miStamp(Date.now()),
     };
-    if (!_miOut.casual && !_miOut.tourn) { alert('目前沒有任何命中的牌組原型，無法產圖。'); return; }
-    renderMetaImageModal(_miOut.casual ? 'casual' : 'tourn');
+    const first = ['casual', 'ranked', 'tourn'].find((k) => _miOut[k]);
+    if (!first) { alert('目前沒有任何命中的牌組原型，無法產圖。'); return; }
+    renderMetaImageModal(first);
   } catch (e) {
     alert('產圖失敗：' + (e && e.message ? e.message : e));
   } finally {
@@ -5966,7 +6130,7 @@ window.renderMetaImageModal = function (srcKey) {
     + '<div class="modal" style="max-width:640px;width:100%;">'
     + '<h3>🖼️ 牌組環境報告圖</h3>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'
-    + tab('casual', '🎮 一般對戰') + tab('tourn', '🏆 錦標賽') + '</div>'
+    + tab('casual', '🎮 一般對戰') + tab('ranked', '🎖️ 積分賽') + tab('tourn', '🏆 錦標賽') + '</div>'
     + (cv
         ? '<img src="' + cv.toDataURL('image/png') + '" alt="環境報告圖"'
           + ' style="width:100%;border-radius:10px;display:block;">'
@@ -6315,7 +6479,7 @@ window.openMetaImageFullExport = async function () {
     }
     const pages = mpPlanMeta(cur, MP.PER);
     if (!pages.length) { alert('目前沒有任何命中的牌組原型，無法產圖。'); return; }
-    const trends = { casual: miTrend(days, cur, wide, 'casual'), tourn: miTrend(days, cur, wide, 'tourn') };
+    const trends = { casual: miTrend(days, cur, wide, 'casual'), ranked: miTrend(days, cur, wide, 'ranked'), tourn: miTrend(days, cur, wide, 'tourn') };
     for (const p of pages) {
       p.days = days;
       p.trend = trends[p.srcKey];
@@ -6951,10 +7115,13 @@ function mxMergeBuckets(a, b) {
   return out;
 }
 
-/** 該資料源的計數。srcKey：'casual'｜'tourn'｜'all'（合併）。回 null＝沒有資料。 */
+/** 該資料源的計數。srcKey：'casual'｜'ranked'｜'tourn'｜'all'（合併；舊伺服器沒有 ranked ⇒ 只合併另外兩個）。回 null＝沒有資料。 */
 function mxBucket(data, srcKey) {
   if (!data) return null;
-  if (srcKey === 'all') return (data.casual || data.tourn) ? mxMergeBuckets(data.casual, data.tourn) : null;
+  if (srcKey === 'all') {
+    if (!data.casual && !data.ranked && !data.tourn) return null;
+    return mxMergeBuckets(data.ranked ? mxMergeBuckets(data.casual, data.ranked) : data.casual, data.tourn);
+  }
   return data[srcKey] || null;
 }
 
@@ -7083,8 +7250,8 @@ function mxColor(cell, pal) {
  * ⭐v1.84 先攻／後攻：這個資料源「知道誰先攻」的對戰場數（網頁表與匯出圖共用，原本兩處各抄一份；Fable 審查 P3-4）。
  */
 function mxKnownTurn(sc, src) {
-  const c = (sc && sc.casualTurnKnown) || 0, t = (sc && sc.tournTurnKnown) || 0;
-  return src === 'casual' ? c : src === 'tourn' ? t : c + t;
+  const c = (sc && sc.casualTurnKnown) || 0, r = (sc && sc.rankedTurnKnown) || 0, t = (sc && sc.tournTurnKnown) || 0;
+  return src === 'casual' ? c : src === 'ranked' ? r : src === 'tourn' ? t : c + r + t;
 }
 /**
  * ⭐v1.84 先攻－後攻差的顯示（網頁表與匯出圖共用；Fable 審查 P3-1／P3-2）。
@@ -7109,7 +7276,7 @@ let _mxOpt = { src: 'casual', topN: 20, minGames: 5 };
 // 網頁（白底）與報告圖（深底）各一組配色；兩者都走 mxColor 同一個內插。
 const MX_PAL_WEB = { neg: '#f87171', mid: '#f8fafc', pos: '#4ade80', na: '#eef1f5' };
 const MX_PAL_IMG = { neg: '#B91C1C', mid: '#2A3B5C', pos: '#15803D', na: '#1E2D47' };
-const MX_SRC_LABEL = { casual: '一般對戰', tourn: '錦標賽', all: '一般對戰＋錦標賽' };
+const MX_SRC_LABEL = { casual: '一般對戰', ranked: '積分賽', tourn: '錦標賽', all: '一般對戰＋積分賽＋錦標賽' };
 
 function mxCommitOpts() {
   const v = (id) => { const e = document.getElementById(id); return e ? e.value : null; };
@@ -7140,7 +7307,7 @@ window.loadArchMatchups = async function () {
     if (dl) dl.innerHTML = Object.values(res.names || {}).sort().map((n) => '<option value="' + escapeHtml(n) + '">').join('');
     ['mx-img-btn', 'mx-focus-btn', 'mx-turn-img-btn'].forEach((id) => { const e = document.getElementById(id); if (e) e.disabled = false; });
     // v1.84：舊伺服器（沒有 turnOrder）不啟用「匯出先後攻圖」（原本要按了才跳提示；Fable 審查 P3-4）
-    { const tb = document.getElementById('mx-turn-img-btn'); if (tb && !(res.casual && res.casual.turnOrder) && !(res.tourn && res.tourn.turnOrder)) tb.disabled = true; }
+    { const tb = document.getElementById('mx-turn-img-btn'); if (tb && !(res.casual && res.casual.turnOrder) && !(res.ranked && res.ranked.turnOrder) && !(res.tourn && res.tourn.turnOrder)) tb.disabled = true; }
     renderArchMatchups();
   } finally { _mxBusy = false; }
 };
@@ -7152,7 +7319,7 @@ window.renderArchMatchups = function () {
   const m = mxBuild(_mxData, op.src, { topN: op.topN, minGames: op.minGames });
   if (!m || !m.cols.length) { box.innerHTML = '<div class="empty">這個資料源在統計範圍內沒有任何命中原型的對戰。</div>'; return; }
   const sc = _mxData.scanned || {};
-  const pairs = op.src === 'casual' ? sc.casualPairs : op.src === 'tourn' ? sc.tournPairs : (sc.casualPairs || 0) + (sc.tournPairs || 0);
+  const pairs = op.src === 'all' ? (sc.casualPairs || 0) + (sc.rankedPairs || 0) + (sc.tournPairs || 0) : sc[op.src + 'Pairs'];
   const cellHtml = (c, isMirror) => {
     if (isMirror) return '<td class="mx-c" style="background:#e5e7eb;color:#6b7280;" title="同型對戰 ' + c.games + ' 場">同型<br><span class="mx-n">' + c.games + '</span></td>';
     const bg = mxColor(c, MX_PAL_WEB);
@@ -7198,7 +7365,7 @@ window.renderArchTurnOrder = function () {
   const missing = sc.tournTurnEventsMissing || 0;
   box.innerHTML = '<div class="small muted" style="margin:4px 0 6px;">' + MX_SRC_LABEL[op.src] + '｜' + mxPeriodText()
     + '｜知道誰先攻的對戰 ' + known.toLocaleString('zh-TW') + ' 場'
-    + '<br>一般對戰從 v6.524 起才記錄誰先攻（之前的對戰不知道，不算進來）；錦標賽從每場賽事的對局紀錄讀出，'
+    + '<br>一般對戰與積分賽從 v6.524 起才記錄誰先攻（之前的對戰不知道，不算進來）；錦標賽從每場賽事的對局紀錄讀出，'
     + '未進場、閒置判負、管理員判定、多局制的場次不知道誰先攻，不算進來。'
     + (missing > 0 ? '<br>⚠ 還有 <b>' + missing + '</b> 場賽事還沒讀先後攻資料，按「📥 補齊錦標賽先後攻資料」。' : '')
     + '</div>'
@@ -7629,7 +7796,7 @@ function renderArchetypeDetail() {
           </label><button onclick="toggleArchDetailWinOnly(document.getElementById('arch-detail-win-only').checked)">🔍 套用篩選</button>
         </div>
         <div class="small muted" style="margin-bottom:10px;">
-          資料來源：<b>${d.source === 'tourn' ? '錦標賽' : '一般對戰'}</b>
+          資料來源：<b>${MX_SRC_LABEL[d.source] || '一般對戰'}</b>
           ${d.since ? '｜' + new Date(d.since).toLocaleDateString('zh-TW') + ' 起' : '｜全部時間'}
           ｜樣本 <b>${sampleN}</b> 副${_archDetailWinOnly ? '獲勝牌組' : '牌組'}
           ｜戰績 ${d.sample?.wins || 0} 勝 ${d.sample?.losses || 0} 負
@@ -7695,7 +7862,7 @@ function renderArchetypeStats() {
     if (!r.sampleOk) return '<td class="small muted" title="樣本不足 10 副，勝率僅供參考">' + pct(r.winRate) + ' <span class="small">(樣本少)</span></td>';
     return '<td style="color:' + col + ';font-weight:600;">' + pct(r.winRate) + '</td>';
   };
-  const tbl = (title, blk, scannedText) => {
+  const tbl = (srcKey, title, blk, scannedText) => {
     if (!blk) return '';
     const sorted = sortArchRows(blk.rows || []);
     // v1.56：平手欄只在真的有平手資料時才顯示。
@@ -7707,13 +7874,12 @@ function renderArchetypeStats() {
       '<th onclick="archSort(\'' + k + '\')" style="cursor:pointer;user-select:none;white-space:nowrap;"'
       + (title ? ' title="' + title + '"' : '') + '>' + label + arrow(k) + '</th>';
     // v1.56：牌組名可點 → 開該原型的牌組明細（代表 60 張／勝場版／遺珠之憾）
-    const srcKey = (title.indexOf('錦標賽') >= 0) ? 'tourn' : 'casual';
     const rows = sorted.map((r, i) =>
       '<tr><td>' + (i + 1) + '</td>'
       + '<td><a href="#" class="player-name" title="看這個原型的代表牌組與推薦搭配"'
       + ' onclick="showArchetypeDetail(\'' + String(r.ruleId).replace(/'/g, '&apos;') + '\',\'' + srcKey + '\'); return false;"><b>'
       + escapeHtml(r.name) + '</b></a>'
-      + (srcKey === 'casual' ? archRoomsLink(r.name) : '') + '</td>'
+      + (srcKey !== 'tourn' ? archRoomsLink(r.name) : '') + '</td>'
       + '<td>' + r.usage + '</td>'
       + '<td>' + r.wins + '</td><td>' + r.losses + '</td>'
       + (showDraws ? '<td>' + (r.draws || 0) + '</td>' : '')
@@ -7740,7 +7906,7 @@ function renderArchetypeStats() {
           ? '<table><thead>' + headHtml + '</thead><tbody>' + rows + '</tbody></table>'
           : '<div class="empty">目前的規則在這個資料源沒有任何命中。</div>')
       + '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #dfe4ea;">'
-      + '<b>未分類</b>' + (srcKey === 'casual' ? archRoomsLink('未分類') : '') + '：' + (u.usage || 0) + ' 副（勝 ' + (u.wins || 0) + ' / 負 ' + (u.losses || 0) + '，勝率 ' + pct(u.winRate) + '）'
+      + '<b>未分類</b>' + (srcKey !== 'tourn' ? archRoomsLink('未分類') : '') + '：' + (u.usage || 0) + ' 副（勝 ' + (u.wins || 0) + ' / 負 ' + (u.losses || 0) + '，勝率 ' + pct(u.winRate) + '）'
       + (uTop
           ? '<div class="small muted" style="margin-top:6px;">未分類牌組裡最常出現的<b>寶可夢</b>（可據此開新規則；點卡片可設為支援型並排除）：</div>'
             + '<div class="uncls-chips">' + uTop + '</div>'
@@ -7752,17 +7918,20 @@ function renderArchetypeStats() {
       + '</div></div>';
   };
   box.innerHTML =
-    tbl('🎮 一般對戰（休閒）', d.casual,
+    tbl('casual', '🎮 一般對戰（休閒）', d.casual,
         '掃描 ' + (d.scanned?.casualMatches || 0) + ' 場對戰、' + (d.scanned?.casualDecks || 0) + ' 副牌組'
-        + '（已排除 AI／本機對戰；「中途離開」致勝的場次只在雙方各打不到 2 個完整回合時排除，'
+        + '（' + (d.ranked ? '不含積分賽；' : '') + '已排除 AI／本機對戰；「中途離開」致勝的場次只在雙方各打不到 2 個完整回合時排除，'
         + '打到第 3 回合以後才離開的仍計入）')
-  + tbl('🏆 錦標賽', d.tourn,
+  + tbl('ranked', '🎖️ 積分賽', d.ranked,
+        '掃描 ' + (d.scanned?.rankedMatches || 0) + ' 場對戰、' + (d.scanned?.rankedDecks || 0) + ' 副牌組'
+        + '（排除規則與一般對戰相同；計分與不計分的場次都算。單一賽季與個別玩家請看「📊 積分賽統計」）')
+  + tbl('tourn', '🏆 錦標賽', d.tourn,
         '掃描 ' + (d.scanned?.tournEvents || 0) + ' 場已結束賽事、' + (d.scanned?.tournDecks || 0) + ' 副次牌組'
         + '（已排除輪空與無勝方的對局；一位選手一場賽事用同一副牌，每打一場算一次使用）')
   + '<div class="small muted" style="margin-top:10px;">'
   + '點<b>牌組名</b>可看該原型的代表 60 張與推薦搭配。點欄位標題可排序（再點一次反向）；勝率為空的原型一律排在最後。'
   + '<br>目前統計範圍：<b>' + (d.since ? new Date(d.since).toLocaleDateString('zh-TW') + ' 起' : '全部時間')
-  + '</b>（掃描 ' + (d.scanned?.casualMatches || 0) + ' 場休閒 + ' + (d.scanned?.tournEvents || 0)
+  + '</b>（掃描 ' + (d.scanned?.casualMatches || 0) + ' 場休閒 + ' + (d.ranked ? (d.scanned?.rankedMatches || 0) + ' 場積分賽 + ' : '') + (d.scanned?.tournEvents || 0)
   + ' 場賽事）。若切換時間範圍後數字不變，代表<b>現有資料都落在該範圍內</b>——可比對這裡的掃描場數確認。'
   + '目前啟用中的規則 ' + (d.ruleCount || 0) + ' 條。統計為即時計算（快取 60 秒），改完規則按「計算統計」就會反映。'
   + '<br>' + (d.multiHit
@@ -10455,10 +10624,10 @@ window.toggleSupportTag = async function(cardId) {
   const groups = [
     ['日常管理', ['overview','oracle-rooms','firebase-rooms','users','moderation','feedback']],
     ['賽事與牌組', ['tournament','ranked','preset-decks','deck-rules','card-policy']],
-    ['統計與紀錄', ['tournament-stats','stats','matches','changelog']],
+    ['統計與紀錄', ['ranked-stats','tournament-stats','stats','matches','changelog']],
     ['系統設定', ['monitor','broadcast']],
   ];
-  const aliases = { overview:'首頁 帳號總數', 'oracle-rooms':'房間 玩家 搜尋 觀戰 診斷', 'firebase-rooms':'房間 訊息', users:'帳號 email 查詢', moderation:'禁言 停權 ban 限制參賽', feedback:'回饋 回覆', tournament:'報名 賽季 開賽 裁定', 'preset-decks':'預組 匯入 下架', 'deck-rules':'原型 規則 環境圖', 'card-policy':'卡包 允許標', ranked:'積分賽 天梯 賽季 結算 禁賽 調分 作廢 測試名單 總開關', 'tournament-stats':'冠軍 排名 歷屆賽事', stats:'對戰 勝率 報表', matches:'對戰 歷史 回放', changelog:'版本 更新紀錄', monitor:'時間限制 限時 計時 開關 設定 連線', broadcast:'公告 廣播' };
+  const aliases = { overview:'首頁 帳號總數', 'oracle-rooms':'房間 玩家 搜尋 觀戰 診斷', 'firebase-rooms':'房間 訊息', users:'帳號 email 查詢', moderation:'禁言 停權 ban 限制參賽', feedback:'回饋 回覆', tournament:'報名 賽季 開賽 裁定', 'preset-decks':'預組 匯入 下架', 'deck-rules':'原型 規則 環境圖', 'card-policy':'卡包 允許標', ranked:'積分賽 天梯 賽季 結算 禁賽 調分 作廢 測試名單 總開關', 'ranked-stats':'積分賽 天梯 玩家 戰績 email 分數 常用牌組 勝率 查詢', 'tournament-stats':'冠軍 排名 歷屆賽事', stats:'對戰 勝率 報表', matches:'對戰 歷史 回放', changelog:'版本 更新紀錄', monitor:'時間限制 限時 計時 開關 設定 連線', broadcast:'公告 廣播' };
   const tabs = Array.from(sidebar.querySelectorAll('.tab[data-tab]'));
   const tabMap = new Map(tabs.map(el => [el.dataset.tab, el]));
   const labelOf = el => (el?.textContent || '').trim().replace(/\s+/g,' ');

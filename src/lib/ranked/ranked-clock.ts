@@ -70,21 +70,50 @@ export function rankedClockDueAt(c: PlayerClockState, seat: Seat): number | null
   return c.at + (c.quick[seat] ? c.quickLeft[seat] : Math.max(0, c.minutes * 60_000 - c.spent[seat]) + QUICK_TURN_MS);
 }
 
-/** 套用一手之後，把計時結算到現在並寫進新盤面。沒有計時、或對局已結束 ⇒ 原樣回傳。 */
-export function stampRankedClock(prev: GameState, next: GameState, minutes: number, now: number): GameState {
+/** ⭐v6.751 對手連續這麼多個自己的回合都由電腦收尾 ⇒ 當作已經離開，對手的瀏覽器可以宣告棄權獲勝（站長 2026-12-22 同意）。 */
+export const RANKED_AWAY_TURNS = 3;
+/** 已經當作離開時，這個回合再等這麼久沒動靜就出現宣告鈕（剛好回來的人還有時間操作一手）。 */
+export const RANKED_AWAY_WAIT_MS = 15_000;
+type RankedClock = NonNullable<GameState['rankedClock']>;
+function idleOf(c: GameState['rankedClock']): NonNullable<RankedClock['idle']> {
+  const i = c?.idle;
+  return i && pair(i.run, num) && pair(i.key, (x) => typeof x === 'string') ? { run: [...i.run], key: [...i.key] } : { run: [0, 0], key: ['', ''] };
+}
+/** 這個座位的回合鍵裡的回合數（自己的回合數每輪 +1）；不是這種鍵 ⇒ -1。 */
+const turnOfKey = (key: string): number => { const n = Number(key.split(':')[1]); return key && Number.isInteger(n) ? n : -1; };
+/**
+ * 這個座位到目前為止「連續」幾個自己的回合都由電腦收尾（自己只要操作過一手就歸零）。
+ *   最後一次收尾必須就是他最近的那個回合：中間有任何一個回合是自己結束的（對手是不會歸零的舊版網頁也一樣）⇒ 不算連續。
+ */
+export function rankedIdleRun(g: GameState | null | undefined, seat: Seat): number {
+  if (!g) return 0;
+  const i = idleOf(g.rankedClock), last = turnOfKey(i.key[seat]);
+  return last >= 0 && last >= g.turn - 1 ? i.run[seat] : 0;
+}
+export function rankedSeatAway(g: GameState | null | undefined, seat: Seat): boolean { return !!g && g.phase === 'playing' && rankedIdleRun(g, seat) >= RANKED_AWAY_TURNS; }
+
+/** 套用一手之後，把計時結算到現在並寫進新盤面。沒有計時、或對局已結束 ⇒ 原樣回傳。by：這一手是哪個座位的玩家自己操作的（連續代收尾次數歸零）。 */
+export function stampRankedClock(prev: GameState, next: GameState, minutes: number, now: number, by?: Seat): GameState {
   if (next.phase !== 'playing') return next;
   const base = rankedClockBase(prev, minutes, now);
   const min = base?.minutes ?? parseRankedClockMinutes(minutes);
   if (!min) return next;
   const clock = advancePlayerClock(base, next, policyOf(min), Math.max(now, base?.at ?? now));
-  return clock ? { ...next, rankedClock: clock } : next;
+  if (!clock) return next;
+  const out: RankedClock = clock;
+  if ((by === 0 || by === 1) && out.idle) { const idle = idleOf(out); idle.run[by] = 0; idle.key[by] = ''; out.idle = idle; }
+  return { ...next, rankedClock: out };
 }
 
-/** 自動收尾寫進房間的盤面：加一行紀錄、結算計時、收尾次數＋1（舊盤面從此蓋不掉它，見 auto-step.ts）。 */
-export function sealRankedAuto(base: GameState, step: GameState, minutes: number, now: number): GameState {
+/** 自動收尾寫進房間的盤面：加一行紀錄、結算計時、收尾次數＋1（舊盤面從此蓋不掉它，見 auto-step.ts）。
+ *  seat：替誰收尾。只有在他自己的回合才算進連續次數，同一個半回合分好幾步收尾只算一次。 */
+export function sealRankedAuto(base: GameState, step: GameState, minutes: number, now: number, seat?: Seat): GameState {
   const next = stampRankedClock(base, { ...step, log: [...step.log, { turn: step.turn, playerIndex: null, timestamp: now, message: RANKED_AUTO_LOG }] }, minutes, now);
   const clock = next.rankedClock ?? rankedClockBase(base, minutes, now);
-  return clock ? { ...next, rankedClock: { ...clock, auto: autoStepCount(base) + 1 } } : next;
+  if (!clock) return next;
+  const idle = idleOf(base.rankedClock), key = actionTurnKey(base);
+  if (seat !== undefined && base.activePlayerIndex === seat && idle.key[seat] !== key) { idle.run[seat] = turnOfKey(idle.key[seat]) === base.turn - 1 ? idle.run[seat] + 1 : 1; idle.key[seat] = key; }
+  return { ...next, rankedClock: { ...clock, auto: autoStepCount(base) + 1, idle } };
 }
 
 /**

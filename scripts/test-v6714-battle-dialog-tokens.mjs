@@ -77,7 +77,7 @@ for (const [n, c, x] of curStatic) ok(n, c, x);
 const extractMarkup = (src, a, b) => extractFirstBranchMarkup(src, a, b).replace(/\suse:\w+(=X)?/g, '');
 function fixtures(s) {
   return {
-    forfeit: extractMarkup(s.G, '<div class="forfeit-modal-backdrop"', '{/if}'),
+    forfeit: extractMarkup(s.G, '<div class="forfeit-modal-backdrop"', '\n{/if}'),
     // v6.715（Rule 40）：「我方等待 strip」搬進提醒堆疊、那行註解跟著移走 ⇒ 結尾錨點改用兩版都有的「v5.180 提議返回房間」註解（抽到的仍是同一個提議視窗）
     restart: extractMarkup(s.G, '<div class="zoom-overlay restart-proposal-overlay">', '<!-- v5.180 提議返回房間 modal/strip/toast -->'),
     undo: extractMarkup(s.G, '<div class="modal-overlay undo-modal-overlay"', '<!-- >>> v6361-draw-modal -->'),

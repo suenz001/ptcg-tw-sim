@@ -747,8 +747,8 @@ if (!HEAD_FAIL) {
     "        const now = Date.now();\n        await db.collection(RK_PAIR_COLL).findOne({ status: 'playing', dlv: 0 });", 'Q1');
   await mutate('停用時建房仍先讀房間', 'SRV', "        if (_rkDisabled(cfg) || !_rkVisibleFor(cfg, me.email)) {\n          _rqCancel(m, now);", "        if (false) {\n          _rqCancel(m, now);", 'Q2');
   await mutate('停用時取消仍作廢', 'SRV', "      if (!m.commitUnknown || _rkDisabled(cfg) || m.everDone === true) return;", "      if (!m.commitUnknown || m.everDone === true) return;", 'Q2');
-  await mutate('一筆失敗就整個中斷', 'SRV', "          try { st = await _rkSettlePairing(ap, cfg, now, 'auto'); }\n          catch (e) {",
-    "          try { st = await _rkSettlePairing(ap, cfg, now, 'auto'); }\n          catch (e) { throw e;", 'Q4');
+  await mutate('一筆失敗就整個中斷', 'SRV', "          try { st = await _rkSettlePairing(ap, cfg, now, 'auto', me.email); }\n          catch (e) {",
+    "          try { st = await _rkSettlePairing(ap, cfg, now, 'auto', me.email); }\n          catch (e) { throw e;", 'Q4');
   await mutate('失敗不退避', 'SRV', "          if (bo && now < bo.until) { _failed = true; continue; }\n", "", 'Q5');
   // P2-4
   await mutate('主名單成功回放不驗期限', 'SRV', "          if (_rqReplayLive(m.doneAt, now)) return res.json(_rqHostingView(mid, code));\n          return _stale(now);",

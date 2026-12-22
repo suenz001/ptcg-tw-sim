@@ -24,7 +24,7 @@ import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ⚠ 必須是留在 main 上的那一顆（IRON_RULES Rule 45）：v6.716
 const BASE_SHA = '22241ceac5a10e8f20b91a33bf427f4b53864fed';
-const P = { D: 'src/routes/decks/+page.svelte', DP: 'src/routes/deck-posts/+page.svelte', H: 'src/routes/+page.svelte', L: 'src/routes/+layout.svelte', RT: 'src/lib/route-titles.ts', Q: 'src/lib/game/battle-dialog.ts', BD: 'src/routes/game/BattleDialog.svelte' };
+const P = { D: 'src/routes/decks/+page.svelte', DP: 'src/routes/deck-posts/+page.svelte', H: 'src/routes/+page.svelte', HR: 'src/lib/hard-refresh-ask.ts', L: 'src/routes/+layout.svelte', RT: 'src/lib/route-titles.ts', Q: 'src/lib/game/battle-dialog.ts', BD: 'src/routes/game/BattleDialog.svelte' };
 const norm = (s) => s.replace(/\r\n/g, '\n');
 const read = (p) => { try { return norm(readFileSync(join(ROOT, p), 'utf8')); } catch { return ''; } };
 const cur = Object.fromEntries(Object.entries(P).map(([k, p]) => [k, read(p)]));
@@ -45,7 +45,7 @@ function staticChecks(s) {
   const strayMarkup = [...mk.matchAll(NATIVE)].filter((m) => { const ctx = mk.slice(Math.max(0, m.index - 400), m.index); return !/javascript:\(function\(\)|bm-drag-btn|bm-code/.test(ctx); });
   out.push(['[A1b] 牌組構築的標記裡只剩書籤小工具的程式碼字串', strayMarkup.length === 0 && [...mk.matchAll(NATIVE)].length <= 3, String(strayMarkup.length)]);
   const allAwaited = ['D', 'DP', 'H'].every((k) => { const sc = scriptOf(s[k]); const calls = (sc.match(/\bui(?:Confirm|Prompt)\(/g) || []).length; const aw = (sc.match(/await ui(?:Confirm|Prompt)\(/g) || []).length; return calls === aw; });
-  const nConfirm = ['D', 'DP', 'H'].reduce((n, k) => n + (scriptOf(s[k]).match(/await uiConfirm\(/g) || []).length, 0);
+  const nConfirm = ['D', 'DP', 'H', 'HR'].reduce((n, k) => n + ((k === 'HR' ? s[k] : scriptOf(s[k])).match(/await uiConfirm\(/g) || []).length, 0);
   out.push(['[A2] 三頁的 uiConfirm／uiPrompt 一律 await（共 ≥ 14 處 confirm）', allAwaited && nConfirm >= 14, String(nConfirm)]);
   const D = scriptOf(s.D), DP = scriptOf(s.DP), H = scriptOf(s.H);
   const RE = {
@@ -61,7 +61,8 @@ function staticChecks(s) {
     'DP:async function deleteMine(': /await uiConfirm\('確定要刪除「'[\s\S]*?\n\s*if \(!canPost \|\| deleteBusy \|\| accountSeq !== mineAccountSeq\) return;/,
     'DP:async function deleteComment(': /await uiConfirm\('確定要刪除這則留言[^\n]*\n\s*if \(!canPost \|\| commentDeleteBusy\) return;/,
     // v6.718（Rule 40）：只改說明文字（避免玩家誤會成清掉整個瀏覽器），重新檢查的判準不變
-    'H:async function hardRefresh(': /await uiConfirm\('將清除(?:瀏覽器|本網站的)快取[^\n]*\n\s*if \(!ok \|\| hardRefreshing\) return;/,
+    // v6.751（Rule 40）：詢問視窗搬到全站共用的 hard-refresh-ask.ts，重新檢查的判準不變
+    'HR:async function askHardRefresh(': /await uiConfirm\('將清除本網站的快取[^\n]*\n[^\n]*\n\s*if \(!ok \|\| busy\) return;/,
   };
   const bad = [];
   for (const [key, re] of Object.entries(RE)) { const [k, sig] = key.split(':'); const src = s[k]; const b = fnBody(src, sig); if (!b || !re.test(b)) bad.push(key); }

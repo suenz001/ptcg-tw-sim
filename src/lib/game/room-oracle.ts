@@ -404,7 +404,7 @@ function _waitingOnOpp(gs: any, seat: 0 | 1): boolean {
   return gs.activePlayerIndex === opp;
 }
 
-export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1): Promise<boolean> {
+export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1, stillOk?: (cur: GameState) => boolean): Promise<boolean> {
   const uid = oracleCurrentUid();
   if (!uid) return false;
   const code = roomCode.toUpperCase();
@@ -416,6 +416,7 @@ export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1): 
       const myGs = cur.gameState;
       // v5.605：以最新伺服器盤面再驗證——對手其實已行動(我方畫面 stale)→ 不判
       if (!_waitingOnOpp(myGs as any, mySeatIdx)) throw new Error('OPP_ACTED');
+      if (stillOk && !stillOk(myGs as GameState)) throw new Error('OPP_ACTED');   // ⭐v6.751 積分賽「連續 3 回合沒操作」：對手剛回來動過 ⇒ 不判
       const oppIdx = (1 - mySeatIdx) as 0 | 1;
       const oppName = myGs.players?.[oppIdx]?.name ?? ('P' + (oppIdx + 1));
       const myName = myGs.players?.[mySeatIdx]?.name ?? ('P' + (mySeatIdx + 1));

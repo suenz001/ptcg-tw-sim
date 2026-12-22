@@ -580,7 +580,7 @@ T('[現況鎖/棄權] 棄權相關三處逐字不變（站長裁定「塞住的�
     '棄權門檻的算法被改了');
   assert.ok(/oppInactivityWarn = \(Date\.now\(\) - _lastActionAt\) >= thresholdMs;/.test(IV_BODY),
     '棄權提示的觸發條件被改了');
-  assert.ok(/const granted = await claimOpponentForfeit\(roomCode, mySeatIdx as 0 \| 1\);/.test(GP),
+  assert.ok(/const granted = await claimOpponentForfeit\(roomCode, mySeatIdx as 0 \| 1(?:, _stillOk)?\);/.test(GP),
     '伺服器端棄權再驗證的呼叫被改了');
 });
 await TA('[現況鎖/棄權行為] 對手真的掛機 3 分鐘 ⇒ 棄權提示照跳', async () => {

@@ -115,6 +115,13 @@ function countingYield(overrideEvery) {
   };
 }
 
+// v6.751 Rule 40：端點改用中央 v222-arch-sources（一般對戰／積分賽／錦標賽）⇒ 把出貨碼那一段一起帶進來跑
+const ARCH_SRC = (pat.split('// >>> v222-arch-sources')[1] || '').split('// <<< v222-arch-sources')[0];
+// v6.751：把「怎麼讀」換回 limit(20000).toArray()（迴圈本體與計數不動，計數已改成分桶）——⑤ 的「改前」與 ⑦ 的突變共用
+const TO_ARRAY = (s) => s.replace(
+  /const _cursor = db\.collection\('matchRecords'\)\n(\s*)\.find\(q, (\{ projection: [^\n]*\})\)\n\s*\.sort\(\{ endedAt: -1 \}\);\n(\s*)for await \(const m of _cursor\) \{/,
+  (m, ind, proj, ind2) => "const rows = await db.collection('matchRecords')\n" + ind + '.find(q, ' + proj + ')\n' + ind
+    + '.sort({ endedAt: -1 }).limit(20000).toArray();\n' + ind2 + 'for (const m of rows) {');
 function buildHandler(arrowSrc, extra, docs, batchSize) {
   const spy = { toArray: 0, iter: 0, projection: null };
   const casual = makeColl(docs, spy, batchSize || 8000);
@@ -124,7 +131,7 @@ function buildHandler(arrowSrc, extra, docs, batchSize) {
   try { Y = extractYield(); } catch (e) { Y = null; }
   const base = { db, console, ...stubs, ...(Y || {}), ...(extra || {}) };
   const names = Object.keys(base), vals = Object.values(base);
-  return { h: new Function(...names, '"use strict"; return (' + arrowSrc + ');')(...vals), spy };
+  return { h: new Function(...names, '"use strict";' + ARCH_SRC + '\nreturn (' + arrowSrc + ');')(...vals), spy };
 }
 const call = async (h, query) => { const res = mkRes(); await h({ query }, res); assert.ok(res.body && !res.body.error, 'handler 回錯誤: ' + (res.body && res.body.error)); return res.body; };
 
@@ -167,7 +174,7 @@ await T('② 總表端點：儀器 —— 休閒側走 cursor，一筆都沒有 
   assert.strictEqual(spy.toArray, 0, 'matchRecords 被 toArray 了 ' + spy.toArray + ' 筆 —— 那正是 v6.240 的 1.1GB 事故');
   assert.strictEqual(spy.iter, CASUAL_N, 'cursor 只吃到 ' + spy.iter + ' 筆');
   // projection 不可被順手改掉（少了它就會把整包 matchRecord 讀進來）
-  assert.deepStrictEqual(spy.projection, { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1 }, 'projection 被動過');
+  assert.deepStrictEqual(spy.projection, { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1, ranked: 1 }, 'projection 被動過')   /* v6.751：多 ranked（分桶用，一個布林） */;
 });
 
 await T('③ 明細端點：25,000 場全部進入統計，採用率是全量真值', async () => {
@@ -236,13 +243,11 @@ await T('⑤ ⭐ 事件迴圈實測：全量掃描期間，玩家探針不得被
   // (a) 出貨碼（cursor + 每 200 筆讓路）
   const shipped = await measure(statsArrow, extra, BIG, 8000);
   // (b) 正對照：把讓路拿掉 ⇒ 必須明顯更糟（否則代表探針壓根量不到東西＝儀器壞了，Rule 33）
-  const noYield = statsArrow.replace(/\n\s*const _y = adminScanYield\(scanned\.casualMatches\); if \(_y\) await _y;/, '');
+  const noYield = statsArrow.replace(/\n\s*const _y = adminScanYield\(scanned\.casualMatches \+ scanned\.rankedMatches\); if \(_y\) await _y;/, '');
   assert.notStrictEqual(noYield, statsArrow, '突變錨點對不上（讓路那行寫法改了？）');
   const bare = await measure(noYield, { _archStatsCache: new Map() }, BIG, 8000);
   // (c) 改前：limit(20000).toArray() —— 一發連續同步阻塞
-  const before = statsArrow.replace(
-    /const _cursor = db\.collection\('matchRecords'\)\n(\s*)\.find\(q, \{ projection: \{ 'p1\.cardCounts': 1, 'p2\.cardCounts': 1, winner: 1 \} \}\)\n\s*\.sort\(\{ endedAt: -1 \}\);\n\s*for await \(const m of _cursor\) \{\n\s*scanned\.casualMatches\+\+;\n\s*const _y = adminScanYield\(scanned\.casualMatches\); if \(_y\) await _y;/,
-    "const rows = await db.collection('matchRecords')\n$1.find(q, { projection: { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1 } })\n$1.sort({ endedAt: -1 }).limit(20000).toArray();\n          scanned.casualMatches = rows.length;\n          for (const m of rows) {");
+  const before = TO_ARRAY(statsArrow).replace(/\n\s*const _y = adminScanYield\([^)]*\); if \(_y\) await _y;/, '');
   assert.notStrictEqual(before, statsArrow, '「改前」重建錨點對不上');
   const old = await measure(before, { _archStatsCache: new Map() }, BIG, 8000);
 
@@ -307,13 +312,7 @@ await T('⑥ 讓路 helper 本身的單元行為：不到節拍回 null（連 mi
 });
 
 await T('⑦ 突變測試：把 limit(20000).toArray() 加回去 ⇒ ①③ 必須翻紅', async () => {
-  const MUT = (s) => s.replace(
-    /const _cursor = db\.collection\('matchRecords'\)\n(\s*)\.find\(q, \{ projection: \{ 'p1\.cardCounts': 1, 'p2\.cardCounts': 1, winner: 1 \} \}\)\n\s*\.sort\(\{ endedAt: -1 \}\);\n\s*for await \(const m of _cursor\) \{\n\s*(scanned\.casualMatches\+\+|scannedSrc\+\+);\n\s*const _y = adminScanYield\([^)]*\); if \(_y\) await _y;/,
-    (m, ind, counter) => "const rows = await db.collection('matchRecords')\n" + ind
-      + ".find(q, { projection: { 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1 } })\n" + ind
-      + ".sort({ endedAt: -1 }).limit(20000).toArray();\n          "
-      + (counter.startsWith('scannedSrc') ? 'scannedSrc = rows.length;' : 'scanned.casualMatches = rows.length;')
-      + "\n          for (const m of rows) {");
+  const MUT = TO_ARRAY;
   const mutStats = MUT(statsArrow), mutDetail = MUT(detailArrow);
   assert.notStrictEqual(mutStats, statsArrow, '總表突變錨點對不上');
   assert.notStrictEqual(mutDetail, detailArrow, '明細突變錨點對不上');
@@ -333,7 +332,7 @@ await T('⑦ 突變測試：把 limit(20000).toArray() 加回去 ⇒ ①③ 必�
 });
 
 await T('⑧ admin.html：MI_SCAN_CAP.casual 不得再寫 20000（否則超過 2 萬場永遠誤報「已達查詢上限」）', () => {
-  const m = /const MI_SCAN_CAP = \{ casual: \['casualMatches', ([^\]]+)\], tourn: \['tournEvents', ([^\]]+)\] \};/.exec(adm);
+  const m = /const MI_SCAN_CAP = \{ casual: \['casualMatches', ([^\]]+)\],(?: ranked: \['rankedMatches', Infinity\],)? tourn: \['tournEvents', ([^\]]+)\] \};/.exec(adm);
   assert.ok(m, '找不到 MI_SCAN_CAP（寫法改了？）');
   assert.strictEqual(m[1].trim(), 'Infinity', '休閒側仍寫 ' + m[1] + ' —— 已經沒有查詢上限了');
   assert.strictEqual(m[2].trim(), 'Infinity', '錦標賽側被改回 ' + m[2] + '（v6.241 已移除上限）');

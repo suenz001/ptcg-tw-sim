@@ -299,7 +299,7 @@ T('[現況鎖/棄權] 棄權三處逐字不變，而且救援窗只**讀**不寫
     '棄權門檻的算法被改了');
   assert.ok(/oppInactivityWarn = \(Date\.now\(\) - _lastActionAt\) >= thresholdMs;/.test(IV_BODY),
     '棄權提示的觸發條件被改了');
-  assert.ok(/const granted = await claimOpponentForfeit\(roomCode, mySeatIdx as 0 \| 1\);/.test(GP),
+  assert.ok(/const granted = await claimOpponentForfeit\(roomCode, mySeatIdx as 0 \| 1(?:, _stillOk)?\);/.test(GP),
     '伺服器端棄權再驗證的呼叫被改了');
   // 救援窗那一行只能出現在 `const _resyncGapMs = …` 的右手邊，不可以去寫 oppInactivityWarn
   const line = /const _resyncGapMs = casualResyncInLastChance\([^;]*;/.exec(stripComments(IV_BODY));

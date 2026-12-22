@@ -37,7 +37,7 @@ export interface CasualMatchView {
 
 export type CasualMatchResult =
   | { ok: true; view: CasualMatchView }
-  | { ok: false; message: string; code: string; status: number };
+  | { ok: false; message: string; code: string; status: number; /** ⭐v6.751 ranked-busy：還沒結束的那一場的房號 */ roomCode?: string };
 
 function apiBase(): string {
   return (((import.meta as unknown) as { env?: { VITE_ORACLE_API_URL?: string } }).env?.VITE_ORACLE_API_URL) || '';
@@ -109,7 +109,7 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
     // 沒有哨兵 ⇒ 伺服器還沒更新到有自動配對的版本
     return { ok: false, message: '伺服器尚未支援自動配對', code: 'unsupported', status: res.status };
   }
-  if (!res.ok) return { ok: false, message: String(j.error || '自動配對失敗'), code: String(j.code || 'error'), status: res.status };
+  if (!res.ok) return { ok: false, message: String(j.error || '自動配對失敗'), code: String(j.code || 'error'), status: res.status, roomCode: typeof j.roomCode === 'string' ? j.roomCode : undefined };
   return { ok: true, view: j as unknown as CasualMatchView };
 }
 

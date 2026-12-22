@@ -105,7 +105,7 @@ function client(w, seat, pageSrc = PAGE, M = mod) {
   const js = transformSync(blk, { loader: 'ts' }).code;
   const st = { game: w.room.gameState, seat, online: true, sfx: 0 };
   const env = { ...M, $state: (v) => v, $effect: () => {}, pool, poolReady: true, isSyncing: false, mode: 'online', isTournament: false, isTReplay: false, roomCode: 'RK12', mySeatIdx: seat, myPlayerIndex: seat, rkRoomCode: 'RK12', roomData: null, untrack: (f) => f(),
-    _unpushedState: null, _pushInFlightMarks: [], rkReportedFor: '', rkResultText: '', _repushAttempts: 0, _forceAdoptNext: false, unsubRoom: () => {}, subscribeRoom: () => { st.resub = (st.resub || 0) + 1; return () => {}; }, handleRoomUpdate: () => {}, casualWaitingSelfInput: () => false,
+    _unpushedState: null, _pushInFlightMarks: [], rkReportedFor: '', rkResultText: '', _lastActionAt: T0, isWaitingOnOpponent: (g, s) => M.actionResponsibility(g).includes(1 - s) && !M.actionResponsibility(g).includes(s), _repushAttempts: 0, _forceAdoptNext: false, unsubRoom: () => {}, subscribeRoom: () => { st.resub = (st.resub || 0) + 1; return () => {}; }, handleRoomUpdate: () => {}, casualWaitingSelfInput: () => false,
     ...Object.fromEntries(PICKERS.map((k) => [k, null])),
     getServerClockOffsetMs: () => (st.noOffset ? null : 0), gameClockNow: () => w.now, Date: class extends Date { static now() { return w.now; } },
     _beginPushTrack: () => ({}), _endPushTrack: () => {}, detectSpectatorStateDiffSfx: () => { st.sfx++; }, console: { warn() {} },
@@ -135,7 +135,7 @@ function client(w, seat, pageSrc = PAGE, M = mod) {
     },
     /** 本機的一手推送：走真的推送端判準（shouldSkipStalePush）。 */
     push(g) { if (M.shouldSkipStalePush(g, w.room.gameState)) return false; w.room = { gameState: JSON.parse(JSON.stringify(g)) }; return true; },
-    act(action) { const n = M.stampRankedClock(st.game, applyAt(st.game, action, w.now), 15, w.now); st.game = n; return this.push(n); } };
+    act(action) { const n = M.stampRankedClock(st.game, applyAt(st.game, action, w.now), 15, w.now, seat); st.game = n; return this.push(n); } };
 }
 function world(pageSrc, M) {
   const w = { now: T0, room: { gameState: START }, pushes: 0, tries: 0, by: [] };
@@ -368,7 +368,7 @@ await t('C3 開局登記帶回配對的分鐘數；中途改設定不影響', ()
 
 console.log('D 接線');
 await t('D1 對戰頁：dispatch 每一手結算、收尾中不接受操作、同一個小視窗', () => {
-  assert.ok(PAGE.includes('if (rkClockOn && newState !== prevState && getServerClockOffsetMs() !== null) newState = stampRankedClock(prevState, newState, rkClockMin, gameClockNow());\n    game = newState;'));
+  assert.ok(PAGE.includes('if (rkClockOn && newState !== prevState && getServerClockOffsetMs() !== null) newState = stampRankedClock(prevState, newState, rkClockMin, gameClockNow(), mySeatIdx as 0 | 1);\n    game = newState;'));
   assert.ok(PAGE.indexOf('// >>> v6745-dispatch-gate') < PAGE.indexOf('const prevState = game;') && PAGE.includes('$effect(() => { void rkClockOn; void game; untrack(rkClockCloseStale); });')); assert.ok(PAGE.includes('<PlayerClockNotice clock={rkClock} seat={mySeatIdx} now={timerNow} />'));
   assert.ok(PAGE.includes('if (b.ok) { rkClockFor = { room: code, game: b.gameId, min: b.clockMin }; return; }'));
 });

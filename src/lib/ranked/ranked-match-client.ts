@@ -30,10 +30,20 @@ export interface RankedMatcherDeps {
   /** 剛找到對手（播提示音、改分頁標題） */
   onFound?: (v: CasualMatchView) => void;
 }
-export interface RankedMatcherState { view: CasualMatchView | null; busy: boolean; answering: boolean; entered: boolean; error: string; notice: string }
+export interface RankedMatcherState { view: CasualMatchView | null; busy: boolean; answering: boolean; entered: boolean; error: string; notice: string;
+  /** ⭐v6.751 按開始配對時，伺服器說上一場還沒結束 ⇒ 那一場的房號（畫面給「回到對戰」）；沒有 ⇒ 空字串 */
+  unfinished: string }
+
+/** 「還有一場沒結束」的房號：新伺服器直接給；舊伺服器只寫在訊息裡。 */
+export function rankedUnfinishedRoom(r: CasualMatchResult): string {
+  if (r.ok || r.code !== 'ranked-busy') return '';
+  const c = (r.roomCode || (/房號 ([A-Za-z0-9]+)/.exec(r.message) ?? [])[1] || '').toUpperCase();
+  return RANKED_ROOM_RE.test(c) ? c : '';
+}
+export const RANKED_ROOM_RE = /^[A-Z0-9]{4,12}$/;
 
 export function createRankedMatcher(d: RankedMatcherDeps) {
-  const s: RankedMatcherState = { view: null, busy: false, answering: false, entered: false, error: '', notice: '' };
+  const s: RankedMatcherState = { view: null, busy: false, answering: false, entered: false, error: '', notice: '', unfinished: '' };
   let gen = 0, seq = 0, applied = 0;      // gen：停止／重新開始 +1，舊的回應與計時器作廢；seq：回應可能亂序，只採用比已採用的更晚送出的
   let timer: unknown = null, disposed = false;
   const emit = () => d.onChange({ ...s });
@@ -70,11 +80,11 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
     async start() {
       if (disposed || s.busy || active() || s.entered) return;
       const g = ++gen, n = ++seq;
-      s.busy = true; s.error = ''; s.notice = ''; emit();
+      s.busy = true; s.error = ''; s.notice = ''; s.unfinished = ''; emit();
       const r = await d.join();
       s.busy = false;
       if (g !== gen) { emit(); if (r.ok) d.leave(false); return; }   // 等待期間取消或離開 ⇒ 伺服器那邊可能已排進去，要退掉
-      if (!r.ok) { s.error = r.message; s.view = null; emit(); return; }
+      if (!r.ok) { s.unfinished = rankedUnfinishedRoom(r); s.error = s.unfinished ? '' : r.message; s.view = null; emit(); return; }
       apply(r.view, g, n);
     },
     async answer(ok: boolean) {
