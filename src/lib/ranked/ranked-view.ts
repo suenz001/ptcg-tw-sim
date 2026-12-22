@@ -42,3 +42,16 @@ export function rankedTimeText(ms: number | null | undefined): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return (t.getUTCMonth() + 1) + '/' + t.getUTCDate() + ' ' + p(t.getUTCHours()) + ':' + p(t.getUTCMinutes());
 }
+
+/**
+ * ⭐v6.744（Sol 審查 P2-7）名片編輯器儲存積分賽外框：選擇沒變 ⇒ 不送；有變 ⇒ 送出「呼叫當下」的選擇，
+ *   成功後回傳的 saved 是送出去的那一個（等回應期間玩家又改選 ⇒ 改選的不會被當成已儲存，下次儲存照樣會送）。
+ */
+export async function rankedSaveFrameChoice<R extends { ok: boolean }>(
+  chosen: string | null, saved: string | null, send: (frame: string | null) => Promise<R>,
+): Promise<{ sent: false; saved: string | null } | { sent: true; saved: string | null; res: R }> {
+  if (chosen === saved) return { sent: false, saved };
+  const frame = chosen;
+  const res = await send(frame);
+  return { sent: true, saved: res.ok ? frame : saved, res };
+}

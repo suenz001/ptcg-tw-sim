@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { block, makeDb, makeApp, NOW, CFG_OPEN, SEASON, P } from './lib/ranked-harness-v6698.mjs';
+import { makeDb, makeApp, NOW, CFG_OPEN, SEASON, P } from './lib/ranked-harness-v6698.mjs';
+import { fnSrc, profHelpers, load, ME, noEmail, QUIET, settle } from './lib/ranked-player-harness-v6743.mjs';
 import { readBaseBlob, hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 import { envSkip } from './lib/env-skip.mjs';
 import { cssOf } from './lib/svelte-style-block.mjs';
@@ -30,46 +31,7 @@ async function t(name, fn) {
   catch (e) { console.log('  ❌ ' + name + '：' + String(e?.message ?? e).slice(0, 300)); fail++; results.push([name, false]); }
 }
 
-// ── 伺服器載入器：v190＋v191 區塊，外加名片區塊的幾支 helper（從原始碼抽出，不抄第二份）──
-function fnSrc(src, head) {
-  const a = src.indexOf(head);
-  if (a < 0) throw new Error('找不到 ' + head);
-  let i = src.indexOf('{', a), depth = 0;
-  for (; i < src.length; i++) { const c = src[i]; if (c === '{') depth++; else if (c === '}') { depth--; if (depth === 0) break; } }
-  return src.slice(a, i + 1);
-}
-function profHelpers(src) {
-  const fa = src.indexOf('    const PROF_FRAME_CATALOG = [');
-  const fb = src.indexOf('\n', src.indexOf('    const PROF_VALID_FRAMES = new Set('));
-  const cat = src.slice(fa, fb);
-  const adminOf = src.includes('function _profAdminFrameOf(') ? fnSrc(src, 'function _profAdminFrameOf(') : 'function _profAdminFrameOf(d) { return _profClampFrame(d && d.avatarFrame); }';
-  const hw = src.slice(src.indexOf('    const PROF_CARD_HW = '), src.indexOf('\n', src.indexOf('    const PROF_CARD_HW = ')));
-  return cat + '\n' + hw + '\n' + fnSrc(src, 'function _profClampFrame(') + '\n' + fnSrc(src, 'function _profClampCrop(') + '\n' + adminOf + '\n';
-}
-const QUIET = { log() {}, warn() {}, error() {} };
-function load(src, seed = {}, opt = {}) {
-  const b190 = block(src, 'v190-ranked', 15000), b191 = block(src, 'v191-ranked-queue', 8000);
-  const M = makeDb(seed, opt);
-  const { app, routes } = makeApp();
-  let who = null;
-  const ns = "function _cmNick(s) { const t = String(s == null ? '' : s).trim().slice(0, 24); return t || '玩家'; }\n";
-  const helpers = profHelpers(src);
-  const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'tournDeckIssue', '_cmQueue', '_cmByUid', 'console', 'Date', 'PROF_COLL',
-    helpers + ns + b190 + b191 + '\nreturn { _rkApplyResult: typeof _rkApplyResult === "undefined" ? undefined : _rkApplyResult, _rkGetConfig: typeof _rkGetConfig === "undefined" ? undefined : _rkGetConfig, _rkDayKey: typeof _rkDayKey === "undefined" ? undefined : _rkDayKey, __seasonReset: () => { _rkSeasonCache.at = 0; } };');
-  const DateX = opt.Date || Date;
-  const api = fn(app, M.db, async () => who, (id) => !!id && id.email === 'admin@x.com', () => 0, () => 0, () => null, new Map(), new Map(), QUIET, DateX, 'playerProfiles');
-  const call = async (u, method, path, { body = {}, query = {}, auth = true } = {}) => {
-    who = u ? { uid: u.uid, email: u.email, verified: true, emailVerified: true } : { error: '需要登入', code: 401 };
-    const res = { code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; }, headers: {}, set(k, v) { this.headers[k] = v; return this; } };
-    const h = routes[method + ' ' + path];
-    if (!h) { const e = new Error('沒有這條路由：' + method + ' ' + path); e.noRoute = true; throw e; }
-    await h({ body, query, headers: auth && u ? { authorization: 'Bearer x' } : {} }, res);
-    return res;
-  };
-  return { ...M, routes, api, call };
-}
-const ME = { uid: 'u1', email: 'p1@x.com' };
-const noEmail = (o) => assert.ok(!JSON.stringify(o).includes('@'), '回應含 email：' + JSON.stringify(o).slice(0, 200));
+// ── 伺服器載入器：⭐v6.744 抽到 scripts/lib/ranked-player-harness-v6743.mjs（v6.744 守衛共用同一份）──
 // 本季 12 位玩家：p1..p12；p3 定級中（games 2）、p4 禁賽、p5 保留中、p6 分數不是數字
 function seedBoard(extra = {}) {
   const players = [];
@@ -79,7 +41,7 @@ function seedBoard(extra = {}) {
   players[5].rating = NaN;           // p6 資料壞掉
   for (let n = 13; n <= 16; n++) players.push(P(n, 1400 - (n - 12) * 10, { games: 10 }));   // 1390／1380／1370／1360：只有前兩位擠得進前 10
   return {
-    rankedConfig: [{ _id: 'main', config: { ...CFG_OPEN.config, leaderboardSize: 10 } }], rankedSeasons: [{ ...SEASON, framesRevalidated: true }],
+    rankedConfig: [{ _id: 'main', config: { ...CFG_OPEN.config, leaderboardSize: 10 } }], rankedSeasons: [{ ...SEASON, framesRvDone: true }],
     rankedPlayers: players,
     rankedBans: [{ _id: 'p4@x.com', active: true }, { _id: 'p9@x.com', active: false }],
     playerProfiles: [
@@ -146,8 +108,9 @@ await t('A5 季末結算與排行榜同一份判準：定級場數 0 時，沒�
   const r = await L.call(ME, 'GET', '/api/ranked/leaderboard');
   assert.ok(!r.body.rows.some((x) => x.rating === 1900), '0 場的人不應上榜');
   assert.equal(r.body.minGames, 1);
-  assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size)).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
-  assert.equal((SRC.match(/games: \{ \$gte: /g) || []).length, 1, '上榜門檻只能有一份');
+  assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
+  // ⭐v6.744 起過濾改在讀回來之後做（每批讀取量固定）；判準仍只有一份 _rkBoardMinGames
+  assert.equal((SRC.match(/games: \{ \$gte: /g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
 });
 // 最近 20 場的種子：p1 打了 25 場配對（一半在 a、一半在 b），外加一場沒有比賽紀錄（沒開打就作廢）與一場別季
 function seedHist() {
@@ -161,13 +124,14 @@ function seedHist() {
     const mySide = asA ? 0 : 1;
     const won = i % 4 !== 0;
     const status = i === 24 ? 'unscored' : i === 23 ? 'reverted' : i === 22 ? 'conflict' : 'scored';
-    matches.push({ _id: id, seasonId: 's1', winner: won ? mySide : 1 - mySide, scored: status === 'scored', status, voided: status === 'reverted',
+    const opp = 'p' + (2 + (i % 3)) + '@x.com';
+    matches.push({ _id: id, seasonId: 's1', a: asA ? 'p1@x.com' : opp, b: asA ? opp : 'p1@x.com', winner: won ? mySide : 1 - mySide, scored: status === 'scored', status, voided: status === 'reverted',
       blockReason: status === 'unscored' ? 'daily-cap' : null, createdAt: NOW - (100 - i) * 60000,
       before: [{ rating: 1500 + i, tier: 1 }, { rating: 1600 + i, tier: 2 }], after: [{ rating: 1510 + i, tier: 1 }, { rating: 1590 + i, tier: 2 }], plan: [{ secret: 'x' }] });
   }
   pairs.push({ _id: 'prX', seasonId: 's1', status: 'void', createdAt: NOW - 1000, a: { email: 'p1@x.com' }, b: { email: 'p2@x.com' } });   // 沒有比賽紀錄
   pairs.push({ _id: 'prOld', seasonId: 's0', status: 'done', createdAt: NOW - 500, a: { email: 'p1@x.com' }, b: { email: 'p2@x.com' } });
-  matches.push({ _id: 'prOld', seasonId: 's0', winner: 0, scored: true, status: 'scored', before: [{ rating: 1 }, { rating: 1 }], after: [{ rating: 2 }, { rating: 2 }] });
+  matches.push({ _id: 'prOld', seasonId: 's0', a: 'p1@x.com', b: 'p2@x.com', winner: 0, scored: true, status: 'scored', before: [{ rating: 1 }, { rating: 1 }], after: [{ rating: 2 }, { rating: 2 }] });
   return { rankedConfig: [CFG_OPEN], rankedSeasons: [SEASON], rankedPairings: pairs, rankedMatches: matches,
     playerProfiles: [{ _id: 'p3@x.com', nick: '名片三號', profileKey: 'pk3' }] };
 }
@@ -247,7 +211,9 @@ await t('A11 status：只有帶 ?frame=1 才讀名片（大廳讀狀態的查詢
   const L = load(SRC, seedFrame({ playerProfiles: [{ _id: 'p1@x.com', rankedFrame: 'steel_gear', adminFrame: null, avatarFrame: 'steel_gear' }] }));
   const r1 = await L.call(ME, 'GET', '/api/ranked/status');
   assert.equal(r1.body.myFrame, undefined);
+  await settle();   // ⭐v6.744 背景工作（例如外框重驗）也要算進來
   assert.equal(L.calls.filter((c) => c.startsWith('playerProfiles')).length, 0);
+  assert.equal(L.calls.filter((c) => c === 'rankedSeasons.updateOne').length, 0, '大廳讀狀態不可觸發任何寫入');
   const r2 = await L.call(ME, 'GET', '/api/ranked/status', { query: { frame: '1' } });
   assert.deepEqual(r2.body.myFrame, { rankedFrame: 'steel_gear', adminFrame: false });
   assert.deepEqual(r2.body.frames, ['steel_gear', 'frost_glacier']);
@@ -377,15 +343,14 @@ await t('A17 選戴外框：keepPrevSeasonFrames 開著時上一季解鎖的也�
   assert.equal(r.code, 409); assert.equal(L.data.playerProfiles[0].avatarFrame, 'admin_gold', '管理員外框不可被蓋掉');
 });
 await t('A18 外框過季：名片編輯器讀狀態時卸下不再解鎖的外框；賽季真正開始後第一次被讀到才全部重驗（排定未來賽季、兩季之間都不提早卸下）', async () => {
-  const L = load(SRC, seedFrame({ rankedSeasons: [{ ...SEASON, framesRevalidated: true }], rankedPlayers: [P(1, 1500, { peakTier: 0 })],
+  const L = load(SRC, seedFrame({ rankedSeasons: [{ ...SEASON, framesRvDone: true }], rankedPlayers: [P(1, 1500, { peakTier: 0 })],
     playerProfiles: [{ _id: 'p1@x.com', rankedFrame: 'moon_eclipse', avatarFrame: 'moon_eclipse', adminFrame: null }] }));
   const r = await L.call(ME, 'GET', '/api/ranked/status', { query: { frame: '1' } });
   assert.equal(r.body.myFrame.rankedFrame, null);
   assert.equal(L.data.playerProfiles[0].avatarFrame, null); assert.equal(L.data.playerProfiles[0].rankedFrame, null);
-  const S1 = { ...SEASON, endAt: NOW - 1000, endedEarly: true, settled: true, framesRevalidated: true };
+  const S1 = { ...SEASON, endAt: NOW - 1000, endedEarly: true, settled: true, framesRvDone: true };
   const prof = () => [{ _id: 'p1@x.com', rankedFrame: 'dragon_crest', avatarFrame: 'dragon_crest', adminFrame: null },
     { _id: 'p2@x.com', rankedFrame: 'steel_gear', avatarFrame: 'admin_gold', adminFrame: 'admin_gold' }];
-  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((res) => setImmediate(res)); };
   // 兩季之間（沒有進行中的賽季）：名片編輯器讀狀態不卸下
   const Lg = load(SRC, { rankedConfig: [CFG_OPEN], rankedSeasons: [S1], rankedPlayers: [P(1, 1700, { peakTier: 2 })], playerProfiles: prof() });
   await Lg.call(ME, 'GET', '/api/ranked/status', { query: { frame: '1' } }); await settle();
@@ -408,16 +373,18 @@ await t('A18 外框過季：名片編輯器讀狀態時卸下不再解鎖的外�
     else { assert.equal(p1.rankedFrame, null); assert.equal(p1.avatarFrame, null); }
     assert.equal(p2.rankedFrame, null); assert.equal(p2.avatarFrame, 'admin_gold', '卸下積分賽外框後名片仍是管理員外框');
     const ns = L2.data.rankedSeasons.find((x) => x._id !== 's1');
-    assert.equal(ns.framesRevalidated, true);
+    assert.equal(ns.framesRvDone, true, '全部做完才標記完成');
   }
-  // 搶到之後中途失敗 ⇒ 旗標放回 false，下一次排行榜被讀到時補跑
-  let failOnce = true;
+  // 中途失敗 ⇒ 不標記完成；⭐v6.744 起 5 分鐘後（租約也過期了）的下一次排行榜讀取補跑
+  let failOnce = true, nowX = NOW;
+  const FDx = class extends Date { static now() { return nowX; } };
   const Lx = load(SRC, { rankedConfig: [CFG_OPEN], rankedSeasons: [SEASON], rankedPlayers: [P(1, 1500, { peakTier: 0 })],
     playerProfiles: [{ _id: 'p1@x.com', rankedFrame: 'moon_eclipse', avatarFrame: 'moon_eclipse', adminFrame: null }] },
-  { fault: async (name, op, f) => { if (failOnce && name === 'playerProfiles' && op === 'find' && f && f.rankedFrame) { failOnce = false; throw new Error('db down'); } } });
+  { Date: FDx, fault: async (name, op, f) => { if (failOnce && name === 'playerProfiles' && op === 'find' && !(f && f._id && f._id.$in)) { failOnce = false; throw new Error('db down'); } } });
   await Lx.call(null, 'GET', '/api/ranked/leaderboard', { auth: false }); await settle();
-  assert.equal(Lx.data.rankedSeasons[0].framesRevalidated, false, '失敗後旗標要放回');
+  assert.notEqual(Lx.data.rankedSeasons[0].framesRvDone, true, '失敗不可標記完成');
   assert.equal(Lx.data.playerProfiles[0].rankedFrame, 'moon_eclipse');
+  nowX += 6 * 60 * 1000;
   await Lx.call(null, 'GET', '/api/ranked/leaderboard', { auth: false }); await settle();
   assert.equal(Lx.data.playerProfiles[0].rankedFrame, null, '下一次要補跑');
   // 卸下時條件寫入：重驗讀到之後管理員剛發了新外框 ⇒ 不可用舊值蓋回
@@ -474,16 +441,16 @@ await t('C1 每個突變都要被抓到', async () => {
     const L2 = load(S, seedFrame(OFF_TESTER())); assert.equal((await L2.call(ME, 'POST', '/api/ranked/frame', { body: { frame: 'steel_gear' } })).code, 403);
     const L3 = load(S, seedHist()); let last; for (let i = 0; i < 31; i++) last = await L3.call(ME, 'GET', '/api/ranked/history'); assert.equal(last.code, 429); };
   const MUTS = [
-    ['不濾禁賽', "if (!p.email || banned.has(p.email) || _rkOnHold(p) || !Number.isFinite(p.rating)) continue;\n        out.push", "if (!p.email || _rkOnHold(p) || !Number.isFinite(p.rating)) continue;\n        out.push", A1],
-    ['不濾保留中', "if (!p.email || banned.has(p.email) || _rkOnHold(p) || !Number.isFinite(p.rating)) continue;\n        out.push", "if (!p.email || banned.has(p.email) || !Number.isFinite(p.rating)) continue;\n        out.push", A1],
-    ['不濾定級中', 'games: { $gte: _rkBoardMinGames(cfg) } }', 'games: { $gte: 0 } }', A1],
+    ['不濾禁賽', "|| banned.has(p.email) || _rkOnHold(p) ||", "|| _rkOnHold(p) ||", A1],
+    ['不濾保留中', "|| banned.has(p.email) || _rkOnHold(p) ||", "|| banned.has(p.email) ||", A1],
+    ['不濾定級中', "const q = { seasonId, games: { $gte: minGames } };", "const q = { seasonId };", A1],
     ['回應帶出 email', 'rows: lb.rows.map((r) => ({ rank: r.rank,', 'rows: lb.rows.map((r) => ({ email: r.email, rank: r.rank,', A1],
-    ['沒有快取', 'if (_rkLb && _rkLb.key === key && now - _rkLb.at < RK_LB_TTL_MS) return _rkLb;', '', A3],
+    ['沒有快取', 'if (stale && now - stale.at < RK_LB_TTL_MS) return stale;', '', A3],
     ['沒有合併', 'if (_rkLbInFlight && _rkLbInFlight.key === key) return _rkLbInFlight.p;', '', A3],
     ['不檢查解鎖', "if (!_rkUnlockedFrames(cfg, p, prev).includes(want)) return", "if (false) return", A9],
     ['玩家外框蓋掉管理員外框', '$set: { rankedFrame: want, adminFrame: admin, avatarFrame: admin || want,', '$set: { rankedFrame: want, adminFrame: admin, avatarFrame: want,', A10],
-    ['只查 a 座位', "db.collection(RK_PAIR_COLL).find({ 'b.email': email,", "db.collection(RK_PAIR_COLL).find({ 'b.email': '__none__',", A6],
-    ['舊到新', 'const pairs = [...pa, ...pb].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))', 'const pairs = [...pa, ...pb].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0))', A6],
+    ['只查 a 座位', "db.collection(RK_MATCH_COLL).find({ b: email,", "db.collection(RK_MATCH_COLL).find({ b: '__none__',", A6],
+    ['舊到新', '.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, RK_HIST_N)', '.sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)).slice(0, RK_HIST_N)', A6],
     ['對手 email 外洩', "oppNick: (pf && pf.nick) || _rkPairNick(opp) || '玩家',", "oppNick: (pf && pf.nick) || _rkPairNick(opp) || '玩家', opp: opp && opp.email,", A6],
     ['大廳狀態也讀名片', "if (email && req.query && req.query.frame === '1') myFrame", "if (email) myFrame", A11],
     ['history 不看可見', "if (!_rkVisibleFor(cfg, email)) return res.json({ rankedApi: 1, visible: false });\n        if (!_rkRate('hist:'", "if (false) return res.json({ rankedApi: 1, visible: false });\n        if (!_rkRate('hist:'", A14],
@@ -503,27 +470,27 @@ await t('C2 其餘突變（子行程只跑 A 組）：每個都要讓指定的�
   const { tmpdir } = await import('node:os');
   const dir = mkdtempSync(join(tmpdir(), 'v6743-'));
   const MUTS = [
-    ['排行榜快取鍵不含設定代次', "const key = season._id + '|' + _rkCfgGen + '|' + cfg.leaderboardSize;", "const key = season._id + '|' + cfg.leaderboardSize;", 'A15'],
-    ['排行榜快取鍵不含賽季', "const key = season._id + '|' + _rkCfgGen + '|' + cfg.leaderboardSize;", "const key = 'x|' + _rkCfgGen + '|' + cfg.leaderboardSize;", 'A15'],
-    ['重建失敗不回舊榜', "catch (e) { _rkLbFailAt = Date.now(); if (_rkLb && _rkLb.key === key) return _rkLb; throw e; }", "catch (e) { _rkLbFailAt = Date.now(); throw e; }", 'A15'],
-    ['最近 20 場快取不看賽季', "if (hit && hit.seasonId === season._id && now - hit.at < RK_HIST_TTL_MS)", "if (hit && now - hit.at < RK_HIST_TTL_MS)", 'A16'],
+    ['排行榜快取鍵不含設定代次', "const key = season._id + '|' + gen + '|' + cfg.leaderboardSize;", "const key = season._id + '|' + cfg.leaderboardSize;", 'A15'],
+    ['排行榜快取鍵不含賽季', "const key = season._id + '|' + gen + '|' + cfg.leaderboardSize;", "const key = 'x|' + gen + '|' + cfg.leaderboardSize;", 'A15'],
+    ['重建失敗不回舊榜', "          if (_rkLb && _rkLb.key === key) return _rkLb;\n          throw e;", "          throw e;", 'A15'],
+    ['最近 20 場快取不看賽季', "const key = season._id + '|' + gen;\n      const hit", "const key = 'x|' + gen;\n      const hit", 'A16'],
     ['不看顯示對手階級設定', "oppTier: cfg.showOppTier && !placingAt(1 - side) &&", "oppTier: !placingAt(1 - side) &&", 'A16'],
     ['對手定級中也給階級', "oppTier: cfg.showOppTier && !placingAt(1 - side) &&", "oppTier: cfg.showOppTier &&", 'A16'],
     ['自己定級中也給分數', "const scored = state === 'scored' && !placingAt(side);", "const scored = state === 'scored';", 'A16'],
     ['不看上一季', "if (season && cfg.keepPrevSeasonFrames) {", "if (false) {", 'A17'],
     ['外框寫入不帶條件', "const wr = await db.collection(PROF_COLL).updateOne(cas,", "const wr = await db.collection(PROF_COLL).updateOne({ _id: email },", 'A17'],
     ['狀態頁不重驗外框', "if (rankedFrame && unlocked && !unlocked.includes(rankedFrame)) {", "if (false) {", 'A18'],
-    ['開始後不重驗', "const n = await _rkRevalidateFrames(cfg, season);", "const n = 0;", 'A18'],
+    ['開始後不重驗', "const runOnce = async () => { st.done = await _rkRevalidateFrames(cfg, season); };", "const runOnce = async () => { st.done = true; };", 'A18'],
     ['卸下時不回管理員外框', "{ $set: { rankedFrame: null, adminFrame: admin, avatarFrame: admin } });", "{ $set: { rankedFrame: null, adminFrame: admin, avatarFrame: null } });", 'A18'],
-    ['失敗後不退避', "if (_rkLb && _rkLb.key === key && _rkLbFailAt && now - _rkLbFailAt < 10000) return _rkLb;", "", 'A15'],
+    ['失敗後不退避', "if (_rkLbFail && _rkLbFail.key === key && now - _rkLbFail.at < RK_LB_RETRY_MS) {", "if (false) {", 'A15'],
     ['排行榜沒有 private 標頭', "res.set && res.set('Cache-Control', 'private, no-store');   // 回應含個人化的 myRank", "res.set && res.set('X-None', '1');   // 回應含個人化的 myRank", 'A15'],
     ['定級邊界少 1', "return g != null && _rkIsPlacement(cfg, g + (state === 'scored' ? 1 : 0));", "return g != null && _rkIsPlacement(cfg, g);", 'A16'],
     ['兩季之間也重驗', "myFrame = await _rkMyFrameView(email, season ? frames : null);", "myFrame = await _rkMyFrameView(email, frames);", 'A18'],
     ['卸下只比對積分賽外框', "        avatarFrame: doc.avatarFrame == null ? null : doc.avatarFrame,\n        adminFrame: Object.hasOwn(doc, 'adminFrame') ? doc.adminFrame : { $exists: false } },\n      { $set: { rankedFrame: null", "        },\n      { $set: { rankedFrame: null", 'A18'],
-    ['未來賽季也立刻重驗', "if (!season || _rkFramesCheckedFor === season._id) return;", "return;", 'A18'],
+    ['完全不重驗', "      if (!season) return;\n      const now = Date.now();\n      if (_rkFrv", "      return;\n      const now = Date.now();\n      if (_rkFrv", 'A18'],
     ['大廳狀態頁也觸發重驗（會多 DB 呼叫）', "        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });\n        const season = await _rkSeasonCached(now);   // ⭐v1.93", "        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });\n        const season = await _rkSeasonCached(now); _rkMaybeRevalidateFrames(cfg, season);   // ⭐v1.93", 'A11'],
     ['管理員端不帶條件', "curFr ? { _id: em, rankedFrame: curFr.rankedFrame == null ? null : curFr.rankedFrame } : { _id: em },", "{ _id: em },", 'A13'],
-    ['中途失敗不放回旗標', "await db.collection(RK_SEASON_COLL).updateOne({ _id: season._id }, { $set: { framesRevalidated: false } }).catch(() => {});", "", 'A18'],
+    ['失敗後不再試', ".finally(() => { st.running = false; st.nextAt = Date.now() + RK_FRV_RETRY_MS; });", ".finally(() => { st.running = false; st.done = true; });", 'A18'],
     ['今天計分不看日期', "todayScored: p.daily && p.daily.day === _rkDayKey(now, cfg.dayResetHour) ? (p.daily.n || 0) : 0", "todayScored: p.daily ? (p.daily.n || 0) : 0", 'A19'],
   ];
   const alive = [];
@@ -599,7 +566,7 @@ await t('E3 大廳積分賽卡片下方有「我的積分・排行榜」連結�
 await t('E4 名片編輯器：外框區塊只在讀到積分賽狀態後顯示；只有選擇變了才送；未解鎖的按鈕停用', () => {
   const ED = rd('src/lib/profile/PlayerProfileEditor.svelte');
   assert.equal(ED.split('rankedStatus({ frame: true })').length - 1, 1);
-  assert.ok(ED.includes('if (rkReady && rkChosen !== rkSaved) {\n        const fr = await rankedSetFrame(rkChosen);'));
+  assert.ok(ED.includes('const r = await rankedSaveFrameChoice(rkChosen, rkSaved, rankedSetFrame);'), '⭐v6.744 只有選擇變了才送（判斷在 rankedSaveFrameChoice，送出當下的快照）');
   assert.ok(ED.includes('{#if rkReady && rkTierFrames.length}'));
   assert.ok(/class:locked=\{!ok\} disabled=\{!ok\}/.test(ED));
   assert.ok(ED.includes('const previewFrame = $derived(rkReady && !rkAdmin ? clampAvatarFrame(rkChosen) : (serverProfile?.avatarFrame ?? null));'), '有管理員外框時預覽照樣顯示管理員的');

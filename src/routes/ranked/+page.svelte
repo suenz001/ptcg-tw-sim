@@ -62,6 +62,8 @@
   });
 
   const visible = $derived(!!(board?.visible || status?.visible));
+  // ⭐v6.744（Sol 審查 P3）狀態與排行榜兩個請求都失敗（斷線、伺服器暫時異常）≠ 管理員沒開放 ⇒ 分開顯示
+  const offline = $derived(!status && !board);
   const tiers = $derived(status?.tiers ?? []);
   const me = $derived(status?.me ?? null);
   const prog = $derived(me && !me.placement ? rankedProgress(me.rating, tiers) : null);
@@ -110,6 +112,11 @@
 
   {#if loading}
     <p class="rk-muted">讀取中…</p>
+  {:else if offline}
+    <section class="card">
+      <p class="rk-muted">暫時連不上積分賽，請檢查網路後再試一次。</p>
+      <button type="button" class="rk-retry" onclick={() => { void load(loggedIn); }}>重新讀取</button>
+    </section>
   {:else if !visible}
     <section class="card"><p class="rk-muted">積分賽目前還沒有開放。</p></section>
   {:else}
@@ -126,7 +133,7 @@
             <h2>📊 我的積分</h2>
             {#if !loggedIn}
               <p class="rk-muted">登入帳號後就能查看自己的積分與最近的對戰紀錄。</p>
-            {:else if !status}
+            {:else if !status || status.seasonError}
               <p class="rk-muted">暫時讀不到自己的積分，請稍後再試。</p>
             {:else if !status.season}
               <p class="rk-muted">目前沒有進行中的賽季。</p>
@@ -224,18 +231,18 @@
               <p class="rk-muted">本季還沒有玩家完成定級。</p>
             {:else}
               <table class="lb">
-                <thead><tr><th class="rk">名次</th><th>玩家</th><th>階級</th>{#if wide}<th class="num">戰績</th>{/if}<th class="num">積分</th></tr></thead>
+                <thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th>{#if wide}<th class="num wl">戰績</th>{/if}<th class="num">積分</th></tr></thead>
                 <tbody>
                   {#each board.rows as r (r.rank)}
                     <tr class:me-row={board.myRank === r.rank}>
                       <td class="rk">{#if r.rank <= 3}<span class="medal" aria-label={'第 ' + r.rank + ' 名'}>{r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉'}</span>{:else}{r.rank}{/if}</td>
                       <td>
                         <button type="button" class="pl" onclick={() => openCard(r.profileKey, r.nick)} disabled={!r.profileKey} title={r.profileKey ? '查看名片' : ''}>
-                          <AvatarCircle avatar={r.avatar} frame={r.avatarFrame} name={r.nick} size={30} />
-                          <span class="pl-nick">{r.nick}</span>
+                          <AvatarCircle avatar={r.avatar} frame={r.avatarFrame} name={r.nick} size={wide ? 30 : 24} />
+                          <span class="pl-nick" title={r.nick}>{r.nick}</span>
                         </button>
                       </td>
-                      <td><span class="tier-pill {rankedTierClass(r.tier)}">{tierName(r.tier)}</span></td>
+                      <td class="tr"><span class="tier-pill {rankedTierClass(r.tier)}" title={tierName(r.tier)}>{tierName(r.tier)}</span></td>
                       {#if wide}<td class="num">{r.wins} 勝 {r.losses} 敗</td>{/if}
                       <td class="num rt">{r.rating}</td>
                     </tr>
@@ -274,7 +281,7 @@
   .rk-page { max-width: 1180px; margin: 0 auto; padding: calc(16px + var(--safe-top, 0px)) 12px 24px; color: var(--ui-text); }
   .rk-page.wide { padding: 24px 24px 40px; }
   .rk-muted { color: var(--ui-text-muted); margin: 4px 0; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--ui-bg-elev); font-size: 13px; color: var(--ui-text-muted); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--ui-bg-elev); font-size: 13px; color: var(--ui-text-muted); max-width: 100%; overflow-wrap: anywhere; }
   .chip.open { color: var(--ui-accent); border-color: var(--ui-accent); font-weight: 600; }
   .seg { display: flex; background: var(--ui-bg-sunken); border: 1px solid var(--ui-border); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
   .seg button { flex: 1; padding: 9px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text-muted); font: inherit; font-weight: 600; cursor: pointer; }
@@ -326,24 +333,39 @@
   .h-delta span { font-size: 12px; color: var(--ui-text-muted); }
   .tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .grid.wide .tiers { grid-template-columns: repeat(6, 1fr); }
-  .tier { display: flex; flex-direction: column; align-items: center; padding: 14px 4px 8px; border-radius: 12px; background: var(--ui-bg-sunken); border: 1px solid transparent; }
+  .tier { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 14px 4px 8px; border-radius: 12px; background: var(--ui-bg-sunken); border: 1px solid transparent; }
   .tier.cur { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
   .tier.locked :global(.prof-av-wrap) { filter: grayscale(1); opacity: 0.45; }
-  .tier b { display: block; margin-top: 12px; font-size: 13px; }
+  .tier b { display: block; margin-top: 12px; font-size: 13px; max-width: 100%; text-align: center; overflow-wrap: anywhere; }
   .tier span { font-size: 11px; color: var(--ui-text-muted); }
   .mine-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--ui-accent-soft); border: 1px solid var(--ui-accent); margin-bottom: 10px; font-size: 13px; }
   .mine-bar b { font-size: 15px; }
   .mine-rt { margin-left: auto; }
-  .lb { width: 100%; border-collapse: collapse; }
-  .lb th { font-size: 12px; color: var(--ui-text-muted); font-weight: 600; text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--ui-border); }
-  .lb td { padding: 7px 6px; border-bottom: 1px solid var(--ui-border); vertical-align: middle; }
+  /* ⭐v6.744（Sol 審查 P2-8）固定欄寬：玩家欄吃剩下的寬度，長暱稱、長階級名一律截斷（不可把手機頁面撐寬） */
+  .lb { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  /* 手機：欄寬與欄距縮小，320 寬時玩家欄仍留得下 5～6 個字（複審 P3-F）；桌機放寬 */
+  .lb th.rk { width: 26px; }
+  .lb th.tr { width: 56px; }
+  .lb th.num { width: 44px; }
+  .lb th.wl { width: 116px; }
+  .lb td.tr .tier-pill { padding: 1px 6px; }
+  .rk-page.wide .lb td.tr .tier-pill { padding: 1px 10px; }
+  .rk-page.wide .lb th.rk { width: 40px; }
+  .rk-page.wide .lb th.tr { width: 84px; }
+  .rk-page.wide .lb th.num { width: 60px; }
+  .lb td.tr .tier-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; box-sizing: border-box; }
+  .lb th { font-size: 12px; color: var(--ui-text-muted); font-weight: 600; text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--ui-border); }
+  .lb td { padding: 7px 4px; border-bottom: 1px solid var(--ui-border); vertical-align: middle; }
+  .rk-page.wide .lb th, .rk-page.wide .lb td { padding-left: 6px; padding-right: 6px; }
   .lb tr.me-row td { background: var(--ui-accent-soft); }
-  .lb .rk { width: 40px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; }
+  .lb .rk { font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; }
   .lb .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .lb .rt { font-weight: 800; font-size: 15px; }
   .medal { font-size: 18px; }
-  .pl { display: flex; align-items: center; gap: 12px; padding: 2px 0 2px 6px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; min-width: 0; max-width: 100%; }
+  .pl { display: flex; align-items: center; gap: 8px; padding: 2px 0 2px 2px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; min-width: 0; max-width: 100%; overflow: hidden; }
+  .pl > :global(*) { flex: none; }
   .pl:disabled { cursor: default; }
-  .pl-nick { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl > .pl-nick { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rk-retry { margin-top: 8px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-weight: 600; cursor: pointer; }
   .lb-foot { text-align: center; color: var(--ui-text-muted); font-size: 12px; margin: 10px 0 0; }
 </style>

@@ -29,6 +29,8 @@ export interface RankedStatus {
   /** ⭐v6.743 每人每日計分上限 */
   dailyScoredCap?: number;
   frames?: string[];
+  /** ⭐v6.744 伺服器讀不到賽季（資料庫暫時異常）；不是「沒有賽季」。 */
+  seasonError?: boolean;
   /** ⭐v6.743 名片編輯器讀狀態時帶 frame:true 才有：自己選戴的積分賽外框、管理員外框是否生效 */
   myFrame?: { rankedFrame: string | null; adminFrame: boolean };
 }

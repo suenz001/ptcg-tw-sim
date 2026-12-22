@@ -12457,6 +12457,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           showOppTier: cfg.showOppTier, showOppRating: cfg.showOppRating, reportButton: cfg.reportButton,
           me, frames,
           ...(myFrame ? { myFrame } : {}),
+          ...(season === undefined ? { seasonError: true } : {}),   // ⭐v2.16（複審 P3-2）賽季讀不到 ≠ 沒有賽季（積分賽頁據此顯示「暫時讀不到」；大廳不看這個欄位）
         });
       } catch (e) {
         console.warn('[ranked] status failed:', e && e.message);
@@ -12467,9 +12468,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // >>> v215-ranked-player-pages
     // ⭐v2.15（v6.743）積分賽玩家端：排行榜、我的最近 20 場、自己選戴階級外框（站長 2026-12-21 確認版面）。
     //   ⚠ Rule 92（不可加重伺服器負擔）：
-    //     ・排行榜：全站共用一份 60 秒快取＋同時請求合併成一次；一次重建＝禁賽名單 1 發＋排名 1 發（走 {seasonId, rating} 索引）＋名片 1 發（主鍵 $in）。
-    //     ・最近 20 場：只有玩家打開積分賽頁時讀一次（不輪詢）；每人 15 秒快取；配對走新的 {a.email/b.email, createdAt} 索引（各取 40 筆），
-    //       比賽與名片都是主鍵 $in。
+    //     ・排行榜：全站共用一份 60 秒快取＋同時請求合併成一次；一次重建＝禁賽名單 1 發＋排名 1～10 發（走 {seasonId, rating} 索引、每發固定筆數）＋名片 1 發（主鍵 $in）。
+    //       ⭐v2.16 重建失敗（任何一步）後 10 秒內不再碰資料庫：有舊榜回舊榜、沒有就直接回「暫時讀不到」。
+    //     ・最近 20 場：只有玩家打開積分賽頁時讀一次（不輪詢）；每人 15 秒快取＋同一人同時的請求合併成一次；
+    //       ⭐v2.16 直接查比賽結果（rankedMatches 新索引 {a|b, seasonId, createdAt}，各取 20 筆），配對與名片都是主鍵 $in。
     //     ・選戴外框：玩家按儲存時才發；每人 2 秒最多 1 次。
     //     ・大廳讀的 /api/ranked/status 查詢數不變（只有名片編輯器帶 ?frame=1 才多讀一次自己的名片）。
     //   ⚠ 隱私：回應一律不含 email；對手與排行榜只給暱稱、頭像、外框、分享代號（profileKey，名片本來就公開）。
@@ -12486,20 +12488,42 @@ import('firebase-admin').then(async ({ default: admin }) => {
     /**
      * 本季排名（玩家端排行榜與季末結算共用；Rule 38）：濾掉定級中、禁賽、保留中（有待複核的結果）的玩家，依分數由高到低取前 size 名。
      * 回傳 [{ rank, email, rating, games, wins, losses, tier, peakTier, nick }]（nick＝配對時記下的備用暱稱；結算不存它）。
+     *   ⭐v2.16（Sol 審查 P2-5）：被濾掉的人很多（例：分數最高的一群都在保留中）時，沿分數往下分批補足——每批 size+100 筆。
+     *   ・定級門檻留在查詢裡（複審 P2-A：放到讀回後再濾，定級中的人會吃掉讀取額度、把名單截短）；禁賽、保留中、分數壞掉在讀回後濾。
+     *   ・同分的人用「分數 ≤ 上一批最低分＋排除已讀過的 _id」接續；分批之間有人分數變動 ⇒ 依 email 去重（複審 P3-B）。
+     *   ・maxBatch：玩家端排行榜最多 RK_STAND_MAX_BATCH 批（讀取量有上界；不足就回目前找到的並記警告）；
+     *     季末結算是管理員一次性的操作、結果會永久保存 ⇒ 不設上限，一路讀到補足或讀完這一季。
+     *   ・pauseMs：每批之間停幾毫秒（0 ⇒ 只讓出事件迴圈）；季末結算明確傳 50（複審 P3-5／P3-b）。
      */
-    async function _rkStandingsRows(cfg, seasonId, size) {
+    const RK_STAND_MAX_BATCH = 10;
+    async function _rkStandingsRows(cfg, seasonId, size, maxBatch = RK_STAND_MAX_BATCH, pauseMs = 0) {
       const bans = await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 } }).limit(5000).toArray();
       const banned = new Set(bans.map((b) => b._id));
-      const rows = await db.collection(RK_PLAYER_COLL).find({ seasonId, games: { $gte: _rkBoardMinGames(cfg) } },
-        { projection: { email: 1, rating: 1, games: 1, wins: 1, losses: 1, peakTier: 1, holds: 1, nick: 1 } })
-        .sort({ rating: -1 }).limit(size + Math.min(banned.size, 1000) + 100).toArray();
-      const out = [];
-      for (const p of rows) {
-        if (out.length >= size) break;
-        if (!p.email || banned.has(p.email) || _rkOnHold(p) || !Number.isFinite(p.rating)) continue;
-        out.push({ rank: out.length + 1, email: p.email, rating: Math.round(p.rating), games: p.games || 0, wins: p.wins || 0,
-          losses: p.losses || 0, tier: _rkTierIndex(cfg, p.rating), peakTier: Number.isInteger(p.peakTier) ? p.peakTier : -1, nick: _rkPairNick(p) });
+      const minGames = _rkBoardMinGames(cfg);
+      const batch = size + 100;
+      const proj = { email: 1, rating: 1, games: 1, wins: 1, losses: 1, peakTier: 1, holds: 1, nick: 1 };
+      const out = [], got = new Set();
+      let floor = null, seen = [];   // 上一批讀到的最低分、以及分數剛好等於它的 _id（下一批要排除）
+      for (let k = 0; k < maxBatch; k++) {
+        if (k) await new Promise((r) => (pauseMs > 0 ? setTimeout(r, pauseMs) : setImmediate(r)));
+        const q = { seasonId, games: { $gte: minGames } };
+        if (floor !== null) { q.rating = { $lte: floor }; if (seen.length) q._id = { $nin: seen }; }
+        const rows = await db.collection(RK_PLAYER_COLL).find(q, { projection: proj }).sort({ rating: -1 }).limit(batch).toArray();
+        for (const p of rows) {
+          if (out.length >= size) return out;
+          if (!p.email || got.has(p.email) || banned.has(p.email) || _rkOnHold(p) || !Number.isFinite(p.rating)) continue;
+          got.add(p.email);
+          out.push({ rank: out.length + 1, email: p.email, rating: Math.round(p.rating), games: p.games || 0, wins: p.wins || 0,
+            losses: p.losses || 0, tier: _rkTierIndex(cfg, p.rating), peakTier: Number.isInteger(p.peakTier) ? p.peakTier : -1, nick: _rkPairNick(p) });
+        }
+        if (out.length >= size || rows.length < batch) return out;   // 夠了，或已經讀到這一季的最後一位
+        const last = rows[rows.length - 1].rating;
+        if (!Number.isFinite(last)) return out;   // 剩下的都是分數壞掉的資料
+        const tied = rows.filter((p) => p.rating === last).map((p) => p._id);
+        seen = floor === last ? seen.concat(tied) : tied;
+        floor = last;
       }
+      console.warn('[ranked] standings: 讀了 ' + maxBatch + ' 批仍不足 ' + size + ' 名（只回 ' + out.length + ' 名）');
       return out;
     }
     /** 一批 email 的公開名片欄位（主鍵 $in；只取顯示要用的欄位）。回傳 Map(email → { nick, avatar, avatarFrame, profileKey })。 */
@@ -12515,6 +12539,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       return map;
     }
+    /**
+     * ⭐v2.16（複審 P3-D）積分賽頁用的賽季讀取：讀取失敗（undefined）要回 503，不可說成「沒有賽季」；
+     *   失敗後 10 秒內直接回 undefined、不再碰資料庫（_rkSeasonCached 失敗時不寫快取）。
+     */
+    let _rkPageSeasonFailAt = 0;
+    async function _rkSeasonForPages(now) {
+      if (_rkPageSeasonFailAt && now - _rkPageSeasonFailAt < 10000) return undefined;
+      const s = await _rkSeasonCached(now);
+      if (s === undefined) _rkPageSeasonFailAt = now;
+      return s;
+    }
     /** 本人身分（選填）：有帶 token 且驗證過才回 email，否則 null。 */
     async function _rkOptionalEmail(req) {
       if (!/^Bearer\s+/.test(String(req.headers.authorization || ''))) return null;
@@ -12524,27 +12559,38 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // ── 排行榜快取（全站共用一份）──
     let _rkLb = null;            // { key, at, rows }（rows 內含 email，只在伺服器內部用來找「我的名次」）
     let _rkLbInFlight = null;    // { key, p }
-    let _rkLbFailAt = 0;         // 上一次重建失敗的時間
-    async function _rkLeaderboardCached(cfg, season, now) {
-      const key = season._id + '|' + _rkCfgGen + '|' + cfg.leaderboardSize;
-      if (_rkLb && _rkLb.key === key && now - _rkLb.at < RK_LB_TTL_MS) return _rkLb;
+    let _rkLbFail = null;        // { key, at }：上一次重建失敗（⭐v2.16 排名、名片任何一步失敗都算，冷快取也算；Sol 審查 P2-1）
+    const RK_LB_RETRY_MS = 10 * 1000;
+    /** gen＝呼叫端讀到設定當下的設定代次（不可在 await 之後才讀，否則會把舊設定算出來的榜存成新代次；Sol 審查 P2-3）。 */
+    async function _rkLeaderboardCached(cfg, gen, season, now) {
+      const key = season._id + '|' + gen + '|' + cfg.leaderboardSize;
+      const stale = _rkLb && _rkLb.key === key ? _rkLb : null;
+      if (stale && now - stale.at < RK_LB_TTL_MS) return stale;
       if (_rkLbInFlight && _rkLbInFlight.key === key) return _rkLbInFlight.p;
-      // 重建失敗（DB 暫時異常）且同一季、同一份設定有舊快取 ⇒ 先回舊的，10 秒內不再重試（審查 P3-5）
-      if (_rkLb && _rkLb.key === key && _rkLbFailAt && now - _rkLbFailAt < 10000) return _rkLb;
+      // 重建失敗未滿 10 秒：有同一季、同一份設定的舊榜就回舊的；沒有就直接回失敗，不碰資料庫
+      if (_rkLbFail && _rkLbFail.key === key && now - _rkLbFail.at < RK_LB_RETRY_MS) {
+        if (stale) return stale;
+        throw Object.assign(new Error('leaderboard backoff'), { rkBackoff: true });
+      }
       const p = (async () => {
-        let rows;
-        try { rows = await _rkStandingsRows(cfg, season._id, cfg.leaderboardSize); }
-        catch (e) { _rkLbFailAt = Date.now(); if (_rkLb && _rkLb.key === key) return _rkLb; throw e; }
-        const prof = await _rkProfilesOf(rows.map((r) => r.email));
-        const full = rows.map((r) => {
-          const pf = prof.get(r.email) || null;
-          return { rank: r.rank, email: r.email, rating: r.rating, wins: r.wins, losses: r.losses, games: r.games, tier: r.tier,
-            nick: (pf && pf.nick) || r.nick || '玩家', avatar: pf ? pf.avatar : null, avatarFrame: pf ? pf.avatarFrame : null,
-            profileKey: pf ? pf.profileKey : '' };
-        });
-        const out = { key, at: Date.now(), rows: full };
-        _rkLb = out;
-        return out;
+        try {
+          const rows = await _rkStandingsRows(cfg, season._id, cfg.leaderboardSize);
+          const prof = await _rkProfilesOf(rows.map((r) => r.email));
+          const full = rows.map((r) => {
+            const pf = prof.get(r.email) || null;
+            return { rank: r.rank, email: r.email, rating: r.rating, wins: r.wins, losses: r.losses, games: r.games, tier: r.tier,
+              nick: (pf && pf.nick) || r.nick || '玩家', avatar: pf ? pf.avatar : null, avatarFrame: pf ? pf.avatarFrame : null,
+              profileKey: pf ? pf.profileKey : '' };
+          });
+          const out = { key, at: Date.now(), rows: full };
+          // 重建期間設定又改了 ⇒ 這份照樣回給這次的請求，但不寫進快取（不可蓋掉新設定的榜）
+          if (gen === _rkCfgGen) { _rkLb = out; if (_rkLbFail && _rkLbFail.key === key) _rkLbFail = null; }
+          return out;
+        } catch (e) {
+          _rkLbFail = { key, at: Date.now() };
+          if (_rkLb && _rkLb.key === key) return _rkLb;
+          throw e;
+        }
       })();
       _rkLbInFlight = { key, p };
       try { return await p; } finally { if (_rkLbInFlight && _rkLbInFlight.p === p) _rkLbInFlight = null; }
@@ -12554,16 +12600,18 @@ import('firebase-admin').then(async ({ default: admin }) => {
       try {
         const now = Date.now();
         const cfg = await _rkGetConfig();
+        const gen = _rkCfgGen;   // ⭐v2.16 設定代次在拿到設定的當下取（同步，中間沒有 await）
         if (!cfg.enabled && !cfg.testers.length) return res.json({ rankedApi: 1, visible: false });
         const email = await _rkOptionalEmail(req);
         if (!_rkVisibleFor(cfg, email)) return res.json({ rankedApi: 1, visible: false });
         res.set && res.set('Cache-Control', 'private, no-store');   // 回應含個人化的 myRank（審查 P3-4）
         const idxOk = await _rqEnsureIndexes();
         if (!idxOk) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });
-        const season = await _rkSeasonCached(now);
-        _rkMaybeRevalidateFrames(cfg, season);   // ⭐v2.15 每季一次（只掛在積分賽頁的排行榜；記憶體判斷，新賽季第一次才多一次條件寫入；大廳狀態頁不動）
+        const season = await _rkSeasonForPages(now);
+        if (season === undefined) return res.status(503).json({ rankedApi: 1, error: '排行榜暫時讀不到，請稍後再試' });
+        _rkMaybeRevalidateFrames(cfg, season);   // ⭐v2.15 每季一次（只掛在積分賽頁的排行榜；記憶體判斷，做完前每個行程最多每 5 分鐘一次條件寫入；大廳狀態頁不動）
         if (!season) return res.json({ rankedApi: 1, visible: true, season: null, rows: [], size: cfg.leaderboardSize, minGames: _rkBoardMinGames(cfg), myRank: null });
-        const lb = await _rkLeaderboardCached(cfg, season, now);
+        const lb = await _rkLeaderboardCached(cfg, gen, season, now);
         let myRank = null;
         if (email) { const mine = lb.rows.find((r) => r.email === email); myRank = mine ? mine.rank : null; }
         res.json({
@@ -12574,22 +12622,29 @@ import('firebase-admin').then(async ({ default: admin }) => {
             tier: r.tier, rating: r.rating, wins: r.wins, losses: r.losses })),
         });
       } catch (e) {
+        if (e && e.rkBackoff) return res.status(503).json({ rankedApi: 1, error: '排行榜暫時讀不到，請稍後再試' });
         console.warn('[ranked] leaderboard failed:', e && e.message);
         res.status(500).json({ rankedApi: 1, error: '讀取排行榜失敗' });
       }
     });
     // ── 最近 20 場 ──
-    let _rkHistIdxPromise = null;
+    //   ⭐v2.16（Sol 審查 P2-6）：直接查比賽結果（rankedMatches 的 a／b 就是雙方 email）。沒開打就作廢的配對沒有比賽結果 ⇒ 根本不會進來，
+    //   不會再擠掉有效紀錄；兩發各取 20 筆（索引 {a|b, seasonId, createdAt}，讀取量固定），配對只用主鍵 $in 補暱稱。
+    let _rkHistIdx = null;        // 建索引中／已成功的 Promise
+    let _rkHistIdxFailAt = 0;     // ⭐v2.16 上一次建索引失敗的時間：30 秒內直接回「尚未就緒」，不重試（Sol 審查 P2-2）
+    const RK_HIST_IDX_RETRY_MS = 30 * 1000;
     function _rkHistEnsureIndexes() {
-      if (!_rkHistIdxPromise) {
-        _rkHistIdxPromise = Promise.all([
-          db.collection(RK_PAIR_COLL).createIndex({ 'a.email': 1, seasonId: 1, createdAt: -1 }),
-          db.collection(RK_PAIR_COLL).createIndex({ 'b.email': 1, seasonId: 1, createdAt: -1 }),
-        ]).then(() => true, (e) => { console.warn('[ranked] history index failed:', e && e.message); _rkHistIdxPromise = null; return false; });
-      }
-      return _rkHistIdxPromise;
+      if (_rkHistIdx) return _rkHistIdx;
+      if (_rkHistIdxFailAt && Date.now() - _rkHistIdxFailAt < RK_HIST_IDX_RETRY_MS) return Promise.resolve(false);
+      _rkHistIdx = Promise.all([
+        db.collection(RK_MATCH_COLL).createIndex({ a: 1, seasonId: 1, createdAt: -1 }),
+        db.collection(RK_MATCH_COLL).createIndex({ b: 1, seasonId: 1, createdAt: -1 }),
+      ]).then(() => true, (e) => { console.warn('[ranked] history index failed:', e && e.message); _rkHistIdx = null; _rkHistIdxFailAt = Date.now(); return false; });
+      return _rkHistIdx;
     }
-    const _rkHistCache = new Map();   // email → { at, seasonId, rows }
+    const _rkHistCache = new Map();      // email → { at, key, rows }（key＝賽季｜設定代次）
+    const _rkHistInFlight = new Map();   // email｜key → Promise（⭐v2.16 同一人同時的請求合併成一次；Sol 審查 P2-2）
+    const _rkHistFailAt = new Map();     // ⭐v2.16（複審 P3-E／P3-3）email → 上一次查詢失敗的時間：10 秒內這個人沒有快取的請求直接回 503（每人分開，不互相牽連）
     /** 比賽在玩家端顯示的狀態（判準只有一份）：scored／unscored／voided／pending（結算中或等管理員處置）。 */
     function _rkHistState(m) {
       if (!m) return 'pending';
@@ -12599,25 +12654,22 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return 'pending';
     }
     async function _rkHistoryFor(email, season, cfg) {
-      const pp = { seasonId: 1, status: 1, createdAt: 1, 'a.email': 1, 'b.email': 1, 'a.nick': 1, 'b.nick': 1 };
-      const st = { $in: ['done', 'settling', 'conflict', 'void'] };
-      const [pa, pb] = await Promise.all([
-        db.collection(RK_PAIR_COLL).find({ 'a.email': email, seasonId: season._id, status: st }, { projection: pp }).sort({ createdAt: -1 }).limit(RK_HIST_N * 2).toArray(),
-        db.collection(RK_PAIR_COLL).find({ 'b.email': email, seasonId: season._id, status: st }, { projection: pp }).sort({ createdAt: -1 }).limit(RK_HIST_N * 2).toArray(),
+      const mp = { a: 1, b: 1, createdAt: 1, winner: 1, scored: 1, blockReason: 1, status: 1, voided: 1, before: 1, after: 1, 'plan.prev.games': 1 };
+      const [ma, mb] = await Promise.all([
+        db.collection(RK_MATCH_COLL).find({ a: email, seasonId: season._id }, { projection: mp }).sort({ createdAt: -1 }).limit(RK_HIST_N).toArray(),
+        db.collection(RK_MATCH_COLL).find({ b: email, seasonId: season._id }, { projection: mp }).sort({ createdAt: -1 }).limit(RK_HIST_N).toArray(),
       ]);
-      const pairs = [...pa, ...pb].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, RK_HIST_N * 2);
-      if (!pairs.length) return [];
-      const matches = await db.collection(RK_MATCH_COLL).find({ _id: { $in: pairs.map((x) => x._id) } },
-        { projection: { winner: 1, scored: 1, blockReason: 1, status: 1, voided: 1, before: 1, after: 1, createdAt: 1, 'plan.prev.games': 1 } }).toArray();
-      const mm = new Map(matches.map((x) => [x._id, x]));
-      // 沒有比賽紀錄的配對（建房後沒開打就作廢）不列
-      const played = pairs.filter((x) => mm.has(x._id)).slice(0, RK_HIST_N);
-      const oppEmails = played.map((x) => (x.a && x.a.email === email ? x.b && x.b.email : x.a && x.a.email));
+      const played = [...ma, ...mb].filter((m) => m.a !== m.b).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, RK_HIST_N);
+      if (!played.length) return [];
+      // 配對：只拿建立時間與雙方暱稱（主鍵 $in）
+      const pairs = await db.collection(RK_PAIR_COLL).find({ _id: { $in: played.map((m) => m._id) } }, { projection: { createdAt: 1, 'a.nick': 1, 'b.nick': 1 } }).toArray();
+      const pm = new Map(pairs.map((x) => [x._id, x]));
+      const oppEmails = played.map((m) => (m.a === email ? m.b : m.a));
       const prof = await _rkProfilesOf(oppEmails);
-      return played.map((x, i) => {
-        const m = mm.get(x._id);
-        const side = x.a && x.a.email === email ? 0 : 1;
-        const opp = side === 0 ? x.b : x.a;
+      return played.map((m, i) => {
+        const x = pm.get(m._id) || null;
+        const side = m.a === email ? 0 : 1;   // 比賽結果的 a＝配對的 a（_rkSettlePairing：emails＝[a, b]）
+        const opp = x ? (side === 0 ? x.b : x.a) : null;
         const pf = prof.get(oppEmails[i]) || null;
         const rt = (arr, k) => (Array.isArray(arr) && arr[k] && Number.isFinite(arr[k].rating) ? Math.round(arr[k].rating) : null);
         const state = _rkHistState(m);
@@ -12627,7 +12679,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // 自己當時還在定級 ⇒ 不給分數（積分賽頁在定級完成前不顯示積分）
         const scored = state === 'scored' && !placingAt(side);
         return {
-          at: x.createdAt || m.createdAt || null,
+          at: (x && x.createdAt) || m.createdAt || null,
           won: Number.isInteger(m.winner) ? m.winner === side : null,
           state, blockReason: scored ? null : (m.blockReason || null),
           placing: state === 'scored' && placingAt(side),   // 自己當時還在定級：不給分數，畫面顯示「定級賽」
@@ -12638,6 +12690,30 @@ import('firebase-admin').then(async ({ default: admin }) => {
         };
       });
     }
+    /** gen＝呼叫端讀到設定當下的設定代次。設定一改（例：關掉「顯示對手階級」）⇒ 代次變了，舊快取立刻不用（Sol 審查 P2-3）。 */
+    async function _rkHistoryCached(email, season, cfg, gen, now) {
+      const key = season._id + '|' + gen;
+      const hit = _rkHistCache.get(email);
+      if (hit && hit.key === key && now - hit.at < RK_HIST_TTL_MS) return hit.rows;
+      const fk = email + '|' + key;
+      const inf = _rkHistInFlight.get(fk);
+      if (inf) return inf;
+      const fa = _rkHistFailAt.get(email);
+      if (fa && now - fa < 10000) throw Object.assign(new Error('history backoff'), { rkBackoff: true });
+      const p = (async () => {
+        let rows;
+        try { rows = await _rkHistoryFor(email, season, cfg); }
+        catch (e) { if (_rkHistFailAt.size > 2000) _rkHistFailAt.clear(); _rkHistFailAt.set(email, Date.now()); throw e; }
+        // 查詢期間設定又改了 ⇒ 這份照樣回給這次的請求，但不寫進快取（不可蓋掉新設定算出來的結果）
+        if (gen === _rkCfgGen) {
+          if (_rkHistCache.size > 2000) _rkHistCache.clear();
+          _rkHistCache.set(email, { at: Date.now(), key, rows });
+        }
+        return rows;
+      })();
+      _rkHistInFlight.set(fk, p);
+      try { return await p; } finally { if (_rkHistInFlight.get(fk) === p) _rkHistInFlight.delete(fk); }
+    }
     // GET /api/ranked/history：本人本季最近 20 場（要登入）
     app.get('/api/ranked/history', async (req, res) => {
       try {
@@ -12646,19 +12722,18 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (!id || id.error || !id.verified || !id.email) return res.status(401).json({ rankedApi: 1, error: '請先登入帳號' });
         const email = _rkEmail(id.email);
         const cfg = await _rkGetConfig();
+        const gen = _rkCfgGen;   // ⭐v2.16 設定代次在拿到設定的當下取（同步，中間沒有 await）
         if (!_rkVisibleFor(cfg, email)) return res.json({ rankedApi: 1, visible: false });
         if (!_rkRate('hist:' + email, 30, 60000)) return res.status(429).json({ rankedApi: 1, error: '讀取過於頻繁，請稍後再試' });
         if (!(await _rqEnsureIndexes()) || !(await _rkHistEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });
         const now = Date.now();
-        const season = await _rkSeasonCached(now);
+        const season = await _rkSeasonForPages(now);
+        if (season === undefined) return res.status(503).json({ rankedApi: 1, error: '對戰紀錄暫時讀不到，請稍後再試' });
         if (!season) return res.json({ rankedApi: 1, visible: true, rows: [] });
-        const hit = _rkHistCache.get(email);
-        if (hit && hit.seasonId === season._id && now - hit.at < RK_HIST_TTL_MS) return res.json({ rankedApi: 1, visible: true, rows: hit.rows });
-        const rows = await _rkHistoryFor(email, season, cfg);
-        if (_rkHistCache.size > 2000) _rkHistCache.clear();
-        _rkHistCache.set(email, { at: now, seasonId: season._id, rows });
+        const rows = await _rkHistoryCached(email, season, cfg, gen, now);
         res.json({ rankedApi: 1, visible: true, rows });
       } catch (e) {
+        if (e && e.rkBackoff) return res.status(503).json({ rankedApi: 1, error: '對戰紀錄暫時讀不到，請稍後再試' });
         console.warn('[ranked] history failed:', e && e.message);
         res.status(500).json({ rankedApi: 1, error: '讀取最近對戰紀錄失敗' });
       }
@@ -12669,63 +12744,118 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const doc = await db.collection(PROF_COLL).findOne({ _id: email }, { projection: { avatarFrame: 1, adminFrame: 1, rankedFrame: 1 } });
       let rankedFrame = _profClampFrame(doc && doc.rankedFrame);
       // 戴著的外框已經不在本季解鎖清單（換季、或 admin 改了階級外框）⇒ 這次順手卸下（審查 P2-1；只有名片編輯器帶 ?frame=1 才走到）
-      if (rankedFrame && unlocked && !unlocked.includes(rankedFrame)) { await _rkDropRankedFrame(doc); rankedFrame = null; }
+      if (rankedFrame && unlocked && !unlocked.includes(rankedFrame)) { await _rkDropIfLocked(doc, unlocked); rankedFrame = null; }
       return { rankedFrame, adminFrame: !!_profAdminFrameOf(doc) };
     }
-    /** 卸下玩家戴的積分賽外框：名片顯示改回管理員外框（沒有就不戴）。條件寫入：外框在這期間被改過 ⇒ 不動。 */
+    /** 卸下玩家戴的積分賽外框：名片顯示改回管理員外框（沒有就不戴）。條件寫入：外框在這期間被改過 ⇒ 不動。回傳有沒有寫成。 */
     async function _rkDropRankedFrame(doc) {
       const admin = _profAdminFrameOf(doc);
       // 條件寫入（複審 P3-1）：讀到之後管理員剛好改了外框 ⇒ 不動（不可用舊的管理員外框蓋回去）
-      await db.collection(PROF_COLL).updateOne({ _id: doc._id, rankedFrame: doc.rankedFrame,
+      const r = await db.collection(PROF_COLL).updateOne({ _id: doc._id, rankedFrame: doc.rankedFrame,
         avatarFrame: doc.avatarFrame == null ? null : doc.avatarFrame,
         adminFrame: Object.hasOwn(doc, 'adminFrame') ? doc.adminFrame : { $exists: false } },
       { $set: { rankedFrame: null, adminFrame: admin, avatarFrame: admin } });
+      return !!(r && r.matchedCount);
     }
     /**
-     * 賽季真正開始後，排行榜第一次被讀到時，重驗一次所有戴著的積分賽外框（複審 P2-1：不可在「排定未來賽季」時就提早卸下）。
-     *   每個行程每季只檢查一次（記憶體）；多個行程／重啟時用賽季文件上的 framesRevalidated 條件寫入搶，只有搶到的那一次會跑。
+     * ⭐v2.16（Sol 審查 P2-4）戴著的外框已不在解鎖清單 ⇒ 卸下；條件寫入沒寫成（同時被改過）⇒ 重讀再判斷，最多 3 次。
+     * 回傳 'dropped'（卸下了）｜'kept'（不用卸：已經沒戴、或改戴了已解鎖的）｜'failed'（3 次都被同時修改擋下）。
      */
-    let _rkFramesCheckedFor = null;
+    async function _rkDropIfLocked(doc, unlocked) {
+      let d = doc;
+      for (let i = 0; i < 3; i++) {
+        if (!d || typeof d.rankedFrame !== 'string' || !d.rankedFrame || unlocked.includes(d.rankedFrame)) return 'kept';
+        if (await _rkDropRankedFrame(d)) return 'dropped';
+        d = await db.collection(PROF_COLL).findOne({ _id: doc._id }, { projection: { _id: 1, rankedFrame: 1, adminFrame: 1, avatarFrame: 1 } });
+      }
+      return 'failed';
+    }
+    /**
+     * 新賽季開始後，重驗所有戴著的積分賽外框（站長規格「依本季最高階級解鎖」；keepPrevSeasonFrames 開著時上一季的也算）。
+     *   ⭐v2.16（Sol 審查 P2-4）改成可續跑的分批流程：
+     *     ・觸發：賽季真正開始後、排行榜被讀到時（複審 P2-1：排定未來的賽季不會提早卸下）；做完之前，每個行程最多每 5 分鐘試一次（一發條件寫入）。
+     *     ・租約：賽季文件 framesRvLease（2 分鐘，每批續約）＋framesRvToken。搶到的那一個才做；中途重啟 ⇒ 租約過期後由下一次觸發接手。
+     *     ・進度：依名片主鍵、每批 500 筆往後讀（每批讀取量固定，不需要新索引；整季只掃一輪），每批做完把 framesRvCursor 寫回賽季文件 ⇒ 接手時從斷點續做。
+     *     ・每批之間停 RK_FRV_PAUSE_MS（複審 P2-C：與錦標賽同一個行程，不可連續發讀取）。
+     *     ・卸下用條件寫入；同時被改過而沒寫成 ⇒ 重讀再判斷，最多 3 次（_rkDropIfLocked）；仍不成功 ⇒ 記到 framesRvRetry（最多 200 筆），
+     *       斷點照樣往前；下一輪先補做這幾筆再從斷點續掃（複審 P2-C：不整輪重掃）。超過 200 筆才退回從頭再掃。
+     *     ・全部掃完而且沒有待補的，才寫 framesRvDone:true。
+     */
+    const RK_FRV_BATCH = 500;
+    const RK_FRV_PAUSE_MS = 200;
+    const RK_FRV_RETRY_MAX = 200;
+    const RK_FRV_LEASE_MS = 2 * 60 * 1000;
+    const RK_FRV_RETRY_MS = 5 * 60 * 1000;
+    let _rkFrv = null;   // { sid, running, done, nextAt }（本行程的記憶體判斷）
     function _rkMaybeRevalidateFrames(cfg, season) {
-      if (!season || _rkFramesCheckedFor === season._id) return;
-      _rkFramesCheckedFor = season._id;
+      if (!season) return;
+      const now = Date.now();
+      if (_rkFrv && _rkFrv.sid === season._id && (_rkFrv.done || _rkFrv.running || now < _rkFrv.nextAt)) return;
+      const st = { sid: season._id, running: true, done: false, nextAt: now + RK_FRV_RETRY_MS };
+      _rkFrv = st;
       // ⚠ 不寫成立即執行的 async 箭頭（test-community-event-notify 以全檔第一個那種寫法定位社群賽推播）
-      const runOnce = async () => {
-        const r = await db.collection(RK_SEASON_COLL).updateOne({ _id: season._id, framesRevalidated: { $ne: true } }, { $set: { framesRevalidated: true } });
-        if (!r || !r.matchedCount) return;
-        try {
-          const n = await _rkRevalidateFrames(cfg, season);
-          if (n) console.log('[ranked] 新賽季卸下外框', n);
-        } catch (e) {
-          // 搶到之後中途失敗 ⇒ 把旗標放回去，下次（重設記憶體判斷後）再補跑（複審第三輪 P3-1；不用 $unset，見 test-v6244 ⑫）
-          await db.collection(RK_SEASON_COLL).updateOne({ _id: season._id }, { $set: { framesRevalidated: false } }).catch(() => {});
-          throw e;
-        }
-      };
-      runOnce().catch((e) => { _rkFramesCheckedFor = null; console.warn('[ranked] revalidate frames failed:', e && e.message); });
+      const runOnce = async () => { st.done = await _rkRevalidateFrames(cfg, season); };
+      runOnce().catch((e) => console.warn('[ranked] revalidate frames failed:', e && e.message))
+        .finally(() => { st.running = false; st.nextAt = Date.now() + RK_FRV_RETRY_MS; });
     }
-    /**
-     * 新賽季開始後：重驗所有戴著積分賽外框的名片（站長規格「依本季最高階級解鎖」；keepPrevSeasonFrames 開著時上一季的也算）。
-     *   只有管理員建立賽季時跑一次；最多 5000 筆、上一季玩家資料以主鍵 $in 每 200 筆一批（中間讓出事件迴圈）。
-     */
+    /** 回傳 true＝本季已全部重驗完成（自己做完，或別的行程先做完了）。 */
     async function _rkRevalidateFrames(cfg, season) {
-      const docs = await db.collection(PROF_COLL).find({ rankedFrame: { $nin: [null] } },
-        { projection: { _id: 1, rankedFrame: 1, adminFrame: 1, avatarFrame: 1 } }).limit(5000).toArray();
-      if (docs.length >= 5000) console.warn('[ranked] revalidate frames: 超過 5000 筆，只處理前 5000 筆');
+      const sc = db.collection(RK_SEASON_COLL);
+      const now = Date.now();
+      const tok = now.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      // 搶租約：還沒做完，而且沒有人在做（沒有租約、或租約已過期）
+      const cl = await sc.updateOne({ _id: season._id, framesRvDone: { $ne: true },
+        $or: [{ framesRvLease: { $exists: false } }, { framesRvLease: { $lt: now } }] },
+      { $set: { framesRvLease: now + RK_FRV_LEASE_MS, framesRvToken: tok } });
+      if (!cl || !cl.matchedCount) {
+        const s = await sc.findOne({ _id: season._id }, { projection: { framesRvDone: 1 } });
+        return !!(s && s.framesRvDone === true);   // 已做完 ⇒ 不用再試；別人做到一半（租約中）⇒ 晚點再試
+      }
+      const own = { _id: season._id, framesRvToken: tok };
+      const s0 = await sc.findOne({ _id: season._id }, { projection: { framesRvCursor: 1, framesRvRetry: 1 } });
+      let cursor = s0 && typeof s0.framesRvCursor === 'string' ? s0.framesRvCursor : null;
+      const retry = s0 && Array.isArray(s0.framesRvRetry) ? s0.framesRvRetry.filter((x) => typeof x === 'string').slice(0, RK_FRV_RETRY_MAX) : [];
       const psid = cfg.keepPrevSeasonFrames ? await _rkPrevSeasonId(season) : null;
-      let dropped = 0;
-      for (let i = 0; i < docs.length; i += 200) {
-        const part = docs.slice(i, i + 200);
-        const ids = part.flatMap((d) => [_rkPlayerId(season._id, d._id), ...(psid ? [_rkPlayerId(psid, d._id)] : [])]);
+      let dropped = 0, overflow = false;
+      const failedIds = [];
+      const proj = { _id: 1, rankedFrame: 1, adminFrame: 1, avatarFrame: 1 };
+      /** 重驗一批名片：沒解鎖的卸下；卸不下的記到 failedIds。 */
+      const checkDocs = async (docs) => {
+        const wear = docs.filter((d) => typeof d.rankedFrame === 'string' && d.rankedFrame);
+        if (!wear.length) return;
+        const ids = wear.flatMap((d) => [_rkPlayerId(season._id, d._id), ...(psid ? [_rkPlayerId(psid, d._id)] : [])]);
         const ps = await db.collection(RK_PLAYER_COLL).find({ _id: { $in: ids } }, { projection: { _id: 1, peakTier: 1 } }).toArray();
         const pm = new Map(ps.map((p) => [p._id, p]));
-        for (const d of part) {
+        for (const d of wear) {
           const ok = _rkUnlockedFrames(cfg, pm.get(_rkPlayerId(season._id, d._id)) || null, psid ? pm.get(_rkPlayerId(psid, d._id)) || null : null);
-          if (!ok.includes(d.rankedFrame)) { await _rkDropRankedFrame(d); dropped++; }
+          if (ok.includes(d.rankedFrame)) continue;
+          const r = await _rkDropIfLocked(d, ok);
+          if (r === 'dropped') dropped++;
+          else if (r === 'failed') { if (failedIds.length < RK_FRV_RETRY_MAX) failedIds.push(d._id); else overflow = true; }
         }
-        await new Promise((r) => setImmediate(r));
+      };
+      // 上一輪卸不下的先補做（主鍵 $in，最多 200 筆）
+      if (retry.length) await checkDocs(await db.collection(PROF_COLL).find({ _id: { $in: retry } }, { projection: proj }).toArray());
+      for (;;) {
+        const docs = await db.collection(PROF_COLL).find(cursor === null ? {} : { _id: { $gt: cursor } },
+          { projection: proj }).sort({ _id: 1 }).limit(RK_FRV_BATCH).toArray();
+        await checkDocs(docs);
+        if (docs.length) cursor = docs[docs.length - 1]._id;
+        const more = docs.length >= RK_FRV_BATCH;
+        // 記下進度並續約；全部掃完：沒有待補 ⇒ 標記完成；有待補 ⇒ 留著斷點與待補名單、放掉租約（下一輪只補這幾筆）；待補太多 ⇒ 從頭再掃
+        const set = more ? { framesRvCursor: overflow ? null : cursor, framesRvRetry: failedIds, framesRvLease: Date.now() + RK_FRV_LEASE_MS }   // overflow：待補名單裝不下 ⇒ 斷點歸零（複審 P3-1）
+          : overflow ? { framesRvCursor: null, framesRvRetry: [], framesRvLease: 0 }
+            : failedIds.length ? { framesRvCursor: cursor, framesRvRetry: failedIds, framesRvLease: 0 }
+              : { framesRvDone: true, framesRvDoneAt: Date.now(), framesRvCursor: cursor, framesRvRetry: [], framesRvLease: 0 };
+        const w = await sc.updateOne(own, { $set: set });
+        if (!w || !w.matchedCount) return false;   // 租約被別人接手（例如這裡卡太久）⇒ 停手，交給對方
+        if (!more) {
+          if (dropped) console.log('[ranked] 新賽季卸下外框', dropped);
+          if (failedIds.length || overflow) console.warn('[ranked] 新賽季外框重驗：' + failedIds.length + (overflow ? '＋' : '') + ' 筆被同時修改，下一輪再試');
+          return !failedIds.length && !overflow;
+        }
+        await new Promise((r) => setTimeout(r, RK_FRV_PAUSE_MS));   // 每批之間停一下：讓出事件迴圈，也把資料庫讀取攤開
       }
-      return dropped;
     }
     // POST /api/ranked/frame { frame: 外框 id | null }：戴上（或卸下）已解鎖的積分賽階級外框
     //   站長 2026-12-21：管理員發的外框仍優先 ⇒ 有管理員外框時只記下選擇，名片上照樣顯示管理員外框。
@@ -12743,7 +12873,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (!_rkVisibleFor(cfg, email)) return res.status(403).json({ rankedApi: 1, error: '積分賽目前沒有開放' });
         if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });
         if (want) {
-          const season = await _rkSeasonCached(Date.now());
+          const season = await _rkSeasonForPages(Date.now());
+          if (season === undefined) return res.status(503).json({ rankedApi: 1, error: '積分賽暫時讀不到，請稍後再試' });
           const p = season ? await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, email) }, { projection: { peakTier: 1 } }) : null;
           let prev = null;
           if (season && cfg.keepPrevSeasonFrames) {
@@ -13149,7 +13280,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       const size = cfg.leaderboardSize;
       // ⭐v2.15 排名名單改由共用函式產生（玩家端排行榜也用同一份；判準只有一份，Rule 38）
-      const standings = (await _rkStandingsRows(cfg, s._id, size)).map(({ nick, ...row }) => row);
+      const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);   // ⭐v2.16 結算不設批數上限、每批之間停 50ms（複審 P2-A／P3-5）
       const r = await db.collection(RK_SEASON_COLL).updateOne({ _id: s._id, settled: { $ne: true } },
         { $set: { settled: true, settledAt: nowMs, settledBy: by || null, standings, standingsSize: size, tierNames: cfg.tiers.map((t) => t.name) } });
       if (!r || !r.matchedCount) return { ok: false, code: 409, error: '這個賽季已經結算過了' };

@@ -37,6 +37,7 @@
     type ProfileHonor,
   } from './profile-api';
   import { rankedStatus, rankedSetFrame, type RankedTier } from '$lib/ranked/ranked-api';   // ⭐v6.743 積分賽階級外框
+  import { rankedSaveFrameChoice } from '$lib/ranked/ranked-view';   // ⭐v6.744 外框儲存（送出當下的快照）
 
   const STAGE_PX = 224;
   const RING_PX = 168;
@@ -263,15 +264,16 @@
       saveOk = true;
       saveMsg = '✅ 已儲存個人名片';
       // ⭐v6.743 外框選擇有變才送（每人 2 秒 1 次）；送失敗不影響名片本身已儲存
-      if (rkReady && rkChosen !== rkSaved) {
-        const fr = await rankedSetFrame(rkChosen);
+      if (rkReady) {
+        // ⭐v6.744（Sol 審查 P2-7）送出的是呼叫當下的選擇；等回應期間玩家又改選 ⇒ 只把送出去的標成已儲存，改選的下次儲存照樣會送
+        const r = await rankedSaveFrameChoice(rkChosen, rkSaved, rankedSetFrame);
         if (!active) return;
-        if (fr.ok) {
-          rkSaved = rkChosen; rkAdmin = fr.adminFrame;
-          serverProfile = { ...p, avatarFrame: clampAvatarFrame(fr.avatarFrame) };
-        } else {
+        if (r.sent && r.res.ok) {
+          rkSaved = r.saved; rkAdmin = r.res.adminFrame;
+          serverProfile = { ...p, avatarFrame: clampAvatarFrame(r.res.avatarFrame) };
+        } else if (r.sent) {
           saveOk = false;
-          saveMsg = '名片已儲存，但外框沒有套用：' + fr.error;
+          saveMsg = '名片已儲存，但外框沒有套用：' + r.res.error;
         }
       }
       onsaved?.(serverProfile ?? p);

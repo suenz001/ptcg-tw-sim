@@ -799,6 +799,7 @@ async function buildUiBundle(modalSrcOverride) {
         '$lib/decks/storage': stubDecks,
         '$lib/cards/pool': stubPool,
         '$lib/ranked/ranked-api': stubRanked,
+        '$lib/ranked/ranked-view': join(ROOT, 'src', 'lib', 'ranked', 'ranked-view.ts'),   // Rule 40（v6.744）：外框儲存的純函式（零 import），用真的
       },
       nodePaths: [join(ROOT, 'node_modules')],
       loader: { '.ts': 'ts' },

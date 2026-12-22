@@ -122,6 +122,8 @@ export function loadRanked(src, seed = {}, opt = {}) {
   let api;
   const ident = opt.identity || (async () => who);
   const isAdm = (id) => !!id && id.email === 'admin@x.com';
+  // ⚠ 假計時器：只記下、永遠不回呼。本版原始碼裡有兩處會等 setTimeout：外框重驗的批間延遲、季末結算（_rkStandingsRows 的 pauseMs）的批間延遲；
+  //   用這支載入器跑「超過一批」的那兩種情境會卡住 ⇒ 改用 scripts/lib/ranked-player-harness-v6743.mjs（它傳真的 setTimeout）。
   const tm = (...a) => { timers.push(a); return 0; };
   if (opt.with185) {
     const b185 = block(src, 'v185-casual-automatch', 6000);

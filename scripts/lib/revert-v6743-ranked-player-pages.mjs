@@ -1,7 +1,8 @@
 // v6.743 還原表（工具產生：比對 BASE blob 與本版，逐 hunk 取最小唯一上下文，當場驗證依序套用後逐位元等於 v6.742）。
-//   歷史守衛的還原鏈由新到舊：revert-v6742 先呼叫本檔，把 v6.743 的改動退回 v6.742。
+//   歷史守衛的還原鏈由新到舊：revert-v6742 先呼叫本檔（本檔再先呼叫 revert-v6744），把 v6.743 的改動退回 v6.742。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6744IfPresent } from './revert-v6744-ranked-review-fixes.mjs';   // ⭐v6.744：還原鏈由新到舊，先退回 v6.743
 
 export const V6743_EDITS = {
  "oracle-admin/admin.html": {
@@ -233,7 +234,7 @@ export const V6743_EDITS = {
 
 export function revertV6743IfPresent(path, source) {
   const edit = V6743_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6744IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     assert.equal(text.split(from).length, 2, 'v6743 還原錨點：' + path);
