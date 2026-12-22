@@ -11534,7 +11534,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // 只有自動配對開的房（或已知是積分賽房）才採信盤面上的計時：一般休閒房裡被塞進來的不算
   const rkClockOn = $derived(mode === 'online' && !isTournament && !isTReplay && !!roomCode && (mySeatIdx === 0 || mySeatIdx === 1)
     && (rkRoomCode === roomCode || roomData?.autoMatch === true) && rankedClockMinutes(game, rkClockMin) > 0);
-  let rkClockStalled = $state<{ key: string; seat: 0 | 1 } | null>(null);   // 電腦推不動的那個盤面與座位（盤面或卡池變了就再試）
+  let rkClockStalled = $state<{ key: string; seats: [boolean, boolean] } | null>(null);   // 電腦在哪個盤面推不動哪些座位（⭐v6.748 各座位獨立；盤面或卡池變了就再試）
+  const rkStalledSeats = (g: GameState): [boolean, boolean] => (rkClockStalled && rkClockStalled.key === rkBoardKey(g) ? rkClockStalled.seats : [false, false]);
   let rkClockBusy = $state('');           // 正在替哪一局收尾（房號＋對局 id；換房或換局後不再相符 ⇒ 不影響別的對局）
   let rkClockProxied = '';                // 已經代對手走過一步的半回合
   let rkClockRetry = { game: '', at: 0, rejects: 0, key: '' };
@@ -11543,7 +11544,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const rkClock = $derived.by(() => {
     if (!rkClockOn || !game) return null;
     const c = rankedClockView(game, rkClockMin, timerNow);
-    if (c && rkClockStalled && rkClockStalled.key === rkBoardKey(game)) c.stalled[rkClockStalled.seat] = true;
+    if (c) { const st = rkStalledSeats(game); if (st[0]) c.stalled[0] = true; if (st[1]) c.stalled[1] = true; }
     return c;
   });
   async function rkClockTick() {
@@ -11553,15 +11554,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (Date.now() < rkClockRetry.at) return;
     if (getServerClockOffsetMs() === null) return;   // 還沒跟伺服器對過時 ⇒ 不自動操作
     const me = mySeatIdx as 0 | 1;
-    const seat = rankedAutoSeat(g, rkClockMin, gameClockNow(), me, rkClockProxied);
-    if (seat === null || rkClockStalled?.key === rkBoardKey(g)) return;
+    const seat = rankedAutoSeat(g, rkClockMin, gameClockNow(), me, rkClockProxied, rkStalledSeats(g));
+    if (seat === null) return;
     const room = roomCode, id = rkClockGame, retry = rkClockRetry;
     if (retry.key !== rkBoardKey(g)) { retry.key = rkBoardKey(g); retry.rejects = 0; }   // 盤面有往前走 ⇒ 重新計算「連續」被拒
     rkClockBusy = id;
     const mark = _beginPushTrack();
     try {
       const step = timeoutStep(g, pool, seat);
-      if (!step) { rkClockStalled = { key: rkBoardKey(g), seat }; return; }
+      if (!step) { const st = rkStalledSeats(g); rkClockStalled = { key: rkBoardKey(g), seats: [st[0] || seat === 0, st[1] || seat === 1] }; return; }   // 下一秒換另一個座位試
       const next = sealRankedAuto(g, step, rkClockMin, gameClockNow());
       if (!(await pushGameStateIf(room, next, (cur) => rankedAutoPushOk(cur, g, seat === me)))) {
         // 房間已經往前走了 ⇒ 等輪詢帶回新盤面；連續 3 次都不符（本機盤面一直沒跟上）⇒ 重新訂閱並改用房間那一份

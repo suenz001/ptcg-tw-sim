@@ -252,6 +252,19 @@ B.idle = async (P, M) => {
   await w2.run(15 * 60 + 40, [0]); assert.equal(w2.tries, 0, '沒跟伺服器對過時 ⇒ 不自動操作');
 };
 console.log('B 兩位玩家的瀏覽器實跑');
+/** ⭐v6.748（Sol 6.2 複審 P2-3）雙方同時有待辦（都要取獎賞）而且都超時，其中一方電腦推不動 ⇒ 另一方照常收尾。 */
+B.oneStuck = async (P, M) => {
+  for (const bad of [0, 1]) for (const me of [0, 1]) {
+    let calc = 0; const w = world(P, { ...M, timeoutStep: (g, p, s) => (s === bad ? (calc++, null) : M.timeoutStep(g, p, s)) });
+    w.room = { gameState: { ...START, pendingPrizes: [1, 1] } }; for (const c of w.c) c.st.game = w.room.gameState;
+    assert.deepEqual(M.actionResponsibility(w.room.gameState), [0, 1], '前置：雙方都有待辦');
+    await w.run(15 * 60 + 60, [me]);   // 只有一個人的分頁開著：自己到時自己收，對手到時過緩衝代收
+    const g = w.room.gameState; assert.equal(g.pendingPrizes[1 - bad], 0, `推得動的那一方要收尾（卡住：${bad}，開著的分頁：${me}）`); assert.equal(g.pendingPrizes[bad], 1);
+    assert.equal(w.pushes, 1, '只寫一次'); const n = w.tries, k = calc; await w.run(30, [me]); assert.equal(w.tries, n, '不多發請求'); assert.ok(calc - k <= 1, '同一個盤面只試算一次，不可以每秒重算：' + (calc - k));
+    const v = w.c[me].view(); assert.deepEqual([v.stalled[bad], v.stalled[1 - bad]], [true, false], '小視窗只對卡住的那一位顯示「請手動操作」');
+  }
+};
+await t('B18 雙方同時有待辦、一方電腦推不動 ⇒ 不擋另一方；卡住的不重試', () => B.oneStuck(PAGE, mod));
 await t('B1 時間到：由當事人自己的瀏覽器結束回合，只收一次，對手收到', () => B.owner(PAGE, mod));
 await t('B2 當事人分頁不在：對手過 20 秒緩衝才代為收尾', () => B.proxy(PAGE, mod));
 await t('B3 代收尾送達前當事人自己動了 ⇒ 不覆蓋', () => B.race(PAGE, mod));
@@ -396,6 +409,9 @@ await t('E2 每個突變都要翻紅', async () => {
   await mut('不看輪到誰就收招式', PAGE, " || ((action.type === 'ATTACK' || action.type === 'END_TURN') && game.activePlayerIndex !== mySeatIdx)", '', B.gate);
   await mut('收尾旗標不分對局', PAGE, '    if (rkClockOn && (rkClockBusy === rkClockGame ||', "    if (rkClockOn && (rkClockBusy !== '' ||", B.gate);
   await mut('被拒不退避', PAGE, 'retry.at = Date.now() + (retry.rejects >= 3 ? 15000 : 1500);', '', (P) => B.stuck(P, mod));
+  await mut('v6.745 的寫法：一方卡住就全停', PAGE, 'if (seat === null) return;', 'if (seat === null || rkClockStalled?.key === rkBoardKey(g)) return;', (P) => B.oneStuck(P, mod));
+  await mut('卡住的座位互相覆蓋', PAGE, 'seats: [st[0] || seat === 0, st[1] || seat === 1]', 'seats: [true, true]', (P) => B.oneStuck(P, mod));
+  await mut('不告訴判準誰卡住', PAGE, 'me, rkClockProxied, rkStalledSeats(g));', 'me, rkClockProxied);', (P) => B.oneStuck(P, mod));
   await mut('休閒房也採信盤面計時', PAGE, '(rkRoomCode === roomCode || roomData?.autoMatch === true) && ', '', (P) => B.foreign(P, mod));
   // 純函式模組的突變：重新打包
   const CK = rd('src/lib/ranked/ranked-clock.ts');
@@ -425,6 +441,8 @@ await t('E2 每個突變都要翻紅', async () => {
   await modMut('不補結算舊版對手', 'if (c.turnKey !== actionTurnKey(g)) return advancePlayerClock(c, g, policyOf(min), Math.max(c.at, turnStart));', '', A.oldOpp);
   await modMut('盤面上的分鐘數優先', 'return parseRankedClockMinutes(minutes) || stored(g)?.minutes || 0;', 'return stored(g)?.minutes || parseRankedClockMinutes(minutes) || 0;', A.garbage);
   await modMut('不給 30 秒', 'c.minutes * 60_000 - c.spent[seat]) + QUICK_TURN_MS);', 'c.minutes * 60_000 - c.spent[seat]));', (M) => B.owner(PAGE, M));
+  await modMut('卡住的對手照挑', 'now >= his + grace && !stalled[opp]', 'now >= his + grace', (M) => B.oneStuck(PAGE, M));
+  await modMut('卡住的自己照挑', 'now >= mine && !stalled[mySeat]', 'now >= mine', (M) => B.oneStuck(PAGE, M));
   await modMut('沒計時也寫', "  if (!min) return next;\n", '', A.off);
   assert.deepEqual(alive, []);
 });

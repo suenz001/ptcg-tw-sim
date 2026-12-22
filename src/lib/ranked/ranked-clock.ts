@@ -89,16 +89,17 @@ export function sealRankedAuto(base: GameState, step: GameState, minutes: number
 
 /**
  * 現在該由「我的瀏覽器」替誰收尾。自己到時 ⇒ 自己；對手到時且過了緩衝 ⇒ 代對手（同一半回合已經代過一步 ⇒ 接續的步驟不必再等）。
+ *   ⭐v6.748 stalled：這個盤面上電腦推不動的座位（各座位獨立）⇒ 略過，另一方該收尾的照常收尾（雙方同時有待辦、一方卡住時不可連累另一方）。
  */
-export function rankedAutoSeat(g: GameState, minutes: number, now: number, mySeat: Seat, proxiedTurn: string): Seat | null {
+export function rankedAutoSeat(g: GameState, minutes: number, now: number, mySeat: Seat, proxiedTurn: string, stalled: readonly [boolean, boolean] = [false, false]): Seat | null {
   const c = rankedClockBase(g, minutes, now);
   if (!c) return null;
   const mine = rankedClockDueAt(c, mySeat);
-  if (mine !== null && now >= mine) return mySeat;
+  if (mine !== null && now >= mine && !stalled[mySeat]) return mySeat;
   const opp = (1 - mySeat) as Seat;
   const his = rankedClockDueAt(c, opp);
   const grace = proxiedTurn === actionTurnKey(g) ? 0 : RANKED_PROXY_GRACE_MS;
-  return his !== null && now >= his + grace ? opp : null;
+  return his !== null && now >= his + grace && !stalled[opp] ? opp : null;
 }
 
 /**

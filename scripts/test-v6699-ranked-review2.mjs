@@ -631,9 +631,9 @@ if (!HEAD_FAIL) {
   await mutate('完成記憶不驗期限', 'SRV', "          if (d && !_rqReplayLive(d.at, now)) _rqRoomDone.delete(mid);\n          else if (d", "          if (d", 'K6');
   await mutate('排隊先讀賽季再建索引', 'SRV', "        if (!(await _rqEnsureIndexes())) return _rqErr(res, 503, 'ranked-not-ready', '積分賽尚未就緒，請稍後再試');\n        const _sg = _rkSeasonGen, _cg = _cg0;",
     "        const _sg = _rkSeasonGen, _cg = _cg0;", 'J1');
-  await mutate('狀態頁建索引不 await', 'SRV', "        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });\n        const season = await _rkSeasonCached(now);",
-    "        void _rqEnsureIndexes();\n        const season = await _rkSeasonCached(now);", 'J2');
-  await mutate('狀態頁跳過賽季查詢', 'SRV', "        const season = await _rkSeasonCached(now);   // ⭐v1.93 走快取（30 秒＋合併），不再每次讀 DB", "        const season = null;", 'J2');
+  await mutate('狀態頁建索引不 await', 'SRV', "        if (!(await _rqEnsureIndexes(RK_IDX_RETRY_MS))) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });\n        const season = await _rkSeasonForPages(now);",
+    "        void _rqEnsureIndexes();\n        const season = await _rkSeasonForPages(now);", 'J2');
+  await mutate('狀態頁跳過賽季查詢', 'SRV', "        const season = await _rkSeasonForPages(now);   // ⭐v1.93 走快取（30 秒＋合併），不再每次讀 DB", "        const season = null;", 'J2');
   await mutate('回報改回依房號查', 'SRV', "        const pairing = _re ? await db.collection(RK_PAIR_COLL).findOne({ _id: _re.pid })", "        const pairing = false ? null", 'J3');
   await mutate('admin 衝突清單不等索引', 'SRV', "        if (!(await _rqEnsureIndexes())) return res.status(503).json({ rankedApi: 1, error: '積分賽索引尚未就緒，請稍後再試' });   // ⭐v1.96 走 rankedMatches.status 索引\n", "", 'J4');
   await mutate('前端確認期限改 0', 'PAGE', "  const CM_RANKED_CONFIRM_MS = 9 * 60 * 1000;", "  const CM_RANKED_CONFIRM_MS = 0;", 'U1');
