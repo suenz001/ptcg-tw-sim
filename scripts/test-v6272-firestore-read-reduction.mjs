@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '70c1d5bdb2ad4bfb205ecd478601d3c96013fa24';   // v6.744（上一版）
+const PREV_SHA = 'c7dff73c27375187a71ab23c98cb24619796d93a';   // v6.745（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,19 +763,14 @@ const PREV_SHA = '70c1d5bdb2ad4bfb205ecd478601d3c96013fa24';   // v6.744（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.745 前移：PREV_SHA 從 70c1d5bd（v6.744）起算。
+  // ⚠⚠ v6.746 前移：PREV_SHA 從 c7dff73c（v6.745）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.745：積分賽個人總時數計時：ranked-clock 純函式、對戰頁接線、有條件推送、錦標賽執行器改用共用的 timeoutStep；對外 changelog 三檔。
-  'src/lib/game/auto-step.ts',
-  'src/lib/game/room-oracle.ts',
-  'src/lib/game/room.ts',
-  'src/lib/game/sync-guards.ts',
-  'src/lib/game/timeout-step.ts',
-  'src/lib/game/types.ts',
+  // ⭐v6.746：錦標賽名次獎勵積分：積分賽頁的說明與紀錄；名片視窗補名字、線上大廳拿掉積分賽卡片（少讀一次狀態）；對外 changelog 三檔。
+  'src/lib/profile/PlayerProfileModal.svelte',
   'src/lib/ranked/ranked-api.ts',
-  'src/lib/ranked/ranked-clock.ts',
-  'src/lib/tournament/player-clock-runtime.ts',
+  'src/lib/ranked/ranked-view.ts',
   'src/lib/version.ts',
+  'src/routes/friends/+page.svelte',
   'src/routes/game/+page.svelte',
   'src/routes/ranked/+page.svelte',
   'static/changelog-archive.html',
@@ -783,6 +778,26 @@ const PREV_ALLOWED = [
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.745）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.745 前移：PREV_SHA 從 70c1d5bd（v6.744）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.745：積分賽個人總時數計時：ranked-clock 純函式、對戰頁接線、有條件推送、錦標賽執行器改用共用的 timeoutStep；對外 changelog 三檔。
+//   'src/lib/game/auto-step.ts',
+//   'src/lib/game/room-oracle.ts',
+//   'src/lib/game/room.ts',
+//   'src/lib/game/sync-guards.ts',
+//   'src/lib/game/timeout-step.ts',
+//   'src/lib/game/types.ts',
+//   'src/lib/ranked/ranked-api.ts',
+//   'src/lib/ranked/ranked-clock.ts',
+//   'src/lib/tournament/player-clock-runtime.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'src/routes/ranked/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.744）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.744 前移：PREV_SHA 從 9ef9d855（v6.743）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -911,25 +926,6 @@ const PREV_ALLOWED = [
 //   'src/lib/friends/dm-opener.ts',
 //   'src/lib/tracking.ts',
 //   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.733）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.733 前移：PREV_SHA 從 55667fad（v6.732）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.733：全站帳號區塊（頂端列／底部選單）、帳號面板；對戰頁與牌組頁的帳號列改成註冊
-//   'src/lib/LobbyUnify.svelte',
-//   'src/lib/SiteBottomNav.svelte',
-//   'src/lib/SiteTopBar.svelte',
-//   'src/lib/account/AccountPanelHost.svelte',
-//   'src/lib/account/SiteAccount.svelte',
-//   'src/lib/account/account-store.ts',
-//   'src/lib/friends/FriendsPanel.svelte',
-//   'src/lib/version.ts',
-//   'src/routes/+layout.svelte',
-//   'src/routes/decks/+page.svelte',
 //   'src/routes/game/+page.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',

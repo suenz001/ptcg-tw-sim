@@ -23,9 +23,11 @@ function entryFn(src) {
 }
 const CASES = [
   // [說明, rkEntryUrl, isTournament, mode, onlineStep, 期望, rkRoomCode, roomCode]
-  ['線上大廳：加入房間', false, false, 'online', 'join', true],
-  ['線上大廳：選擇', false, false, 'online', 'choose', true],
-  ['線上大廳：建立房間', false, false, 'online', 'create', true],
+  // ⭐v6.746（Rule 40；站長 2026-12-22）：積分賽有自己的分頁 ⇒ 一般線上大廳不再顯示、也不發請求
+  ['線上大廳：加入房間', false, false, 'online', 'join', false],
+  ['線上大廳：選擇', false, false, 'online', 'choose', false],
+  ['線上大廳：建立房間', false, false, 'online', 'create', false],
+  ['從積分賽頁進來的線上大廳', true, false, 'online', 'join', true],
   ['線上：在一般房間裡（對戰中／等人）', false, false, 'online', 'room', false, '', 'ABCD'],
   ['線上：在積分賽房裡（重新整理後要讀得到階級名稱）', false, false, 'online', 'room', true, 'RK12', 'RK12'],
   ['線上：上一場積分賽房號還在、現在是別的房間', false, false, 'online', 'room', false, 'RK12', 'ABCD'],
@@ -69,7 +71,7 @@ t('B3 開局登記與結束回報兩個 effect 不可以被 rkEntry 擋住（入
 t('B4 換帳號會清掉狀態重讀；結算成功後重讀一次', () => {
   assert.match(PAGE, /const uid = firebaseUser\?\.uid \?\? '';\n\s*if \(uid === rkStatusUid\) return;\n\s*rkStatusUid = uid;\n\s*rkStatusLoaded = false;\n\s*rkStatus = null;\n\s*rkStatusNonce\+\+;/, '清除後要用 nonce 叫讀取 effect 重跑（rkStatusLoaded 不是 $state）');
   assert.ok(PAGE.includes('void rankedStatus().then(rkAdoptStatusFor(firebaseUser.uid));'), '舊帳號的回應不可蓋掉新帳號');
-  assert.ok(PAGE.includes("return (st: RankedStatus | null) => { if ((firebaseUser?.uid ?? '') === uid) rkStatus = st; };"));
+  assert.ok(PAGE.includes("return (st: RankedStatus | null) => { if ((firebaseUser?.uid ?? '') === uid) { rkStatus = st; rkStatusFailed = !st; } };"));
   assert.ok(PAGE.indexOf('rkStatusUid = uid;') < PAGE.indexOf('void rankedStatus()'), '清除的 effect 要排在讀取的 effect 前面');
   assert.match(PAGE, /void rkStatusNonce;\n\s*if \(!rkEntry \|\| rkStatusLoaded/);
   assert.ok(PAGE.includes("rkStatusLoaded = false; rkStatusNonce++;"));
@@ -77,9 +79,7 @@ t('B4 換帳號會清掉狀態重讀；結算成功後重讀一次', () => {
 
 console.log('C 突變（反安慰劑）');
 const MUTS = [
-  ["拿掉線上模式條件", "mode === 'online' && ", ''],
-  ['拿掉錦標賽排除', '!isTournament && ', ''],
-  ["把房間內也算大廳", "(onlineStep === 'join' || onlineStep === 'choose' || onlineStep === 'create')", "(onlineStep !== null)"],
+  ['一般線上大廳又出現', 'rkEntryUrl || ', "rkEntryUrl || (mode === 'online' && onlineStep === 'join') || "],
   ['拿掉隱藏網址', 'rkEntryUrl || ', ''],
   ['拿掉積分賽房條件', " || (!!rkRoomCode && roomCode === rkRoomCode)", ''],
   ['積分賽房不比對房號', '(!!rkRoomCode && roomCode === rkRoomCode)', '(!!rkRoomCode)'],

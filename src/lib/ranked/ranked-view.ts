@@ -55,3 +55,16 @@ export async function rankedSaveFrameChoice<R extends { ok: boolean }>(
   const res = await send(frame);
   return { sent: true, saved: res.ok ? frame : saved, res };
 }
+
+/** ⭐v6.746 錦標賽獎勵說明：一種賽事一行（全部是 0 ⇒ 空字串，不顯示）。 */
+export function rankedRewardRule(points: readonly number[] | null | undefined, minPlayers: number): string {
+  const names = ['冠軍', '亞軍', '四強'];
+  const parts = (points ?? []).slice(0, 3).map((p, i) => (p > 0 ? names[i] + ' +' + p : '')).filter(Boolean);
+  return parts.length ? parts.join('、') + '（至少 ' + minPlayers + ' 人上場）' : '';
+}
+/** ⭐v6.746 一筆獎勵的狀態文字（placing：本人還在定級）。 */
+export function rankedRewardNote(r: { status: string; skip?: string | null }, placing: boolean): string {
+  if (r.status === 'applied') return '已入帳';
+  if (r.status === 'skipped') return r.skip === 'cap' ? '已達本季上限' : '未發放';
+  return placing ? '完成定級後入帳' : '等待入帳';
+}

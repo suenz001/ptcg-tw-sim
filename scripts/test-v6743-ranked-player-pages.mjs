@@ -451,7 +451,7 @@ await t('C1 每個突變都要被抓到', async () => {
     ['玩家外框蓋掉管理員外框', '$set: { rankedFrame: want, adminFrame: admin, avatarFrame: admin || want,', '$set: { rankedFrame: want, adminFrame: admin, avatarFrame: want,', A10],
     ['只查 a 座位', "db.collection(RK_MATCH_COLL).find({ b: email,", "db.collection(RK_MATCH_COLL).find({ b: '__none__',", A6],
     ['舊到新', '.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, RK_HIST_N)', '.sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)).slice(0, RK_HIST_N)', A6],
-    ['對手 email 外洩', "oppNick: (pf && pf.nick) || _rkPairNick(opp) || '玩家',", "oppNick: (pf && pf.nick) || _rkPairNick(opp) || '玩家', opp: opp && opp.email,", A6],
+    ['對手 email 外洩', "oppNick: (pf && pf.nick) || _rkPairNick(opp) || reg(oppEmails[i]) || '玩家',", "oppNick: (pf && pf.nick) || _rkPairNick(opp) || reg(oppEmails[i]) || '玩家', opp: opp && opp.email,", A6],
     ['大廳狀態也讀名片', "if (email && req.query && req.query.frame === '1') myFrame", "if (email) myFrame", A11],
     ['history 不看可見', "if (!_rkVisibleFor(cfg, email)) return res.json({ rankedApi: 1, visible: false });\n        if (!_rkRate('hist:'", "if (false) return res.json({ rankedApi: 1, visible: false });\n        if (!_rkRate('hist:'", A14],
     ['frame 不看可見', "if (!_rkVisibleFor(cfg, email)) return res.status(403)", "if (false) return res.status(403)", A14],

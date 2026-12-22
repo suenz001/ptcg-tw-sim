@@ -69,6 +69,8 @@ export function makeDb(seed = {}, opt = {}) {
         await hook('updateOne', f, 'after', upd);
         return { matchedCount: 1 };
       },
+      // ⭐v6.746 updateMany（只支援 $set）
+      async updateMany(f, upd) { calls.push(name + '.updateMany'); await hook('updateMany', f, 'before', upd); const l = arr().filter((d) => matchOne(d, f)); for (const d of l) Object.assign(d, structuredClone(upd.$set || {})); return { matchedCount: l.length }; },
       // ⭐v6.712 刪除（刪除賽季用）
       async deleteMany(f) { calls.push(name + '.deleteMany'); await hook('deleteMany', f); const before = arr().length; data[name] = arr().filter((d) => !matchOne(d, f)); await hook('deleteMany', f, 'after'); return { deletedCount: before - data[name].length }; },
       async deleteOne(f) { calls.push(name + '.deleteOne'); await hook('deleteOne', f); const i = arr().findIndex((d) => matchOne(d, f)); if (i >= 0) arr().splice(i, 1); await hook('deleteOne', f, 'after'); return { deletedCount: i >= 0 ? 1 : 0 }; },

@@ -5,7 +5,8 @@
  *   ⇒ 本模組的任何請求，只有在 rankedEntryRequested() 為真時才會發出：
  *      B 版只認隱藏網址 `?ranked=1`（站長／測試名單自己打開測試用）；C 版再加 admin 公開旗標。
  *   一般玩家打開網站時，這裡一個請求都不發。
- *   ⭐v6.742 起（站長 2026-12-21 正式開放）：已登入玩家進線上對戰大廳（或人在積分賽房裡）時讀一次狀態，不輪詢；
+ *   ⭐v6.742 起（站長 2026-12-21 正式開放）：總開關打開後所有登入玩家可用。
+ *   ⭐v6.746 起：對戰頁只有從積分賽頁進來（?ranked=1）或人在積分賽房裡才讀一次狀態，不輪詢；一般線上大廳一個請求都不發。
  *     總開關關閉且測試名單空時，伺服器零 DB 直接回不可見。
  *
  * 排隊／配對／建房沿用 $lib/casual-match/match-api.ts（kind = 'ranked'，回應形狀與一般自動配對相同）。
@@ -30,6 +31,8 @@ export interface RankedStatus {
   /** ⭐v6.743 每人每日計分上限 */
   dailyScoredCap?: number;
   frames?: string[];
+  /** ⭐v6.746 錦標賽名次獎勵積分（沒開 ⇒ 沒有這個欄位）：[冠軍, 亞軍, 四強]、最少上場人數、每季上限 */
+  reward?: { site: number[]; comm: number[]; minSite: number; minComm: number; cap: number };
   /** ⭐v6.745 個人計時：每人每場總額度（分鐘；0＝沒開） */
   clockMin?: number;
   /** ⭐v6.744 伺服器讀不到賽季（資料庫暫時異常）；不是「沒有賽季」。 */
@@ -123,11 +126,13 @@ export async function rankedLeaderboard(): Promise<RankedBoard | null> {
   return r.ok ? (r.data as RankedBoard) : null;
 }
 
+/** ⭐v6.746 錦標賽獎勵的一筆 */
+export interface RankedRewardRow { at: number | null; event: string; place: 'champion' | 'runnerUp' | 'top4'; points: number; status: 'pending' | 'applied' | 'skipped'; skip: string | null }
 /** ⭐v6.743 本人本季最近 20 場（要登入）。打開積分賽頁時讀一次，不輪詢。 */
-export async function rankedHistory(): Promise<{ visible: boolean; rows: RankedHistoryRow[] } | null> {
+export async function rankedHistory(): Promise<{ visible: boolean; rows: RankedHistoryRow[]; rewards: RankedRewardRow[] } | null> {
   const r = await call('GET', '/api/ranked/history');
   if (!r.ok || !r.data) return null;
-  return { visible: r.data.visible === true, rows: Array.isArray(r.data.rows) ? r.data.rows : [] };
+  return { visible: r.data.visible === true, rows: Array.isArray(r.data.rows) ? r.data.rows : [], rewards: Array.isArray(r.data.rewards) ? r.data.rewards : [] };
 }
 
 /** ⭐v6.743 戴上（或卸下：null）已解鎖的積分賽階級外框。 */

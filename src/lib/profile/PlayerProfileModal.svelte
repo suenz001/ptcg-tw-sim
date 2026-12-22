@@ -99,7 +99,8 @@
       if (res.ok) {
         loadedAuthKey = authKey;
         loadedTarget = t;
-        card = res.data;
+        // ⭐v6.746 名片沒有名字時，用點進來的那一列顯示的名字（排行榜與名片不可一個有名字、一個是「玩家」）
+        card = res.data.nick === '玩家' && t.fallbackNick ? { ...res.data, nick: t.fallbackNick } : res.data;
       } else {
         errMsg = res.message || '載入玩家名片失敗';
       }

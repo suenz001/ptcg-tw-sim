@@ -16,9 +16,9 @@
   import { WIDE_QUERY } from '$lib/site-theme';
   import {
     rankedStatus, rankedLeaderboard, rankedHistory, rankedBlockText,
-    type RankedStatus, type RankedBoard, type RankedHistoryRow,
+    type RankedStatus, type RankedBoard, type RankedHistoryRow, type RankedRewardRow,
   } from '$lib/ranked/ranked-api';
-  import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText } from '$lib/ranked/ranked-view';
+  import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText, rankedRewardRule, rankedRewardNote } from '$lib/ranked/ranked-view';
 
   let wide = $state(false);
   let tab = $state<'me' | 'board'>('me');
@@ -26,6 +26,7 @@
   let status = $state<RankedStatus | null>(null);
   let board = $state<RankedBoard | null>(null);
   let hist = $state<RankedHistoryRow[] | null>(null);
+  let rewards = $state<RankedRewardRow[]>([]);   // ⭐v6.746 錦標賽獎勵
   let uid = $state('');
   let loggedIn = $state(false);
   let profileTarget = $state<ProfileLookupTarget | null>(null);
@@ -40,7 +41,7 @@
       isLogged ? rankedHistory() : Promise.resolve(null),
     ]);
     if (seq !== loadSeq) return;   // 讀取期間換了帳號 ⇒ 舊結果不採用
-    status = st; board = lb; hist = hs ? hs.rows : null;
+    status = st; board = lb; hist = hs ? hs.rows : null; rewards = hs ? hs.rewards : [];
     loading = false;
   }
 
@@ -106,7 +107,7 @@
       {/if}
     {/snippet}
     {#snippet actions()}
-      {#if status?.visible && status.season}<a href="{base}/game?mode=online">⚔️ 開始積分賽配對</a>{/if}
+      {#if status?.visible && status.season}<a href="{base}/game?mode=online&ranked=1">⚔️ 開始積分賽配對</a>{/if}
     {/snippet}
   </PageHeader>
 
@@ -178,6 +179,25 @@
               </p>
             {/if}
           </section>
+
+          {#if status?.reward && (rankedRewardRule(status.reward.site, status.reward.minSite) || rankedRewardRule(status.reward.comm, status.reward.minComm))}
+            <!-- ⭐v6.746 錦標賽名次獎勵積分 -->
+            <section class="card" aria-label="錦標賽獎勵積分">
+              <h2>🏆 錦標賽獎勵積分 <small><a class="rw-link" href="{base}/tournament">前往錦標賽 →</a></small></h2>
+              <dl class="rw-rule">
+                {#if rankedRewardRule(status.reward.site, status.reward.minSite)}<dt>網站賽</dt><dd>{rankedRewardRule(status.reward.site, status.reward.minSite)}</dd>{/if}
+                {#if rankedRewardRule(status.reward.comm, status.reward.minComm)}<dt>社群賽</dt><dd>{rankedRewardRule(status.reward.comm, status.reward.minComm)}</dd>{/if}
+              </dl>
+              <p class="note">賽事結束後陸續入帳；定級中的玩家會在完成定級後入帳。每人每季最多 {status.reward.cap} 分。</p>
+              {#if rewards.length}
+                <ul class="rw-list">
+                  {#each rewards as r, i (i)}
+                    <li><span class="rw-ev">{r.event}</span><span class="rw-pl">{r.place === 'champion' ? '冠軍' : r.place === 'runnerUp' ? '亞軍' : '四強'}</span><b class:off={r.status !== 'applied'}>+{r.points}</b><span class="rw-st">{rankedRewardNote(r, me?.placement ?? true)}</span></li>
+                  {/each}
+                </ul>
+              {/if}
+            </section>
+          {/if}
 
           {#if !wide && tiers.length}
             {@render tierCard()}
@@ -367,6 +387,14 @@
   .pl > :global(*) { flex: none; }
   .pl:disabled { cursor: default; }
   .pl > .pl-nick { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rw-link { color: var(--ui-accent); font-weight: 600; }
+  .rw-rule { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+  .rw-rule dt { font-weight: 700; } .rw-rule dd { margin: 0; }
+  .rw-list { list-style: none; margin: 10px 0 0; padding: 0; }
+  .rw-list li { display: flex; align-items: baseline; gap: 8px; padding: 7px 2px; border-top: 1px solid var(--ui-border); font-size: 14px; }
+  .rw-ev { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rw-pl, .rw-st { flex: none; font-size: 12px; color: var(--ui-text-muted); }
+  .rw-list b { flex: none; color: var(--ui-accent); font-variant-numeric: tabular-nums; } .rw-list b.off { color: var(--ui-text-muted); }
   .rk-retry { margin-top: 8px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-weight: 600; cursor: pointer; }
   .lb-foot { text-align: center; color: var(--ui-text-muted); font-size: 12px; margin: 10px 0 0; }
 </style>

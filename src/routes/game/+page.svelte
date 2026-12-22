@@ -10255,15 +10255,17 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!ms) return '';
     try { return new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } catch { return ''; }
   }
-  // ⭐v6.742（站長 2026-12-21：「先直接把測試的入口改成正式入口，讓玩家們能先玩」）
-  //   入口條件：隱藏網址 ?ranked=1（舊測試方式，保留），或「已登入、在線上對戰的大廳（加入／選擇／建立房間）」，
+  // ⭐v6.746（站長 2026-12-22：「線上連線對戰裡面的積分賽配對也可以拿掉了」）：平常的線上大廳不再顯示積分賽，也不讀它的狀態；
+  //   入口條件：從積分賽頁「開始積分賽配對」進來（/game?mode=online&ranked=1；配對流程與選牌組仍在這一頁），
   //   或「人在積分賽房裡」（對戰中重新整理後也要讀到階級名稱，結算文字才完整；審查 P3）。
   //   請求仍只發一次（rkStatusLoaded）、不輪詢；伺服器在總開關關閉且測試名單空時直接回不可見。
   //   本機對戰、錦標賽、一般房間內都不發。按鈕仍要伺服器回「看得到」（總開關開或在測試名單）才出現。
+  //   ⚠ 初始化當下讀 location.search：站內導覽是先換網址再建元件，所以讀得到；若日後開啟 SvelteKit 的 forkPreloads 要改讀 page.url。
   const rkEntryUrl = rankedEntryRequested(typeof location !== 'undefined' ? location.search : '');
-  const rkEntry = $derived(rkEntryUrl || (!isTournament && mode === 'online' && (onlineStep === 'join' || onlineStep === 'choose' || onlineStep === 'create')) || (!!rkRoomCode && roomCode === rkRoomCode));
+  const rkEntry = $derived(rkEntryUrl || (!!rkRoomCode && roomCode === rkRoomCode));
   let rkStatus = $state<RankedStatus | null>(null);
   let rkStatusLoaded = false;
+  let rkStatusFailed = $state(false);   // ⭐v6.746 讀取失敗（從積分賽頁進來時要說明並可重試）
   // 這一間是積分賽房（對局結束時要回報）。存在本分頁的 sessionStorage：重新整理後仍認得（不發請求）
   const RK_ROOM_KEY = 'ptcg-ranked-room';
   let rkRoomCode = $state((() => { try { return (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(RK_ROOM_KEY)) || ''; } catch { return ''; } })());
@@ -10274,7 +10276,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ⭐v6.742（審查 P3）換帳號（登出再登入別的帳號）⇒ 清掉上一個帳號的積分賽狀態、重讀一次
   let rkStatusUid = '';
   // 換帳號後才回來的舊請求不可蓋掉新帳號的狀態（複審 P3）：回應時帳號還是同一個才採用
-  function rkAdoptStatusFor(uid: string) { return (st: RankedStatus | null) => { if ((firebaseUser?.uid ?? '') === uid) rkStatus = st; }; }
+  function rkAdoptStatusFor(uid: string) { return (st: RankedStatus | null) => { if ((firebaseUser?.uid ?? '') === uid) { rkStatus = st; rkStatusFailed = !st; } }; }
   let rkStatusNonce = $state(0);   // 打完一場結算成功後 +1 ⇒ 重讀一次（大廳按鈕上的本季分數／勝敗才會更新）
   $effect(() => {
     const uid = firebaseUser?.uid ?? '';
@@ -10289,6 +10291,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!rkEntry || rkStatusLoaded || !firebaseUser || isAnonymous) return;
     rkStatusLoaded = true;
     void rankedStatus().then(rkAdoptStatusFor(firebaseUser.uid));
+  });
+  // ⭐v6.746 從積分賽頁進來 ⇒ 直接展開積分賽的選牌組表單（只做一次；之後照玩家自己收合）。
+  //   沒登入 ⇒ 也展開（表單裡就是登入按鈕）；沒有賽季／不在開放時段 ⇒ 不展開，卡片上會寫原因。
+  let rkAutoOpened = false;
+  $effect(() => {
+    if (!rkEntryUrl || rkAutoOpened || mode !== 'online' || authInitializing) return;
+    if (!isAnonymous && !rkStatus) return;
+    rkAutoOpened = true;
+    if (!isAnonymous && !(rkStatus?.visible && rkStatus.season && rkStatus.open)) return;
+    untrack(() => { if (cmActive || cmOpen) return; cmFormKind = 'ranked'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); });
   });
   // ⭐v6.694 積分賽房的對局「雙方都完成開局」⇒ 登記一次（伺服器鎖定第一次正式開局的對局，之後換局不計分）
   let rkBoundFor = '';
@@ -12633,7 +12645,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
        「加入房間／觀戰」只在休閒線上大廳（還沒進房）傳 rooms：沿用大廳本來就在跑的房間列表，零新請求（v6.301）。 -->
   <div class="acct-fr">
     <FriendsPanel embedded ondm={openDm} dmMsg={dmNegMsg} dmActiveFid={dmState?.fid ?? ''} onafteract={dmAfterAct} foot={dmFoot}
-      onprofile={(r) => openProfileModal({ fid: r.fid, fallbackNick: r.alias || r.nick })}
+      onprofile={(r) => openProfileModal({ fid: r.fid, fallbackNick: r.nick })}
       rooms={acctRoomsOn ? openRooms : undefined}
       onjoinroom={acctRoomsOn ? (rc) => { accountPanel.set(null); void handleJoinFromList(rc); } : undefined}
       joinBlockedMsg={myName.trim() ? '' : '請先關閉這個面板，在大廳填寫玩家名稱，才能加入或觀戰好友的房間。'} />
@@ -13629,7 +13641,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 </span>
                 <span class="cri-chevron">▾</span>
               </button>
-              <!-- ⭐v6.693 積分賽；⭐v6.741 起線上大廳就是正式入口：伺服器回「看得到」（總開關開或在測試名單）才出現 -->
+              <!-- ⭐v6.693 積分賽；⭐v6.746 起只有從積分賽頁進來（?ranked=1）才出現，而且伺服器要回「看得到」（總開關開或在測試名單） -->
               {#if rkEntry && rkStatus?.visible}
                 <button class="btn-create-room-cta cm-cta rk-cta" onclick={() => { cmFormKind = 'ranked'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
                   <span class="cri-icon">🏆</span>
@@ -13641,6 +13653,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 </button>
                 <!-- ⭐v6.743 站長 2026-12-21：大廳的積分賽卡片下方加「我的積分・排行榜」連結（沿用既有 btn-link 樣式，不新增 CSS） -->
                 <a class="btn-link rk-board-link" href="{base}/ranked">📊 我的積分・排行榜 →</a>
+              {:else if rkEntryUrl && rkStatusFailed}
+                <p class="warn">暫時讀不到積分賽，上面的「自動配對」不是積分賽。<button class="btn-link" onclick={() => { rkStatusLoaded = false; rkStatusFailed = false; rkStatusNonce++; }}>重試</button></p>
               {/if}
             {:else}
               <div class="create-room-inline">

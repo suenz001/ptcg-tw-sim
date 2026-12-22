@@ -78,7 +78,7 @@
   function closeDm() { dm?.close(); }
   /** 面板正開著這一位時，對方被解除／封鎖／拒絕 ⇒ 關掉（對話已刪或已無權讀）。 */
   function afterAct(fid: string) { if (dmState && dmState.fid === fid) closeDm(); }
-  function openFriendProfile(r: FriendRow) { profileTarget = { fid: r.fid, fallbackNick: r.alias || r.nick }; }
+  function openFriendProfile(r: FriendRow) { profileTarget = { fid: r.fid, fallbackNick: r.nick }; }
 </script>
 
 <svelte:head>
