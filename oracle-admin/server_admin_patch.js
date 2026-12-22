@@ -5399,7 +5399,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const dec = await TADMIN.auth().verifyIdToken(m[1]);
           if (dec.firebase && dec.firebase.sign_in_provider === 'anonymous') return { error: '錦標賽不開放匿名帳號，請用 email 帳號登入', code: 403 };
           const nm = dec.name || (dec.email ? String(dec.email).split('@')[0] : '玩家');
-          return { uid: dec.uid, email: dec.email || null, name: String(nm).slice(0, 24), verified: true, emailVerified: dec.email_verified === true };
+          return { uid: dec.uid, email: dec.email || null, name: String(nm).slice(0, 24), verified: true, emailVerified: dec.email_verified === true, ...(dec.firebase && dec.firebase.identities && dec.firebase.identities['google.com'] ? { googleLinked: true } : {}) };   // ⭐v2.21 googleLinked：已綁定 Google（看憑證裡的 identities，不另外查 Firebase）；不併進 emailVerified（官方發布、預設牌組編輯仍只認信箱驗證）
         } catch (e) { return { error: '登入憑證無效或過期，請重新登入', code: 401 }; }
       }
       const pid = (req.body && req.body.playerId) || (req.query && req.query.playerId);
@@ -13932,7 +13932,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
       try { id = await tournIdentity(req); } catch (e) { id = null; }
       if (!id || id.error || !id.verified || !id.email) { _rqErr(res, (id && id.code === 403) ? 403 : 401, 'ranked-auth', '積分賽限定登入的玩家參加'); return null; }
       // ⭐v1.95 id.verified 只表示登入憑證驗證成功；積分賽另外要求同一顆憑證的 email_verified（tournIdentity 解出的 emailVerified，不另外查 Firebase）
-      if (id.emailVerified !== true) { _rqErr(res, 403, 'ranked-email', '積分賽限定已完成 Email 驗證的帳號參加'); return null; }
+      // ⭐v2.21 綁定 Google 也算（玩家回報）：信箱密碼註冊後再綁 Google，兩邊信箱不同時 Firebase 的 email_verified 一直是 false，而本站沒有寄驗證信的功能 ⇒ 原本永遠排不了。
+      //   一個 Google 同一時間只能綁一個玩家帳號（Firebase 保證）；但可以解除後改綁別的帳號 ⇒ 擋小號比信箱驗證弱一點（審查 P3，是否再加 Google 識別碼比對由站長決定）。
+      if (id.emailVerified !== true && id.googleLinked !== true) { _rqErr(res, 403, 'ranked-email', '積分賽需要綁定 Google 帳號：請到「牌組編輯器」打開帳號選單，按「綁定 Google」，完成後再回來配對'); return null; }
       return { uid: String(id.uid), email: _rkEmail(id.email) };
     }
     app.post('/api/ranked-match/join', async (req, res) => {

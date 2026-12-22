@@ -84,7 +84,7 @@ await test('A4 下架／復原／不明動作 403 且零寫入', async () => {
 
 console.log('B 不是小秘書');
 await test('B1 同信箱但信箱沒驗證（emailVerified 不是 true）或憑證沒驗證 ⇒ 讀、預覽、新增全 403 零寫入', async () => {
-  for (const id of [{ ...MUSE, emailVerified: false }, { ...MUSE, emailVerified: undefined }, { ...MUSE, verified: false }])
+  for (const id of [{ ...MUSE, emailVerified: false }, { ...MUSE, emailVerified: false, googleLinked: true }, { ...MUSE, emailVerified: undefined }, { ...MUSE, verified: false }])
   for (const [mth, body] of [['GET', {}], ['POST', { action: 'preview', name: 't', text }], ['POST', { action: 'add', name: 't', text, requestId: RID(), revision: 1 }]]) {
     const m = mount(); assert.equal((await m.call(mth, body, id)).code, 403, JSON.stringify(id)); assert.deepEqual(m.calls, []);
   }
@@ -197,7 +197,8 @@ await test('D1 isPresetEditor 只在預組區塊裡被用到；名單只有 admi
 
 await test('D2 身分來源沒被改鬆：tournIdentity 擋匿名帳號、emailVerified 直接取自 token 的 email_verified', () => {
   assert.match(sap, /if \(dec\.firebase && dec\.firebase\.sign_in_provider === 'anonymous'\) return \{ error:/);
-  assert.match(sap, /verified: true, emailVerified: dec\.email_verified === true \}/);
+  // ⭐v6.750（Rule 40）後面多帶 googleLinked（積分賽用）；emailVerified 本身仍只取自 token
+  assert.match(sap, /verified: true, emailVerified: dec\.email_verified === true, \.\.\.\(dec\.firebase && dec\.firebase\.identities && dec\.firebase\.identities\['google\.com'\] \? \{ googleLinked: true \} : \{\}\) \}/);
   assert.match(readFileSync(join(ROOT, 'scripts/build-server-engine.mjs'), 'utf8'), /export \{ parsePresetCatalog \} from '\$lib\/decks\/preset-catalog-shape';/, '伺服器引擎要匯出玩家端目錄檢查');
 });
 

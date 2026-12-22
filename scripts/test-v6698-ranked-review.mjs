@@ -531,6 +531,15 @@ for (const [tag, ev, ok] of [['E1', false, false], ['E2', undefined, false], ['E
     else { assert.equal(r.code, 403, '未驗證 Email 也能排隊：' + JSON.stringify(r.body)); assert.equal(r.body.code, 'ranked-email'); assert.equal(x.api._rqQueue.size, 0); }
   });
 }
+// ⭐v2.21（玩家回報：明明已綁定 Google 卻被擋）：綁定 Google 也算；identities 是空的、只有信箱 ⇒ 照樣擋
+for (const [tag, fb, ok] of [['E5', { sign_in_provider: 'password', identities: { 'google.com': ['123'], email: ['p1@x.com'] } }, true], ['E6', { sign_in_provider: 'password', identities: { email: ['p1@x.com'] } }, false]]) {
+  await T(tag + ' 信箱沒驗證、' + (ok ? '已綁定 Google（信箱不同）⇒ 可以排隊' : '沒綁 Google ⇒ 不能排隊，說明要綁定'), async () => {
+    const identity = realIdentity({ uid: 'fx', email: 'p1@x.com', email_verified: false, firebase: fb }), x = L(base(), { identity });
+    const id = await identity({ headers: { authorization: 'Bearer t' } }); assert.equal(id.emailVerified, false, '綁定不可改變「信箱已驗證」的意思（官方發布靠它）');
+    const r = await x.callAs(U(1), 'POST /api/ranked-match/join', { deckEntries: DECK });
+    if (ok) assert.equal(r.body.state, 'searching', JSON.stringify(r.body)); else { assert.equal(r.code, 403); assert.ok(r.body.error.includes('綁定 Google')); }
+  });
+}
 await T('E4 一般自動配對／錦標賽契約不變：tournIdentity 回傳只多一個 emailVerified 欄位', async () => {
   const id = await realIdentity({ uid: 'fx', email: 'a@x.com', email_verified: false, name: 'A', firebase: { sign_in_provider: 'password' } })({ headers: { authorization: 'Bearer t' } });
   assert.deepEqual(id, { uid: 'fx', email: 'a@x.com', name: 'A', verified: true, emailVerified: false });
@@ -747,8 +756,10 @@ if (!HEAD_FAIL) {
   await mutate('移除完整配對的一秒節流', 'SRV', '      if (!force && now - _rqPairAt < 1000) return;\n', '', 'M1');
   await mutate('移除建房等待後的設定重讀', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        now = Date.now();\n        const cfgR",
     "        const _ctx = { cfg, season: _se ? _rkSeasonLive(_se, Date.now()) : _se };\n        now = Date.now();\n        const cfgR", 'M2');
-  await mutate('不看 Email 驗證', 'SRV', "      if (id.emailVerified !== true) { _rqErr(res, 403, 'ranked-email',", "      if (false) { _rqErr(res, 403, 'ranked-email',", 'E1');
-  await mutate('tournIdentity 把缺席當成已驗證', 'SRV', "emailVerified: dec.email_verified === true }", "emailVerified: dec.email_verified !== false }", 'E2');
+  await mutate('不看 Email 驗證', 'SRV', "      if (id.emailVerified !== true && id.googleLinked !== true) { _rqErr(res, 403, 'ranked-email',", "      if (false) { _rqErr(res, 403, 'ranked-email',", 'E1');
+  await mutate('tournIdentity 把缺席當成已驗證', 'SRV', "emailVerified: dec.email_verified === true, ...", "emailVerified: dec.email_verified !== false, ...", 'E2');
+  await mutate('綁定 Google 不算', 'SRV', ' && id.googleLinked !== true) {', ') {', 'E5');
+  await mutate('沒綁也算有綁', 'SRV', "dec.firebase.identities['google.com'] ?", 'dec.firebase.identities ?', 'E6');
   await mutate('戰報不比房間實例', 'SRV', "        if (room && room.createdAt != null && e.roomCreatedAt != null && room.createdAt === e.roomCreatedAt) return true;", "        return true;", 'W1');
   await mutate('戰報不認首局 id', 'SRV', "      if (e.gameId && typeof gameId === 'string' && gameId === e.gameId) return true;\n", "", 'W3');
   await mutate('戰報採信玩家端旗標', 'SRV', "if (_rkCand && typeof _rkRec === 'function' && _rkRec(doc.roomCode, _rkRoomSeen, body.matchId)) write.$set",

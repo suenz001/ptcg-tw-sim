@@ -20,7 +20,7 @@ export async function bundlePanel(root, mutate = (s) => s) {
   const esbuild = await import('esbuild'), { compile } = await import('svelte/compiler');
   const PANEL = join(root, 'src/lib/ranked/RankedMatchPanel.svelte');
   const entry = `import { mount, unmount, flushSync } from 'svelte'; import Host from 'virtual:host'; window.__mount = () => { const h = mount(Host, { target: document.getElementById('app') }); flushSync(); return h; }; window.__unmount = (h) => unmount(h);`;
-  const host = `<script>import Panel from ${JSON.stringify(PANEL)}; let uid = $state(T.uid); let status = $state.raw(T.status); let show = $state(true); T.set = (o) => { if ('uid' in o) uid = o.uid; if ('status' in o) status = o.status; if ('show' in o) show = o.show; };</script>{#if show}<Panel {status} {uid} onrecheck={async () => { T.recheck++; }} />{/if}`;
+  const host = `<script>import Panel from ${JSON.stringify(PANEL)}; import { setBattleNick } from ${JSON.stringify(join(root, 'src/lib/account/account-store.ts'))}; T.nick = setBattleNick; let uid = $state(T.uid); let status = $state.raw(T.status); let show = $state(true); T.set = (o) => { if ('uid' in o) uid = o.uid; if ('status' in o) status = o.status; if ('show' in o) show = o.show; };</script>{#if show}<Panel {status} {uid} onrecheck={async () => { T.recheck++; }} />{/if}`;
   const r = await esbuild.build({ stdin: { contents: entry, resolveDir: root, loader: 'js' }, bundle: true, write: false, format: 'iife', platform: 'browser', conditions: ['browser', 'svelte'], logLevel: 'silent', define: { 'import.meta.env': '{}' },
     plugins: [{ name: 'panel', setup(b) {
       b.onResolve({ filter: /^virtual:host$/ }, () => ({ path: 'host.svelte', namespace: 'host' }));

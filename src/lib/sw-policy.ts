@@ -57,6 +57,7 @@ export function isChunkLoadError(message: string): boolean {
     m.includes('error loading dynamically imported module') ||
     m.includes('importing a module script failed') ||
     m.includes('chunkloaderror') ||
+    m.includes('unable to preload css') ||   // ⭐v6.750 Vite 載不到舊版 CSS 檔
     (m.includes('module script') && m.includes('failed'))
   );
 }

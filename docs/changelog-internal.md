@@ -1,5 +1,17 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.750 綁定 Google 可打積分賽＋我的名片就地打開＋積分賽排行榜拿掉勝敗戰績（server v2.21）
+- 上一版：`b1043134`（v6.749）
+- 站長 2026-12-22：「積分賽排行榜的勝敗戰績不要顯示，只要顯示積分就好」。只有寬版原本有這一欄；自己的「我的積分」卡片照舊。
+- 伺服器排行榜回應仍帶 wins／losses（沒有拿掉，舊版網頁還在用）。
+- 玩家回報「明明已經綁定google帳號，卻顯示【積分賽限定已完成 Email 驗證的帳號參加】」；站長實測：整個用 Google 登入可以，用別的 Google 帳號去綁就不行。原因：_rqAuth 只看憑證的 email_verified，信箱密碼帳號綁了不同信箱的 Google 時 Firebase 一直是 false，而本站沒有寄驗證信的功能。修法：tournIdentity 多回 googleLinked（看憑證 identities，與名片「Google 已認證」同一判準，不查 Firebase），積分賽排隊「信箱已驗證或已綁 Google」都收；沒綁的人看到的說明改成請他綁定。emailVerified 的意思不變（官方發布、預設牌組編輯照舊）。守衛 test-v6698 E5／E6。
+- 站長 2026-12-22：「帳號下拉選單點選我的名片的時候，都會跳動回對戰演練的頁面」。原因：名片面板只有對戰頁有註冊，其他頁按了走 ACCT_FALLBACK 整頁載入 /game?acct=profile。
+- 修法：acctMenuAction 的 profile 一律回 panel；頁面沒有自己的面板 ⇒ AccountPanelHost 動態載入共用的 MyProfilePanel（同一支 PlayerProfileEditor；請求與對戰頁相同，按了才讀一次）。來源在打開那一刻決定並維持到關閉，頁面稍後才註冊也不換元件（填到一半的內容不會不見）。牌桌、等待室（navBlocked）照舊不提供。
+- 審查修正：共用面板疊層 1001（高過單卡頁 ✕、私訊、各頁視窗；低於找到對手 9000）；儲存暱稱會同步 lastMyName 與配對卡片的名稱（setBattleNick）；網站更新後舊分頁載不到面板 ⇒ 提示重新整理；打字時跳出「找到對手」焦點放視窗本身，不會誤觸接受。
+- 積分賽頁「我」的頭像改讀 accountCache（帳號圖示同一份；站長 2026-12-22：「名片都有提供玩家自訂頭像的功能了，積分賽這邊就不該只是顯示【我】」），外框照舊是目前階級的。這台瀏覽器從沒讀過名片才補讀一次 /api/player-profile/me（my-profile-cache.ts），之後零請求。
+- 好友、通知仍是各自的頁面（/friends、/tournament?acct=notify），沒有動。
+- 守衛 test-v6750-board-no-record.mjs（scripts/lib/mount-account-panel.mjs 真的掛載帳號選單與面板）。
+
 ## v6.749 發起社群賽後先後攻顯示「隨機」（只改前端；玩家回報，站長 2026-12-22 轉）
 - 上一版：`1b88f086`（v6.748）
 - 查證：/propose 有把 coinPref 寫進發起者的報名資料，進場建局與管理員重賽都讀報名資料的 coinPref ⇒ 對局一直用對的設定。錯的是「✅ 你已報名」那一行：伺服器不回 myCoinPref，畫面讀本機紀錄；/register 兩個入口有記，tPropose 漏記，找不到就寫「隨機」。

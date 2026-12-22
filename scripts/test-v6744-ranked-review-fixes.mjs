@@ -537,13 +537,13 @@ function boardHtml(pageSrc) {
   const css = cssOf(pageSrc).replace(/:global\(([^()]*(?:\([^()]*\))?[^()]*)\)/g, '$1');
   const av = (wide) => `<span class="prof-av-wrap" style="display:inline-block;width:${wide ? 30 : 24}px;height:${wide ? 30 : 24}px;border-radius:50%;background:#ccc"></span>`;
   const row = (rk, wide) => `<tr><td class="rk">${rk}</td><td><button type="button" class="pl">${av(wide)}<span class="pl-nick">${LONG_NICK}</span></button></td>`
-    + `<td class="tr"><span class="tier-pill t1">${LONG_TIER}</span></td>${wide ? '<td class="num">123 勝 99 敗</td>' : ''}<td class="num rt">1888</td></tr>`;
-  const table = (wide) => `<table class="lb"><thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th>${wide ? '<th class="num wl">戰績</th>' : ''}<th class="num">積分</th></tr></thead><tbody>${row(4, wide)}${row(5, wide)}</tbody></table>`;
+    + `<td class="tr"><span class="tier-pill t1">${LONG_TIER}</span></td><td class="num rt">1888</td></tr>`;
+  const table = (wide) => `<table class="lb"><thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th><th class="num">積分</th></tr></thead><tbody>${row(4, wide)}${row(5, wide)}</tbody></table>`;
   return (wide) => `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font-family:'Noto Sans CJK TC','Microsoft JhengHei',sans-serif}${css}</style></head>`
     + `<body><main class="rk-page${wide ? ' wide' : ''}"><div class="grid${wide ? ' wide' : ''}"><div class="col">${wide ? '<section class="card">x</section></div><div class="col">' : ''}<section class="card"><h2>🏅 排行榜 <small>前 100 名・每分鐘更新</small></h2>${table(wide)}</section></div></div></main></body></html>`;
 }
 await t('D0 量測用的標記與頁面一致（欄位 class、暱稱與階級的元素）', () => {
-  for (const s of ['name={r.nick} size={wide ? 30 : 24} />', '<th class="tr">階級</th>', '<th class="num wl">戰績</th>', '<td class="tr"><span class="tier-pill', '<span class="pl-nick" title={r.nick}>', '<button type="button" class="pl"', '<table class="lb">'])
+  for (const s of ['name={r.nick} size={wide ? 30 : 24} />', '<th class="tr">階級</th>', '<th class="num">積分</th>', '<td class="tr"><span class="tier-pill', '<span class="pl-nick" title={r.nick}>', '<button type="button" class="pl"', '<table class="lb">'])
     assert.ok(PAGE.includes(s), '頁面標記變了，請同步本守衛：' + s);
 });
 const browser = await pwLaunch('test-v6744 D 手機排行榜版面');

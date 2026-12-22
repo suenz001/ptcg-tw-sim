@@ -88,8 +88,8 @@ const I = (r, i) => F('acctIntentAction')(r, i);
 T('A7 選單：有面板就地打開；有流程直接呼叫同一支函式',
   () => M(regFull, 'friends').kind === 'panel' && M(regFull, 'friends').panel === 'friends' && M(regFull, 'notify').panel === 'notify'
     && M(regFull, 'signout').kind === 'call' && M(regFull, 'signout').fn === fns.o && M(regFull, 'password').fn === fns.p && M(regAnon, 'login').fn === fns.c);
-T('A8 選單：沒註冊的頁面（首頁等）一律導到有那個功能的頁面',
-  () => M(null, 'profile').href === '/game?acct=profile' && M(null, 'friends').href === '/friends' && M(null, 'notify').href === '/tournament?acct=notify'
+T('A8 選單：沒註冊的頁面（首頁等）導到有那個功能的頁面；名片就地打開（⭐v6.750，Rule 40：站長回報會跳到對戰頁）',
+  () => M(null, 'profile').kind === 'panel' && M(regDecks, 'profile').kind === 'panel' && M(null, 'friends').href === '/friends' && M(null, 'notify').href === '/tournament?acct=notify'
     && M(null, 'login').href === '/decks?acct=login' && M(null, 'password').href === '/decks?acct=password' && M(null, 'signout').href === '/decks?acct=signout');
 T('A9 選單：牌組頁沒有好友面板 ⇒ 導到 /friends；但有註冊卻刻意不給的流程（錦標賽等待進場的登出）⇒ 什麼都不做，不導頁',
   () => M(regDecks, 'friends').kind === 'nav' && M(regDecks, 'friends').href === '/friends'
@@ -146,7 +146,7 @@ chk('B2 底部選單：最右邊是帳號分頁（variant="bottom"，主題開�
 chk('B3 layout 在頂端列／底部選單旁掛一份 AccountPanelHost（同一個 topBarOn 條件）',
   /\{#if topBarOn\}\s*<SiteTopBar[^\n]*\n\s*<SiteBottomNav[^\n]*\n\s*<AccountPanelHost \{base\} \/>\s*\{\/if\}/.test(LAY));
 const staticImports = (s) => [...s.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-const heavy = (s) => staticImports(s).filter((m) => /firebase|profile-api|GoogleAuthButton|AvatarCircle|friends\/|\/game\//.test(m));
+const heavy = (s) => staticImports(s).filter((m) => /firebase|profile-api|GoogleAuthButton|AvatarCircle|MyProfilePanel|my-profile-cache|PlayerProfileEditor|friends\/|\/game\//.test(m));
 chk('B4 每一頁第一批載入的三支元件／模組不靜態 import firebase、profile-api、頭像、Google 按鈕',
   SA.length > 0 && APH.length > 0 && STORE.length > 0 && heavy(SA).length === 0 && heavy(APH).length === 0 && heavy(STORE).length === 0,
   JSON.stringify([heavy(SA), heavy(APH), heavy(STORE)]));
@@ -163,7 +163,7 @@ chk('C1 選單的每一項都走 run(intent) → acctMenuAction（六項）',
 chk('C2 面板分頁切換走 acctMenuAction、?acct= 走 acctIntentAction；元件裡沒有自己的導頁表',
   /const a = acctMenuAction\(reg, p\);/.test(APHc) && /const a = acctIntentAction\(reg, it\);/.test(APHc) && !/\/tournament\?acct=|\/game\?acct=|\/decks\?acct=/.test(SAc + APHc));
 chk('C3 ?acct= 讀完就從網址拿掉（重新整理不會再觸發），而且用 SvelteKit 的 replaceState', /searchParams\.delete\('acct'\)/.test(APHc) && /import \{ afterNavigate, replaceState \} from '\$app\/navigation'/.test(APH) && !/history\.replaceState/.test(APHc));
-chk('C4 牌桌畫面不顯示面板（CSS）＋ 面板內容不在就自動收起', /html\[data-battle-view\]\) \.aph/.test(APH) && /if \(panel && !content\) accountPanel\.set\(null\)/.test(APHc));
+chk('C4 牌桌畫面不顯示面板（CSS）＋ 面板內容不在就自動收起', /html\[data-battle-view\]\) \.aph/.test(APH) && /if \(panel && !content && !sharedOn\) accountPanel\.set\(null\)/.test(APHc));
 chk('C5 登入狀態寫本機存檔要等 ready（避免初始化時把頭像清掉）', /if \(!r \|\| !r\.ready\) return;\s*writeAccountCache\(/.test(APHc));
 chk('C6 顯示只走 acctView（不在元件裡自己判斷登入）；?acct= 只在第一次進頁讀、站內換頁就丟掉並收起面板',
   /const v = \$derived\(acctView\(reg, \$accountCache\)\);/.test(SAc) && !/reg\.anonymous|reg\?\.uid/.test(SAc)

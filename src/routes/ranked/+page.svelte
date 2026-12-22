@@ -12,6 +12,8 @@
   import AvatarCircle from '$lib/profile/AvatarCircle.svelte';
   import PlayerProfileModal from '$lib/profile/PlayerProfileModal.svelte';
   import type { ProfileLookupTarget } from '$lib/profile/profile-api';
+  import { ensureMyProfileCached } from '$lib/profile/my-profile-cache';
+  import { accountCache, accountDisplayName } from '$lib/account/account-store';
   import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';
   import { WIDE_QUERY } from '$lib/site-theme';
   import {
@@ -89,6 +91,12 @@
   const tierName = (i: number | null | undefined) => (i != null && tiers[i] ? tiers[i].name : '');
   const winRate = $derived(me && me.wins + me.losses > 0 ? Math.round((me.wins / (me.wins + me.losses)) * 100) : null);
   const myFrame = $derived(me && !me.placement && me.tier != null && tiers[me.tier] ? tiers[me.tier].frame : null);
+  // ⭐v6.750 自己的名片頭像與暱稱：讀本機存檔（帳號圖示同一份，在面板改了名片會立刻跟著變）；存檔是別的帳號 ⇒ 不用
+  const mine = $derived($accountCache && $accountCache.uid === uid ? $accountCache : null);
+  const myAvatar = $derived(mine?.avatar ?? null);
+  const myNick = $derived(accountDisplayName(mine) || '玩家');
+  // 這台瀏覽器從沒讀過名片 ⇒ 補讀一次（只有真的要顯示「我的積分」時）
+  $effect(() => { if (uid && me) void ensureMyProfileCached(uid); });
   const unlocked = $derived(new Set(status?.frames ?? []));
   const placementGames = $derived(status?.placementGames ?? 0);
 
@@ -165,7 +173,7 @@
               <p class="rk-muted">本季還沒有打過積分賽。打完第一場就會出現在這裡。</p>
             {:else}
               <div class="me">
-                <AvatarCircle frame={myFrame} name="我" size={72} />
+                <AvatarCircle avatar={myAvatar} frame={myFrame} name={myNick} size={72} />
                 <div class="me-info">
                   {#if me.placement}
                     <span class="placing">定級中</span>
@@ -263,7 +271,7 @@
             <h2>🏅 排行榜 <small>前 {board?.size ?? 100} 名・每分鐘更新</small></h2>
             {#if loggedIn && me}
               <div class="mine-bar">
-                <AvatarCircle frame={myFrame} name="我" size={26} />
+                <AvatarCircle avatar={myAvatar} frame={myFrame} name={myNick} size={26} />
                 <span>我的名次</span>
                 <b>{board?.myRank ? '#' + board.myRank : me.placement ? '定級中' : '未進前 ' + (board?.size ?? 100) + ' 名'}</b>
                 {#if !me.placement}<span class="mine-rt">{me.rating} 分</span>{/if}
@@ -277,7 +285,7 @@
               <p class="rk-muted">本季還沒有玩家完成定級。</p>
             {:else}
               <table class="lb">
-                <thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th>{#if wide}<th class="num wl">戰績</th>{/if}<th class="num">積分</th></tr></thead>
+                <thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th><th class="num">積分</th></tr></thead>
                 <tbody>
                   {#each board.rows as r (r.rank)}
                     <tr class:me-row={board.myRank === r.rank}>
@@ -289,7 +297,6 @@
                         </button>
                       </td>
                       <td class="tr"><span class="tier-pill {rankedTierClass(r.tier)}" title={tierName(r.tier)}>{tierName(r.tier)}</span></td>
-                      {#if wide}<td class="num">{r.wins} 勝 {r.losses} 敗</td>{/if}
                       <td class="num rt">{r.rating}</td>
                     </tr>
                   {/each}
@@ -397,12 +404,11 @@
   .lb th.rk { width: 26px; }
   .lb th.tr { width: 56px; }
   .lb th.num { width: 44px; }
-  .lb th.wl { width: 116px; }
   .lb td.tr .tier-pill { padding: 1px 6px; }
   .rk-page.wide .lb td.tr .tier-pill { padding: 1px 10px; }
   .rk-page.wide .lb th.rk { width: 40px; }
   .rk-page.wide .lb th.tr { width: 84px; }
-  .rk-page.wide .lb th.num { width: 60px; }
+  .rk-page.wide .lb th.num { width: 72px; }
   .lb td.tr .tier-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; box-sizing: border-box; }
   .lb th { font-size: 12px; color: var(--ui-text-muted); font-weight: 600; text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--ui-border); }
   .lb td { padding: 7px 4px; border-bottom: 1px solid var(--ui-border); vertical-align: middle; }

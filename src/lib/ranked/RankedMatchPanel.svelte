@@ -3,6 +3,7 @@
   //   流程與交接說明在 ranked-match-client.ts。配對請求只有按下「開始配對」之後才有（搜尋中 3 秒一次、找到對手後 1 秒一次，與大廳自動配對同一份節奏）；
   //   內建預組清單只在可以配對時才讀；自己的牌組見下面 pullDecks。
   import { onMount, onDestroy, untrack } from 'svelte';
+  import { get } from 'svelte/store';
   import { base } from '$app/paths';
   import { goto, preloadCode } from '$app/navigation';
   import type { Deck } from '$lib/decks/types';
@@ -19,6 +20,7 @@
   import { VERSION } from '$lib/version';
   import { playSfx } from '$lib/audio/sfx';
   import { loadAudioPrefs } from '$lib/audio/settings';
+  import { LS_BATTLE_NAME, savedNick } from '$lib/account/account-store';
 
   // uid：登入的帳號（沒登入／匿名 ⇒ 空字串）；onrecheck：只重讀狀態（開放時間到了）
   let { status, uid, onrecheck }: { status: RankedStatus; uid: string; onrecheck: () => Promise<void> } = $props();
@@ -26,12 +28,15 @@
 
   const PREFS: { v: RankedFirstPref; t: string }[] = [{ v: 'random', t: '🎲 隨機' }, { v: 'first', t: '⚡ 先攻' }, { v: 'second', t: '🛡️ 後攻' }, { v: 'opponent', t: '🤝 對手決定' }];
   // 名稱、先後攻、上次用的牌組：與對戰頁同一組 localStorage 鍵（兩邊互通）；牌組是本頁自己記
-  const LS_NAME = 'ptcg-tw-sim:lastMyName', LS_PREF = 'ptcg-tw-sim:lastFirstPref', LS_DECK = 'ptcg-tw-sim:rankedLastDeck';
+  const LS_NAME = LS_BATTLE_NAME, LS_PREF = 'ptcg-tw-sim:lastFirstPref', LS_DECK = 'ptcg-tw-sim:rankedLastDeck';
   const lsGet = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* 記不住不影響配對 */ } };
   const isPref = (v: string): v is RankedFirstPref => PREFS.some((p) => p.v === v);
 
   let name = $state(lsGet(LS_NAME));
+  // ⭐v6.750 在本頁打開名片改了暱稱並儲存 ⇒ 配對用的名稱跟著換
+  let nickSeen = get(savedNick).n;
+  $effect(() => { const s = $savedNick; if (s.n === nickSeen) return; nickSeen = s.n; name = s.nick; });
   let pref = $state<RankedFirstPref>((() => { const v = lsGet(LS_PREF); return isPref(v) ? v : 'random'; })());
   let deckId = $state('');
   let decks = $state<Deck[] | null>(null);   // null＝還在讀
@@ -46,10 +51,10 @@
   let title: string | null = null;
   const restoreTitle = () => { if (title !== null) { try { document.title = title; } catch { /* noop */ } title = null; } };
 
-  let lastView: unknown = null, startedDeck: Deck | null = null;   // startedDeck：排隊時用的那一副（交接到對戰頁要同一副）
+  let lastView: unknown = null, startedDeck: Deck | null = null, startedName = '';   // 排隊時用的牌組與名稱（交接到對戰頁要同一份；排隊中改了名片，下一場才用新名稱）
   let enterUrl = '', slowEnter = $state(false);
   const mt = createRankedMatcher({
-    join: () => { const d = startedDeck = deckOf(deckId); return d ? casualMatchJoin(d.entries, d.name, name.trim(), 'ranked') : Promise.resolve({ ok: false as const, message: '請先選擇牌組', code: 'no-deck', status: 0 }); },
+    join: () => { const d = startedDeck = deckOf(deckId); startedName = name.trim(); return d ? casualMatchJoin(d.entries, d.name, startedName, 'ranked') : Promise.resolve({ ok: false as const, message: '請先選擇牌組', code: 'no-deck', status: 0 }); },
     poll: () => casualMatchPoll('ranked'),
     accept: (id, ok) => casualMatchAccept(id, ok, 'ranked'),
     leave: (keepalive) => { void casualMatchLeave({ keepalive }, 'ranked'); },
@@ -61,7 +66,7 @@
     onEnter: (view) => {
       restoreTitle();
       const url = base + '/game?mode=online&ranked=1';
-      if (startedDeck) saveRankedHandoff({ uid, deckId: startedDeck.id, firstPref: pref, name: name.trim(), view, at: Date.now(), deck: $state.snapshot(startedDeck) as Deck });
+      if (startedDeck) saveRankedHandoff({ uid, deckId: startedDeck.id, firstPref: pref, name: startedName, view, at: Date.now(), deck: $state.snapshot(startedDeck) as Deck });
       enterUrl = url;
       setTimeout(() => { slowEnter = true; }, 8000);
       goto(url).catch(() => { window.location.href = url; });   // 網站剛更新過、程式檔載不到 ⇒ 整頁載入（交接資料還在 sessionStorage）
@@ -162,7 +167,12 @@
   });
   onDestroy(() => { alive = false; deckSeq++; restoreTitle(); mt.dispose(); });
   /** 視窗一出現就把焦點放到「接受」（鍵盤與報讀使用者只有 15 秒）。 */
-  function focusFirst(node: HTMLElement) { node.querySelector<HTMLElement>('button')?.focus(); }
+  function focusFirst(node: HTMLElement) {
+    // ⭐v6.750 正在別的欄位打字（例如邊排隊邊改名片）⇒ 焦點只放到視窗本身，免得剛好按到空白或 Enter 就誤觸「接受」；再按 Tab 就到按鈕
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.matches('input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable="true"]')) { node.tabIndex = -1; node.style.outline = 'none'; node.focus(); }
+    else node.querySelector<HTMLElement>('button')?.focus();
+  }
 </script>
 
 {#if usable}<PresetCatalog onupdate={(items) => { presets = items; }} />{/if}

@@ -160,6 +160,17 @@ if (typeof window !== 'undefined') {
   } catch { /* ignore */ }
 }
 
+/** 對戰用的玩家名稱：對戰頁、積分賽頁、自動配對共用的本機鍵（⭐v6.750；⚠ 與 game/+page.svelte 寫的是同一個鍵） */
+export const LS_BATTLE_NAME = 'ptcg-tw-sim:lastMyName';
+/** 剛在共用面板存好的暱稱（遞增 n，同名再存一次也收得到）。 */
+export const savedNick = writable<{ n: number; nick: string }>({ n: 0, nick: '' });
+/** 儲存名片後暱稱同步成對戰用的名稱（與對戰頁的 syncMyProfileNick 相同）；只在玩家按「儲存」時做，讀名片時不動。 */
+export function setBattleNick(nick: string): void {
+  if (!nick) return;
+  try { localStorage.setItem(LS_BATTLE_NAME, nick); } catch { /* 記不住不影響名片 */ }
+  savedNick.update((s) => ({ n: s.n + 1, nick }));
+}
+
 /** 名稱首字（頭像還沒設定或圖片載入前顯示） */
 export function accountInitial(nick: string, email: string): string {
   const s = (nick || email || '').trim();
@@ -242,7 +253,8 @@ function regFn(reg: AccountPageReg, i: AcctIntent): (() => void) | undefined {
  *   ・這頁有那個面板 ⇒ 就地打開；有那支流程 ⇒ 直接呼叫（與舊 AccountBar 按鈕同一支函式）
  *   ・這頁根本沒有註冊（首頁、卡牌…）⇒ 導到有那個功能的頁面
  *   ・這頁有註冊、但刻意不提供（例：錦標賽等待進場時不給登出）⇒ 什麼都不做（選單上本來也不會出現）
- *   ・面板一律可以導過去（例：牌組頁沒有好友面板 ⇒ 開 /friends）；但頁面宣告 navBlocked（牌桌、房間等待室、
+ *   ・名片：每一頁都就地打開（⭐v6.750；頁面有自己的就用自己的，沒有就用共用的）
+ *   ・好友、通知可以導過去（例：牌組頁沒有好友面板 ⇒ 開 /friends）；但頁面宣告 navBlocked（牌桌、房間等待室、
  *     錦標賽等待進場）時不導頁（不可以把人從對戰或房間裡帶走，離開房間要走頁面自己的離開流程）
  */
 export function acctMenuAction(reg: AccountPageReg | null, intent: AcctIntent): AcctAction {
@@ -250,7 +262,9 @@ export function acctMenuAction(reg: AccountPageReg | null, intent: AcctIntent): 
   if (reg && !reg.ready) return { kind: 'none' };
   if (isPanel(intent)) {
     if (reg?.panels?.[intent]) return { kind: 'panel', panel: intent };
-    return reg?.navBlocked ? { kind: 'none' } : { kind: 'nav', href: ACCT_FALLBACK[intent] };
+    if (reg?.navBlocked) return { kind: 'none' };
+    // ⭐v6.750 名片：頁面沒有自己的面板 ⇒ AccountPanelHost 用共用的 MyProfilePanel 就地打開，不再跳到對戰頁
+    return intent === 'profile' ? { kind: 'panel', panel: intent } : { kind: 'nav', href: ACCT_FALLBACK[intent] };
   }
   if (!reg) return { kind: 'nav', href: ACCT_FALLBACK[intent] };
   const fn = regFn(reg, intent);

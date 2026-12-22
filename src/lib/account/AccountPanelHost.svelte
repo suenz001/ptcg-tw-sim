@@ -1,6 +1,7 @@
 <script lang="ts">
   /**
    * ⭐v6.733 帳號面板（名片／好友／通知）的顯示位置：網頁版從右側滑出，手機整頁蓋上、左上 ← 回原頁面。
+   *   （⭐v6.750 名片例外：頁面沒註冊時用共用的 MyProfilePanel，任何一頁都就地打開）
    *   面板內容是頁面註冊進來的 snippet（狀態、請求都還在頁面裡）⇒ 打開面板不換頁，在等待室裡打開也不會離開房間。
    * 另外兩件全站只需要做一次的事也放這裡（layout 只掛一份）：
    *   ① 頁面登入狀態 → 寫本機存檔（帳號圖示用，零伺服器請求）
@@ -10,20 +11,37 @@
   import { afterNavigate, replaceState } from '$app/navigation';
   // ⭐v6.736 用 body:false 模式（不鎖 body，iOS Safari 才不會整頁往上跳）；開著時底部選單（.sbn）與頂端列（.stb，iPad 橫向會露出來）上的拖曳也擋
   import { pageScrollLock } from '$lib/page-scroll-lock';
+  import { isChunkLoadError } from '$lib/sw-policy';
   import {
     accountPage, accountPanel, writeAccountCache, maskEmail, parseAcctIntent,
-    acctMenuAction, acctIntentAction, acctIntentFromLocation, accountMenuRequest, type AcctPanel, type AcctIntent,
+    accountCache, acctView, acctMenuAction, acctIntentAction, acctIntentFromLocation, accountMenuRequest, type AcctPanel, type AcctIntent,
   } from './account-store';
 
   let { base }: { base: string } = $props();
 
   const reg = $derived($accountPage);
   const panel = $derived($accountPanel);
-  const content = $derived(panel && reg?.panels?.[panel] ? reg.panels[panel] : null);
+  // ⭐v6.750 這一頁沒有自己的名片面板（首頁、卡牌、牌組、積分賽…）⇒ 用共用的 MyProfilePanel（動態載入，按了才下載）。
+  //   在「打開的那一刻」決定並維持到關閉：頁面稍後才註冊面板時不換元件，填到一半的內容不會不見。
+  let shared = $state(false);
+  let MyProfile = $state<any>(null);
+  let myProfileErr = $state<'' | 'net' | 'stale'>('');
+  function loadMyProfile() {
+    myProfileErr = '';
+    import('$lib/profile/MyProfilePanel.svelte').then((m) => { MyProfile = m.default; })
+      // 網站剛更新過、這個分頁還是舊版 ⇒ 程式檔已經不在，重試也沒用，要整頁重新整理
+      .catch((e) => { myProfileErr = navigator.onLine && isChunkLoadError(String(e?.message ?? e)) ? 'stale' : 'net'; });
+  }
+  $effect(() => {
+    const p = panel;
+    untrack(() => { shared = p === 'profile' && !reg?.panels?.profile; if (shared && !MyProfile) loadMyProfile(); });
+  });
+  const sharedOn = $derived(panel === 'profile' && shared && !reg?.navBlocked && acctView(reg, $accountCache).loggedIn);
+  const content = $derived(panel && !shared && reg?.panels?.[panel] ? reg.panels[panel] : null);
   const TITLES: Record<AcctPanel, string> = { profile: '🪪 名片', friends: '👥 好友', notify: '🔔 通知' };
 
   // 面板開著、但這頁已經不提供它（例：進了牌桌、登出）⇒ 收起
-  $effect(() => { if (panel && !content) accountPanel.set(null); });
+  $effect(() => { if (panel && !content && !sharedOn) accountPanel.set(null); });
 
   // ① 登入狀態 → 本機存檔（還在初始化時不寫，避免把頭像清掉又寫回來）
   $effect(() => {
@@ -82,10 +100,10 @@
   });
 </script>
 
-{#if panel && content}
+{#if panel && (content || sharedOn)}
   <div class="aph-wrap" use:pageScrollLock={{ body: false, alsoBlock: '.sbn, .stb' }}>
   <button class="aph-dim" data-scroll-outside type="button" tabindex="-1" aria-label="關閉帳號面板" onclick={close}></button>
-  <section class="aph" role="dialog" aria-modal="false" aria-label={TITLES[panel]}>
+  <section class="aph" class:aph-top={sharedOn} role="dialog" aria-modal="false" aria-label={TITLES[panel]}>
     <header class="aph-head">
       <button class="aph-back" type="button" onclick={close} aria-label="回到原頁面">←</button>
       <b class="aph-title">{TITLES[panel]}</b>
@@ -98,7 +116,11 @@
       <button class="aph-x" type="button" onclick={close} aria-label="關閉">✕</button>
     </header>
     <div class="aph-body">
-      {@render content()}
+      {#if content}{@render content()}
+      {:else if MyProfile}<MyProfile />
+      {:else if myProfileErr}<p class="aph-note">{myProfileErr === 'stale' ? '網站可能剛更新，重新整理頁面後就能打開名片。' : '名片暫時打不開，請檢查網路後再試一次。'}</p>
+        <button class="aph-retry" type="button" onclick={() => { if (myProfileErr === 'stale') location.reload(); else loadMyProfile(); }}>{myProfileErr === 'stale' ? '重新整理' : '再試一次'}</button>
+      {:else}<p class="aph-note">讀取中…</p>{/if}
     </div>
   </section>
   </div>
@@ -118,6 +140,11 @@
   .aph-tab { border: 0; background: none; color: inherit; font: inherit; font-size: 14px; padding: 8px 12px; cursor: pointer; border-bottom: 3px solid transparent; }
   .aph-tab.on { border-bottom-color: var(--ui-accent, #22684a); color: var(--ui-accent, #22684a); font-weight: 700; }
   .aph-body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 20px; }
+  /* ⭐v6.750 共用名片面板會開在任何一頁 ⇒ 要高過各頁自己的浮動元素（單卡頁 ✕ 50、私訊 60、牌組公布欄 60～70、牌組與卡牌頁 100～200），否則按到的是頁面的鈕。
+     仍低於找到對手 9000、站內確認視窗。頁面自己的面板維持 45（對戰頁的私訊視窗要能疊在好友面板上）。 */
+  .aph.aph-top { z-index: 1001; }
+  .aph-note { margin: 16px 4px; font-size: 14px; color: var(--ui-text-muted, #5b6b62); }
+  .aph-retry { min-height: 40px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--ui-border, #d5ddd8); background: var(--ui-bg-elev, #fff); color: inherit; font: inherit; cursor: pointer; }
   /* 網頁版：右側面板（頂端列下方），有分頁、✕ 關閉 */
   @media (min-width: 1024px) {
     .aph { top: calc(var(--safe-top, 0px) + 58px); right: 0; bottom: 0; width: min(460px, 100vw); box-shadow: -10px 0 30px rgba(0, 0, 0, .18);
