@@ -356,7 +356,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   function tApplyDeckCoinPref(deckId: string): void {
     tCoinPref = deckCoinPrefOr(allDecks.find((d) => d.id === deckId), tCoinPref);
   }
-  function readCoinPref(eventId: string): string { try { return localStorage.getItem(`ptcg_tourn_coinpref_${eventId}`) ?? 'random'; } catch { return 'random'; } }
+  /** 這台裝置報名這場時選的先後攻；沒有紀錄（例如在別台裝置報名）⇒ null，畫面就不顯示這一項（⭐v6.749：以前會誤寫成「隨機」）。 */
+  function readCoinPref(eventId: string): string | null { try { return localStorage.getItem(`ptcg_tourn_coinpref_${eventId}`); } catch { return null; } }
   function saveCoinPref(eventId: string, pref: string): void { try { localStorage.setItem(`ptcg_tourn_coinpref_${eventId}`, pref); } catch { /* ignore */ } }
   let tNow = $state(Date.now()); // 倒數計時用（輪詢時更新）
   let tLastActionAt = $state(0);   // v5.569：對局最後動作時間(伺服器回)，等待方閒置倒數用
@@ -7278,7 +7279,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     try {
       // ⭐⭐v6.277：發起社群賽＝發起者自動報名，同樣要帶 deckId（第三個入口）。
       const r = await tApi('/propose', { format: tProposeFormat, rallyMin: tProposeRally, eventName: tProposeName.trim(), nickname: nick, deckName: deck.name, deckEntries: deck.entries, coinPref: tCoinPref, deckId: deck.id });
-      if (r?.error) tError = r.error; else { tProposeOpen = false; tProposeName = ''; await tournLoadEvent(); }
+      if (r?.error) tError = r.error; else { if (r?.event?._id) saveCoinPref(r.event._id, tCoinPref); tProposeOpen = false; tProposeName = ''; await tournLoadEvent(); }   // ⭐v6.749 發起者自動報名 ⇒ 也要記下先後攻（以前漏了，報名資訊一律顯示「隨機」）
     } catch (e: any) { tError = '發起失敗：' + String(e?.message ?? e); } finally { tBusy = false; }
   }
   // v5.590 報到：報到階段按鈕，已報名者標記 checkedIn=true
@@ -12885,7 +12886,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             </label>
             <label class="tourn-field">你的暱稱<input class="name-input" maxlength="16" bind:value={tNickname} placeholder="輸入暱稱（最多 16 字）" /></label>
             <label class="tourn-field">你的牌組（需 60 張）
-              <select class="deck-select" bind:value={tDeckId} onchange={(e) => tApplyDeckCoinPref((e.target as HTMLSelectElement).value)}>
+              <select class="deck-select" bind:value={tDeckId} onchange={(e) => tApplyDeckCoinPref((e.target as HTMLSelectElement).value)} disabled={tBusy}>
                 <option value="" disabled>— 請選擇牌組 —</option>
                 {#if decks.length > 0}<optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
                 {#if PRESET_DECKS.length > 0}<optgroup label="🎴 內建預組">{#each PRESET_DECKS as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
@@ -12893,7 +12894,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
             </label>
             {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
             <label class="tourn-field">硬幣勝出時，你要：
-              <select class="deck-select" bind:value={tCoinPref}><option value="random">隨機（不指定）</option><option value="first">先攻</option><option value="second">後攻</option></select>
+              <select class="deck-select" bind:value={tCoinPref} disabled={tBusy}><option value="random">隨機（不指定）</option><option value="first">先攻</option><option value="second">後攻</option></select>
+              <span class="tourn-coin-hint">（贏得開場擲硬幣時，依此自動安排；輸的話由對手決定）</span>
             </label>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
               <button class="btn-primary tourn-join" onclick={tPropose} disabled={tBusy || !tDeckId || !tNickname.trim() || !tProposeName.trim()}>{tBusy ? '發起中…' : '📣 確認發起（你會自動報名）'}</button>
@@ -12911,7 +12913,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                   <input class="name-input" maxlength="16" bind:value={tNickname} placeholder="輸入暱稱（最多 16 字）" />
                 </label>
                 <label class="tourn-field">選擇牌組（需 60 張）
-                  <select class="deck-select" bind:value={tDeckId} onchange={(e) => tApplyDeckCoinPref((e.target as HTMLSelectElement).value)}>
+                  <select class="deck-select" bind:value={tDeckId} onchange={(e) => tApplyDeckCoinPref((e.target as HTMLSelectElement).value)} disabled={tBusy}>
                     <option value="" disabled>— 請選擇牌組 —</option>
                     {#if decks.length > 0}
                       <optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
@@ -12923,7 +12925,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 </label>
                 {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
                 <label class="tourn-field">硬幣勝出時，你要：
-                  <select class="deck-select" bind:value={tCoinPref}>
+                  <select class="deck-select" bind:value={tCoinPref} disabled={tBusy}>
                     <option value="random">隨機（不指定）</option>
                     <option value="first">先攻</option>
                     <option value="second">後攻</option>
@@ -13005,7 +13007,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             {/if}
           {/if}
           {#if ev.registered}
-            <p class="reg-ok">✅ 你已報名 ｜ 暱稱：<b>{ev.myName}</b> ｜ 鎖定牌組：<b>{ev.myDeckName ?? '（已選定）'}</b> ｜ 先後攻：<b>{coinPrefLabel(ev.myCoinPref ?? readCoinPref(ev._id))}</b></p>
+            <p class="reg-ok">✅ 你已報名 ｜ 暱稱：<b>{ev.myName}</b> ｜ 鎖定牌組：<b>{ev.myDeckName ?? '（已選定）'}</b>{#if ev.myCoinPref ?? readCoinPref(ev._id)} ｜ 先後攻：<b>{coinPrefLabel(ev.myCoinPref ?? readCoinPref(ev._id))}</b>{/if}</p>
             {#if ev.status === 'registration'}<button class="btn-secondary small" onclick={() => tournUnregister(ev._id)} disabled={tBusy}>退賽</button>{/if}
             {#if ev.isProposer && ev.createdByPlayer && ev.status === 'registration' && (ev.regCount ?? 0) < (ev.minPlayers ?? 4)}<button class="btn-secondary small" style="border-color:#a4434a;color:#ff9b9b;margin-left:6px;" onclick={() => tCancelProposal(ev._id)} disabled={tBusy}>🚫 取消比賽</button>{/if}
           {:else if ev.status === 'registration'}

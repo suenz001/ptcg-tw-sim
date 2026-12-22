@@ -1,5 +1,13 @@
 # 內部改版紀錄（不打包進網站）
 
+## v6.749 發起社群賽後先後攻顯示「隨機」（只改前端；玩家回報，站長 2026-12-22 轉）
+- 上一版：`1b88f086`（v6.748）
+- 查證：/propose 有把 coinPref 寫進發起者的報名資料，進場建局與管理員重賽都讀報名資料的 coinPref ⇒ 對局一直用對的設定。錯的是「✅ 你已報名」那一行：伺服器不回 myCoinPref，畫面讀本機紀錄；/register 兩個入口有記，tPropose 漏記，找不到就寫「隨機」。
+- 修法：tPropose 成功後 saveCoinPref；readCoinPref 沒有紀錄回 null，畫面不顯示這一項（別台裝置報名、v6.749 前發起的）。
+- 審查 P3：發起表單補上「輸的話由對手決定」說明；兩張表單送出途中鎖住先後攻與牌組選單（換牌組會帶入先後攻）。
+- 待伺服器下次改版：/event 多回 myCoinPref（只給本人、報名資料已查出，不多查），換裝置、同裝置換帳號才會正確；前端早已優先讀它。
+- 守衛 test-v6749-propose-coin-pref.mjs（前端與伺服器原文實跑）。
+
 ## v6.748 Sol 6.2 複審 v6.745 的 3×P2＋1×P3（server v2.20）
 - 上一版：`e1d4df48`（v6.747）
 - P2-1 退避：`_rkOnce(label, retryMs, run)` 中央「只需成功一次」＋退避＋同時請求合併，`_rqEnsureIndexes`（頁面 10 秒、其餘 3 秒）、`_rkHistEnsureIndexes`（30 秒）、`_rkRewardIndexes` 共用；賽季讀取退避收進 `_rkSeasonCached`（配對／結算熱路徑 3 秒，狀態頁、排行榜、最近 20 場、外框 10 秒 `_rkSeasonForPages`），看代次 ⇒ 管理員改賽季立刻重讀。正常時查詢數不變。
