@@ -12874,7 +12874,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return 'pending';
     }
     async function _rkHistoryFor(email, season, cfg) {
-      const mp = { a: 1, b: 1, createdAt: 1, winner: 1, scored: 1, blockReason: 1, status: 1, voided: 1, before: 1, after: 1, 'plan.prev.games': 1 };
+      const mp = { a: 1, b: 1, createdAt: 1, winner: 1, scored: 1, blockReason: 1, status: 1, voided: 1, before: 1, after: 1, gameId: 1, 'plan.prev.games': 1 };   // ⭐v2.19 gameId：玩家端對自己瀏覽器存的回放用
       const [ma, mb] = await Promise.all([
         db.collection(RK_MATCH_COLL).find({ a: email, seasonId: season._id }, { projection: mp }).sort({ createdAt: -1 }).limit(RK_HIST_N).toArray(),
         db.collection(RK_MATCH_COLL).find({ b: email, seasonId: season._id }, { projection: mp }).sort({ createdAt: -1 }).limit(RK_HIST_N).toArray(),
@@ -12906,6 +12906,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           state, blockReason: scored ? null : (m.blockReason || null),
           placing: state === 'scored' && placingAt(side),   // 自己當時還在定級：不給分數，畫面顯示「定級賽」
           before: scored ? rt(m.before, side) : null, after: scored ? rt(m.after, side) : null,
+          gameId: typeof m.gameId === 'string' && m.gameId ? m.gameId : null,   // ⭐v2.19（v6.747）
           oppNick: (pf && pf.nick) || _rkPairNick(opp) || reg(oppEmails[i]) || '玩家',
           // 對手階級：沿用配對畫面的規則（admin 關掉「顯示對手階級」或對手當時定級中 ⇒ 不給）
           oppTier: cfg.showOppTier && !placingAt(1 - side) && Array.isArray(m.before) && m.before[1 - side] && Number.isInteger(m.before[1 - side].tier) ? m.before[1 - side].tier : null,

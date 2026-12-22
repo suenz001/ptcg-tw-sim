@@ -181,6 +181,7 @@ const DRAG_EXEMPT = {
   'prize-pick-overlay': '取獎賞飛卡動畫，同上',
   'turn-banner-overlay': '回合開始橫幅，2 秒後自動消失',
   'lightbox-overlay': '全螢幕圖片檢視：本來就滿版（拖曳沒有意義），且**點畫面任何一處都會關閉**',
+  'cm-enter-backdrop': '積分賽換頁中的等待畫面（正在進入對戰／正在回到積分賽）：沒有任何按鈕，幾秒內自動消失；房間遮罩另有自己的離開鈕，且蓋住整頁（拖曳沒有意義）',
   'float-evo-backdrop': '進化選單的透明遮罩本身（選單是它的**兄弟**元素、已掛 action）；點遮罩即關閉',
 };
 // ⚠⚠ 掃描器第一版只認「單一 class」（`class="xxx-overlay"`），審查者實測漏掉 4 個多 class 的視窗

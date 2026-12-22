@@ -553,7 +553,7 @@ await t('E2 /ranked 路由：prerender 殼＋ssr=false；route-preload 有登記
   assert.ok(rd('scripts/route-preload.mjs').includes("'ranked.html': 'src/routes/ranked/+page.svelte'"));
   const pg = rd('src/routes/ranked/+page.svelte');
   assert.ok(!pg.includes('{@html'), '暱稱是玩家輸入，不可 at-html');
-  assert.ok(!/setInterval|setTimeout/.test(pg), '不輪詢');
+  assert.ok(!/setInterval/.test(pg) && pg.split('setTimeout(').length - 1 <= 1, '不輪詢（⭐v6.747 只允許「剛打完一場回來」那一次補讀）');
   for (const f of ['rankedStatus()', 'rankedLeaderboard()', 'rankedHistory()']) assert.equal(pg.split(f).length - 1, 1, f + ' 只能有一個呼叫點');
 });
 await t('E3 大廳積分賽卡片下方有「我的積分・排行榜」連結（仍在 visible 閘門內、不新增 CSS）', () => {

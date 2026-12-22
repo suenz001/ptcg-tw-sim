@@ -243,7 +243,7 @@ console.log('B 接線');
 await t('B1 錦標賽區塊沒有動：獎勵程式全在第一個 /api/tournament 路由之前', () => { const i = SRC.indexOf("app.get('/api/tournament"); assert.ok(SRC.indexOf('// <<< v218-tourn-reward') < i && SRC.lastIndexOf('_rkReward') < i); });
 await t('B2 admin 設定頁：開關與 9 個參數', () => { const a = rd('oracle-admin/admin.html'); for (const k of ['tournRewardEnabled', 'rewardSiteChampion', 'rewardSiteRunnerUp', 'rewardSiteTop4', 'rewardCommChampion', 'rewardCommRunnerUp', 'rewardCommTop4', 'rewardMinPlayersSite', 'rewardMinPlayersComm', 'rewardSeasonCap']) assert.ok(a.includes("['" + k + "',"), k); });
 await t('B5 積分賽頁「開始配對」帶 ranked=1（大廳靠它才顯示積分賽）；進來自動展開一次，沒開放不展開、沒登入照樣展開', () => {
-  assert.ok(rd('src/routes/ranked/+page.svelte').includes('href="{base}/game?mode=online&ranked=1"'), '少了 ranked=1 ⇒ 積分賽沒有地方能配對');
+  assert.ok(rd('src/lib/ranked/RankedMatchPanel.svelte').includes("const url = base + '/game?mode=online&ranked=1';"), '少了 ranked=1 ⇒ 對戰頁不會接手積分賽配對');   // ⭐v6.747（Rule 40）：配對移到積分賽頁，成功後才換頁
   const G = rd('src/routes/game/+page.svelte'), a = G.indexOf('  let rkAutoOpened = false;'), b = G.indexOf('\n  });\n', a), body = G.slice(G.indexOf('$effect(() => {', a) + 15, b);
   const run = (S, src = body) => { const o = { opened: false, form: 'casual', done: S.done || false };
     new Function('S', 'o', `let rkAutoOpened=o.done, cmFormKind='casual', cmOpen=!!S.open0, cmError='', cmFirstPref=''; const {rkEntryUrl, mode, authInitializing, isAnonymous, rkStatus, cmActive, cmDeckId} = S; const untrack=(f)=>f(), _readLastFirstPref=()=>'random'; (() => {${src}})(); o.opened=cmOpen; o.form=cmFormKind; o.done=rkAutoOpened;`)(S, o); return o; };

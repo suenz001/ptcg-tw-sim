@@ -64,6 +64,8 @@ export interface RankedHistoryRow {
   /** 自己當時還在定級（計分了，但定級完成前不顯示分數） */
   placing?: boolean;
   oppNick: string; oppTier: number | null;
+  /** ⭐v6.747 計分的是哪一局（對得到這台瀏覽器存的回放才顯示回放鈕；舊伺服器沒有這個欄位） */
+  gameId?: string | null;
 }
 export interface RankedResultView {
   /** 計分的是哪一局（伺服器記下的 gameState.id；作廢時為 null） */
@@ -76,7 +78,7 @@ function apiBase(): string {
   return (((import.meta as unknown) as { env?: { VITE_ORACLE_API_URL?: string } }).env?.VITE_ORACLE_API_URL) || '';
 }
 
-/** 網址是不是帶了隱藏參數 ?ranked=1（舊測試入口；⭐v6.742 起線上大廳本身就是正式入口，見 game 頁 rkEntry）。純函式，不發請求。 */
+/** 網址是不是帶了隱藏參數 ?ranked=1（⭐v6.747 起：積分賽頁配對成功後換到對戰頁時帶上；見 game 頁 rkEntry）。純函式，不發請求。 */
 export function rankedEntryRequested(search: string | null | undefined): boolean {
   if (!search) return false;
   try { return new URLSearchParams(search).get('ranked') === '1'; } catch { return false; }

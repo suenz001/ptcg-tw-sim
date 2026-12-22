@@ -619,7 +619,7 @@ await t('E2 積分賽頁：狀態與排行榜都讀不到 ⇒ 顯示「連不上
   const a = PAGE.indexOf('{:else if offline}'), b = PAGE.indexOf('{:else if !visible}');
   assert.ok(a > 0 && b > a, '連線失敗要排在「還沒有開放」之前判斷');
   assert.ok(PAGE.slice(a, b).includes('onclick={() => { void load(loggedIn); }}'), '要有重新讀取');
-  assert.ok(!/setInterval|setTimeout/.test(PAGE), '不輪詢');
+  assert.ok(!/setInterval/.test(PAGE) && PAGE.split('setTimeout(').length - 1 <= 1, '不輪詢（⭐v6.747 只允許「剛打完一場回來」那一次補讀）');
 });
 
 console.log(`\n=== v6.744：${pass} PASS / ${fail} FAIL ===`);

@@ -18,6 +18,10 @@
     rankedStatus, rankedLeaderboard, rankedHistory, rankedBlockText,
     type RankedStatus, type RankedBoard, type RankedHistoryRow, type RankedRewardRow,
   } from '$lib/ranked/ranked-api';
+  import RankedMatchPanel from '$lib/ranked/RankedMatchPanel.svelte';
+  import { rankedReplayMap, takeRankedReturn, RANKED_RETURN_REFRESH_MS } from '$lib/ranked/ranked-match-client';
+  import { casualMatchAvailable } from '$lib/casual-match/match-api';
+  import { listReplays } from '$lib/game/replay-store';
   import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText, rankedRewardRule, rankedRewardNote } from '$lib/ranked/ranked-view';
 
   let wide = $state(false);
@@ -27,25 +31,39 @@
   let board = $state<RankedBoard | null>(null);
   let hist = $state<RankedHistoryRow[] | null>(null);
   let rewards = $state<RankedRewardRow[]>([]);   // ⭐v6.746 錦標賽獎勵
+  let replays = $state<Map<string, string>>(new Map());   // ⭐v6.747 這台瀏覽器存的回放：對局 id → 回放 id
   let uid = $state('');
   let loggedIn = $state(false);
   let profileTarget = $state<ProfileLookupTarget | null>(null);
   let loadSeq = 0;
 
+  const readStatus = () => rankedStatus();   // 沒登入也讀（階級名稱、開放時段要用；伺服器沒有 token 時不讀個人資料）
+  const readAll = (isLogged: boolean) => Promise.all([readStatus(), rankedLeaderboard(), isLogged ? rankedHistory() : Promise.resolve(null)]);
   async function load(isLogged: boolean) {
     const seq = ++loadSeq;
     loading = true;
-    const [st, lb, hs] = await Promise.all([
-      rankedStatus(),   // 沒登入也讀（階級名稱、開放時段要用；伺服器沒有 token 時不讀個人資料）
-      rankedLeaderboard(),
-      isLogged ? rankedHistory() : Promise.resolve(null),
-    ]);
+    const [st, lb, hs] = await readAll(isLogged);
     if (seq !== loadSeq) return;   // 讀取期間換了帳號 ⇒ 舊結果不採用
     status = st; board = lb; hist = hs ? hs.rows : null; rewards = hs ? hs.rewards : [];
     loading = false;
+    await readReplays(seq);
+  }
+  /** 這台瀏覽器存的回放（只讀瀏覽器自己的資料，不發請求）。 */
+  async function readReplays(seq: number) { if (!hist?.length) return; const l = await listReplays().catch(() => []); if (seq === loadSeq) replays = rankedReplayMap(l); }
+
+  /** ⭐v6.747 只重讀狀態（開放時間到了、或剛才讀失敗）。⚠ 不可用 load()：它會把整頁換成「讀取中」⇒ 配對卡片重建、進行中的配對被取消。 */
+  async function recheck() { const seq = loadSeq, st = await readStatus(); if (seq === loadSeq && st) status = st; }
+  /** ⭐v6.747 剛打完一場回來：結算要等對手那邊回報 ⇒ 稍後安靜地補讀一次（只有這一次）。 */
+  async function refreshQuiet() {
+    const seq = loadSeq, [st, lb, hs] = await readAll(loggedIn);
+    if (seq !== loadSeq) return;
+    if (st) status = st;
+    if (lb) board = lb;
+    if (hs) { hist = hs.rows; rewards = hs.rewards; await readReplays(seq); }   // 剛打完的那一場也要有回放鈕
   }
 
   onMount(() => {
+    const back = takeRankedReturn() ? setTimeout(() => { void refreshQuiet(); }, RANKED_RETURN_REFRESH_MS) : null;
     const mq = matchMedia(WIDE_QUERY);
     const onMq = () => { wide = mq.matches; };
     onMq();
@@ -59,7 +77,7 @@
       uid = id; loggedIn = logged;
       void load(logged);
     });
-    return () => { unsub(); mq.removeEventListener('change', onMq); loadSeq++; };
+    return () => { if (back) clearTimeout(back); unsub(); mq.removeEventListener('change', onMq); loadSeq++; };
   });
 
   const visible = $derived(!!(board?.visible || status?.visible));
@@ -106,9 +124,6 @@
         {:else}<span class="chip">休息中（開放時段 {rankedWindowText(status.windows)}）</span>{/if}
       {/if}
     {/snippet}
-    {#snippet actions()}
-      {#if status?.visible && status.season}<a href="{base}/game?mode=online&ranked=1">⚔️ 開始積分賽配對</a>{/if}
-    {/snippet}
   </PageHeader>
 
   {#if loading}
@@ -121,13 +136,21 @@
   {:else if !visible}
     <section class="card"><p class="rk-muted">積分賽目前還沒有開放。</p></section>
   {:else}
-    {#if !wide}
-      <div class="seg" role="tablist" aria-label="積分賽">
-        <button type="button" role="tab" aria-selected={tab === 'me'} class:on={tab === 'me'} onclick={() => { tab = 'me'; }}>我的積分</button>
-        <button type="button" role="tab" aria-selected={tab === 'board'} class:on={tab === 'board'} onclick={() => { tab = 'board'; }}>排行榜</button>
-      </div>
-    {/if}
     <div class="grid" class:wide>
+      <!-- ⭐v6.747 配對直接在本頁。⚠ 寬窄版都在同一個位置、只由格線決定擺哪裡：放進 {#if wide} 裡的話，手機旋轉或縮放視窗會重建卡片 ⇒ 配對被取消 -->
+      <!--   測試站沒有連線伺服器 ⇒ 不顯示 -->
+      {#if casualMatchAvailable()}
+        <div class="c-match">
+          {#if status?.visible}<RankedMatchPanel {status} {uid} onrecheck={recheck} />
+          {:else if !status}<section class="card"><p class="rk-muted">暫時讀不到積分賽的狀態。</p><button type="button" class="rk-retry" onclick={() => { void recheck(); }}>重新讀取</button></section>{/if}
+        </div>
+      {/if}
+      {#if !wide}
+        <div class="seg" role="tablist" aria-label="積分賽">
+          <button type="button" role="tab" aria-selected={tab === 'me'} class:on={tab === 'me'} onclick={() => { tab = 'me'; }}>我的積分</button>
+          <button type="button" role="tab" aria-selected={tab === 'board'} class:on={tab === 'board'} onclick={() => { tab = 'board'; }}>排行榜</button>
+        </div>
+      {/if}
       {#if wide || tab === 'me'}
         <div class="col">
           <section class="card" aria-label="我的積分">
@@ -219,6 +242,7 @@
                         <div class="h-opp">vs {r.oppNick}{#if tierName(r.oppTier)}<span class="h-tier">{tierName(r.oppTier)}</span>{/if}</div>
                         <div class="h-sub">{rankedTimeText(r.at)}{#if histNote(r)}・{histNote(r)}{/if}</div>
                       </div>
+                      {#if r.gameId && replays.has(r.gameId)}<a class="rp" href="{base}/game?rkreplay={encodeURIComponent(replays.get(r.gameId) ?? '')}" aria-label={'看回放：對 ' + r.oppNick}>▶<span class="rp-t">&nbsp;回放</span></a>{/if}
                       <div class="h-delta">
                         <b class:up={r.state === 'scored' && r.after != null && r.before != null && r.after >= r.before} class:dn={r.state === 'scored' && r.after != null && r.before != null && r.after < r.before}>{histDelta(r)}</b>
                         {#if r.state === 'scored' && r.before != null && r.after != null}<span>{r.before} → {r.after}</span>{/if}
@@ -226,6 +250,7 @@
                     </li>
                   {/each}
                 </ul>
+                {#if hist.some((r) => r.gameId && replays.has(r.gameId))}<p class="note">有「▶ 回放」的是存在這台裝置瀏覽器裡的對戰（線上對戰保留最近 10 場）。</p>{/if}
               {/if}
             </section>
           {/if}
@@ -233,7 +258,7 @@
       {/if}
 
       {#if wide || tab === 'board'}
-        <div class="col">
+        <div class="col c-board">
           <section class="card" aria-label="排行榜">
             <h2>🏅 排行榜 <small>前 {board?.size ?? 100} 名・每分鐘更新</small></h2>
             {#if loggedIn && me}
@@ -307,7 +332,9 @@
   .seg { display: flex; background: var(--ui-bg-sunken); border: 1px solid var(--ui-border); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
   .seg button { flex: 1; padding: 9px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text-muted); font: inherit; font-weight: 600; cursor: pointer; }
   .seg button.on { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
-  .grid.wide { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .grid.wide { display: grid; grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 20px; align-items: start; }
+  .grid.wide > .col { grid-column: 1; }
+  .grid.wide > .c-board { grid-column: 2; grid-row: 1 / span 2; }
   .col { min-width: 0; }
   .card { background: var(--ui-bg-elev); border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: var(--ui-shadow); padding: 14px; margin-bottom: 12px; }
   .grid.wide .card { padding: 18px; margin-bottom: 16px; }
@@ -348,7 +375,9 @@
   .h-opp { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .h-tier { font-weight: 400; font-size: 12px; color: var(--ui-text-muted); margin-left: 6px; }
   .h-sub { font-size: 12px; color: var(--ui-text-muted); }
-  .h-delta { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rp { flex: none; display: inline-flex; align-items: center; min-height: 32px; box-sizing: border-box; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--ui-accent); color: var(--ui-accent); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  @media (max-width: 379px) { .rp { min-width: 36px; justify-content: center; } .rp-t { display: none; } }
+  .h-delta { flex: none; min-width: 74px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .h-delta b { display: block; font-size: 14px; color: var(--ui-text-muted); }
   .h-delta b.up { color: var(--ui-accent); } .h-delta b.dn { color: var(--ui-danger); }
   .h-delta span { font-size: 12px; color: var(--ui-text-muted); }

@@ -282,6 +282,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { tryPredictAction, OPTIMISTIC_ACTION_TYPES } from '$lib/game/optimistic';  // v6.137 錦標賽樂觀更新
   // ⭐⭐⭐v6.173 錦標賽同步的結構共享（純函式，等價性由 test-v6173-adopt-structural-share 釘住）
   import { shareStateIdentity } from '$lib/game/state-share';
+  import { takeRankedHandoff, hasRankedHandoff, saveRankedNotice, markRankedReturn, rankedReplayIdOf } from '$lib/ranked/ranked-match-client';   // ⭐v6.747
   import { VERSION } from '$lib/version';
   // ⭐⭐⭐v6.160 錦標賽報到的「client 版本太舊」提示。清快取動作與首頁那顆鈕**共用同一份實作**。
   import { hardRefreshNow } from '$lib/hard-refresh';
@@ -2633,6 +2634,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       dpReturnPost = dpFromOfSearch(window.location.search);
       const _dpr = dpReplayIdOfSearch(window.location.search);
       if (_dpr) void openDeckPostReplay(_dpr);
+      const _rkr = rankedReplayIdOf(window.location.search);   // ⭐v6.747 從積分賽頁「▶ 回放」進來：這台瀏覽器存的回放，看完回積分賽頁
+      if (_rkr) void playSavedReplay(_rkr, true);
     } catch { /* ignore */ }
     // <<< v6583-dp-replay-open
   });
@@ -5395,6 +5398,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const authCurrent = authGeneration.begin(u?.uid ?? null);
       firebaseUser = u;
       if (u) authInitializing = false;
+      if (u) rkResumeHandoff(u.isAnonymous ? '' : u.uid);   // ⭐v6.747 積分賽頁配對成功 ⇒ 接手建房／進房（牌組由交接資料帶來，不等下面的雲端同步）
       tAuthResolved = true;   // ⭐v6.509 第一次收到登入狀態（含「沒登入」）⇒ 錦標賽才決定要不要顯示登入表單
       // Oracle build 下 myUid 必須走 Oracle JWT uid（房間 API 簽 JWT 用），
       // 不能被 Firebase uid 蓋掉 → 加 gate 阻擋 callback 覆寫 myUid。
@@ -6897,6 +6901,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // <<< v6583-dp-replay
   function tExitReplay() {
     if (dpReturnIfAny()) return;   // ⭐v6.583 從牌組公布欄來的 ⇒ 回到那一篇投稿
+    if (rkReplayBack) { rkReplayBack = false; void goto(base + '/ranked'); return; }   // ⭐v6.747
     // ⭐v6.560 一般對戰的復盤：回到「開始對戰 → 🎞️ 復盤」清單（不碰錦標賽的大廳狀態）
     // ⭐v6.563：從開始對戰頁打開的錦標賽回放、或在一般對戰頁用分享連結（?treplay=）打開的 ⇒ 都回開始對戰頁（Opus 審查 P3-6）
     if (replayKind === 'casual' || replayFromCasualLobby || !isTournament) {
@@ -7093,12 +7098,25 @@ function _setupSelfPending(g: any, seat: number): string | null {
     try { await tStartReplay(matchId); } finally { replayLoading = false; }
     if (!isTReplay) { replayFromCasualLobby = false; replayLobbyMsg = tError || '回放載入失敗'; tError = ''; }
   }
-  async function playSavedReplay(id: string) {
+  // ⭐v6.747 積分賽房離開後回積分賽頁（只走一次；取代這一筆瀏覽紀錄 ⇒ 按返回不會又回到空的對戰頁）
+  let rkLeaving = $state(false), rkWent = false;
+  function rkGoBack() {
+    if (!rkLeaving || rkWent) return;
+    rkWent = true;   // 遮罩留到換頁完成（積分賽頁還在載入時，大廳不會閃出來）
+    markRankedReturn();
+    setTimeout(() => { if (rkLeaving) window.location.replace(base + '/ranked'); }, 8000);   // 換頁一直沒完成（程式檔載不下來）⇒ 改用整頁載入，不會停在沒有按鈕的畫面
+    void Promise.resolve(goto(base + '/ranked', { replaceState: true })).catch(() => {}).finally(() => { rkLeaving = false; });
+  }
+  let rkReplayBack = false;   // ⭐v6.747 這份回放是從積分賽頁打開的 ⇒ 離開時回積分賽頁
+  async function playSavedReplay(id: string, fromRanked = false) {
     if (replayLoading) return;
     dpReturnPost = null;   // ⭐v6.583（審查 P3-6）
+    rkReplayBack = false;
     replayLobbyMsg = '';
     const data = await loadReplay(id);
+    if (!data && fromRanked) { saveRankedNotice('讀不到這份回放（可能已被較新的對戰取代，或瀏覽器資料被清除）'); void goto(base + '/ranked', { replaceState: true }); return; }
     if (!data) { replayLobbyMsg = '讀不到這份復盤（可能已被刪除或瀏覽器資料被清除）'; return; }
+    rkReplayBack = fromRanked;
     replayLobbyOpen = false;
     await openReplayData(data, 'casual');
   }
@@ -10302,6 +10320,34 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!isAnonymous && !(rkStatus?.visible && rkStatus.season && rkStatus.open)) return;
     untrack(() => { if (cmActive || cmOpen) return; cmFormKind = 'ranked'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); });
   });
+  /**
+   * ⭐v6.747 積分賽頁（/ranked）配對成功、雙方都接受後換到這裡：接手同一筆配對，後面的建房／進房／帶牌組／準備都走原本那一套（cmApply）。
+   *   過期、不是這個帳號 ⇒ 說明原因，畫面是帶積分賽卡片的大廳，可以在這裡重新配對。
+   */
+  let rkHandoffWait = $state(rkEntryUrl && casualMatchAvailable() && hasRankedHandoff(Date.now()));   // 一打開就蓋住畫面，等登入狀態回來（約一秒內）
+  let rkHandoffTimer: ReturnType<typeof setTimeout> | undefined, rkLateCancel = false;
+  /** 積分賽頁排隊用的那一副（已核對過雲端版本）。本機那份可能是舊的、之後的雲端同步也會整份換掉 decks ⇒ 這一輪配對套牌只認這一副。 */
+  let rkHandoffDeck: { gen: number; deck: Deck } | null = null;
+  if (rkHandoffWait) {
+    mode = 'online';
+    // 12 秒還沒有登入狀態 ⇒ 不再蓋著、說明原因；取消要有登入身分才送得出去 ⇒ 記下來，登入狀態一回來就送（送不出去時伺服器 25 秒後自己取消）
+    rkHandoffTimer = setTimeout(() => { if (!rkHandoffWait) return; rkHandoffWait = false; rkLateCancel = true; takeRankedHandoff('', Date.now()); cmError = '進入對戰逾時，請重新配對'; }, 12000);
+  }
+  function rkResumeHandoff(uid: string) {
+    if (rkLateCancel) { rkLateCancel = false; if (uid) void casualMatchLeave({}, 'ranked'); return; }
+    if (!rkHandoffWait) return;
+    rkHandoffWait = false;
+    clearTimeout(rkHandoffTimer);
+    const h = takeRankedHandoff(uid, Date.now());
+    mode = 'online';
+    if (!h) { cmError = '配對已失效，請重新配對'; return; }
+    rkAutoOpened = true;
+    myName = h.name; cmDeckId = h.deckId; cmFirstPref = h.firstPref; cmKind = 'ranked'; cmFormKind = 'ranked';
+    cmError = ''; cmNotice = '';
+    const gen = ++cmGen;
+    rkHandoffDeck = { gen, deck: h.deck };
+    cmApply(h.view, gen, ++cmReqSeq);
+  }
   // ⭐v6.694 積分賽房的對局「雙方都完成開局」⇒ 登記一次（伺服器鎖定第一次正式開局的對局，之後換局不計分）
   let rkBoundFor = '';
   $effect(() => {
@@ -10450,7 +10496,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const _g = cmGen, _code = roomCode;
     const _stale = () => _g !== cmGen || _code !== roomCode;
     myDeckId = cmDeckId;
-    const ok = await handleSetDeck();
+    const _hd = typeof rkHandoffDeck !== 'undefined' && rkHandoffDeck?.gen === _g ? rkHandoffDeck.deck : undefined;   // ⭐v6.747 積分賽頁帶過來的那一副
+    const ok = await handleSetDeck(_hd);
     if (_stale()) { if (!ok) onlineError = ''; return; }   // ⭐v6.676（v6.675 複審 P3-a）已經離開 ⇒ 套牌失敗的訊息跟現況無關，不留在大廳
     if (!ok) { cmHideRoomOverlay(); return; }   // 牌組沒套上 ⇒ 露出房間畫面讓玩家處理（handleSetDeck 會寫錯誤訊息）
     // ⭐v6.646 用配對畫面選的先後攻；失敗重試一次，仍失敗 ⇒ 不自動準備、露出房間畫面（審查 P3-3：不要悄悄用預設的隨機開局）
@@ -10541,6 +10588,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       cmHostWaitTimer = setTimeout(() => {
         cmHostWaitTimer = null;
         if (roomCode !== _code || roomData?.status !== 'lobby' || roomData?.seats?.[1]?.uid) return;
+        if (cmKind === 'ranked') saveRankedNotice('對手沒有進房，已取消這次配對，可以重新開始。');   // ⭐v6.747 離開積分賽房會回積分賽頁，說明在那裡顯示
         leaveOnlineGame().catch(() => { /* noop */ });
         onlineError = '對手沒有進房，已取消這次配對，可以重新開始自動配對';
       }, 45000);
@@ -10602,6 +10650,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   });
   onDestroy(() => cmStop(true));
   // <<< v6645-casual-automatch
+  onDestroy(() => { rkLeaving = false; clearTimeout(rkHandoffTimer); });   // ⭐v6.747 自己先去了別頁 ⇒ 不再導回積分賽頁
   // >>> v6675-automatch-overlay-stage
   // ⭐v6.675 遮罩上顯示「現在在等什麼＋已等幾秒」；遮罩開著時網頁程式出錯 ⇒ 把錯誤訊息顯示在遮罩上（下次截圖就看得出原因）。
   //   只讀玩家端已有的資料，不打任何請求；計時器與錯誤監聽只在遮罩開著時存在。
@@ -11769,9 +11818,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
 
   /** ⭐v6.599（審查 P3-1）回傳「牌組有沒有真的套上座位」——沒套上就不帶入先後攻偏好。 */
-  async function handleSetDeck(): Promise<boolean> {
+  async function handleSetDeck(given?: Deck): Promise<boolean> {
     if (!roomCode || !myDeckId) { return false; }
-    const deck = allDecks.find(d => d.id === myDeckId);
+    const deck = given?.id === myDeckId ? given : allDecks.find(d => d.id === myDeckId);
     if (!deck) return false;
     const totalCards = countDeckCards(deck.entries);
     if (totalCards !== 60) {
@@ -11880,6 +11929,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   還會看到（甚至按得到）不屬於他的按鈕。清乾淨是同步的，不需要等伺服器點頭。
     //   ⚠ roomCode 先存進區域變數再清空 —— 清完才有東西可以送給 leaveRoom。
     const _leavingRoomCode = roomCode;
+    // ⭐v6.747 積分賽房 ⇒ 離開後回積分賽頁：等離房（棄賽）寫完再換頁，最多等 2 秒（整頁載入時換太早會把請求切斷）
+    const _rkBack = (typeof rkRoomCode !== 'undefined') && !!rkRoomCode && rkRoomCode === roomCode;
+    if (_rkBack) { rkLeaving = true; rkWent = false; setTimeout(rkGoBack, 2000); }
     // ⭐v6.582（審查 P2-1）：我有一個還在等回應的重新開局提議（例如剛「認輸並提議重新開局」）⇒ 離開前撤回，
     //   否則對手按同意會開出一局我根本不在的新局。（typeof 防衛：test-v6197 會抽這支函式原文實跑）
     const _cancelMyRestart = (typeof myRestartProposed !== 'undefined') && myRestartProposed === true;
@@ -11894,6 +11946,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       try { await leaveRoom(_leavingRoomCode, forfeitGameId); }
       catch (e) { console.warn('[leaveRoom] failed:', e); }
     }
+    if (_rkBack) rkGoBack();   // ⭐v6.747 離房寫完了
     // v5.321: 不清空 roomNameInput, 從 localStorage 讀回上次值
     // (v5.311 onMount 讀過, 但 leaveRoom 後若清成空 → 下次建房又要重打字)
     try {
@@ -13574,6 +13627,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <!-- ⭐v6.733 大廳分頁列拿掉：「👥 好友」「🪪 個人」搬到全站帳號面板，只剩一個分頁就不需要分頁列 -->
 
     <!-- ⭐v6.646 自動配對：配對成功後直接顯示「正在進入對戰」，蓋住房間畫面直到開局 -->
+    {#if (rkHandoffWait || rkLeaving) && !cmRoomOverlay}
+      <div class="cm-enter-backdrop cm-found-backdrop" role="status"><div class="cm-found"><h3>{rkLeaving ? '正在回到積分賽…' : '⚔️ 配對成功！'}</h3>{#if !rkLeaving}<p class="cm-left">正在進入對戰…</p>{/if}</div></div>
+    {/if}
     {#if cmRoomOverlay}
       <div class="cm-found-backdrop cm-enter-backdrop" role="status" aria-live="polite">
         <!-- ⭐v6.675（審查 P2-1）不可折疊：折疊後「離開」會被藏起來，而不透明背景仍擋住整頁 ⇒ 看起來就是按不了離開 -->
