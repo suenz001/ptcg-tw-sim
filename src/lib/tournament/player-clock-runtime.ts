@@ -1,7 +1,6 @@
 import { advancePlayerClock, DEFAULT_PLAYER_CLOCK_POLICY, parsePlayerClockPolicy, playerClockDue, projectPlayerClock,
   type PlayerClockPolicy, type PlayerClockState } from './player-clock';
-import { timeoutAction } from '../game/timeout-action';
-import { applyAction } from '../game/engine';
+import { timeoutStep } from '../game/timeout-step';   // ⭐v6.745 與積分賽共用同一份「走一步」
 import type { GameState } from '../game/types';
 import type { Card } from '$lib/cards/types';
 import type { Seat } from '../game/modal-slots';
@@ -124,22 +123,7 @@ export function createPlayerClockRuntime(deps: ClockDependencies) {
         const c = calculate(room);
         const seat = ([0, 1] as const).find(s => playerClockDue(c, s));
         if (!c || seat === undefined) { remember(room, c); break; }
-        let next: GameState | null = null;
-        try {
-          const action = timeoutAction(room.gameState, deps.pool, seat);
-          if (action) {
-            const source = action.type === 'RESOLVE_SELECTION'
-              ? { ...room.gameState, _rejectedResolveStreak: 0, _rejectedResolveTok: room.gameState.pendingSelection?.token }
-              : room.gameState;
-            const result = applyAction(source, action, deps.pool);
-            // 不消耗引擎「連續拒絕三次就放行」保護，避免 AI 藉空選擇跳過卡牌效果。
-            const rejected = action.type === 'RESOLVE_SELECTION' && (result._rejectedResolveStreak ?? 0) > 0;
-            const sameSelection = action.type === 'RESOLVE_SELECTION' && !!result.pendingSelection
-              && result.pendingSelection.token === source.pendingSelection?.token
-              && result.pendingSelection.effectKey === source.pendingSelection?.effectKey;
-            if (result !== source && !rejected && !sameSelection) next = result;
-          }
-        } catch { /* 以下改標記，保留盤面讓真人恢復 */ }
+        const next: GameState | null = timeoutStep(room.gameState, deps.pool, seat);   // null ⇒ 以下改標記，保留盤面讓真人恢復
         if (!loaded || configuring || !policy.enabled || revision !== policy.changedAt) break;
         if (!next) {
           c.stalled[seat] = true;

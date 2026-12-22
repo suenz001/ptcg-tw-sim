@@ -13,6 +13,7 @@
 
 import type { GameState } from './types';
 import { tryAdvanceToPlaying, effectiveOpeningDone, ensureOpeningFinalized } from './engine';
+import { autoStepCount } from './auto-step';
 
 /**
  * ⭐⭐⭐v6.214【③】跨局「誰比較早建立」的**單一判準**（推端／收端共用）。
@@ -83,6 +84,8 @@ export function shouldSkipStalePush(
   //   → 房間被洗回 setup；對手端 rule 6 拒收、我端只會 poll 到自己的 echo ⇒ 沒有人再推得動（開局死角）。
   //   同一局的 setup→playing 是單向的（重新開局＝新 id、悔棋走 pushUndoRollback），所以這條沒有合法反例。
   if (current.phase === 'playing' && incoming.phase === 'setup') return true;
+  // ⭐v6.745 我這份是「電腦自動收尾」之前的舊盤面 → skip（推送很慢、對手已代為收尾時，log 可能反而較長；其他對局兩邊都是 0，不受影響）
+  if (autoStepCount(incoming) < autoStepCount(current)) return true;
   // 同局：playing×playing 且 log 嚴格較短 → skip
   return incoming.phase === 'playing' && current.phase === 'playing'
     && (incoming.log?.length ?? 0) < (current.log?.length ?? 0);
@@ -326,6 +329,14 @@ export function nextRestartBaseline(opts: {
 }
 // <<< v6280-restart-baseline-core
 
+/** ⭐v6.745 取獎賞合併後的計時：以結算得比較晚的那一份為底（at 與已用時間要成對，否則同一段會扣兩次），已用時間逐座位取較大值。沒有計時 ⇒ 原樣。 */
+function mergeRankedClock(g: GameState, x: GameState, y: GameState): GameState {
+  const a = x.rankedClock, b = y.rankedClock;
+  if (!a || !b || a.gameStart !== b.gameStart) return g;
+  const late = b.at > a.at ? b : a;
+  return { ...g, rankedClock: { ...late, spent: [Math.max(a.spent[0], b.spent[0]), Math.max(a.spent[1], b.spent[1])] } };
+}
+
 export function resolveRoomUpdate(
   local: GameState | null,
   incoming: GameState | null | undefined,
@@ -365,6 +376,15 @@ export function resolveRoomUpdate(
     return { kind: 'apply-undo', game: incoming };
   }
 
+  // ⭐v6.745 3.2 積分賽計時的自動收尾（條件寫入在房間上）：次數較多的那一份才是最新的。
+  //   本機已經是結束畫面也一樣（致勝一擊送太慢、房間早已被收尾而那一擊沒寫進去 ⇒ 對局其實還在打，不可停在自己的結束畫面）。
+  //   房間較多 ⇒ 直接採用（可能連我方的獎賞、補位都被代為完成，不可再走下面「我方側保留本機」的合併）；較少 ⇒ 收尾前的舊快照，拒收。
+  if (local && (local.phase === 'playing' || local.phase === 'game-over')) {
+    const la = autoStepCount(local), ia = autoStepCount(incoming);
+    if (ia > la) return { kind: 'adopt', game: incoming };
+    if (ia < la && local.phase === 'playing' && incoming.phase === 'playing') return { kind: 'reject', reason: 'before-auto-step' };
+  }
+
   // 3.5 取獎賞窗口 per-player 單調合併（v5.459，須在下方 stale-reject 之前）。
   //   咒詛炸彈雙KO 等「雙方各取獎賞 + 我方補位」：對手只取獎賞(log 較短)的 push 會被
   //   Rule 4 stale-reject 擋掉 → 我方永遠看不到對手取了獎賞 → pendingPrizes 卡住、跳過鈕消失、卡死。
@@ -373,7 +393,7 @@ export function resolveRoomUpdate(
   if (local && local.id === incoming.id && ctx.myPlayerIndex !== null
       && (hasPendingPrize(local) || hasPendingPrize(incoming))) {
     const merged = mergePrizeWindowMonotonic(local, incoming, ctx.myPlayerIndex);
-    if (merged) return { kind: 'merge-prize', game: merged };
+    if (merged) return { kind: 'merge-prize', game: mergeRankedClock(merged, local, incoming) };
   }
 
   // 4. 防舊 snapshot：只擋嚴格較短 log
@@ -412,7 +432,7 @@ export function resolveRoomUpdate(
   if (local && local.phase === 'playing' && incoming.phase === 'playing'
       && ctx.myPlayerIndex !== null) {
     const protectedGame = mergePrizeMonotonic(local, incoming, ctx.myPlayerIndex);
-    if (protectedGame) return { kind: 'merge-prize', game: protectedGame };
+    if (protectedGame) return { kind: 'merge-prize', game: mergeRankedClock(protectedGame, local, incoming) };
   }
 
   // 9. 其餘：採用 incoming

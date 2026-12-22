@@ -319,7 +319,7 @@ await expectRed('⑤ 拿掉「恰一端結算 ⇒ 整組採該端」（pending �
 await expectRed('⑥ 推送端 mergeForSetupPush 原樣回傳（＝v6.308 整份覆蓋）⇒ 決定性重現紅在推送端', /推送端/,
   mutG("  const out = mergeSetupSeats(mine, cur, mySeat, 'push');", "  return mine; const out = mine;"), runSix);
 await expectRed('⑦ 拿掉推送端 phase 倒退 skip ⇒ [F2] shouldSkipStalePush 紅', /倒退沒有被推送端擋住/,
-  mutG("  if (current.phase === 'playing' && incoming.phase === 'setup') return true;\n  // 同局：playing×playing", "  // 同局：playing×playing"),
+  mutG("  if (current.phase === 'playing' && incoming.phase === 'setup') return true;\n", ""),   // ⭐v6.745（Rule 40）：錨點不再綁下一行註解
   (MM) => { const g = MM.createGame({ name: 'A', entries: LEGACY_FAT }, { name: 'B', entries: LEGACY_FAT }, pool); assert.equal(MM.shouldSkipStalePush(clone(g), Object.assign(clone(g), { phase: 'playing', log: [] })), true, '同局 playing→setup 倒退沒有被推送端擋住'); });
 await expectRed('⑧ createGame 不結算建局即雙定案的互動式局 ⇒ [F3 根因 B] 紅', /沒結算|openingFinalized|deepStrictEqual|pendingMulliganDraw/,
   mutE("    ? finalizeOpening(state) : state;\n  let st = addLog(stateSettled,", "    ? state : state;\n  let st = addLog(stateSettled,"),

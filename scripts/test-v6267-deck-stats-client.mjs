@@ -135,7 +135,8 @@ const FS_TOKENS = ['getDoc(', 'getDocs(', 'onSnapshot(', 'runTransaction(', 'tx.
 //   只在玩家按按鈕時發一次 runTransaction＋tx.get，與既有 proposeRestart 同形，不是輪詢、不增加日常讀取）。
 const FS_ROOM_EXPECTED_V6267 = { 'getDoc(': 12, 'getDocs(': 1, 'onSnapshot(': 3, 'runTransaction(': 11, 'tx.get(': 11, 'setDoc(': 1, 'updateDoc(': 19, 'deleteDoc(': 4, 'addDoc(': 1, 'query(': 3, 'collection(': 4 };
 // v6.687：離房的普通讀取、三個寫入分支及刪除改成共用一筆 Firestore 交易。
-const FS_ROOM_EXPECTED = { ...FS_ROOM_EXPECTED_V6267, 'getDoc(': 11, 'runTransaction(': 13, 'tx.get(': 13, 'updateDoc(': 16, 'deleteDoc(': 3 };
+// v6.745：pushGameStateIf（積分賽時間到的條件寫入）多一筆交易；只在有人時間用完、要自動收尾時才發，不是輪詢。
+const FS_ROOM_EXPECTED = { ...FS_ROOM_EXPECTED_V6267, 'getDoc(': 11, 'runTransaction(': 14, 'tx.get(': 14, 'updateDoc(': 16, 'deleteDoc(': 3 };
 const ORACLE_TOKENS = ['oracleGetRoom(', 'oracleUpsertRoom(', 'oracleUpsertRoomDelta(', 'oracleDeleteRoom(', 'oracleListRooms(', 'oracleApi(', 'fetch(',
   'oraclePollRoom(', 'oracleListMessages(', 'oracleListRoomsCombined(', 'oracleAuth('];
 // v6.687：取消離房路徑的無條件 DELETE，空房由既有清理流程處理。

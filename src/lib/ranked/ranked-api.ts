@@ -11,6 +11,7 @@
  * 排隊／配對／建房沿用 $lib/casual-match/match-api.ts（kind = 'ranked'，回應形狀與一般自動配對相同）。
  */
 import { auth } from '$lib/firebase';
+import { parseRankedClockMinutes } from './ranked-clock';
 
 export interface RankedTier { name: string; min: number; frame: string | null }
 export interface RankedStatus {
@@ -29,6 +30,8 @@ export interface RankedStatus {
   /** ⭐v6.743 每人每日計分上限 */
   dailyScoredCap?: number;
   frames?: string[];
+  /** ⭐v6.745 個人計時：每人每場總額度（分鐘；0＝沒開） */
+  clockMin?: number;
   /** ⭐v6.744 伺服器讀不到賽季（資料庫暫時異常）；不是「沒有賽季」。 */
   seasonError?: boolean;
   /** ⭐v6.743 名片編輯器讀狀態時帶 frame:true 才有：自己選戴的積分賽外框、管理員外框是否生效 */
@@ -140,9 +143,10 @@ export function rankedBlockText(reason: string | null | undefined): string {
 }
 
 /** ⭐v6.694 積分賽對局「雙方完成開局」時登記一次（伺服器鎖定第一次正式開局的對局 id）。失敗不影響對戰。 */
-export async function rankedBind(roomCode: string): Promise<boolean> {
+export async function rankedBind(roomCode: string): Promise<{ ok: boolean; clockMin: number; gameId: string }> {
   const r = await call('POST', '/api/ranked/bind', { roomCode });
-  return r.ok && !!(r.data && r.data.bound);
+  // ⭐v6.745 clockMin：這一場的個人總時數（分鐘；0＝不計時；舊伺服器沒有這個欄位 ⇒ 0）
+  return { ok: r.ok && !!(r.data && r.data.bound), clockMin: parseRankedClockMinutes(r.data && r.data.clockMin), gameId: String((r.data && r.data.gameId) || '') };
 }
 
 /** 積分賽對局結束時回報（同一場伺服器只計一次）。409「對局還沒結束」時由呼叫端稍後重試。 */

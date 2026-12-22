@@ -844,6 +844,20 @@ export async function pushGameState(
   });
 }
 
+// >>> v6745-push-if
+/** ⭐v6.745 有條件推送：對「伺服器當下的盤面」判斷 ok 才寫（與寫入同一個 CAS 交易）；不符 ⇒ 一個位元都不寫、回 false。 */
+export async function pushGameStateIf(roomCode: string, gameState: GameState, ok: (cur: GameState | null) => boolean): Promise<boolean> {
+  const SKIP = new Error('push-if-skip');
+  try {
+    await oracleTx(roomCode.toUpperCase(), (data) => {
+      if (!ok((data as unknown as { gameState?: GameState | null }).gameState ?? null)) throw SKIP;
+      return { ...data, gameState: JSON.parse(JSON.stringify(gameState)), status: gameState.phase === 'game-over' ? 'ended' : 'playing' };
+    });
+    return true;
+  } catch (e) { if (e === SKIP) return false; throw e; }
+}
+// <<< v6745-push-if
+
 /**
  * v5.390 悔棋專用推送（Oracle）。
  *   ⚠️ 故意「不」套用 pushGameState 的單調 stale guard — 悔棋 rollback 的 log 比房間現有短，

@@ -1243,6 +1243,19 @@ export async function pushGameState(
   });
 }
 
+// >>> v6745-push-if
+/** ⭐v6.745 有條件推送（鏡射 Oracle，說明見 room-oracle.ts）。 */
+export async function pushGameStateIf(roomCode: string, gameState: GameState, ok: (cur: GameState | null) => boolean): Promise<boolean> {
+  const ref = doc(db, 'rooms', roomCode);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!ok((snap.exists() ? (snap.data() as { gameState?: GameState | null }).gameState : null) ?? null)) return false;
+    tx.update(ref, { gameState: JSON.parse(JSON.stringify(gameState)), status: gameState.phase === 'game-over' ? 'ended' : 'playing', updatedAt: serverTimestamp() });
+    return true;
+  });
+}
+// <<< v6745-push-if
+
 /**
  * v5.390 悔棋專用推送（Firebase）。
  *   悔棋 rollback 會把「較舊（log 較短）」狀態寫回，必須繞過 pushGameState 的單調防舊邏輯，

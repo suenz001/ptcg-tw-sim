@@ -34,6 +34,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert';
 import { transformSync } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { revertV6745IfPresent } from './lib/revert-v6745-ranked-clock.mjs';   // ⭐v6.745（Rule 40）
 import { normEol } from './lib/eol-agnostic.mjs';   // v6.377 C-9: CRLF 工作樹的多行錨點定位
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,6 +43,8 @@ const PAGE_PATH = 'src/routes/game/+page.svelte';
 const SG_PATH = 'src/lib/game/sync-guards.ts';
 const PAGE = normEol(readFileSync(join(ROOT, PAGE_PATH), 'utf8'));
 const SG = normEol(readFileSync(join(ROOT, SG_PATH), 'utf8'));
+// ⭐v6.745（Rule 40）：積分賽計時合法新增幾處「自動收尾次數／計時合併」；E1／E2 先用還原表把那幾處退回再比 sha（其餘仍零接觸；新規則由 test-v6745 守）
+const SG_PRE = revertV6745IfPresent('src/lib/game/sync-guards.ts', SG);
 const PKG = JSON.parse(normEol(readFileSync(join(ROOT, 'package.json'), 'utf8')));
 
 let pass = 0, fail = 0;
@@ -357,13 +360,13 @@ function seg(src, a, b, what) {
   return src.slice(i, j);
 }
 T('E1 resolveRoomUpdate 的收斂邏輯零接觸', () => {
-  const s = seg(SG, 'export function resolveRoomUpdate(', '\nexport function ', 'resolveRoomUpdate');
+  const s = seg(SG_PRE, 'export function resolveRoomUpdate(', '\nexport function ', 'resolveRoomUpdate');
   // ⭐v6.309：resolveRoomUpdate **本體**逐字未變；這一段的尾巴是緊接其後的 mergeSetupMonotonic 說明（v6.309 改寫成
   //   setupSeatRank 的每座位同源合併），所以錨點前移到 v6.309 的值（新合併規則由 test-v6309-setup-merge-room-echo 全面守備）。
   assert.strictEqual(sha(s), 'f1163bad2b7def7c', 'resolveRoomUpdate 被改動了（v6.309 之後明訂零接觸）：' + sha(s));
 });
 T('E2 shouldSkipStalePush 零接觸', () => {
-  const s = seg(SG, 'export function shouldSkipStalePush(', '\nexport function ', 'shouldSkipStalePush');
+  const s = seg(SG_PRE, 'export function shouldSkipStalePush(', '\nexport function ', 'shouldSkipStalePush');
   // ⭐v6.309：合法新增一條「同局 playing→setup 倒退 skip」（鏡射收端 rule 6；守衛 test-v6309 [F2] ＋ 突變⑦）⇒ 錨點前移。
   assert.strictEqual(sha(s), '9df14aff91feb646', 'shouldSkipStalePush 被改動了（v6.309 之後明訂零接觸）：' + sha(s));
 });

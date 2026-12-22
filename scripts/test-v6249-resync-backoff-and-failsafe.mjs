@@ -420,6 +420,7 @@ function gameStateWriters(src) {
 const DISPOSITION = {
   pushGameState:          'tracked',
   pushUndoRollback:       'tracked',
+  pushGameStateIf:        'tracked',   // ⭐v6.745（Rule 40）積分賽時間到的條件寫入；[HEAD-FAIL⑨c] 確認頁面真的有納入在途追蹤
   // ── 以下是**明示例外**：為什麼不納入在途追蹤（不是漏掉）──────────────────
   startGame:              'excluded/建局：createGame 產的是 phase==="setup" 的新局，'
                           + 'isWaitingOnOpponent 在 setupDone=[false,false] 回 false ⇒ 那一輪根本走不到自癒；'
@@ -461,6 +462,12 @@ T('[HEAD-FAIL⑨] 每一個整包盤面寫入都要有明示處置（tracked 或
   console.log('   整包盤面上行 ' + found.length + ' 處：tracked=' +
     found.filter((n) => DISPOSITION[n] === 'tracked').join(',') + '｜明示排除=' +
     found.filter((n) => DISPOSITION[n] !== 'tracked').join(','));
+});
+T('[HEAD-FAIL⑨c] v6.745 pushGameStateIf 的唯一呼叫點在途追蹤之內（先開始、finally 必結束）', () => {
+  assert.equal(GP.split('pushGameStateIf(').length - 1, 1, '頁面的呼叫點不是恰好一處');
+  const a = GP.indexOf('async function rkClockTick('), seg = GP.slice(a, GP.indexOf('\n  }\n', a));
+  const b = seg.indexOf('_beginPushTrack()'), p = seg.indexOf('pushGameStateIf('), e = seg.search(/finally \{ _endPushTrack\(mark\);/);
+  assert.ok(a > 0 && b > 0 && p > b && e > p, 'pushGameStateIf 沒有包在 _beginPushTrack／_endPushTrack 之間');
 });
 T('[HEAD-FAIL⑨b] 明示排除的**前提**要真的成立（不是嘴上說安全）', () => {
   // ① 新局是 setup 且 setupDone 都是 false ⇒ isWaitingOnOpponent 為 false ⇒ 走不到自癒

@@ -97,7 +97,7 @@ const FS_EXPECTED_V6279 = {
 // v6.687（Rule 40）：現行離房將獨立讀取及清席寫入收進交易，讀取須以同一次交易的座位快照作準。
 const FS_EXPECTED = {
   ...FS_EXPECTED_V6279,
-  room: { ...FS_EXPECTED_V6279.room, 'getDoc(': 11, 'runTransaction(': 13, 'tx.get(': 13, 'updateDoc(': 16, 'deleteDoc(': 3 },
+  room: { ...FS_EXPECTED_V6279.room, 'getDoc(': 11, 'runTransaction(': 14, 'tx.get(': 14, 'updateDoc(': 16, 'deleteDoc(': 3 },   // ⭐v6.745 pushGameStateIf（積分賽時間到的條件寫入）多一筆交易；只在有人時間用完時發
 };
 const FS_STRIP = {
   room: { label: 'room.ts', minRatio: 0.5, mustKeep: ['getDoc(', 'runTransaction('] },

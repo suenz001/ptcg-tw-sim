@@ -247,7 +247,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { buildConcededGame } from '$lib/game/concede';   // ⭐v6.582 認輸並提議重新開局（本機 vs AI 也走同一份認輸盤面）
   import { dprFileUrl, dpFromOfSearch, dpReplayIdOfSearch } from '$lib/deck-posts/replays';   // ⭐v6.583 牌組公布欄附加的對戰紀錄
   import {
-    createRoom, joinRoom, subscribeRoom, pushGameState, pushUndoRollback, subscribeOpenRooms,
+    createRoom, joinRoom, subscribeRoom, pushGameState, pushGameStateIf, pushUndoRollback, subscribeOpenRooms,
     takeSeat, setSeatDeck, setSeatReady, setSeatFirstChoice, startGame, leaveRoom, claimOpponentForfeit,
     setRematchReady, checkAndAcceptRematch,
     proposeRestart, respondRestart, cancelRestart, checkAndAcceptRestart,
@@ -268,6 +268,10 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     type Room, type Seat, type ChatMessage,
   } from '$lib/game/room';
   import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, type CasualMatchView, type MatchKind } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
+  import { rankedAutoPushOk, rankedAutoSeat, rankedClockMinutes, rankedClockView, sealRankedAuto, stampRankedClock } from '$lib/ranked/ranked-clock';   // ⭐v6.745 積分賽個人計時
+  import { timeoutStep } from '$lib/game/timeout-step';
+  import { autoStepCount } from '$lib/game/auto-step';
+  import { actionTurnKey } from '$lib/game/action-responsibility';
   import { rankedEntryRequested, rankedStatus, rankedReport, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（⭐v6.742 起：線上大廳／積分賽房才發狀態請求）
   import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
   // ⭐v6.525 回到我之前的房間（中央模組）
@@ -8851,6 +8855,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (attackGateLocked && action.type !== 'ATTACK') { gateNudge(); return; }
     // <<< v6596-gate-nudge
     if (isTournament) { await tournamentDispatch(action); return; }
+    // >>> v6745-dispatch-gate
+    // ⭐v6.745 積分賽計時：電腦正在替這一局收尾 ⇒ 這一下不算；出招與結束回合只收「輪到我」的（時間到換回合後，舊視窗送出的不可替對手執行）
+    if (rkClockOn && (rkClockBusy === rkClockGame || ((action.type === 'ATTACK' || action.type === 'END_TURN') && game.activePlayerIndex !== mySeatIdx))) return;
+    // <<< v6745-dispatch-gate
     const prevState = game;
     // v5.345：引擎可能 throw（最常見：getCard 找不到卡 — ?卡 / 舊版 id 漏遷移 / 尚未載入的 set），
     //   原本沒有 try/catch → throw 會讓 dispatch 崩潰、玩家點了沒反應 = 整局凍結。改為攔截：
@@ -8922,6 +8930,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       newState = stampClientVersion(newState, mySeatIdx as 0 | 1, VERSION);
     }
     // <<< v6416-client-version-stamp-call
+    // ⭐v6.745 積分賽個人計時：這一手結算到現在，寫進盤面跟著推送（沒有計時的對局原樣不動）
+    if (rkClockOn && newState !== prevState && getServerClockOffsetMs() !== null) newState = stampRankedClock(prevState, newState, rkClockMin, gameClockNow());
     game = newState;
     _animObs.markLocal(game);   // ⭐v6.580 本機算出來的盤面（自己、本機雙人、AI 的動作）：不受回前景安靜期影響
     floatingEvoMenu = null; floatingRetreatMenu = null; selectedEnergyIid = null;
@@ -10292,7 +10302,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // 沒登記成功的對局不計分 ⇒ 對戰中每 5 秒重試，最多 10 次（房間狀態可能比本機晚一點寫進伺服器）
     void (async () => {
       for (let i = 0; i < 10; i++) {
-        if (await rankedBind(code)) return;
+        const b = await rankedBind(code);
+        if (b.ok) { rkClockFor = { room: code, game: b.gameId, min: b.clockMin }; return; }   // ⭐v6.745 這一場的個人總時數由配對決定
         if (rkRoomCode !== code || (game as any)?.phase === 'game-over') return;
         await new Promise((res) => setTimeout(res, 5000));
       }
@@ -11453,6 +11464,86 @@ function _setupSelfPending(g: any, seat: number): string | null {
     try { await hardRefreshNow(); } catch { poolStaleUpdating = false; }
   }
 
+  // >>> v6745-ranked-clock
+  // ⭐v6.745 積分賽個人總時數計時（規則與錦標賽同一份；說明見 lib/ranked/ranked-clock.ts）。
+  //   ・計時狀態跟著盤面走（dispatch 裡 stampRankedClock），顯示用本機每秒的 timerNow 投影 ⇒ 零新增請求。
+  //   ・到時：自己的瀏覽器收尾；對手分頁不在 ⇒ 過緩衝時間後由這裡代為收尾（寫入條件 rankedAutoPushOk：房間已經變了就不寫）。
+  let rkClockFor = $state<{ room: string; game: string; min: number }>({ room: '', game: '', min: 0 });
+  const rkClockMin = $derived(rkClockFor.room === roomCode && !!game && rkClockFor.game === game.id ? rkClockFor.min : 0);
+  // 只有自動配對開的房（或已知是積分賽房）才採信盤面上的計時：一般休閒房裡被塞進來的不算
+  const rkClockOn = $derived(mode === 'online' && !isTournament && !isTReplay && !!roomCode && (mySeatIdx === 0 || mySeatIdx === 1)
+    && (rkRoomCode === roomCode || roomData?.autoMatch === true) && rankedClockMinutes(game, rkClockMin) > 0);
+  let rkClockStalled = $state<{ key: string; seat: 0 | 1 } | null>(null);   // 電腦推不動的那個盤面與座位（盤面或卡池變了就再試）
+  let rkClockBusy = $state('');           // 正在替哪一局收尾（房號＋對局 id；換房或換局後不再相符 ⇒ 不影響別的對局）
+  let rkClockProxied = '';                // 已經代對手走過一步的半回合
+  let rkClockRetry = { game: '', at: 0, rejects: 0, key: '' };
+  const rkClockGame = $derived(roomCode + '|' + (game?.id ?? ''));
+  const rkBoardKey = (g: GameState) => actionTurnKey(g) + ':' + (g.log?.length ?? 0) + ':' + (g.pendingSelection?.token ?? '') + ':' + pool.size;
+  const rkClock = $derived.by(() => {
+    if (!rkClockOn || !game) return null;
+    const c = rankedClockView(game, rkClockMin, timerNow);
+    if (c && rkClockStalled && rkClockStalled.key === rkBoardKey(game)) c.stalled[rkClockStalled.seat] = true;
+    return c;
+  });
+  async function rkClockTick() {
+    const g = game;
+    if (!rkClockOn || !g || rkClockBusy === rkClockGame || !poolReady || isSyncing) return;
+    if (rkClockRetry.game !== rkClockGame) rkClockRetry = { game: rkClockGame, at: 0, rejects: 0, key: '' };
+    if (Date.now() < rkClockRetry.at) return;
+    if (getServerClockOffsetMs() === null) return;   // 還沒跟伺服器對過時 ⇒ 不自動操作
+    const me = mySeatIdx as 0 | 1;
+    const seat = rankedAutoSeat(g, rkClockMin, gameClockNow(), me, rkClockProxied);
+    if (seat === null || rkClockStalled?.key === rkBoardKey(g)) return;
+    const room = roomCode, id = rkClockGame, retry = rkClockRetry;
+    if (retry.key !== rkBoardKey(g)) { retry.key = rkBoardKey(g); retry.rejects = 0; }   // 盤面有往前走 ⇒ 重新計算「連續」被拒
+    rkClockBusy = id;
+    const mark = _beginPushTrack();
+    try {
+      const step = timeoutStep(g, pool, seat);
+      if (!step) { rkClockStalled = { key: rkBoardKey(g), seat }; return; }
+      const next = sealRankedAuto(g, step, rkClockMin, gameClockNow());
+      if (!(await pushGameStateIf(room, next, (cur) => rankedAutoPushOk(cur, g, seat === me)))) {
+        // 房間已經往前走了 ⇒ 等輪詢帶回新盤面；連續 3 次都不符（本機盤面一直沒跟上）⇒ 重新訂閱並改用房間那一份
+        retry.rejects++;
+        retry.at = Date.now() + (retry.rejects >= 3 ? 15000 : 1500);
+        // 還有沒送達的操作、或別的推送在途 ⇒ 不做方向決策（同 v6.212／v6.247），交給原本的自癒
+        if (retry.rejects >= 3 && rkClockGame === id && !_unpushedState && _pushInFlightMarks.length <= 1) { _forceAdoptNext = true; try { unsubRoom?.(); unsubRoom = subscribeRoom(room, handleRoomUpdate, () => myPlayerIndex === null, casualWaitingSelfInput); } catch { /* 下一輪再試 */ } }
+        return;
+      }
+      retry.rejects = 0;
+      if (seat !== me) rkClockProxied = actionTurnKey(g);
+      if (rkClockGame === id) {
+        _unpushedState = null; _repushAttempts = 0;   // 收尾寫成 ⇒ 之前沒送達的那份已經作廢
+        if (game === g) {
+          try { detectSpectatorStateDiffSfx(g, next); } catch { /* 音效不影響遊戲 */ }
+          game = next;
+        }
+      }
+    } catch (e) {
+      retry.at = Date.now() + 5000;
+      console.warn('[ranked clock] 自動收尾沒有送達，稍後再試:', e);
+    } finally { _endPushTrack(mark); if (rkClockBusy === id) rkClockBusy = ''; }
+  }
+  $effect(() => {
+    if (!rkClockOn) return;
+    const iv = setInterval(() => { void rkClockTick(); }, 1000);
+    return () => clearInterval(iv);
+  });
+  // 時間到、回合被電腦結束時，本機還開著的出招／借招／進化／撤退視窗要關掉（不關的話，之後按確認會變成用對手的寶可夢出招）
+  let rkClockTurnSeen = '';
+  function rkClockCloseStale() {
+    const k = rkClockOn && game ? actionTurnKey(game) + ':' + autoStepCount(game) : '';
+    if (k === rkClockTurnSeen) return;
+    const had = rkClockTurnSeen; rkClockTurnSeen = k;
+    // 本機以為打完了、房間其實還在打 ⇒ 真正結束時要能再回報一次
+    if (k && rkReportedFor === roomCode) { rkReportedFor = ''; rkResultText = ''; }
+    if (!had || (!k && game?.phase !== 'game-over')) return;
+    preAttackDiscard = null; copyAttackPicker = null; attackListPicker = null; personateAttackPicker = null; brightChallengePicker = null; rocketCommandPicker = null;
+    floatingEvoMenu = null; floatingRetreatMenu = null; selectedEnergyIid = null;
+  }
+  $effect(() => { void rkClockOn; void game; untrack(rkClockCloseStale); });
+  // <<< v6745-ranked-clock
+
   // >>> v6689-double-attack-pool-resume
   // 收到對手完成選擇或補位的盤面，以及靜態卡包載好時，都由攻擊方重檢連擊。
   // 錦標賽以伺服器結算為準，觀戰端不會推送盤面。
@@ -12416,6 +12507,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
 {#if isTournament && !isTournSpectator && game?.phase === "playing" && tPlayerClock && tPlayerClock.gameStart === game.gameStartTime && (mySeatIdx === 0 || mySeatIdx === 1)}
   <PlayerClockNotice clock={tPlayerClock} seat={mySeatIdx} now={tNow} />
+{/if}
+<!-- ⭐v6.745 積分賽個人計時：同一個小視窗 -->
+{#if rkClock && (mySeatIdx === 0 || mySeatIdx === 1)}
+  <PlayerClockNotice clock={rkClock} seat={mySeatIdx} now={timerNow} />
 {/if}
 
 <!-- v2.288：手機直式 + 戰鬥中時鎖 body 滑動，禁止 iOS Safari 整頁 bounce / pull-to-refresh -->
@@ -13576,6 +13671,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="second" checked={cmFirstPref === 'second'} onchange={() => { cmFirstPref = 'second'; _saveFirstPref('second'); }} /><span>🛡️ 後攻</span></label>
                     <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="opponent" checked={cmFirstPref === 'opponent'} onchange={() => { cmFirstPref = 'opponent'; _saveFirstPref('opponent'); }} /><span>🤝 對手決定</span></label>
                   </div>
+                  {#if cmFormKind === 'ranked' && rkStatus?.clockMin}<p class="cm-notice">⏱ 每人每場總時間 {rkStatus.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。</p>{/if}
                   <div class="form-btns">
                     <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
                   </div>

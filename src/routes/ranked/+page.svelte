@@ -173,6 +173,7 @@
               </div>
               <p class="note">
                 {#if winRate != null}勝率 {winRate}%。{/if}{#if status?.dailyScoredCap}今天已計分 {me.todayScored ?? 0} ／ {status.dailyScoredCap} 場。{/if}
+                {#if status?.clockMin}<br />每人每場總時間 {status.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。{/if}
                 {#if me.hold}<br />有一場結果正在等管理員確認，確認前不能排積分賽。{/if}
               </p>
             {/if}

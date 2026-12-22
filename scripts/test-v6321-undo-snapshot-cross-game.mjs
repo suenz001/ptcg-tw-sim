@@ -588,7 +588,8 @@ T('G10a 正對照：sync-guards 的規則 2 與規則 3 都還在、且規則 2 
 });
 async function bundleMutatedSyncGuards(src) {
   const mp = join(ROOT, '.v6321-sg-mut.ts'), mo = join(ROOT, '.v6321-sg-mut.mjs');
-  writeFileSync(mp, src.replace("from './types'", "from './src/lib/game/types'").replace("from './engine'", "from './src/lib/game/engine'"));
+  writeFileSync(mp, src.replace("from './types'", "from './src/lib/game/types'").replace("from './engine'", "from './src/lib/game/engine'")
+    .replace("from './auto-step'", "from './src/lib/game/auto-step'"));   // ⭐v6.745（Rule 40）：sync-guards 多一個 import
   try {
     await build({ entryPoints: [mp], outfile: mo, bundle: true, format: 'esm', platform: 'node', target: 'node20', alias: { '$lib': join(ROOT, 'src/lib') }, logLevel: 'error' });
     return (await import(pathToFileURL(mo).href + '?m=' + Date.now())).resolveRoomUpdate;

@@ -11446,6 +11446,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       blockSameIp: true,              // 同 IP 不配對
       reportButton: false,            // 「回報問題」按鈕（預設關）
       keepPrevSeasonFrames: false,    // 新賽季時保留上一季最高階級外框（預設：否，取本賽季最高）
+      clockEnabled: false,            // ⭐v2.17 個人總時數計時（預設關）：額度用完後每半回合 30 秒，到時自動收尾
+      clockMinutes: 15,               // ⭐v2.17 每人每場的總額度（分鐘）；配對當下記在配對上，之後改設定不影響進行中的對局
     });
     const _rkClampInt = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
     const _rkHHMM = (v, d) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) ? v : d;
@@ -11485,6 +11487,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       out.blockSameIp = r.blockSameIp === undefined ? D.blockSameIp : r.blockSameIp === true;
       out.reportButton = r.reportButton === true;
       out.keepPrevSeasonFrames = r.keepPrevSeasonFrames === true;
+      out.clockEnabled = r.clockEnabled === true;
+      out.clockMinutes = _rkClampInt(r.clockMinutes, 1, 120, D.clockMinutes);
       return out;
     }
     let _rkCfgCache = null, _rkCfgAt = 0, _rkCfgInFlight = null, _rkCfgGen = 0, _rkCfgOk = false;
@@ -12455,6 +12459,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           tiers: cfg.tiers.map((t) => ({ name: t.name, min: t.min, frame: t.frame })),
           placementGames: cfg.placementGames, dailyScoredCap: cfg.dailyScoredCap,   // ⭐v2.15 dailyScoredCap：積分賽頁顯示今日上限
           showOppTier: cfg.showOppTier, showOppRating: cfg.showOppRating, reportButton: cfg.reportButton,
+          clockMin: cfg.clockEnabled ? cfg.clockMinutes : 0,   // ⭐v2.17 配對前的說明文字用
           me, frames,
           ...(myFrame ? { myFrame } : {}),
           ...(season === undefined ? { seasonError: true } : {}),   // ⭐v2.16（複審 P3-2）賽季讀不到 ≠ 沒有賽季（積分賽頁據此顯示「暫時讀不到」；大廳不看這個欄位）
@@ -12974,7 +12979,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (p2 && p2.gameId) b = { ok: true, gameId: p2.gameId };
         }
         if (!b.ok) return res.status(b.status || 409).json({ rankedApi: 1, error: b.error });
-        res.json({ rankedApi: 1, ok: true, bound: true, gameId: b.gameId });
+        res.json({ rankedApi: 1, ok: true, bound: true, gameId: b.gameId, clockMin: Number.isInteger(p.clockMin) ? p.clockMin : 0 });   // ⭐v2.17 clockMin 取自配對（不讀現在的設定）
         } finally { if (_release) _release(); }
       } catch (e) {
         console.warn('[ranked] bind failed:', e && e.message);
@@ -13969,7 +13974,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // ⭐v1.92 房間實例＝房號＋建立時間（房號可能被重用）；首局 id 與座位 email 在雙方完成開局時鎖定
         // ⭐v1.97 dlv:0 ＝ 已寫入、還沒交付給雙方（交付前以條件寫入改成 1；沒交付的這一筆在任何時候都可以被安全作廢）
         const pairing = { _id: m.id, seasonId: m.a.seasonId, roomCode: code, roomCreatedAt: _room.createdAt,
-          status: 'playing', createdAt: now, gameId: null, seatEmails: null, dlv: 0,
+          status: 'playing', createdAt: now, gameId: null, seatEmails: null, dlv: 0, clockMin: cfgR.clockEnabled ? cfgR.clockMinutes : 0,   // ⭐v2.17 clockMin：這一場的個人總時數（分鐘；0＝不計時）
           a: { email: m.a.email, rating: m.a.rating, deck: m.a.deck || null, nick: m.a.nick || null }, b: { email: m.b.email, rating: m.b.rating, deck: m.b.deck || null, nick: m.b.nick || null }, sameIp };   // ⭐v2.15 nick：排行榜／最近 20 場的備用暱稱
         _rkRoomsPut(pairing);   // ⭐v1.93 先放進積分賽房名單（寫入成功但這裡收到失敗時，回報與掛勾仍認得這間房）
         // ⭐v1.95 寫入結果不明（寫入後才失敗、重送撞到同一個 id）⇒ 用配對 id 讀回來確認：同一筆 ⇒ 視為成功續做交付；

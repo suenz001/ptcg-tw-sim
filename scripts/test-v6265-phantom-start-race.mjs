@@ -22,6 +22,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert';
 import { transform, transformSync } from 'esbuild';
+import { revertV6745IfPresent } from './lib/revert-v6745-ranked-clock.mjs';   // ⭐v6.745（Rule 40）
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { eolFind, normEol } from './lib/eol-agnostic.mjs';   // ⭐v6.371（乙）多行錨點／BASE blob(LF) vs 工作樹(CRLF) 的中央收斂
 import { createHash } from 'node:crypto';
@@ -808,7 +809,8 @@ await T('F5 ⭐⭐⭐ `resolveRoomUpdate` 的收斂邏輯逐字未動（長期�
   const b = readBaseBlob(ROOT, BASE_SHA_V6309, 'src/lib/game/sync-guards.ts');
   // ⭐ v6.310：只比 resolveRoomUpdate 本體（與 test-v6274 E1 同一種切法），不 pin 整檔 —— 整檔 pin 每改一次 sync-guards 就靜默失效。
   const seg = (src) => { const a = src.indexOf('export function resolveRoomUpdate('); ok(a >= 0, '抓不到 resolveRoomUpdate'); const e = src.indexOf('\nexport function ', a + 1); return src.slice(a, e > a ? e : undefined); };
-  assert.strictEqual(seg(cur), seg(b.out), 'resolveRoomUpdate 本體被動過了');
+  // ⭐v6.745（Rule 40）：積分賽計時合法新增 3.2（自動收尾次數）與計時合併；先用還原表把那幾處退回，其餘仍必須逐字相同（新規則的行為由 test-v6745 守）。
+  assert.strictEqual(seg(revertV6745IfPresent('src/lib/game/sync-guards.ts', cur)), seg(b.out), 'resolveRoomUpdate 本體被動過了');
 });
 
 // ══════════════════════════════════════════════════════════════════════════

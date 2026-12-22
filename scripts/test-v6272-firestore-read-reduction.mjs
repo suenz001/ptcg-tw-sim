@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '9ef9d855f4d81310b04ffc16c4dfc05624f1110c';   // v6.743（上一版）
+const PREV_SHA = '70c1d5bdb2ad4bfb205ecd478601d3c96013fa24';   // v6.744（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,19 +763,39 @@ const PREV_SHA = '9ef9d855f4d81310b04ffc16c4dfc05624f1110c';   // v6.743（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.744 前移：PREV_SHA 從 9ef9d855（v6.743）起算。
+  // ⚠⚠ v6.745 前移：PREV_SHA 從 70c1d5bd（v6.744）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.744：Sol 6.2 審查 v6.743 的修正：積分賽頁（排行榜版面、連線失敗文字）、名片編輯器外框儲存（ranked-view 純函式）；對外 changelog 三檔。
-  'src/lib/profile/PlayerProfileEditor.svelte',
+  // ⭐v6.745：積分賽個人總時數計時：ranked-clock 純函式、對戰頁接線、有條件推送、錦標賽執行器改用共用的 timeoutStep；對外 changelog 三檔。
+  'src/lib/game/auto-step.ts',
+  'src/lib/game/room-oracle.ts',
+  'src/lib/game/room.ts',
+  'src/lib/game/sync-guards.ts',
+  'src/lib/game/timeout-step.ts',
+  'src/lib/game/types.ts',
   'src/lib/ranked/ranked-api.ts',
-  'src/lib/ranked/ranked-view.ts',
+  'src/lib/ranked/ranked-clock.ts',
+  'src/lib/tournament/player-clock-runtime.ts',
   'src/lib/version.ts',
+  'src/routes/game/+page.svelte',
   'src/routes/ranked/+page.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.744）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.744 前移：PREV_SHA 從 9ef9d855（v6.743）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.744：Sol 6.2 審查 v6.743 的修正：積分賽頁（排行榜版面、連線失敗文字）、名片編輯器外框儲存（ranked-view 純函式）；對外 changelog 三檔。
+//   'src/lib/profile/PlayerProfileEditor.svelte',
+//   'src/lib/ranked/ranked-api.ts',
+//   'src/lib/ranked/ranked-view.ts',
+//   'src/lib/version.ts',
+//   'src/routes/ranked/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.743）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.743 前移：PREV_SHA 從 0bc1dd9f（v6.742）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -914,12 +934,6 @@ const PREV_ALLOWED = [
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.732）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.732 前移：PREV_SHA 從 7a7f8ef8（v6.731）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.732：永久保存錦標賽快照；玩家端只更新版本標記。
-//   'src/lib/version.ts',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }

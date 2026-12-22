@@ -40,6 +40,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert';
 import { transformSync } from 'esbuild';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { revertV6745IfPresent } from './lib/revert-v6745-ranked-clock.mjs';   // ⭐v6.745（Rule 40）
 import { normEol } from './lib/eol-agnostic.mjs';   // v6.377 C-9: CRLF 工作樹的多行錨點定位
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,6 +48,7 @@ const PAGE_PATH = 'src/routes/game/+page.svelte';
 const SG_PATH = 'src/lib/game/sync-guards.ts';
 const PAGE = normEol(readFileSync(join(ROOT, PAGE_PATH), 'utf8'));
 const SG = normEol(readFileSync(join(ROOT, SG_PATH), 'utf8'));
+const SG_PRE = revertV6745IfPresent('src/lib/game/sync-guards.ts', SG);   // ⭐v6.745 積分賽計時的合法新增先退回，E1／E2 的 sha 照舊比（新規則由 test-v6745 守）
 const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 let pass = 0, fail = 0;
@@ -453,13 +455,13 @@ function fnBody(src, sig, endSig) {
   return src.slice(i, j);
 }
 T('E1 resolveRoomUpdate 一個字都沒有動', () => {
-  const body = fnBody(SG, 'export function resolveRoomUpdate(', '\nexport function mergeSetupMonotonic(');
+  const body = fnBody(SG_PRE, 'export function resolveRoomUpdate(', '\nexport function mergeSetupMonotonic(');
   // ⭐v6.309：resolveRoomUpdate 本體逐字未變；這段的尾巴（到 mergeSetupMonotonic 之前）多了 setupSeatRank 中央述詞 ⇒ 錨點前移。
   assert.strictEqual(sha(body), '8c2d8b1e68d2e105',
     'resolveRoomUpdate 被改了（v6.309 之後明令零接觸）—— 實際 ' + sha(body));
 });
 T('E2 shouldSkipStalePush 一個字都沒有動', () => {
-  const body = fnBody(SG, 'export function shouldSkipStalePush(', '\n/**');
+  const body = fnBody(SG_PRE, 'export function shouldSkipStalePush(', '\n/**');
   // ⭐v6.309：合法新增「同局 playing→setup 倒退 skip」（守衛 test-v6309 [F2]＋突變⑦）⇒ 錨點前移。
   assert.strictEqual(sha(body), 'adeba1311950ebf9',
     'shouldSkipStalePush 被改了（v6.309 之後明令零接觸）—— 實際 ' + sha(body));
