@@ -209,8 +209,7 @@ for (const [name, over, limit] of scen) {
 
 // ══ ④ 玩家看得到的自救說明 ══════════════════════════════════════════════
 console.log('④ 報到鈕旁的自救說明與版本');
-ok('★報到鈕附近有「按了沒反應請再按一次」的提示', PAGE.includes('按了沒反應請再按一次'));
-ok('★提示裡有站長指定的「請至首頁更新版本」', PAGE.includes('請至首頁更新版本'));
+ok('★報到鈕附近不再放「按了沒反應請再按一次」（站長 2026-12-23：說明文字太多）；報到失敗的訊息仍貼著報到鈕', !PAGE.includes('按了沒反應請再按一次') && PAGE.includes('tCheckinErrId'));
 ok('版本已 bump 到 6.167 以上', () => {
   const m = /VERSION\s*=\s*'(\d+)\.(\d+)'/.exec(VER);
   if (!m) return false;

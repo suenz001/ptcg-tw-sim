@@ -13,6 +13,7 @@
  */
 import { auth } from '$lib/firebase';
 import { parseRankedClockMinutes } from './ranked-clock';
+import { parseRankedIdleMinutes } from './ranked-idle';
 
 export interface RankedTier { name: string; min: number; frame: string | null }
 export interface RankedStatus {
@@ -152,10 +153,10 @@ export function rankedBlockText(reason: string | null | undefined): string {
 }
 
 /** ⭐v6.694 積分賽對局「雙方完成開局」時登記一次（伺服器鎖定第一次正式開局的對局 id）。失敗不影響對戰。 */
-export async function rankedBind(roomCode: string): Promise<{ ok: boolean; clockMin: number; gameId: string }> {
+export async function rankedBind(roomCode: string): Promise<{ ok: boolean; clockMin: number; idleMin: number; gameId: string }> {
   const r = await call('POST', '/api/ranked/bind', { roomCode });
   // ⭐v6.745 clockMin：這一場的個人總時數（分鐘；0＝不計時；舊伺服器沒有這個欄位 ⇒ 0）
-  return { ok: r.ok && !!(r.data && r.data.bound), clockMin: parseRankedClockMinutes(r.data && r.data.clockMin), gameId: String((r.data && r.data.gameId) || '') };
+  return { ok: r.ok && !!(r.data && r.data.bound), clockMin: parseRankedClockMinutes(r.data && r.data.clockMin), idleMin: parseRankedIdleMinutes(r.data && r.data.idleMin), gameId: String((r.data && r.data.gameId) || '') };
 }
 
 /** 積分賽對局結束時回報（同一場伺服器只計一次）。409「對局還沒結束」時由呼叫端稍後重試。 */

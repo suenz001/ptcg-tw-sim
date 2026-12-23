@@ -34,6 +34,8 @@ export interface CasualMatchView {
   opponentTier?: number | null;
   opponentRating?: number | null;
   nextOpenAt?: number | null;
+  /** ⭐v6.756 積分賽房主：這一場輪到自己時最多可以不動幾分鐘 */
+  idleMin?: number;
 }
 
 export type CasualMatchResult =

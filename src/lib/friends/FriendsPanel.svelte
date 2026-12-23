@@ -312,7 +312,7 @@
 
     <section class="add">
       <h2>用 email 加好友</h2>
-      <p class="hint">輸入對方登入本站用的 email，對方確認後就會成為好友。對方不會看到這裡輸入的 email，名單上只顯示暱稱。</p>
+      <p class="hint">對方確認後才會成為好友</p>
       <form class="add-form" onsubmit={submitAdd}>
         <input type="email" placeholder="對方的 email" bind:value={addEmail} autocomplete="off" inputmode="email" disabled={addBusy} />
         <button class="primary" type="submit" disabled={addBusy || !addEmail.trim()}>{addBusy ? '送出中…' : '送出邀請'}</button>

@@ -346,7 +346,7 @@ console.log('\n⑨ 接線（靜態）：只在休閒對戰、兩套 UI、一份�
   const iDer = PAGE.indexOf('const damageEstimates = $derived.by');
   chk('桌機有 damageEstimates 這個唯一入口', iDer > 0);
   chk('⭐ 第一道 gate 就是既有中央述詞 isTournament（錦標賽完全不顯示）',
-      iDer > 0 && /const damageEstimates = \$derived\.by<[^>]*>\(\(\) => \{\s*\n\s*if \(isTournament\) return null;/.test(PAGE));
+      iDer > 0 && /const damageEstimates = \$derived\.by<[^>]*>\(\(\) => \{\s*\n\s*if \(isTournament(?: \|\| rkGame)?\) return null;/.test(PAGE));   // ⭐v6.756 積分賽比照錦標賽
   chk('觀戰／回放也不顯示', iDer > 0 && /if \(isSpectator \|\| isTournSpectator \|\| isTReplay\) return null;/.test(PAGE));
   chk('沒有自己新寫一份「是不是錦標賽」的判斷（只用 isTournament）',
       !/tournamentMode\s*===\s*true[\s\S]{0,120}damageEstimate/i.test(PAGE));

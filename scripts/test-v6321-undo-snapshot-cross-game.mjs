@@ -151,10 +151,13 @@ function makePage(src) {
     ok(expr, '抓不到手機 ↶ 的顯示條件');
     const g = st.game;
     const pendingSelection = g?.pendingSelection ?? null;
+    // ⭐v6.756（Rule 40）：線上能不能悔棋收斂成 roomUndoOk（自動配對、積分賽房一律不行）⇒ 用頁面真的那一條算
+    const okExpr = /const roomUndoOk = \$derived\(([\s\S]*?)\);\n/.exec(src)?.[1];
+    const roomUndoOk = okExpr ? new Function('roomData', 'rkGame', 'return (' + ts(okExpr).replace(/;\s*$/, '') + ');')(st.roomData, false) : undefined;
     const isMyTurn = () => !!g && (g.phase === 'setup' ? true : g.activePlayerIndex === st.mySeatIdx);
-    return !!new Function('undoSnapshot', 'game', 'undoAwaitingResponse', 'undoDeniedThisSnapshot', 'pendingSelection', 'mode', 'roomData', 'mySeatIdx', 'isMyTurn', 'aiPlayerIndex',
+    return !!new Function('undoSnapshot', 'game', 'undoAwaitingResponse', 'undoDeniedThisSnapshot', 'pendingSelection', 'mode', 'roomData', 'mySeatIdx', 'isMyTurn', 'aiPlayerIndex', 'roomUndoOk',
       ownedJs + '\nreturn (' + ts(expr).replace(/;\s*$/, '') + ');')(
-      st.undoSnapshot, g, st.undoAwaitingResponse, st.undoDeniedThisSnapshot, pendingSelection, st.mode, st.roomData, st.mySeatIdx, isMyTurn, st.aiPlayerIndex);
+      st.undoSnapshot, g, st.undoAwaitingResponse, st.undoDeniedThisSnapshot, pendingSelection, st.mode, st.roomData, st.mySeatIdx, isMyTurn, st.aiPlayerIndex, roomUndoOk);
   };
   /** 按 ↶ → 線上：requestUndo → 對手同意 → agreed 條件成立就 game = snap。回傳 {pressed, adopted} */
   const pressUndoAndAgree = () => {

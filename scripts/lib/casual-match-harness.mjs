@@ -102,7 +102,7 @@ export async function makePlayer(js, server, clock, me, shared) {
     leaveRoom: async (code) => { st.left.push(code); },
     releaseOldLobbyRooms: () => {},
     startRoomSubscription: () => { st.calls.push('subscribe'); },
-    setIdleTimeout: async () => {},
+    setIdleTimeout: async () => {}, rankedIdleMinutes: () => 3,
     _readLastIdle: () => 60,
     _readLastFirstPref: () => (shared.lastPref ?? 'random'),
     _saveFirstPref: (p) => { st.calls.push('save:' + p); },

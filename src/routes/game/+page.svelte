@@ -277,6 +277,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { timeoutStep } from '$lib/game/timeout-step';
   import { autoStepCount } from '$lib/game/auto-step';
   import { actionTurnKey } from '$lib/game/action-responsibility';
+  import { rankedIdleMinutes, rankedIdleLeftSec, rankedIdleSeat, RANKED_IDLE_WARN_SEC } from '$lib/ranked/ranked-idle';   // ⭐v6.756 積分賽不動判負
   import { rankedEntryRequested, rankedStatus, rankedReport, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（⭐v6.742 起：線上大廳／積分賽房才發狀態請求）
   import { createPollSlot } from '$lib/casual-match/poll-slot';
   import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
@@ -4592,7 +4593,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //     **hover 事件本身不做任何運算**。
   //   ⚠ 只在「招式按鈕真的能按」的情境才算，其餘一律回 null（＝不顯示、也不花這個成本）。
   const damageEstimates = $derived.by<DamageEstimate[] | null>(() => {
-    if (isTournament) return null;                                 // 站長裁定：錦標賽不做
+    if (isTournament || rkGame) return null;                       // 站長裁定：錦標賽不做；⭐v6.756 積分賽比照
     if (isSpectator || isTournSpectator || isTReplay) return null; // 觀戰/回放沒有「要不要出這招」的決策
     if (!game || !poolReady) return null;
     if (game.phase !== 'playing' || game.turnPhase !== 'main') return null;
@@ -8963,7 +8964,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   - 本機 2P 不支援
     if (!opts.fromAI && newState !== prevState) {
       const undoModeOn = (mode !== 'online' && aiPlayerIndex !== null)
-        || (mode === 'online' && roomData?.allowUndo === true && mySeatIdx >= 0 && mySeatIdx <= 1);
+        || (mode === 'online' && roomUndoOk && mySeatIdx >= 0 && mySeatIdx <= 1);
       if (undoModeOn) {
         if (action.type === 'END_TURN') {
           undoSnapshot = null;
@@ -10420,7 +10421,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     void (async () => {
       for (let i = 0; i < 10; i++) {
         const b = await rankedBind(code);
-        if (b.ok) { rkClockFor = { room: code, game: b.gameId, min: b.clockMin }; return; }   // ⭐v6.745 這一場的個人總時數由配對決定
+        if (b.ok) { rkIdleFor = { room: code, min: b.idleMin }; rkClockFor = { room: code, game: b.gameId, min: b.clockMin }; return; }   // ⭐v6.745 這一場的個人總時數由配對決定
         if (rkRoomCode !== code || (game as any)?.phase === 'game-over') return;
         await new Promise((res) => setTimeout(res, 5000));
       }
@@ -10637,7 +10638,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       onlineStep = 'room';
       cmShowRoomOverlay(v.opponentNick ?? '');   // ⭐v6.646 直接顯示「正在進入對戰」，不露出房間畫面
       startRoomSubscription();
-      setIdleTimeout(roomCode, _readLastIdle()).catch(() => { /* best-effort */ });
+      setIdleTimeout(roomCode, cmKind === 'ranked' ? rankedIdleMinutes(v.idleMin ?? 0, 0) * 60 : _readLastIdle()).catch(() => { /* best-effort */ });   // ⭐v6.756 積分賽全站統一，不用房主自己的設定
       await cmSeatReady();
       if (gen !== cmGen) return;   // ⭐v6.675（審查 P3-1）準備途中按了離開 ⇒ 不再設 45 秒等待計時
       // 對手 45 秒內沒進房 ⇒ 收掉這間房，請玩家重新配對
@@ -11181,7 +11182,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     }
     showForfeitConfirm = false;
     // ⭐v6.751 依「連續 3 回合沒操作」宣告（不是閒置 3 分鐘）⇒ 寫入當下對伺服器的盤面再確認一次：對手剛回來動過就不判
-    const _opp = (1 - mySeatIdx) as 0 | 1, _stillOk = !oppInactivityWarn && typeof rkOppAway !== 'undefined' && rkOppAway ? (cur: GameState) => rankedSeatAway(cur, _opp) : undefined;
+    const _opp = (1 - mySeatIdx) as 0 | 1, _stillOk = (!oppInactivityWarn || rkGame) && typeof rkOppAway !== 'undefined' && rkOppAway ? (cur: GameState) => rankedSeatAway(cur, _opp) : undefined;
     oppInactivityWarn = false;
     try {
       // v5.605：宣告前由 room lib 以「最新伺服器盤面」再驗證。回傳 false = 對手其實已行動
@@ -11652,7 +11653,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const rkOppAway = $derived(rkClockOn && rankedSeatAway(game, (1 - (mySeatIdx as number)) as 0 | 1));
   //   每次收尾都會重置休閒那套「3 分鐘無回應」倒數，那個提示永遠不會出現 ⇒ 另外判斷（休閒那套一個字都沒動）。timerNow 每秒跳一次帶動重算。
   const rkAwayWarn = $derived(rkOppAway && timerNow > 0 && isWaitingOnOpponent(game, mySeatIdx) && Date.now() - _lastActionAt >= RANKED_AWAY_WAIT_MS);
-  $effect(() => { if (showForfeitConfirm && !oppInactivityWarn && !rkAwayWarn) showForfeitConfirm = false; });   // 確認視窗開著時對手動了 ⇒ 自動關掉
+  $effect(() => { if (showForfeitConfirm && (!oppInactivityWarn || rkGame) && !rkAwayWarn) showForfeitConfirm = false; });   // 確認視窗開著時對手動了 ⇒ 自動關掉
   async function rkClockTick() {
     const g = game;
     if (!rkClockOn || !g || rkClockBusy === rkClockGame || !poolReady || isSyncing) return;
@@ -11711,6 +11712,26 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   $effect(() => { void rkClockOn; void game; untrack(rkClockCloseStale); });
   // <<< v6745-ranked-clock
+  // >>> v6756-ranked-idle
+  // ⭐v6.756 積分賽「不動的時間」：全站統一（後台可調），到時由伺服器判負（見 lib/ranked/ranked-idle.ts）；這裡只有倒數提醒，不發請求。
+  /** ⭐v6.756 現在這間是積分賽房：悔棋、試算傷害、不動判負都看這一個（換分頁回來時沒有 rkRoomCode ⇒ 看房名，自動配對開的房名是系統給的）。 */
+  const rkGame = $derived(mode === 'online' && !isTournament && !isTReplay && !!roomCode && (rkRoomCode === roomCode
+    || ((roomData as { autoMatch?: boolean } | null)?.autoMatch === true && String(roomData?.roomName ?? '').startsWith('🏆 積分賽：'))));
+  let rkIdleFor = $state<{ room: string; min: number }>({ room: '', min: 0 });
+  const rkIdleMin = $derived(rankedIdleMinutes(rkIdleFor.room === roomCode ? rkIdleFor.min : 0, roomData?.idleTimeoutSec));
+  const rkIdleOn = $derived(rkGame && !!game && (game.phase === 'playing' || game.phase === 'setup') && (mySeatIdx === 0 || mySeatIdx === 1));
+  // 盤面最後一次變化的時刻（開局擺寶可夢不寫紀錄 ⇒ 不能只看紀錄）
+  let rkBoardSeen: unknown = null, rkBoardAt = Date.now();
+  $effect(() => { if (game !== rkBoardSeen) { rkBoardSeen = game; rkBoardAt = Date.now(); } });
+  /** 剩不到 60 秒才有值。判負由伺服器做，這裡只提醒。timerNow 每秒跳一次帶動重算。 */
+  const rkIdleLeft = $derived.by<{ who: 'me' | 'opp'; sec: number } | null>(() => {
+    if (!rkIdleOn || !game || !(timerNow > 0)) return null;
+    const seat = rankedIdleSeat(game, setupActorSeat);
+    if (seat === null) return null;
+    const sec = rankedIdleLeftSec(game, rkIdleMin, getServerClockOffsetMs() === null ? null : gameClockNow(), game === rkBoardSeen ? Date.now() - rkBoardAt : 0);   // 盤面剛換、時刻還沒更新 ⇒ 當作剛剛才動過
+    return sec <= RANKED_IDLE_WARN_SEC ? { who: seat === mySeatIdx ? 'me' : 'opp', sec } : null;
+  });
+  // <<< v6756-ranked-idle
 
   // >>> v6689-double-attack-pool-resume
   // 收到對手完成選擇或補位的盤面，以及靜態卡包載好時，都由攻擊方重檢連擊。
@@ -12487,11 +12508,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ⭐v6.321 悔棋鈕「現在能不能按」的**唯一**來源 —— 桌機兩顆鈕、手機直式 ↶、performUndo 都讀這個。
   //   手機直式原本只看「有快照」（setup 階段也亮），對齊桌機：playing、我的回合、無 pending，
   //   再加上 v6.321 的「快照屬於本局」。
+  //   ⭐v6.756 自動配對開的房（一般、積分賽）一律不能悔棋：房號會重用，舊練習房的「可以悔棋」可能留在新房間上。
+  const roomUndoOk = $derived(roomData?.allowUndo === true && (roomData as { autoMatch?: boolean }).autoMatch !== true && !rkGame);
   const undoBtnVisible = $derived(
     undoSnapshotOwnedBy(undoSnapshot, game) && game!.phase === 'playing' && !pendingSelection
     && !undoAwaitingResponse && !undoDeniedThisSnapshot
     && (mode === 'online'
-      ? (roomData?.allowUndo === true && mySeatIdx >= 0 && mySeatIdx <= 1 && isMyTurn())
+      ? (roomUndoOk && mySeatIdx >= 0 && mySeatIdx <= 1 && isMyTurn())
       : aiPlayerIndex !== null));
 
   // v4.74 / v4.75 練習模式 — 悔棋按鈕點擊
@@ -12507,7 +12530,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (mode === 'online') {
       // v4.75 連線練習模式：發起悔棋請求
       if (!roomCode || mySeatIdx < 0 || mySeatIdx > 1) return;
-      if (!roomData?.allowUndo) return;
+      if (!roomUndoOk) return;
       undoAwaitingResponse = true;
       try {
         // ⭐v6.321 請求帶上本局 id（對手端的 modal 只在同一局顯示；房間 doc 是不透明 JSON，伺服器不必認這個欄位）
@@ -13095,7 +13118,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
               {:else}
                 <button class="tourn-enter-btn" onclick={() => tCheckin(ev._id)} disabled={tBusy}>{tBusy ? '報到中…' : '✋ 我要報到'}</button>
                 <div class="muted small" style="margin-top:4px;">逾時未報到將不列入賽程</div>
-                <div class="muted small" style="margin-top:2px;">按了沒反應請再按一次；如仍無法報到，請至首頁更新版本。</div>
                 {#if tCheckinErrId === ev._id && tError}<p class="warn small" style="margin-top:4px;">{tError}</p>{/if}
               {/if}
             </div>
@@ -13360,12 +13382,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
               {@render lbBoard('🏅 決賽次數榜（網站賽）', tLeaderboard.finals, '次')}
               {@render lbBoard('📣 社群賽主辦榜', tLeaderboard.communityHost, '場')}
             </div>
-            <p class="muted small" style="text-align:center;margin-top:8px;">※ 依帳號統計，顯示玩家最後一場賽事所用暱稱。</p>
           {/if}
         </div>
       {:else if tTab === 'profile'}
         <div class="tourn-profile">
-          <p class="muted small">個人戰績為生涯累計，不受賽季切換影響。</p>
           <!-- ⭐v6.733「🔔 賽事通知」與「名片編輯」搬到全站帳號面板（acctNotifyPanel／acctProfilePanel），這個分頁只留生涯戰績 -->
           {#if tProfileLoading && !tProfile}
             <p class="muted small" style="text-align:center;padding:18px;">載入個人資料中…</p>
@@ -13495,6 +13515,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
        else 分支裡，手機玩家整個看不到）。它與上一行的 tourn-idle-warn 同層，兩者互斥
        —— 一個是「對手在被倒數」、一個是「我在被倒數」，方向由伺服器權威的 actorSeat 決定。
      ⚠ 手機在背景／鎖屏時看不到任何畫面 ⇒ 仍要靠 v6.151 的 60 秒推播叫醒。彈窗是補強不是取代。 -->
+<!-- ⭐v6.756 積分賽不動判負的倒數：對手在倒數、自己在倒數（放在所有版面分支之外；樣式與錦標賽同一套） -->
+{#if rkIdleLeft?.who === 'opp'}<div class="tourn-idle-warn">⏳ 對手閒置中：{rkIdleLeft.sec > 0 ? `剩 ${rkIdleLeft.sec} 秒未行動將自動判負` : '即將判負'}</div>
+{:else if rkIdleLeft}<div class="tourn-still-here" role="alert"><div class="tsh-title">⏰ 太久沒有操作</div><div class="tsh-body">{#if rkIdleLeft.sec > 0}剩 <strong>{rkIdleLeft.sec}</strong> 秒沒有操作就會被判負。{:else}即將判負，請立刻操作。{/if}</div></div>{/if}
 {#if isTournament && !isTournSpectator && tMyIdleSec != null && tMyIdleSec <= 60}<div class="tourn-still-here" role="alertdialog" aria-live="assertive"><div class="tsh-title">⏰ 系統已開始計時</div><div class="tsh-body">剩 <strong>{tMyIdleSec}</strong> 秒未行動就會被判負。如果你還在，按一下確認。</div><button class="tsh-btn" disabled={tStillHereBusy} onclick={tStillHere}>{tStillHereBusy ? '確認中…' : '我還在'}</button>{#if tStillHereNote}<div class="tsh-note">{tStillHereNote}</div>{/if}</div>{/if}
 
 {#if isTournament && game && game.phase === 'game-over' && (game.winner === null || game.winner === undefined)}<div class="tourn-return-bar" style="text-align:center;"><p class="muted small" style="margin:0 0 6px;color:#fd0;">⏰ {game.winReason || '本場平手'}{#if game.isDraw} ⇒ 錦標賽平手以「雙敗」計（雙方各記一敗），不需管理員裁定{/if}</p><button class="btn-primary" onclick={tLeaveMatch}>🏆 返回賽事大廳</button></div>{/if}
@@ -13760,7 +13783,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <span class="cm-text">{cmQKind === 'ranked' ? '🏆 積分賽　' : ''}{cmQ.state.view.state === 'found' ? '找到對手' : `搜尋對手中… 已等待 ${Math.floor(cmQWaited / 60)}:${String(cmQWaited % 60).padStart(2, '0')}`}{#if (cmQ.state.view.waitingCount ?? 0) > 1}（目前 {cmQ.state.view.waitingCount} 人在配對）{/if}</span>
                 <button class="btn-sm cm-cancel" onclick={() => matchHub.stop(cmQKind)}>取消配對</button>
               </div>
-              <p class="cm-notice">可以切換到網站其他頁面，照樣繼續配對{#if cmQKind === 'casual'}；也可以同時排<a href="{base}/ranked">積分賽</a>，先配到哪個就打哪個{/if}。</p>
+              <p class="cm-notice">換頁也會繼續配對{#if cmQKind === 'casual'}，<a href="{base}/ranked">同時排積分賽 →</a>{/if}</p>
             {:else if !cmOpen}
               <button class="btn-create-room-cta cm-cta" onclick={() => { cmFormKind = 'casual'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
                 <span class="cri-icon">⚡</span>
@@ -13808,7 +13831,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     </select>
                   </label>
                   <FirstPrefPicker options={FIRST_PREF_BATTLE} value={cmFirstPref} onpick={(v) => { cmFirstPref = v as typeof cmFirstPref; _saveFirstPref(cmFirstPref); }} />
-                  {#if cmFormKind === 'ranked' && rkStatus?.clockMin}<p class="cm-notice">⏱ 每人每場總時間 {rkStatus.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。</p>{/if}
+                  {#if cmFormKind === 'ranked' && rkStatus?.clockMin}<p class="cm-notice">⏱ 每人每場 {rkStatus.clockMin} 分鐘</p>{/if}
                   <div class="form-btns">
                     <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
                   </div>
@@ -13882,7 +13905,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             <p class="warn small">⚠️ {openRoomsErr}</p>
           {/if}
           {#if lobbyRooms.length === 0 && !openRoomsErr}
-            <p class="muted small">目前無等待中的房間 — 可請對方建立後再刷新，或自己點上方「🏠 建立新房間」開房。</p>
+            <p class="muted small">目前沒有等待中的房間</p>
           {:else if lobbyRooms.length > 0}
             <ul class="open-room-list">
               {#each lobbyRooms as r (r.roomId)}
@@ -14007,7 +14030,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
         {/if}
 
         <!-- v5.329 對手閒置判定獲勝時間（只有房主 P1 可拉；P2 唯讀顯示）-->
-        {#if mySeatIdx === 0}
+        {#if rkGame}
+          <div class="spectator-toggle-row"><span class="muted small">⏱️ 積分賽：超過 {rkIdleMin} 分鐘沒有操作就判負</span></div>
+        {:else if mySeatIdx === 0}
           <div class="spectator-toggle-row idle-timeout-row">
             <div class="idle-timeout-head">⏱️ 對手閒置判定獲勝時間：<strong>{fmtMMSS(roomData?.idleTimeoutSec ?? 180)}</strong></div>
             <input
@@ -14021,7 +14046,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 setIdleTimeout(roomCode, Number(t.value)).catch(console.error);
               }}
             />
-            <span class="muted small">對手輪到動作卻超過此時間沒反應 → 你可宣告獲勝（範圍 1:00 ~ 5:00，預設 3:00）</span>
           </div>
         {:else if mySeatIdx === 1}
           <div class="spectator-toggle-row">
@@ -14332,7 +14356,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <!-- >>> v6715-notice-move：⭐v6.715 原本各自 position:fixed 浮在不同位置（頂端全寬黃條、上方琥珀膠囊、下方紅色 toast…）的對戰中提示，
        收進這個浮動提醒堆疊：位置、字級、可拖曳都跟其他提醒一致；顏色照三級（注意＝橘、一般＝藍、拒絕＝紅）。
        ⚠ 這個堆疊在版面分支之外 ⇒ 手機直式與桌機共用同一份（v6.107／v6.596 的教訓：不可搬回任何一個版面分支）。 -->
-  {#if (oppInactivityWarn || rkAwayWarn) && (game?.phase === 'playing' || game?.phase === 'setup') && (mySeatIdx === 0 || mySeatIdx === 1)}
+  {#if ((oppInactivityWarn && !rkGame) || rkAwayWarn) && (game?.phase === 'playing' || game?.phase === 'setup') && (mySeatIdx === 0 || mySeatIdx === 1)}
     <div class="opp-inactive-banner" role="alert">
       <span class="opp-inactive-text">⚠️ 對手長時間無回應</span>
       <button class="opp-inactive-btn" onclick={onClickClaimForfeit}>宣告對手棄權獲勝</button>
@@ -17927,7 +17951,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <!-- v4.75 連線練習模式 — 對手請求悔棋 modal（顯示在被請求方的畫面）-->
   <!-- ⭐v6.321 只回應「本局」的請求：新 client 的請求帶 gameId ⇒ 必須等於 game.id；舊 client 沒帶 ⇒ 退回 phase 閘
        （setup 階段一律不顯示；不把舊 client 在 playing 階段的正常悔棋擋死） -->
-  {#if mode === 'online' && game && roomData?.undoRequest && roomData.undoRequest.status === 'pending' && mySeatIdx >= 0 && mySeatIdx <= 1 && roomData.undoRequest.fromSeatIdx !== mySeatIdx
+  {#if mode === 'online' && game && roomUndoOk && roomData?.undoRequest && roomData.undoRequest.status === 'pending' && mySeatIdx >= 0 && mySeatIdx <= 1 && roomData.undoRequest.fromSeatIdx !== mySeatIdx
       && undoRequestForThisGame(roomData.undoRequest, game)}
     <div class="modal-overlay undo-modal-overlay" role="dialog" aria-modal="true" aria-label="對手請求悔棋">
       <div class="undo-request-modal" use:modalDrag>

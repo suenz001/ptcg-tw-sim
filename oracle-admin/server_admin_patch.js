@@ -5952,6 +5952,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const track = new Map();            // roomId → { ver, fp, progressAt }
       let runningSince = 0;               // 重入鎖：0＝沒在跑
       const STAT_EVERY = 20;              // 每幾輪印一次統計（30 秒 × 20 ＝ 10 分鐘）
+      // ⭐v2.27 積分賽房用配對當下記下的統一時間（房主拉的、舊版網頁寫的都不算）；不是積分賽房、或重啟後名單還沒載入 ⇒ 照舊用房間的設定
+      const idleSecOf = (r) => { try { const f = app.locals && app.locals.ptcgRankedIdleSec; return (typeof f === 'function' && f(r._id, r.createdAt)) || r.idleTimeoutSec; } catch (_e) { return r.idleTimeoutSec; } };
       let tickNo = 0, statLockSkip = 0, statJudged = 0, statCasMiss = 0;
       async function sweepCasualIdle() {
         if (typeof db === 'undefined' || !db) return;
@@ -5964,7 +5966,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const col = db.collection('rooms');
           const rows = await col.find(
             { status: 'playing' },
-            { projection: { _id: 1, _version: 1, updatedAt: 1, idleTimeoutSec: 1 } }
+            { projection: { _id: 1, _version: 1, updatedAt: 1, idleTimeoutSec: 1, createdAt: 1 } }
           ).limit(SCAN_CAP).toArray();
           const seen = new Set();
           const changed = [];
@@ -5992,12 +5994,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
           for (const r of rows) {
             const ent = track.get(r._id);
             if (!ent || ent.ver !== r._version) continue;              // 這一輪中途又被寫了 ⇒ 下一輪再說
-            if (!casualIdleDue(ent, r.idleTimeoutSec, now, GRACE_MS)) continue;
+            if (!casualIdleDue(ent, idleSecOf(r), now, GRACE_MS)) continue;
             due++;
             // 判負前再讀一次整間房：版本與指紋都必須還是同一份
             const room = await col.findOne(
               { _id: r._id },
-              { projection: { _id: 1, gameState: 1, _version: 1, status: 1, idleTimeoutSec: 1 } }
+              { projection: { _id: 1, gameState: 1, _version: 1, status: 1, idleTimeoutSec: 1, createdAt: 1 } }
             );
             if (!room || room.status !== 'playing' || room._version !== ent.ver) continue;
             const gs = room.gameState;
@@ -6006,7 +6008,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             const actor = currentActorSeat(gs);
             // -1（雙方都欠動作）/ null（判不出）→ 不判任何一方
             if (actor !== 0 && actor !== 1) continue;
-            const sec = Math.min(300, Math.max(60, Number(room.idleTimeoutSec) || 180));
+            const sec = Math.min(300, Math.max(60, Number(idleSecOf(room)) || 180));
             const winSeat = (1 - actor);
             const nameOf = (i) => (gs.players && gs.players[i] && gs.players[i].name) || ('P' + (i + 1));
             const loserName = nameOf(actor), winnerName = nameOf(winSeat);
@@ -11635,6 +11637,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       rewardCommChampion: 20, rewardCommRunnerUp: 0, rewardCommTop4: 0,     // 社群賽
       rewardMinPlayersSite: 8, rewardMinPlayersComm: 8,                     // 最少「真的有上場」人數
       rewardSeasonCap: 200,           // 每人每季獎勵上限
+      idleMinutes: 3,                 // ⭐v2.27（站長 2026-12-23）輪到自己時最多可以不動幾分鐘，超過就判負；全站統一（以前用房主自己的設定，每場不同）；配對當下記在配對上
       clockMinutes: 15,               // ⭐v2.17 每人每場的總額度（分鐘）；配對當下記在配對上，之後改設定不影響進行中的對局
     });
     const _rkClampInt = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
@@ -11684,6 +11687,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       out.rewardSeasonCap = _rkClampInt(r.rewardSeasonCap, 0, 5000, D.rewardSeasonCap);
       out.rewardSince = Number.isFinite(r.rewardSince) ? r.rewardSince : 0;   // 開啟的時刻（伺服器寫；之前結束的賽事不補發）
       out.clockMinutes = _rkClampInt(r.clockMinutes, 1, 120, D.clockMinutes);
+      out.idleMinutes = _rkClampInt(r.idleMinutes, 1, 5, D.idleMinutes);   // ⭐v2.27
       return out;
     }
     let _rkCfgCache = null, _rkCfgAt = 0, _rkCfgInFlight = null, _rkCfgGen = 0, _rkCfgOk = false;
@@ -12419,7 +12423,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       // ⭐v1.95 另記配對雙方 email 與已鎖定的首局 id：房間寫入掛勾用寫入內容直接鎖定首局（不再讀配對）、戰報分辨晚到的正確積分戰報
       const fields = { pid: p._id, roomCreatedAt: p.roomCreatedAt == null ? null : p.roomCreatedAt, createdAt: Number(p.createdAt) || Date.now(),
         doneAt: RK_PAIR_LIVE.includes(p.status) ? 0 : (Number(p.doneAt) || Date.now()),
-        a: p.a && p.a.email ? p.a.email : null, b: p.b && p.b.email ? p.b.email : null, gameId: typeof p.gameId === 'string' && p.gameId ? p.gameId : null,
+        a: p.a && p.a.email ? p.a.email : null, b: p.b && p.b.email ? p.b.email : null, idleMin: Number.isInteger(p.idleMin) ? p.idleMin : 0, gameId: typeof p.gameId === 'string' && p.gameId ? p.gameId : null,
         // ⭐v1.97 結算或作廢時實際讀到的那一局（晚到的回報用它找回原配對；載入時取已寫入的依據或作廢紀錄）
         endGameId: (p.verdict && p.verdict.meta && typeof p.verdict.meta.gameId === 'string' && p.verdict.meta.gameId) || (typeof p.recGameId === 'string' && p.recGameId) || null };
       if (same && !fields.endGameId && same.endGameId) fields.endGameId = same.endGameId;
@@ -12486,15 +12490,22 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       return false;
     }
+    /** ⭐v2.27 這一間積分賽房最多可以不動幾秒（只看記憶體；房號與建立時間都要對得上）；不是積分賽房 ⇒ 0。 */
+    function _rkIdleSecOf(code, createdAt) {
+      if (!_rkRooms.size || createdAt == null) return 0;
+      const t = Date.now();
+      for (let e = _rkRooms.get(code); e; e = e.prev) if (_rkEntryLive(e, t) && e.roomCreatedAt === createdAt) return (e.idleMin || 0) * 60;
+      return 0;
+    }
     // ⭐v1.93 /api/match-result 在另一個函式作用域 ⇒ 經 app.locals 共用（只是掛函式參考，零 DB）
-    if (app.locals && typeof app.locals === 'object') { app.locals.ptcgRankedRoom = _rkIsRankedRoom; app.locals.ptcgRankedRecord = _rkRecordIsRanked; }
+    if (app.locals && typeof app.locals === 'object') { app.locals.ptcgRankedRoom = _rkIsRankedRoom; app.locals.ptcgRankedRecord = _rkRecordIsRanked; app.locals.ptcgRankedIdleSec = _rkIdleSecOf; }
     /** 重啟後載入一次（進行中＋最近結束的配對；兩個查詢都走 { status, doneAt } 索引、有上限）。失敗 ⇒ 下次再試。 */
     function _rkRoomsEnsure() {
       if (_rkRoomsReady) return Promise.resolve(true);
       if (!_rkRoomsLoad) {
         _rkRoomsLoad = (async () => {
           const cut = Date.now() - RK_ROOM_KEEP_MS;
-          const proj = { projection: { roomCode: 1, roomCreatedAt: 1, status: 1, gameId: 1, doneAt: 1, createdAt: 1, 'a.email': 1, 'b.email': 1, 'verdict.meta.gameId': 1, recGameId: 1 } };
+          const proj = { projection: { roomCode: 1, roomCreatedAt: 1, status: 1, gameId: 1, doneAt: 1, createdAt: 1, 'a.email': 1, 'b.email': 1, 'verdict.meta.gameId': 1, recGameId: 1, idleMin: 1 } };
           const live = await db.collection(RK_PAIR_COLL).find({ status: { $in: RK_PAIR_LIVE } }, proj).limit(2000).toArray();
           const recent = await db.collection(RK_PAIR_COLL).find({ status: { $in: ['done', 'void', 'conflict'] }, doneAt: { $gt: cut } }, proj).limit(2000).toArray();
           for (const p of [...recent, ...live].sort((x, y) => (Number(x.createdAt) || 0) - (Number(y.createdAt) || 0))) _rkRoomsPut(p);
@@ -13542,7 +13553,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (p2 && p2.gameId) b = { ok: true, gameId: p2.gameId };
         }
         if (!b.ok) return res.status(b.status || 409).json({ rankedApi: 1, error: b.error });
-        res.json({ rankedApi: 1, ok: true, bound: true, gameId: b.gameId, clockMin: Number.isInteger(p.clockMin) ? p.clockMin : 0 });   // ⭐v2.17 clockMin 取自配對（不讀現在的設定）
+        res.json({ rankedApi: 1, ok: true, bound: true, gameId: b.gameId, clockMin: Number.isInteger(p.clockMin) ? p.clockMin : 0, ...(Number.isInteger(p.idleMin) ? { idleMin: p.idleMin } : {}) });   // ⭐v2.17 clockMin 取自配對（不讀現在的設定）
         } finally { if (_release) _release(); }
       } catch (e) {
         console.warn('[ranked] bind failed:', e && e.message);
@@ -14447,7 +14458,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (cfg && cfg.showOppTier && !hideOpp) oppInfo.opponentTier = oppPlacement ? null : _rkTierIndex(cfg, opp.rating);
         if (cfg && cfg.showOppRating && !hideOpp) oppInfo.opponentRating = oppPlacement ? null : Math.round(opp.rating);
         if (m.phase === 'accept') return { ...base, state: 'found', matchId: m.id, ...oppInfo, accepted: m.acc[uid] === true, msLeft: Math.max(0, m.deadline - now), notice };
-        if (m.phase === 'create' || m.phase === 'verifying') return { ...base, state: isHost ? 'host' : 'wait-host', matchId: m.id, ...oppInfo, msLeft: Math.max(0, m.deadline - now), notice };
+        if (m.phase === 'create' || m.phase === 'verifying') return { ...base, state: isHost ? 'host' : 'wait-host', matchId: m.id, ...oppInfo, ...(isHost && cfg ? { idleMin: cfg.idleMinutes } : {}), msLeft: Math.max(0, m.deadline - now), notice };
         if (m.phase === 'done') return { ...base, state: isHost ? 'hosting' : 'join', matchId: m.id, ...oppInfo, roomCode: m.roomCode, notice };
       }
       if (_rqQueue.has(uid)) { const e = _rqQueue.get(uid); return { ...base, state: 'searching', waitedMs: now - e.joinedAt, notice }; }
@@ -14798,7 +14809,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // ⭐v1.92 房間實例＝房號＋建立時間（房號可能被重用）；首局 id 與座位 email 在雙方完成開局時鎖定
         // ⭐v1.97 dlv:0 ＝ 已寫入、還沒交付給雙方（交付前以條件寫入改成 1；沒交付的這一筆在任何時候都可以被安全作廢）
         const pairing = { _id: m.id, seasonId: m.a.seasonId, roomCode: code, roomCreatedAt: _room.createdAt,
-          status: 'playing', createdAt: now, gameId: null, seatEmails: null, dlv: 0, clockMin: cfgR.clockEnabled ? cfgR.clockMinutes : 0,   // ⭐v2.17 clockMin：這一場的個人總時數（分鐘；0＝不計時）
+          status: 'playing', createdAt: now, gameId: null, seatEmails: null, dlv: 0, clockMin: cfgR.clockEnabled ? cfgR.clockMinutes : 0, idleMin: cfgR.idleMinutes,   // ⭐v2.27 idleMin：這一場最多可以不動幾分鐘；⭐v2.17 clockMin：這一場的個人總時數（分鐘；0＝不計時）
           a: { email: m.a.email, rating: m.a.rating, deck: m.a.deck || null, nick: m.a.nick || null }, b: { email: m.b.email, rating: m.b.rating, deck: m.b.deck || null, nick: m.b.nick || null }, sameIp };   // ⭐v2.15 nick：排行榜／最近 20 場的備用暱稱
         _rkRoomsPut(pairing);   // ⭐v1.93 先放進積分賽房名單（寫入成功但這裡收到失敗時，回報與掛勾仍認得這間房）
         // ⭐v1.95 寫入結果不明（寫入後才失敗、重送撞到同一個 id）⇒ 用配對 id 讀回來確認：同一筆 ⇒ 視為成功續做交付；

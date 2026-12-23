@@ -511,7 +511,7 @@ await T('R3 重啟後（名單從 DB 載入）一樣找得回舊局：結算依�
   const y = L(structuredClone(x.data));   // 不 seedRooms：走 _rkRoomsEnsure 從 DB 載入
   // 假 DB 不套用投影 ⇒ 另外核對載入的投影真的取了結算局號與作廢局號（正式 DB 只回投影裡的欄位）
   const ens = SRC.slice(SRC.indexOf('function _rkRoomsEnsure('), SRC.indexOf('function _rkRoomsEnsure(') + 1500);
-  assert.ok(/const proj = \{ projection: \{[^}]*'verdict\.meta\.gameId': 1, recGameId: 1 \} \};/.test(ens), '名單載入沒有取結算局號');
+  assert.ok(/const proj = \{ projection: \{[^}]*'verdict\.meta\.gameId': 1, recGameId: 1(?:, idleMin: 1)? \} \};/.test(ens), '名單載入沒有取結算局號');
   const r = await report(y, 1, { gameId: 'g1' });
   assert.equal(r.code, 200, JSON.stringify(r.body));
   assert.equal(r.body.result.gameId, 'g1');
@@ -570,7 +570,7 @@ function fe(src, { kind = 'ranked', reply, cost = () => 0, onDelay } = {}) {
     + "let __n=0;const casualMatchReportRoom=(id,c,k,tmo)=>{const n=++__n;events.push(['reportRoom',__now,c,tmo]);const lim=Math.min(15000+6000,typeof tmo==='number'&&tmo>0?tmo:Infinity);const cst=options.cost(n);"
     + "return new Promise((res)=>{setTimeout(()=>res(cst>lim?{ok:false,code:'network',status:0,message:'x'}:options.reply(n,__now)),Math.min(cst,lim));});};\n"
     + "const cmStop=(...a)=>{events.push(['cmStop',__now,...a]);cmGen++;return Promise.resolve();};\n"
-    + "const leaveRoom=rec('leaveRoom'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180;\n"
+    + "const leaveRoom=rec('leaveRoom'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),rankedIdleMinutes=()=>3,cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180;\n"
     + "let api; const returnApi=(a)=>{api=a; result.api=a; result.err=()=>onlineError; result.events=events; result.timers=__timers; result.now=()=>__now; result.adv=(t)=>{__now=t;};};\n";
   const result = {};
   new Function('options', 'result', init + code)({ kind, reply, cost, onDelay }, result);
@@ -772,7 +772,7 @@ if (!HEAD_FAIL) {
   await mutate('回報不看對局 id', 'SRV', "        const _re = _rkRoomFor(code, email, _rgid);", "        const _re = _rkRoomFor(code, email);", 'R1');
   await mutate('依對局 id 找配對時不核對參與者', 'SRV', "        for (let e = _rkRooms.get(code); e; e = e.prev) if ((e.a === email || e.b === email) && (e.gameId === gameId || e.endGameId === gameId)) return e;",
     "        for (let e = _rkRooms.get(code); e; e = e.prev) if (e.gameId === gameId || e.endGameId === gameId) return e;", 'R2');
-  await mutate('名單載入不帶結算局號', 'SRV', ", 'verdict.meta.gameId': 1, recGameId: 1 } };", " } };", 'R3');
+  await mutate('名單載入不帶結算局號', 'SRV', ", 'verdict.meta.gameId': 1, recGameId: 1, idleMin: 1 } };", " } };", 'R3');
   // P2-3／P3 前端
   await mutate('成功後不清確認期限（審查 M22）', 'PAGE', "        if (cmRankedConfirm && cmRankedConfirm.gen === gen) cmRankedConfirm = null;\n", "", 'U8');
   await mutate('遮罩 60 秒不看確認期限', 'PAGE', "    if (_hold > 0) { cmOverlayTimer = setTimeout(cmOverlayFire, _hold); return; }\n", "", 'U1');

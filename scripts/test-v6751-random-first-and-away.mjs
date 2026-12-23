@@ -76,7 +76,7 @@ const page = (src) => {
   assert.ok(src.includes('sealRankedAuto(g, step, rkClockMin, gameClockNow(), seat);') && src.includes('gameClockNow(), mySeatIdx as 0 | 1);'), '收尾與自己的操作都要記座位');
   const d = src.match(/const rkAwayWarn = \$derived\((.*)\);/)[1]; const f = new Function('rkOppAway', 'timerNow', 'isWaitingOnOpponent', 'game', 'mySeatIdx', '_lastActionAt', 'RANKED_AWAY_WAIT_MS', 'Date', 'return ' + d);
   const run = (away, waiting, ago) => f(away, 1, () => waiting, {}, 0, 0, 15000, { now: () => ago }); assert.deepEqual([run(true, true, 15000), run(true, true, 14000), run(true, false, 99999), run(false, true, 99999)], [true, false, false, false], '要輪到對手、而且這個回合已等 15 秒');
-  assert.ok(src.includes('{#if (oppInactivityWarn || rkAwayWarn) && (game?.phase')); assert.ok(src.includes('const rkOppAway = $derived(rkClockOn && rankedSeatAway(game,'), '只有計時中的積分賽'); assert.ok(src.includes('{#if rkOppAway}對手連續 {RANKED_AWAY_TURNS} 個回合都沒有操作，由系統代為結束。'));
+  assert.ok(src.includes('{#if ((oppInactivityWarn && !rkGame) || rkAwayWarn) && (game?.phase')); assert.ok(src.includes('const rkOppAway = $derived(rkClockOn && rankedSeatAway(game,'), '只有計時中的積分賽'); assert.ok(src.includes('{#if rkOppAway}對手連續 {RANKED_AWAY_TURNS} 個回合都沒有操作，由系統代為結束。'));
 };
 await t('B6 對戰頁：輪到對手、等 15 秒就出現；確認視窗說明原因；休閒的 3 分鐘判斷不動', () => { page(PAGE); assert.ok(PAGE.includes('      oppInactivityWarn = (Date.now() - _lastActionAt) >= thresholdMs;\n')); });
 

@@ -490,7 +490,7 @@ function hostHarness(src, kind, replies, fallback, onReport) {
     + "const createRoom=(...a)=>{events.push(['createRoom']);return Promise.resolve('RK12');};\n"
     + "const casualMatchRoomName=(a,b)=>a+' vs '+b;\n"
     + "const casualMatchReportRoom=async (id,c,k)=>{events.push(['reportRoom',c]); if (options.onReport) options.onReport(events.filter((e)=>e[0]==='reportRoom').length, api); return options.replies.length ? options.replies.shift() : options.fallback;};\n"
-    + "const leaveRoom=rec('leaveRoom'),cmStop=rec('cmStop'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),cmShowRoomOverlay=rec('overlay'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180;\n"
+    + "const leaveRoom=rec('leaveRoom'),cmStop=rec('cmStop'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),cmShowRoomOverlay=rec('overlay'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),rankedIdleMinutes=()=>3,cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180;\n"
     + "const setTimeout=(f,t)=>{events.push(['delay',t]); if (t!==45000) { __now+=t; f(); } return 1;};\n"
     + "let api; const returnApi=(a)=>{api=a; result.api=a; result.events=events;};\n";
   const result = {};

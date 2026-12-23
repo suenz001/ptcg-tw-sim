@@ -150,7 +150,7 @@
       <b role="status">{found ? '找到對手！' : '搜尋對手中…'}</b>
       {#if searching}
         <div class="t">{Math.floor(waited / 60)}:{String(waited % 60).padStart(2, '0')}</div>
-        <p class="hint">{#if (m.view.waitingCount ?? 0) > 1}目前 {m.view.waitingCount} 人在配對｜{/if}使用「{entry?.deckName ?? ''}」<br />可以切換到網站其他頁面，照樣繼續配對；也可以同時排<a href="{base}/game?mode=online">一般對戰</a>，先配到哪個就打哪個。</p>
+        <p class="hint">{#if (m.view.waitingCount ?? 0) > 1}目前 {m.view.waitingCount} 人在配對｜{/if}使用「{entry?.deckName ?? ''}」<br />換頁也會繼續配對，<a href="{base}/game?mode=online">同時排一般對戰 →</a></p>
       {/if}
       {#if m.notice}<p class="hint">{m.notice}</p>{/if}
       {#if m.error}<p class="err">{m.error}</p>{/if}
@@ -176,7 +176,7 @@
     </label>
     {#if !decks}<button type="button" class="cx pull" disabled={pulling} onclick={() => { void pullDecks(); }}>{pulling ? '讀取中…' : '📁 讀取我的牌組'}</button>{/if}
     <FirstPrefPicker options={FIRST_PREF_BATTLE} value={pref} onpick={(v) => pickPref(v as RankedFirstPref)} />
-    {#if status.clockMin}<p class="hint left">⏱ 每人每場總時間 {status.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。</p>{/if}
+    {#if status.clockMin}<p class="hint left">⏱ 每人每場 {status.clockMin} 分鐘</p>{/if}
     {#if m.notice}<p class="hint left">{m.notice}</p>{/if}
     {#if m.error}<p class="err">{m.error}</p>{/if}
     {#if m.unfinished}

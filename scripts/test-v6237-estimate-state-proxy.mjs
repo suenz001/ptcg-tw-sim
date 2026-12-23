@@ -264,7 +264,7 @@ function runDerived(js, ctx) {
 }
 function mkCtx(gameValue, snapshotFn) {
   return {
-    isTournament: false, isSpectator: false, isTournSpectator: false, isTReplay: false,
+    isTournament: false, rkGame: false, isSpectator: false, isTournSpectator: false, isTReplay: false,
     poolReady: true, pool, game: gameValue, isMyTurn: () => true,
     getEffectiveAttacks: mod.getEffectiveAttacks, estimateAllAttacks: mod.estimateAllAttacks,
     warnEstimateOnce: mod.warnEstimateOnce ?? (() => {}),

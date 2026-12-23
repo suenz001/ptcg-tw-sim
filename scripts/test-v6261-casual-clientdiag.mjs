@@ -426,7 +426,7 @@ await TA('★★★[接線] pushTracked 的 finally 真的把耗時記進休閒�
 await TA('★★★[接線] confirmClaimForfeit 真的送出 casual-forfeit-claim，且 granted 如實記錄', async () => {
   const body = fnSrc(PAGE, 'async function confirmClaimForfeit() {');
   const src = [
-    "let roomCode = 'AB12', mySeatIdx = 0, showForfeitConfirm = true, oppInactivityWarn = true;",
+    "let roomCode = 'AB12', mySeatIdx = 0, showForfeitConfirm = true, oppInactivityWarn = true, rkGame = false;",
     'let _casualClaimSent = false, _casualClaimGranted = null, _forceAdoptNext = false, _lastActionAt = 0;',
     'let unsubRoom = null, myPlayerIndex = 0; const __sent = []; let __grant = true;',
     'function _tSendClientDiag(r) { __sent.push(r); }',

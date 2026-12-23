@@ -209,7 +209,6 @@
               </div>
               <p class="note">
                 {#if winRate != null}勝率 {winRate}%。{/if}{#if status?.dailyScoredCap}今天已計分 {me.todayScored ?? 0} ／ {status.dailyScoredCap} 場。{/if}
-                {#if status?.clockMin}<br />每人每場總時間 {status.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。{/if}
                 {#if me.hold}<br />有一場結果正在等管理員確認，確認前不能排積分賽。{/if}
               </p>
             {/if}
@@ -223,7 +222,7 @@
                 {#if rankedRewardRule(status.reward.site, status.reward.minSite)}<dt>網站賽</dt><dd>{rankedRewardRule(status.reward.site, status.reward.minSite)}</dd>{/if}
                 {#if rankedRewardRule(status.reward.comm, status.reward.minComm)}<dt>社群賽</dt><dd>{rankedRewardRule(status.reward.comm, status.reward.minComm)}</dd>{/if}
               </dl>
-              <p class="note">賽事結束後陸續入帳；定級中的玩家會在完成定級後入帳。每人每季最多 {status.reward.cap} 分。</p>
+              <p class="note">每季最多 {status.reward.cap} 分</p>
               {#if rewards.length}
                 <ul class="rw-list">
                   {#each rewards as r, i (i)}
@@ -262,7 +261,6 @@
                     </li>
                   {/each}
                 </ul>
-                {#if hist.some((r) => r.gameId && replays.has(r.gameId))}<p class="note">有「▶ 回放」的是存在這台裝置瀏覽器裡的對戰（線上對戰保留最近 10 場）。</p>{/if}
               {/if}
             </section>
           {/if}

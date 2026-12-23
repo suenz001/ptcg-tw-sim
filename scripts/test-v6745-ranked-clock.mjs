@@ -370,7 +370,7 @@ console.log('D 接線');
 await t('D1 對戰頁：dispatch 每一手結算、收尾中不接受操作、同一個小視窗', () => {
   assert.ok(PAGE.includes('if (rkClockOn && newState !== prevState && getServerClockOffsetMs() !== null) newState = stampRankedClock(prevState, newState, rkClockMin, gameClockNow(), mySeatIdx as 0 | 1);\n    game = newState;'));
   assert.ok(PAGE.indexOf('// >>> v6745-dispatch-gate') < PAGE.indexOf('const prevState = game;') && PAGE.includes('$effect(() => { void rkClockOn; void game; untrack(rkClockCloseStale); });')); assert.ok(PAGE.includes('<PlayerClockNotice clock={rkClock} seat={mySeatIdx} now={timerNow} />'));
-  assert.ok(PAGE.includes('if (b.ok) { rkClockFor = { room: code, game: b.gameId, min: b.clockMin }; return; }'));
+  assert.ok(PAGE.includes('rkClockFor = { room: code, game: b.gameId, min: b.clockMin }; return; }'));
 });
 await t('D2 零新增請求：計時區塊裡只有自動收尾那一次寫入，以及連續被拒 3 次後的重新訂閱', () => {
   const blk = cut(PAGE, '  // >>> v6745-ranked-clock', '  // <<< v6745-ranked-clock');
@@ -398,7 +398,7 @@ await t('E2 每個突變都要翻紅', async () => {
     assert.equal(src.split(from).length - 1, 1, '突變錨點不唯一：' + name);
     try { await run(src.replace(from, () => to)); alive.push(name); } catch { /* 預期翻紅 */ }
   };
-  await mut('登記回現在的設定', SRC, 'clockMin: Number.isInteger(p.clockMin) ? p.clockMin : 0 });', 'clockMin: _rkCfgCache.clockMinutes });', C.bind);
+  await mut('登記回現在的設定', SRC, 'clockMin: Number.isInteger(p.clockMin) ? p.clockMin : 0,', 'clockMin: _rkCfgCache.clockMinutes,', C.bind);
   await mut('關閉時仍計時', SRC, 'clockMin: cfgR.clockEnabled ? cfgR.clockMinutes : 0,', 'clockMin: cfgR.clockMinutes,', C.freeze);
   await mut('預設開', SRC, 'out.clockEnabled = r.clockEnabled === true;', 'out.clockEnabled = r.clockEnabled !== false;', C.cfg);
   await mut('寫入不看房間現況', PAGE, '(cur) => rankedAutoPushOk(cur, g, seat === me)', '(cur) => true', (P) => B.race(P, mod));

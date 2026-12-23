@@ -13,10 +13,8 @@
 
 <div class="dcp">
   <FirstPrefPicker options={FIRST_PREF_DECK} value={cur} onpick={(v) => onchange(v)} />
-  <p class="dcp-hint">選這副牌組對戰或報名錦標賽時自動帶入；「不設定」＝每次自己選</p>
 </div>
 
 <style>
   .dcp { margin: 0.35rem 0 0.5rem; }
-  .dcp-hint { margin: -4px 0 0; font-size: 0.78rem; color: var(--ui-text-muted); overflow-wrap: anywhere; }
 </style>
