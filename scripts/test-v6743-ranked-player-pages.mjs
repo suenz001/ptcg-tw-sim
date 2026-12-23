@@ -478,7 +478,7 @@ await t('C2 其餘突變（子行程只跑 A 組）：每個都要讓指定的�
     ['對手定級中也給階級', "oppTier: cfg.showOppTier && !placingAt(1 - side) &&", "oppTier: cfg.showOppTier &&", 'A16'],
     ['自己定級中也給分數', "const scored = state === 'scored' && !placingAt(side);", "const scored = state === 'scored';", 'A16'],
     ['不看上一季', "if (season && cfg.keepPrevSeasonFrames) {", "if (false) {", 'A17'],
-    ['外框寫入不帶條件', "const wr = await db.collection(PROF_COLL).updateOne(cas,", "const wr = await db.collection(PROF_COLL).updateOne({ _id: email },", 'A17'],
+    ['外框寫入不帶條件', "const wr = await _rkFrvTrack(db.collection(PROF_COLL).updateOne(cas,", "const wr = await _rkFrvTrack(db.collection(PROF_COLL).updateOne({ _id: email },", 'A17'],
     ['狀態頁不重驗外框', "if (rankedFrame && unlocked && !unlocked.includes(rankedFrame)) {", "if (false) {", 'A18'],
     ['開始後不重驗', "const r = await _rkRevalidateFrames(_rkCfgCache || cfg, season); st.done = r === true;", "const r = true; st.done = true;", 'A18'],
     ['卸下時不回管理員外框', "{ $set: { rankedFrame: null, adminFrame: admin, avatarFrame: admin } });", "{ $set: { rankedFrame: null, adminFrame: admin, avatarFrame: null } });", 'A18'],

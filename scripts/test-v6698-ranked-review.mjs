@@ -16,6 +16,7 @@
  *       依賴查詢在索引建好之後；一般自動配對（v185）與 v6.691 逐欄相同。
  *  【D】真程式突變：每個都要紅在預期那一條。HEAD-FAIL：--src-base 對 v6.697（cae53f09，伺服器與 053a9eea 相同）逐條紅（Rule 41）。
  */
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join as pjoin } from 'node:path';
@@ -656,7 +657,7 @@ await T('Z5 一般自動配對（v185）與 v6.691 逐欄相同：回應與 DB �
   const old = normEol(readBaseBlob(ROOT, V691_SHA, SRV).out);
   class FixedClock extends Date { static now() { return NOW; } }
   const runFlow = async (src, withRanked) => {
-    const v185 = block(src, 'v185-casual-automatch', 6000);
+    const v185 = flowSrc(src) + block(src, 'v185-casual-automatch', 6000);
     const rb = withRanked ? block(src, 'v190-ranked', 15000) + block(src, 'v191-ranked-queue', 8000) : '';
     const { makeDb, makeApp } = await import('./lib/ranked-harness-v6698.mjs');
     const m = makeDb({}); const a = makeApp();

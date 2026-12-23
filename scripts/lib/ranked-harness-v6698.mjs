@@ -3,6 +3,7 @@
 //   ・身分可換（opt.identity：走真的 tournIdentity＋Firebase SDK 替身）；預設身分帶 emailVerified:true；
 //   ・房間 PUT 可以模擬「差分 PUT 在送出前把 req.body 改寫成全量」與失敗的寫入；
 //   ・公開幾個內部狀態給行為測試用（不在正式程式裡多開任何東西）。
+import { flowSrc } from './match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 
 export function block(src, tag, min) {
@@ -41,7 +42,7 @@ export function makeDb(seed = {}, opt = {}) {
   const coll = (name) => {
     data[name] = data[name] || [];
     const arr = () => data[name];
-    const sortBy = (list, spec) => { const [[k, d]] = Object.entries(spec); return list.sort((x, y) => (x[k] > y[k] ? 1 : x[k] < y[k] ? -1 : 0) * d); };
+    const sortBy = (list, spec) => { const ks = Object.entries(spec); return list.sort((x, y) => { for (const [k, d] of ks) { const c = (x[k] > y[k] ? 1 : x[k] < y[k] ? -1 : 0) * d; if (c) return c; } return 0; }); };   // ⭐v6.753 多鍵排序照真的 MongoDB
     const hook = async (op, f, phase, upd) => { if (opt.fault) await opt.fault(name, op, f, phase || 'before', upd); };
     return {
       async findOne(f, o) { calls.push(name + '.findOne'); await hook('findOne', f); let l = arr().filter((d) => matchOne(d, f)); if (o && o.sort) l = sortBy(l, o.sort); const out = l[0] ? structuredClone(l[0]) : null; await hook('findOne', f, 'after'); return out; },
@@ -130,12 +131,12 @@ export function loadRanked(src, seed = {}, opt = {}) {
   if (opt.with185) {
     const b185 = block(src, 'v185-casual-automatch', 6000);
     const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES', 'tournDeckIssue', 'FR_COLL', 'console', 'Date',
-      b185 + b190 + b191 + expose);
+      flowSrc(src) + b185 + b190 + b191 + expose);
     api = fn(app, M.db, ident, isAdm, tm, tm, PROF_VALID_FRAMES, () => null, 'friends', QUIET, opt.Date || Date);
   } else {
     const ns = "function _cmNick(s) { const t = String(s == null ? '' : s).trim().slice(0, 24); return t || '玩家'; }\n";
     const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES',
-      'tournDeckIssue', '_cmQueue', '_cmByUid', 'console', ns + b190 + b191 + expose);
+      'tournDeckIssue', '_cmQueue', '_cmByUid', 'console', flowSrc(src) + ns + b190 + b191 + expose);
     api = fn(app, M.db, ident, isAdm, tm, tm, PROF_VALID_FRAMES, () => null, new Map(), new Map(), QUIET);
   }
   const callAs = async (u, key, body = {}, ip = '1.1.1.1', extraIdent = {}) => {

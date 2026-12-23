@@ -2,6 +2,7 @@
 //   makeClock：假時鐘＋計時器；makeServer：接上 server_admin_patch.js 真的 v185-casual-automatch 區塊；
 //   pageBlockJs：把 +page.svelte 的 v6645-casual-automatch 腳本區塊轉成可執行 JS（esbuild 去型別、runes 換成一般變數）；
 //   makePlayer：一位玩家（假的房間模組與座位操作，記錄呼叫）。
+import { flowSrc } from './match-flow-src.mjs';   // ⭐v6.753
 import { transform } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -35,7 +36,7 @@ export function makeClock() {
 
 // ── 真的伺服器區塊
 export function makeServer(sapSrc, clock) {
-  const blk = blockOf(sapSrc, 'v185-casual-automatch');
+  const blk = flowSrc(sapSrc) + blockOf(sapSrc, 'v185-casual-automatch');
   const routes = {};
   const app = { post: (p, f) => { routes[p] = f; }, get: () => {} };
   const ids = { tA: { uid: 'fA', email: 'a@x.com', verified: true }, tB: { uid: 'fB', email: 'b@x.com', verified: true } };

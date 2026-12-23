@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // v6.746 守衛：錦標賽名次獎勵積分（站長 2026-12-22：網站賽四強、社群賽冠軍可獲得積分賽積分，admin 可調）
 //   A 伺服器實跑（假 DB＋真程式碼；名次推導用錦標賽區塊真的 _detectCutPlacements）　B 設定與接線　C 頁面文字與版面　D HEAD-FAIL 與突變
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -30,7 +31,7 @@ function load(src, seed, opt = {}) {
   let who = null;
   const exp = ['_rkGetConfig', '_rkRewardSweep', '_rkApplyResult', '_rkWithPlayers', '_rqQueue', '_rkStandingsRows', '_rkSettleSeason'];
   const api = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'tournDeckIssue', '_cmQueue', '_cmByUid', 'console', 'Date', 'PROF_COLL', '__reg',
-    (opt.regNicks ? "const _frRegIndexReady = async () => __reg.ready; const _frLatestNicks = async (l) => { __reg.calls.push(l); if (__reg.boom) throw new Error('db'); return new Map(l.filter((e) => __reg.nicks[e]).map((e) => [e, __reg.nicks[e]])); };\n" : '') + profHelpers(src) + "function _cmNick(s) { return String(s || '玩家'); }\n" + block(src, 'v190-ranked', 15000) + block(src, 'v191-ranked-queue', 8000)
+    (opt.regNicks ? "const _frRegIndexReady = async () => __reg.ready; const _frLatestNicks = async (l) => { __reg.calls.push(l); if (__reg.boom) throw new Error('db'); return new Map(l.filter((e) => __reg.nicks[e]).map((e) => [e, __reg.nicks[e]])); };\n" : '') + profHelpers(src) + flowSrc(src) + "function _cmNick(s) { return String(s || '玩家'); }\n" + block(src, 'v190-ranked', 15000) + block(src, 'v191-ranked-queue', 8000)
     + '\nreturn {' + exp.map((n) => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(',') + '};')(
     app, M.db, async () => who, (id) => !!id && id.email === 'admin@x.com', (f, ms) => { timers.push(ms); return 0; }, setTimeout, () => null, new Map(), new Map(), QUIET, D, 'playerProfiles', opt.regNicks);
   const call = async (email, method, path, body = {}) => {
@@ -292,7 +293,7 @@ await t('D2 每個突變都要翻紅', async () => {
   for (const [name, from, to, k] of [
     ['結算不互斥', ' && !_rkBusyN.has(rw.email)) {', ') {', 'race'],
     ['結算不等入帳', '      while (_rkRwNow && emails.includes(_rkRwNow.email)) await _rkRwNow.p;\n', '', 'race'],
-    ['不看未續完的結算', 'if (!hold.has(rw.email) && ', 'if (', 'resume'],
+    ['不看未續完的結算', 'else if (!later.has(rw.email) && !hold.has(rw.email) && ', 'else if (', 'resume'],
     ['不認已加過的', "if (had) {", 'if (false) {', 'crash'],
     ['不記賽事已處理', "if (!done.has('ev|' + l._id)) {", 'if (true) {', 'once'],
     ['定級中也加', '!!p && !_rkIsPlacement(cfg, p.games) && ', '!!p && ', 'placing'],
@@ -321,7 +322,7 @@ await t('D2 每個突變都要翻紅', async () => {
     ['排行榜不補報名暱稱', "|| r.nick || reg(r.email) || '玩家'", "|| r.nick || '玩家'", 'nick'],
     ['最近對戰不補', "|| _rkPairNick(opp) || reg(oppEmails[i]) || '玩家'", "|| _rkPairNick(opp) || '玩家'", 'nick'],
     ['每次都重查', 'return !c || now - c.at >= 3600000;', 'return true;', 'nick'],
-    ['每次都看 14 天', 'if (!season && !_rkRwCur) _rkRwOkAt = now;', '', 'idle'],
+    ['每次都看 14 天', 'if (!season) _rkRwOkAt = now;', '', 'idle'],
     ['隔很久才掃仍只看 3 天', 'season || now - _rkRwOkAt > 86400000 ?', 'season || !_rkRwOkAt ?', 'idle'],
     ['結算從現在往回看', 'at: to - back, ids', 'at: now - back, ids', 'settle'],
     ['季末不收單', "skip: 'season-ended', ", '', 'settle'],
@@ -336,7 +337,7 @@ await t('D2 每個突變都要翻紅', async () => {
     try { await A[k](SRC.replace(from, () => to)); alive.push(name); } catch { /* 預期翻紅 */ }
   }
   // 清名單的位置移到讀完之後 ⇒ 讀的期間才出錯的人會漏掉
-  const clr = '      _rkRwHold.clear();\n'; assert.equal(SRC.split(clr).length - 1, 1); const bansAt = "      let n = 0;\n      for (const rw of list) {"; assert.equal(SRC.split(bansAt).length - 1, 1);
+  const clr = '      _rkRwHold.clear();\n'; assert.equal(SRC.split(clr).length - 1, 1); const bansAt = "      let n = 0;\n      const later = new Set();   // 這次有一張沒入帳的人\n      for (const rw of list) {"; assert.equal(SRC.split(bansAt).length - 1, 1);
   try { await A.holdOrder(SRC.replace(clr, '').replace(bansAt, () => clr + bansAt)); alive.push('讀完才清名單'); } catch { /* 預期翻紅 */ }
   const bq = '      const bans = new Set((await db'; assert.equal(SRC.split(bq).length - 1, 1);
   try { await A.holdOrder(SRC.replace(clr, '').replace(bq, () => clr + bq)); alive.push('讀完名單、讀禁賽前才清'); } catch { /* 預期翻紅 */ }

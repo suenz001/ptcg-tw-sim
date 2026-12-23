@@ -13,6 +13,7 @@
  *  Z1 剝掉本版後各檔逐位元等於 v6.695
  *  D  突變：重跑預期那一條。HEAD-FAIL：--src-base 對 v6.695（1797d132）跑，逐條紅（Rule 41）。
  */
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -106,7 +107,7 @@ function load(seed) {
   let who = null;
   const ns = "function _cmNick(s) { const t = String(s == null ? '' : s).trim().slice(0, 24); return t || '玩家'; }\n";
   const api = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES', 'tournDeckIssue', '_cmQueue', '_cmByUid', 'console',
-    ns + b190 + b191 + '\nreturn { _rqMatches };')(app, M.db, async () => who, (id) => !!id && id.email === 'admin@x.com', () => 0, () => 0, PROF_VALID_FRAMES, () => null, new Map(), new Map(), QUIET);
+    flowSrc(SRC) + ns + b190 + b191 + '\nreturn { _rqMatches };')(app, M.db, async () => who, (id) => !!id && id.email === 'admin@x.com', () => 0, () => 0, PROF_VALID_FRAMES, () => null, new Map(), new Map(), QUIET);
   const callAs = async (u, key, body = {}, ip = '1.1.1.1') => {
     who = u;
     const res = { code: 200, body: null, status(n) { this.code = n; return this; }, json(o) { this.body = o; return this; } };
@@ -186,8 +187,8 @@ if (!HEAD_FAIL) {
     });
   };
   // ⭐v6.698（Rule 40）入列前的重驗改用 _rkCtxAfterWait ⇒ 錨點跟著移到新位置（意圖不變：在入列前塞回場數查詢必須被 A1 抓到）
-  await mutate('加回場數門檻', 'SRC', "        const cfg2 = _ctx.cfg;\n        const now2 = Date.now();\n        if ((_rqLeaveEpoch.get(me.uid) || 0) !== _ep)",
-    "        if ((await db.collection('matchRecords').countDocuments({ 'p1.email': me.email })) < 5) return _rqErr(res, 403, 'ranked-eligibility', 'x');\n        const cfg2 = _ctx.cfg;\n        const now2 = Date.now();\n        if ((_rqLeaveEpoch.get(me.uid) || 0) !== _ep)", 'A1');
+  await mutate('加回場數門檻', 'SRC', "        const cfg2 = _ctx.cfg;\n        const now2 = Date.now();\n        if (f.dead)",
+    "        if ((await db.collection('matchRecords').countDocuments({ 'p1.email': me.email })) < 5) return _rqErr(res, 403, 'ranked-eligibility', 'x');\n        const cfg2 = _ctx.cfg;\n        const now2 = Date.now();\n        if (f.dead)", 'A1');
   await mutate('狀態頁又帶場數', 'SRC', '          placementGames: cfg.placementGames,', '          placementGames: cfg.placementGames, minCasualGames: 5,', 'A3');
   await mutate('不看 email 驗證', 'SRC', "if (!id || id.error || !id.verified || !id.email) { _rqErr(res,", "if (!id || id.error || !id.email) { _rqErr(res,", 'A5');
   await mutate('玩家端型別留著', 'RAPI_SRC', '  placementGames?: number;\n', '  placementGames?: number;\n  minCasualGames?: number;\n', 'A3');

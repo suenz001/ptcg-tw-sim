@@ -396,7 +396,7 @@ await T('【B】③ 總表端點：600 場全部進入統計，usage/勝負為�
 });
 
 await T('【B】④ 突變測試：把 limit(200).toArray() 加回去 ⇒ ①②③ 必須翻紅', async () => {
-  const MUT_FROM = "const _cursor = db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 });\n          for await (const a of _cursor) {";
+  const MUT_FROM = "const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });\n          for await (const a of _cursor) {";
   const MUT_TO = "const _archives = await db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 }).limit(200).toArray();\n          for (const a of _archives) {";
   for (const [n, src, extra, read] of [
     ['明細', detailArrow, { _archDetailCache: new Map(), normCardName: (x) => String(x || ''), wilsonLower: () => 0 },
@@ -474,7 +474,7 @@ await T('⑦ benchmark：真的跑 handler —— 改前（toArray 200 筆）vs 
     const db = { collection: () => coll };
     const src = mode === 'before'
       ? statsArrow.replace(
-          "const _cursor = db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 });\n          for await (const a of _cursor) {",
+          "const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });\n          for await (const a of _cursor) {",
           "const _archives = await db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 }).limit(200).toArray();\n          for (const a of _archives) {")
       : statsArrow;
     const names = ['db', 'console', '_archStatsCache', ...Object.keys(stubs)];

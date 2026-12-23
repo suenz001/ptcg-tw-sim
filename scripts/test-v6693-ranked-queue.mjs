@@ -12,6 +12,7 @@
  *  【D】突變：重跑「預期那一條」測試（TESTS[id]）。
  *  HEAD-FAIL：`--src-base` 對 v6.692（2410eb7c）跑，每一條各自紅（Rule 41）。
  */
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -156,7 +157,7 @@ function load(seed = {}, opt = {}) {
   const ns = "function _cmNick(s) { const t = String(s == null ? '' : s).trim().slice(0, 24); return t || '玩家'; }\n";
   const expose = '\nreturn { _rqTryPair, _rqQueue, _rqMatches, _rkSanitizeConfig, _rqCanPair };';
   const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES',
-    'tournDeckIssue', '_cmQueue', '_cmByUid', ns + b190 + b191 + expose);
+    'tournDeckIssue', '_cmQueue', '_cmByUid', flowSrc(SRC) + ns + b190 + b191 + expose);
   const api = fn(app, db, tId, (id) => !!id && id.email === 'admin@x.com', (...a) => { timers.push(a); return 0; }, (...a) => { timers.push(a); return 0; },
     PROF_VALID_FRAMES, deckIssue, cmQueue, new Map());
   const callAs = async (u, key, body = {}, ip = '1.1.1.1', extraReq = {}) => {

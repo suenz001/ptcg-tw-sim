@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '5cecb928b23086488a3d34720088517e0e83f270';   // v6.751（上一版）
+const PREV_SHA = '66e4708303188ee8ef9988eeb3e7307bbddc5001';   // v6.752（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,11 +763,10 @@ const PREV_SHA = '5cecb928b23086488a3d34720088517e0e83f270';   // v6.751（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.752 前移：PREV_SHA 從 5cecb928（v6.751）起算。
+  // ⚠⚠ v6.753 前移：PREV_SHA 從 66e47083（v6.752）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.752：配對輪詢同時最多一個、請求綁定開始配對的帳號、接受前不顯示階級（都不碰 Firestore）；對外 changelog 三檔。
+  // ⭐v6.753：配對取消帶流程代號（分頁＋次序）、積分賽頁交接給對戰頁時延續同一個代號（都不碰 Firestore）；對外 changelog 三檔。
   'src/lib/casual-match/match-api.ts',
-  'src/lib/casual-match/poll-slot.ts',
   'src/lib/ranked/RankedMatchPanel.svelte',
   'src/lib/ranked/ranked-match-client.ts',
   'src/lib/version.ts',
@@ -777,6 +776,20 @@ const PREV_ALLOWED = [
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.752）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.752 前移：PREV_SHA 從 5cecb928（v6.751）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.752：配對輪詢同時最多一個、請求綁定開始配對的帳號、接受前不顯示階級（都不碰 Firestore）；對外 changelog 三檔。
+//   'src/lib/casual-match/match-api.ts',
+//   'src/lib/casual-match/poll-slot.ts',
+//   'src/lib/ranked/RankedMatchPanel.svelte',
+//   'src/lib/ranked/ranked-match-client.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.751）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.751 前移：PREV_SHA 從 bd890f00（v6.750）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -940,18 +953,6 @@ const PREV_ALLOWED = [
 //   'static/llms.txt',
 //   'static/site-version.txt',
 //   'static/sitemap.xml',
-// ── 上一版（v6.740）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.740 前移：PREV_SHA 從 18932c9e（v6.739）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.740：小秘書 AI 強化、預組目錄提示、開局音效
-//   'src/lib/audio/sfx.ts',
-//   'src/lib/decks/PresetCatalog.svelte',
-//   'src/lib/game/ai.ts',
-//   'src/lib/version.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }
   // ⚠⚠ v6.378 C-7：舊寫法是「對**工作樹位元組**算 blob sha1，再跟 BASE tree 的 sha 比」。

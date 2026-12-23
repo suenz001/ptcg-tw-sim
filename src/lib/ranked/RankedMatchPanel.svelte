@@ -54,7 +54,7 @@
   let lastView: unknown = null, startedDeck: Deck | null = null, startedName = '';   // 排隊時用的牌組與名稱（交接到對戰頁要同一份；排隊中改了名片，下一場才用新名稱）
   let enterUrl = '', slowEnter = $state(false);
   const mt = createRankedMatcher({
-    begin: newMatchFlow,
+    begin: () => newMatchFlow(),
     join: (f) => { const d = startedDeck = deckOf(deckId); startedName = name.trim(); return d ? casualMatchJoin(d.entries, d.name, startedName, 'ranked', f) : Promise.resolve({ ok: false as const, message: '請先選擇牌組', code: 'no-deck', status: 0 }); },
     poll: (f, signal) => casualMatchPoll('ranked', f, signal),
     accept: (id, ok, f) => casualMatchAccept(id, ok, 'ranked', f),
@@ -64,10 +64,10 @@
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
     onChange: (s) => { if (s.view !== lastView) { lastView = s.view; viewAt = now = Date.now(); } if (s.view?.state !== 'found') restoreTitle(); m = s; },
     onFound: () => { try { title = document.title; document.title = '⚔️ 找到對手！'; } catch { /* noop */ } try { playSfx('match-found'); } catch { /* 音效不影響配對 */ } },
-    onEnter: (view) => {
+    onEnter: (view, flow) => {
       restoreTitle();
       const url = base + '/game?mode=online&ranked=1';
-      if (startedDeck) saveRankedHandoff({ uid, deckId: startedDeck.id, firstPref: pref, name: startedName, view, at: Date.now(), deck: $state.snapshot(startedDeck) as Deck });
+      if (startedDeck) saveRankedHandoff({ uid, deckId: startedDeck.id, firstPref: pref, name: startedName, view, at: Date.now(), cid: flow?.cid, deck: $state.snapshot(startedDeck) as Deck });
       enterUrl = url;
       setTimeout(() => { slowEnter = true; }, 8000);
       goto(url).catch(() => { window.location.href = url; });   // 網站剛更新過、程式檔載不到 ⇒ 整頁載入（交接資料還在 sessionStorage）

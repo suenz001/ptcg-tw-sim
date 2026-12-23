@@ -69,10 +69,14 @@ const MATCH_PATH: Record<MatchKind, string> = { casual: '/api/casual-match/', ra
  *   以前每個請求都用「送出當下」登入的帳號 ⇒ 配對中換帳號時，替舊帳號送的取消會變成取消新帳號的配對，舊帳號反而留在佇列裡。
  *   ・who：這一輪從頭到尾都用同一個帳號的憑證；帳號已經換掉 ⇒ 查詢、接受、回報一律不送，只有取消照舊帳號送（一樣只有一個請求）。
  *   ・cid：自動清理（關頁、換帳號、遲到的回應）的取消帶上它 ⇒ 伺服器只取消這一次加入的，不碰別的分頁或剛重新開始的配對。
+ *     ⭐v6.753 格式「分頁代號-第幾次」：玩家自己按取消時改帶 mcid ⇒ 伺服器照舊全部取消，只有「同一個分頁之後又重新開始的那一次」不受晚到的取消影響。
  */
+const TAB_ID = Math.random().toString(36).slice(2, 12).padEnd(10, '0');
+let flowSeq = 0;
 export interface MatchFlow { who: User | null; cid: string }
-export function newMatchFlow(): MatchFlow {
-  return { who: auth.currentUser, cid: Date.now().toString(36) + Math.random().toString(36).slice(2, 12).padEnd(10, '0') };
+/** cid：接手別頁已經開始的那一輪時帶入（積分賽頁 → 對戰頁），其他情形不給。 */
+export function newMatchFlow(cid?: string): MatchFlow {
+  return { who: auth.currentUser, cid: cid || TAB_ID + '-' + (++flowSeq).toString(36) };
 }
 export const MATCH_ACCOUNT_CHANGED = 'account-changed';
 const accountChanged = { ok: false as const, message: '登入的帳號已經變更，請重新開始配對', code: MATCH_ACCOUNT_CHANGED, status: 0 };
@@ -138,11 +142,11 @@ export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name
   return post('join', { deckEntries: deckEntries.map((e) => ({ cardId: String(e.cardId), count: Number(e.count) || 0 })), deckName, name, ...(flow ? { cid: flow.cid } : {}) }, { who: flow?.who }, kind);
 }
 export function casualMatchPoll(kind: MatchKind = 'casual', flow?: MatchFlow, signal?: AbortSignal): Promise<CasualMatchResult> { return post('poll', {}, { who: flow?.who, signal }, kind); }
-export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual', flow?: MatchFlow): Promise<CasualMatchResult> { return post('accept', { matchId, accept }, { who: flow?.who }, kind); }
+export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual', flow?: MatchFlow): Promise<CasualMatchResult> { return post('accept', { matchId, accept, ...(flow ? { cid: flow.cid } : {}) }, { who: flow?.who }, kind); }
 export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs?: number, flow?: MatchFlow): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }, { ...(timeoutMs ? { timeoutMs } : {}), who: flow?.who }, kind); }
-/** keepalive：關頁面時也送得出去。⭐v6.752 flow：用哪個帳號取消；auto：自動清理 ⇒ 只取消這一次加入的（玩家自己按取消不帶 ⇒ 一律取消）；fail：自動流程失敗，不是玩家要走；report：只回報、不取消。 */
+/** keepalive：關頁面時也送得出去。⭐v6.752 flow：用哪個帳號取消；auto：自動清理 ⇒ 只取消這一次加入的（玩家自己按取消帶 mcid ⇒ 一律取消，見 MatchFlow）；fail：自動流程失敗，不是玩家要走；report：只回報、不取消。 */
 export function casualMatchLeave(opts: { keepalive?: boolean; flow?: MatchFlow; auto?: boolean; fail?: boolean; matchId?: string; report?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
-  return post('leave', { ...(opts.auto && opts.flow ? { cid: opts.flow.cid } : {}), ...(opts.fail ? { fail: true, ...(opts.matchId ? { matchId: opts.matchId } : {}), ...(opts.report ? { report: true } : {}) } : {}) }, { keepalive: opts.keepalive, who: opts.flow?.who }, kind);
+  return post('leave', { ...(opts.flow && !opts.report ? (opts.auto ? { cid: opts.flow.cid } : { mcid: opts.flow.cid }) : {}), ...(opts.fail ? { fail: true, ...(opts.matchId ? { matchId: opts.matchId } : {}), ...(opts.report ? { report: true } : {}) } : {}) }, { keepalive: opts.keepalive, who: opts.flow?.who }, kind);
 }
 
 /** 自動配對開出來的房間名稱（大廳「對戰中」列表與觀戰看得到）。 */

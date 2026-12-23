@@ -138,7 +138,7 @@ const handoffRun = async (G, o = {}) => {
   const h = o.noHandoff ? null : { uid: 'u1', deckId: 'a', deck: neu, name: '甲', firstPref: 'first', view: { state: 'host' } };
   const f = fnOf('X', (`const { log, h, setTimeout, clearTimeout } = X; let decks = X.decks, mode = '', cmError = '', cmNotice = '', rkAutoOpened = false, myName = '', cmDeckId = '', cmFirstPref = '', cmKind = '', cmFormKind = '', cmGen = 0, cmReqSeq = 0, roomCode = '', myDeckId = '', onlineError = '', hidden = false;
     const rkEntryUrl = true, casualMatchAvailable = () => true, hasRankedHandoff = () => true, takeRankedHandoff = (u) => (u && h && h.uid === u ? h : null), countDeckCards = (e) => e.reduce((a, x) => a + x.count, 0);
-    let cmFlow, cmFlowJoined; const newMatchFlow = () => ({}), casualMatchLeave = async (_, k) => { log.push('leave:' + k); }, setSeatDeck = async (c, e, id) => { log.push('deck:' + id + ':' + e[0].cardId); }, setSeatFirstChoice = async (c, p) => { log.push('fp:' + p); }, setSeatReady = async () => { log.push('ready'); }, cmHideRoomOverlay = () => { hidden = true; };
+    let cmFlow, cmFlowJoined; const newMatchFlow = (cid) => ({ cid: cid || 'new' }), rankedHandoffCid = () => '', casualMatchLeave = async (_, k) => { log.push('leave:' + k); }, setSeatDeck = async (c, e, id) => { log.push('deck:' + id + ':' + e[0].cardId); }, setSeatFirstChoice = async (c, p) => { log.push('fp:' + p); }, setSeatReady = async () => { log.push('ready'); }, cmHideRoomOverlay = () => { hidden = true; };
     const cmApply = (v, g) => { log.push('apply:' + v.state + ':' + (g === cmGen)); };
     ${src.replace(/allDecks/g, '(decks)')}
     return { auth: rkResumeHandoff, ready: async (d) => { if (d) decks = d; roomCode = 'R'; await cmSeatReady(); }, again: () => { cmGen++; }, get s() { return { mode, cmError, hidden, onlineError, wait: rkHandoffWait, name: myName, kind: cmKind }; } };`));
@@ -156,7 +156,7 @@ const D7 = async (G) => {
 };
 if (toJs) await t('D9 對戰頁接手實跑：套牌一定用積分賽頁核對過的那一副；逾時後登入狀態回來才取消', async () => {
   await D7(GAME); const alive = [];
-  for (const [name, a, b] of [['套牌從本機清單找（第一版）', 'const ok = await handleSetDeck(_hd);', 'const ok = await handleSetDeck();'], ['重新配對還用舊的交接牌組', 'rkHandoffDeck?.gen === _g', 'rkHandoffDeck'], ['沒有身分就送取消', 'rkLateCancel = true; takeRankedHandoff', "void casualMatchLeave({}, 'ranked'); takeRankedHandoff"]]) {
+  for (const [name, a, b] of [['套牌從本機清單找（第一版）', 'const ok = await handleSetDeck(_hd);', 'const ok = await handleSetDeck();'], ['重新配對還用舊的交接牌組', 'rkHandoffDeck?.gen === _g', 'rkHandoffDeck'], ['沒有身分就送取消', 'rkLateCid = rankedHandoffCid(); takeRankedHandoff', "void casualMatchLeave({}, 'ranked'); takeRankedHandoff"]]) {
     assert.equal(GAME.split(a).length - 1, 1, name); try { await D7(GAME.replace(a, () => b)); alive.push(name); } catch { /* 預期翻紅 */ } } assert.deepEqual(alive, []);
 });
 await t('D8 剛打完回來的安靜補讀：新的那一場也要有回放鈕', async () => {
@@ -275,7 +275,7 @@ console.log('F 突變');
 if (toJs) await t('F1 每個突變都要翻紅', async () => {
   const alive = [];
   for (const [name, a, b, f] of [
-    ['換頁後離開還會退配對', '    if (s.entered) return;\n    const was', '    const was', A.enter], ['換頁後繼續輪詢', "gen++; clear(); s.entered = true; emit(); d.onEnter(v); return; }", 's.entered = true; emit(); d.onEnter(v); schedule(g); return; }', A.enter],
+    ['換頁後離開還會退配對', '    if (s.entered) return;\n    const was', '    const was', A.enter], ['換頁後繼續輪詢', "gen++; clear(); s.entered = true; emit(); d.onEnter(v, flow); return; }", 's.entered = true; emit(); d.onEnter(v); schedule(g); return; }', A.enter],
     ['取消後不退佇列', '    if (was) d.leave(keepalive, f, auto);\n', '', A.stop], ['晚到的排隊成功不退', 'if (r.ok) d.leave(false, f, true); return; }', 'return; }', A.stop] /* ⭐v6.752「舊世代的輪詢照收」改由席位（poll-slot）與世代兩層擋，突變移到 test-v6752-match-flow */,
     ['亂序照收', '    if (n < applied) { emit(); if (timer === null) schedule(g); return; }\n', '', A.stale], ['輪詢失敗不重試', 'emit(); schedule(g); return; }   // 網路', 'emit(); return; }   // 網路', A.fail], ['每次輪詢都提示', "if (v.state === 'found' && prev !== 'found') d", "if (v.state === 'found') d", A.flow], ['銷毀後還能排', 'if (disposed || s.busy', 'if (s.busy', A.dispose], ['別的分頁開好房還接', "readonly CasualMatchState[] = ['host', 'wait-host', 'join'];", "readonly CasualMatchState[] = ['host', 'wait-host', 'hosting', 'join'];", A.dispose], ['連按重複排', 'if (disposed || s.busy || active() || s.entered) return;', 'if (s.entered) return;', A.dup],
     ['交接不認帳號', 'h.uid !== uid || ', '', B.hand], ['交接不看時間', ' || now - h.at > RANKED_HANDOFF_MAX_MS', '', B.hand], ['交接可重複用', 'st?.removeItem(RANKED_HANDOFF_KEY); } catch', '} catch', B.hand], ['進行中的暫存也能當回放', "&& /^r_\\d+_/.test(v) ? v", '? v', B.replay],

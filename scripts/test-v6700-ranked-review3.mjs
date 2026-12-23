@@ -16,6 +16,7 @@
  *  【Z】還原鏈逐位元回 v6.699；註冊零 DB／計時器。
  *  【D】真程式突變（每個都要紅在預期那一條）。HEAD-FAIL：--src-base 對 v6.699（5e04b413）逐條紅（Rule 41）。
  */
+import { revertV6753IfPresent } from './lib/revert-v6753-sol-review.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join as pjoin } from 'node:path';
@@ -693,7 +694,8 @@ await T('Z2 一般自動配對（v185）區塊與 v6.699 逐位元相同（與 v
   if (!hasBaseCommit(ROOT, BASE_SHA)) { shallowSkip('Z2', BASE_SHA); return; }
   const old = normEol(readBaseBlob(ROOT, BASE_SHA, SRV).out);
   const blk = (s) => { const a = s.indexOf('    // >>> v185-casual-automatch\n'), b = s.indexOf('    // <<< v185-casual-automatch\n'); return s.slice(a, b); };
-  assert.equal(blk(SRC), blk(old), '一般自動配對區塊被動到');
+  // ⭐v6.753（Rule 40）站長要求一般配對也認流程代號 ⇒ 先剝掉那一版再比（行為相容由 test-v6753 B5、test-v185 實跑）
+  assert.equal(blk(revertV6753IfPresent(SRV, SRC)), blk(old), '一般自動配對區塊被動到');
   const rk = SRC.slice(SRC.indexOf('    // >>> v190-ranked\n'), SRC.indexOf('    // <<< v191-ranked-queue\n'));
   assert.ok(!/setInterval\(/.test(rk), '積分賽區塊出現 setInterval');
 });

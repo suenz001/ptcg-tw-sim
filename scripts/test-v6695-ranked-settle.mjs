@@ -14,6 +14,7 @@
  *  【Z】零影響：剝掉本版後逐位元等於 v6.694；註冊零 DB／計時器、只多一個掛勾；一般對局的戰報一個欄位都不多。
  *  【D】突變：重跑預期那一條。HEAD-FAIL：--src-base 對 v6.694（5ec6baba）跑，逐條紅（Rule 41）。
  */
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -164,12 +165,12 @@ function load(seed = {}, opt = {}) {
   if (opt.with185) {
     const b185 = block(SRC, 'v185-casual-automatch', 6000);
     const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES', 'tournDeckIssue', 'FR_COLL', 'console',
-      b185 + b190 + b191 + expose);
+      flowSrc(SRC) + b185 + b190 + b191 + expose);
     api = fn(app, M.db, ident, isAdm, tm, tm, PROF_VALID_FRAMES, () => null, V185_DEPS.FR_COLL, QUIET);
   } else {
     const ns = "function _cmNick(s) { const t = String(s == null ? '' : s).trim().slice(0, 24); return t || '玩家'; }\n";
     const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES',
-      'tournDeckIssue', '_cmQueue', '_cmByUid', 'console', ns + b190 + b191 + expose);
+      'tournDeckIssue', '_cmQueue', '_cmByUid', 'console', flowSrc(SRC) + ns + b190 + b191 + expose);
     api = fn(app, M.db, ident, isAdm, tm, tm, PROF_VALID_FRAMES, () => null, new Map(opt.casualQueue || []), new Map(), QUIET);
   }
   const callAs = async (u, key, body = {}, ip = '1.1.1.1') => {

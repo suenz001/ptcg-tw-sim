@@ -30,7 +30,7 @@ export interface RankedMatcherDeps {
   /** 任何狀態改變都會叫一次 */
   onChange: (s: RankedMatcherState) => void;
   /** 雙方都接受 ⇒ 換到對戰頁（只叫一次） */
-  onEnter: (v: CasualMatchView) => void;
+  onEnter: (v: CasualMatchView, f?: MatchFlow) => void;
   /** 剛找到對手（播提示音、改分頁標題） */
   onFound?: (v: CasualMatchView) => void;
 }
@@ -77,7 +77,7 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
     s.error = '';
     const prev = s.view?.state;
     s.view = v;
-    if (RANKED_ENTER_STATES.includes(v.state)) { gen++; clear(); s.entered = true; emit(); d.onEnter(v); return; }
+    if (RANKED_ENTER_STATES.includes(v.state)) { gen++; clear(); s.entered = true; emit(); d.onEnter(v, flow); return; }
     if (v.state === 'hosting') { gen++; clear(); s.view = null; s.notice = '這場對戰已經在另一個分頁開啟'; emit(); return; }
     if (v.state === 'idle') { gen++; clear(); s.view = null; if (prev && prev !== 'idle' && !v.notice) s.notice = '配對已中斷，請重新開始'; emit(); return; }
     if (v.state === 'found' && prev !== 'found') d.onFound?.(v);
@@ -131,7 +131,9 @@ export const RANKED_HANDOFF_MAX_MS = 25000;
 export type RankedFirstPref = 'random' | 'first' | 'second' | 'opponent';
 export interface RankedHandoff { uid: string; deckId: string; firstPref: RankedFirstPref; name: string; view: CasualMatchView; at: number;
   /** 整副牌組一起帶過去：對戰頁不必等雲端牌組同步完才能進房（建房時限只有 25 秒） */
-  deck: Deck }
+  deck: Deck;
+  /** ⭐v6.753 這一輪的流程代號：對戰頁接著用同一個 ⇒ 之後的清理只動這一輪 */
+  cid?: string }
 type Box = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const box = (): Box | null => { try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null; } catch { return null; } };
 
@@ -141,6 +143,10 @@ export function saveRankedHandoff(h: RankedHandoff, st: Box | null = box()): boo
 /** 只看有沒有新鮮的交接資料（不刪；對戰頁一打開就要先蓋上「正在進入對戰」）。 */
 export function hasRankedHandoff(now: number, st: Box | null = box()): boolean {
   try { const h = JSON.parse(st?.getItem(RANKED_HANDOFF_KEY) || 'null') as RankedHandoff | null; return !!h && typeof h.at === 'number' && now >= h.at && now - h.at <= RANKED_HANDOFF_MAX_MS; } catch { return false; }
+}
+/** ⭐v6.753 只看這一輪的流程代號（登入狀態太慢、放棄接手時用來取消這一輪）。 */
+export function rankedHandoffCid(st: Box | null = box()): string {
+  try { const h = JSON.parse(st?.getItem(RANKED_HANDOFF_KEY) || 'null') as RankedHandoff | null; return h && typeof h.cid === 'string' ? h.cid : ''; } catch { return ''; }
 }
 /** 取出並刪掉；不是這個帳號的、過期的、內容不完整的 ⇒ null。 */
 export function takeRankedHandoff(uid: string, now: number, st: Box | null = box()): RankedHandoff | null {

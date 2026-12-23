@@ -12,6 +12,7 @@
  *  【Z】零影響：剝掉本版後逐位元等於 v6.693；註冊零 DB／計時器；沒帶 ?ranked=1 不發請求。
  *  【D】突變：重跑預期那一條（TESTS[id]）。HEAD-FAIL：--src-base 對 v6.693（68094ca7）跑，逐條紅（Rule 41）。
  */
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -149,7 +150,7 @@ function load(seed = {}, opt = {}) {
   const names = ['_rqTryPair', '_rqQueue', '_rqMatches', '_rqSweep', '_rkSanitizeConfig', '_rkApplyResult', '_rkSettlePairing', '_rkJudgeRoom', '_rqByUid'];
   const expose = '\nreturn {' + names.map((n) => n + ': typeof ' + n + " === 'undefined' ? undefined : " + n).join(', ') + '};';
   const fn = new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'setInterval', 'setTimeout', 'PROF_VALID_FRAMES',
-    'tournDeckIssue', '_cmQueue', '_cmByUid', ns + b190 + b191 + expose);
+    'tournDeckIssue', '_cmQueue', '_cmByUid', flowSrc(SRC) + ns + b190 + b191 + expose);
   const api = fn(app, M.db, async () => who, (id) => !!id && id.email === 'admin@x.com', (...a) => { timers.push(a); return 0; }, (...a) => { timers.push(a); return 0; },
     PROF_VALID_FRAMES, () => null, new Map(opt.casualQueue || []), new Map());
   const callAs = async (u, key, body = {}, ip = '1.1.1.1') => {

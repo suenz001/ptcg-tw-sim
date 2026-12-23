@@ -16,6 +16,7 @@
 //   S15（審查 P3-2）回報的房號要是房主自己剛開的等待中房間；S16（審查 P3-1）佇列沒變動時配對最多每秒一次；S17（審查 P3-4）讀封鎖名單時取消 ⇒ 不會幽靈排隊
 //   S8 沒在查詢的移出時間放寬到 75 秒（審查 P2-3）
 // 【H】HEAD-FAIL：BASE（b3fa288d＝v6.644／v1.84）上沒有這個區塊 ⇒ 逐條紅；前提（抽取器）在 HEAD 綠
+import { flowSrc } from './lib/match-flow-src.mjs';   // ⭐v6.753
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +63,7 @@ const IDS = { A: { uid: 'uA', email: 'a@x.com', verified: true }, B: { uid: 'uB'
 const join_ = (E, who, name) => E.call('join', who, { deckEntries: D60, deckName: 'x', name: name || who + '暱稱' });
 
 async function checkAll(src, tag) {
-  const blk = blockOf(src, 'v185-casual-automatch');
+  const blk = flowSrc(src) + blockOf(src, 'v185-casual-automatch');
   const E0 = makeEnv(blk, { ids: IDS });
   ok(`前提${tag} 抽得到配對區塊、五支端點都註冊`, blk.length > 3000 && !E0.err && ['join', 'poll', 'accept', 'room', 'leave'].every((k) => typeof E0.routes['/api/casual-match/' + k] === 'function'), `${blk.length} ${E0.err}`);
   // S1
@@ -217,7 +218,7 @@ async function checkAll(src, tag) {
 }
 
 async function checkMore(src, tag) {
-  const blk = blockOf(src, 'v185-casual-automatch');
+  const blk = flowSrc(src) + blockOf(src, 'v185-casual-automatch');
   // S15 房號驗證：不是房主自己開的房（座位 0 email 不同）、或房間不存在／已開打 ⇒ 409，配對仍是 host 可以重報
   {
     const E = makeEnv(blk, { ids: IDS, rooms: { OTHR: { status: 'lobby', seats: [{ email: 'z@x.com' }] }, PLAY: { status: 'playing', seats: [{ email: 'a@x.com' }] }, MINE: { status: 'lobby', seats: [{ email: 'A@X.com' }] } }, autoRooms: false });

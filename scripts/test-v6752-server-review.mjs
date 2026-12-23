@@ -52,7 +52,7 @@ B.gate = async (s) => {
   const job = async (k) => { const off = await enter(); on++; max = Math.max(max, on); order.push(k); await settle(3); on--; off(); off(); };
   await Promise.all([1, 2, 3, 4, 5].map(job)); assert.equal(max, 1, '同時只跑一份'); assert.deepEqual(order, [1, 2, 3, 4, 5], '依序');
   const off = await enter(), wait = Array.from({ length: 6 }, () => enter()); assert.equal(await enter(), null, '排太多 ⇒ 直接回忙碌'); off(); for (const w of wait) (await w)();
-  const stuck = await enter(); c.now += 11 * 60000; const next = await Promise.race([enter(), settle(5).then(() => 'x')]); assert.equal(typeof next, 'function', '卡住超過 10 分鐘 ⇒ 接手'); stuck(); let got = 0; void enter().then(() => { got = 1; }); await settle(3); assert.equal(got, 0, '舊的晚回來不可以放人進來'); next();
+  // ⭐v6.753（Rule 40）原本「卡住超過 10 分鐘 ⇒ 接手」會變成兩份同時跑（Sol 複審 v6.752 P2-1），改由 test-v6753-sol-review A 組驗新行為
 };
 B.ranked = async (s) => {   // 三個賽季同時算 ⇒ 不同時掃
   let on = 0, max = 0; const S = (id, i) => ({ ...SEASON, _id: id, name: id, startAt: NOW - (i + 1) * 1e8, endAt: i ? NOW - i * 1e8 : NOW + 1e8 });
@@ -61,7 +61,7 @@ B.ranked = async (s) => {   // 三個賽季同時算 ⇒ 不同時掃
   const rs = await Promise.all(['s1', 's2', 's3'].map((season) => L.call(ADMIN, 'GET', '/api/admin/ranked/stats', { query: { season } }))); assert.deepEqual(rs.map((r) => r.code), [200, 200, 200]); assert.equal(max, 1, '不同賽季也一次一份，實際同時 ' + max);
 };
 B.wired = (s) => { for (const [k, c] of [['detail', 'Detail'], ['stats', 'Stats'], ['matchups', 'Matchup']]) { const a = s.indexOf(`app.get('/api/admin/deck-archetype-${k}'`), b = s.indexOf(`console.warn('[deck-archetype-${k}] error:'`, a), seg = s.slice(a, b), i = seg.indexOf('await adminHeavyEnter()'), j = seg.indexOf('for await ('); assert.ok(i > 0 && j > i, k + '：先拿通行證再掃'); assert.ok(seg.slice(i, j).includes(`_arch${c}Cache.get(ck)`), k + '：排隊後先看快取'); assert.ok(/\} finally \{ _heavy\(\); \}/.test(s.slice(b, b + 200)), k + '：一定還回去'); } };
-await t('B1 中央閘：一次一份、依序、滿了回忙碌、卡住可接手', () => B.gate(SRC));
+await t('B1 中央閘：一次一份、依序、滿了回忙碌', () => B.gate(SRC));
 await t('B2 積分賽統計：三個賽季同時要 ⇒ 依序掃', () => B.ranked(SRC));
 await t('B3 三支牌組原型端點都走同一個閘', () => B.wired(SRC));
 
@@ -193,8 +193,8 @@ await t('Z1 突變都要翻紅', async () => {
   const alive = [], mut = async (name, a, b, f) => { assert.equal(SRC.split(a).length - 1, 1, '突變錨點不唯一：' + name); try { await f(SRC.replace(a, () => b)); alive.push(name); } catch { /* 預期 */ } };
   await mut('獎勵錯誤往外丟', '_rkMyRewards(cfg, email, season).catch(() => [])', '_rkMyRewards(cfg, email, season)', A.merge);
   await mut('獎勵不排序', '.sort({ finishedAt: -1, _id: -1 }).limit(20)', '.limit(20)', A.latest);
-  await mut('閘不排隊', 'if (!_ahTok || Date.now() - _ahAt > ADMIN_HEAVY_STUCK_MS)', 'if (true)', B.gate);
-  await mut('舊的晚回來也放人', 'if (_ahTok !== tok) return;', '', B.gate);
+  await mut('閘不排隊', 'if (!_ahRun)', 'if (true)', B.gate);
+  await mut('重複還通行證也放人', 'if (_ahRun !== me) return;', '', B.gate);
   await mut('積分賽統計不進閘', "typeof enter === 'function' ? await enter()", "false ? await enter()", B.ranked);
   await mut('規則改變不等寫入', 'while (_rkFrvWrites.size) await Promise.allSettled([..._rkFrvWrites]);', '', C.race);
   await mut('卸下不登記', 'await _rkFrvTrack(_rkDropRankedFrame(d))', 'await _rkDropRankedFrame(d)', C.race);
@@ -205,18 +205,18 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('同刻不排除已看過', '...(cur.ids.length ? { _id: { $nin: cur.ids } } : {})', '', E.ties);
   await mut('季末也只掃 5 批', 'for (let page = 0; strict || page < RK_RW_PAGES; page++)', 'for (let page = 0; page < RK_RW_PAGES; page++)', E.strict);
   await mut('季末單子只處理一批', 'if (!more) return n;', 'return n;', E.strict);
-  await mut('單子不接著往後', "_rkApCur = more ? { sid: season._id, id: last } : null;", '_rkApCur = null;', E.starve);
+  await mut('單子不接著往後', '_rkApCur = more ? last : null;', '_rkApCur = null;', E.starve);
   await mut('接受前給階級', 'cfg.showOppTier && !hideOpp', 'cfg.showOppTier', F1);
-  await mut('沒看到也罰', "if (m.phase !== 'accept' && !failed && _rqFleeEarly(m, now))", 'if (true)', G.innocent);
+  await mut('沒看到也罰', "if (m.phase !== 'accept' && faultId !== m.id && !(m.roomErr && m.hostUid === me.uid) && _rqFleeEarly(m, now))", 'if (true)', G.innocent);
   await mut('對手沒準備也罰', '_st2[0].ready === true &&', '', G.room);
   await mut('後走的也罰', '&& !m.leftBy)', ')', G.done);
   await mut('晚走也罰', '<= RQ_FLEE_EARLY_MS;', '>= 0;', G.done);
-  await mut('不看自動失敗回報', "if (st.fled && !_rqNoFault.has(ap._id + '|' + me.email))", 'if (st.fled)', G.room);
-  await mut('等很久才走仍罰', "else _rqNoFault.add(m.id + '|' + me.email);", '', G.late);
-  await mut('回報也取消', "if (failed && req.body.report === true) return res.json(_rqIdle());", '', G.report);
-  await mut('接手只換一份', 'if (q) q.cid = cid;', '', H1);
-  await mut('代號不符也取消', "if (!_e || (_e.cid || '') !== cid) return res.json(_rqIdle());", '', H1);
-  await mut('先取消後加入仍排進去', "_rqLeftCids.add(me.uid + '|' + cid);", '', H1);
+  await mut('不看自動失敗回報', "if (st.fled && !_rqExcused(me.email, ap._id, Date.now()))", 'if (st.fled)', G.room);
+  await mut('等很久才走仍罰', "else _rqExcuse(me.email, m.id, now, false);", '', G.late);
+  await mut('回報也取消', "if (req.body && req.body.report === true) return res.json(_rqIdle());", '', G.report);
+  await mut('接手只換一份', 'for (const e of [queue.get(f.uid), side(f.uid)])', 'for (const e of [side(f.uid)])', H1);
+  await mut('代號不符也取消', 'if (!_rqFlow.leave(me.uid, req.body)) return res.json(_rqIdle());', '_rqFlow.leave(me.uid, req.body);', H1);
+  await mut('先取消後加入仍排進去', "left.add(uid + '|' + (cid || mc));", '', H1);
   assert.deepEqual(alive, []);
 });
 console.log(`\n=== v6.752（伺服器）：${pass} PASS / ${fail} FAIL ===`);

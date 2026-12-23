@@ -283,7 +283,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { tryPredictAction, OPTIMISTIC_ACTION_TYPES } from '$lib/game/optimistic';  // v6.137 錦標賽樂觀更新
   // ⭐⭐⭐v6.173 錦標賽同步的結構共享（純函式，等價性由 test-v6173-adopt-structural-share 釘住）
   import { shareStateIdentity } from '$lib/game/state-share';
-  import { takeRankedHandoff, hasRankedHandoff, saveRankedNotice, markRankedReturn, rankedReplayIdOf, RANKED_ROOM_RE, rankedUnfinishedRoom } from '$lib/ranked/ranked-match-client';   // ⭐v6.747
+  import { takeRankedHandoff, rankedHandoffCid, hasRankedHandoff, saveRankedNotice, markRankedReturn, rankedReplayIdOf, RANKED_ROOM_RE, rankedUnfinishedRoom } from '$lib/ranked/ranked-match-client';   // ⭐v6.747
   import { VERSION } from '$lib/version';
   // ⭐⭐⭐v6.160 錦標賽報到的「client 版本太舊」提示。清快取動作與首頁那顆鈕**共用同一份實作**。
   import { hardRefreshNow } from '$lib/hard-refresh';
@@ -10332,16 +10332,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
    *   過期、不是這個帳號 ⇒ 說明原因，畫面是帶積分賽卡片的大廳，可以在這裡重新配對。
    */
   let rkHandoffWait = $state(rkEntryUrl && casualMatchAvailable() && hasRankedHandoff(Date.now()));   // 一打開就蓋住畫面，等登入狀態回來（約一秒內）
-  let rkHandoffTimer: ReturnType<typeof setTimeout> | undefined, rkLateCancel = false;
+  let rkHandoffTimer: ReturnType<typeof setTimeout> | undefined, rkLateCid: string | null = null;
   /** 積分賽頁排隊用的那一副（已核對過雲端版本）。本機那份可能是舊的、之後的雲端同步也會整份換掉 decks ⇒ 這一輪配對套牌只認這一副。 */
   let rkHandoffDeck: { gen: number; deck: Deck } | null = null;
   if (rkHandoffWait) {
     mode = 'online';
     // 12 秒還沒有登入狀態 ⇒ 不再蓋著、說明原因；取消要有登入身分才送得出去 ⇒ 記下來，登入狀態一回來就送（送不出去時伺服器 25 秒後自己取消）
-    rkHandoffTimer = setTimeout(() => { if (!rkHandoffWait) return; rkHandoffWait = false; rkLateCancel = true; takeRankedHandoff('', Date.now()); cmError = '進入對戰逾時，請重新配對'; }, 12000);
+    rkHandoffTimer = setTimeout(() => { if (!rkHandoffWait) return; rkHandoffWait = false; rkLateCid = rankedHandoffCid(); takeRankedHandoff('', Date.now()); cmError = '進入對戰逾時，請重新配對'; }, 12000);
   }
   function rkResumeHandoff(uid: string) {
-    if (rkLateCancel) { rkLateCancel = false; if (uid) void casualMatchLeave({ fail: true }, 'ranked'); return; }
+    if (rkLateCid !== null) { const c = rkLateCid; rkLateCid = null; if (uid) void casualMatchLeave({ fail: true, ...(c ? { flow: newMatchFlow(c), auto: true } : {}) }, 'ranked'); return; }
     if (!rkHandoffWait) return;
     rkHandoffWait = false;
     clearTimeout(rkHandoffTimer);
@@ -10352,7 +10352,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     myName = h.name; cmDeckId = h.deckId; cmFirstPref = h.firstPref; cmKind = 'ranked'; cmFormKind = 'ranked';
     cmError = ''; cmNotice = '';
     const gen = ++cmGen;
-    cmFlow = newMatchFlow(); cmFlowJoined = false;   // ⭐v6.752 之後的請求都綁這個帳號；佇列是積分賽頁加入的
+    cmFlow = newMatchFlow(h.cid); cmFlowJoined = !!h.cid;   // ⭐v6.752 之後的請求都綁這個帳號；⭐v6.753 流程代號接著積分賽頁那一輪用
     rkHandoffDeck = { gen, deck: h.deck };
     cmApply(h.view, gen, ++cmReqSeq);
   }
@@ -10412,7 +10412,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let cmEntering = false;                   // 正在建房／進房（只做一次）
   let cmOrigTitle: string | null = null;   // 「找到對手」時暫存原本的分頁標題
   // ⭐v6.752（Sol P2-3／P2-4）這一輪配對綁定的帳號與流程代號；輪詢同時最多一個在路上（說明在 match-api.ts、poll-slot.ts）
-  let cmFlow: MatchFlow | undefined, cmFlowJoined = false, cmJoining = false;   // cmFlowJoined：是本頁自己加入佇列的（從積分賽頁接手的不是 ⇒ 取消時不帶代號）
+  let cmFlow: MatchFlow | undefined, cmFlowJoined = false, cmJoining = false;   // cmFlowJoined：是本頁自己加入佇列的（⭐v6.753 或從積分賽頁帶著代號接手的）⇒ 自動取消時帶代號
   const cmPollSlot = createPollSlot();
   let cmReqSeq = 0, cmAppliedSeq = 0;      // 審查 P2-1：同一世代內回應可能亂序（accept 與 poll 同時在途）⇒ 只採用比已採用的更晚送出的回應
   const cmActive = $derived(!!cmView && cmView.state !== 'idle' && cmView.state !== 'hosting' && cmView.state !== 'join');
@@ -10495,7 +10495,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** ⭐v6.752 進房後的自動流程失敗（套牌、先後攻、準備、逾時）⇒ 告訴伺服器不是玩家自己要走（只記一筆，不影響房間；一般配對不用送）。 */
   function cmReportFault() { if (cmKind === 'ranked' && cmView?.matchId) void casualMatchLeave({ flow: cmFlow, fail: true, report: true, matchId: cmView.matchId }, cmKind); }
   function cmRestoreTitle() { if (cmOrigTitle !== null) { try { document.title = cmOrigTitle; } catch { /* noop */ } cmOrigTitle = null; } }
-  // ⭐v6.752 why：user＝玩家自己按的；auto＝關頁或換帳號（只取消這一輪加入的）；fail＝自動流程失敗（不算玩家自己離開）
+  // ⭐v6.752 why：user＝玩家自己按的；auto＝關頁或換帳號；fail＝自動流程失敗（不算玩家自己離開）。後兩者只取消這一輪加入的
   function cmStop(keepalive = false, forceLeave = false, why: 'user' | 'auto' | 'fail' = keepalive ? 'auto' : 'user') {   // ⭐v6.675 forceLeave：遮罩上的「離開」一定通知伺服器
     const wasActive = cmActive || cmJoining || (forceLeave && !!cmView);
     cmPollSlot.drop();
@@ -10504,7 +10504,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (cmHostWaitTimer) { clearTimeout(cmHostWaitTimer); cmHostWaitTimer = null; }   // 審查 P2-4：離開頁面時不留殭屍計時器
     cmHideRoomOverlay();   // 審查 P3-1：結束配對時遮罩一起拿掉（含計時器）
     cmView = null; cmEntering = false;
-    if (wasActive) void casualMatchLeave({ keepalive, flow: cmFlow, auto: why === 'auto' && cmFlowJoined, fail: why === 'fail', matchId: _mid }, cmKind);
+    if (wasActive) void casualMatchLeave({ keepalive, flow: cmFlow, auto: why !== 'user' && cmFlowJoined, fail: why === 'fail', matchId: _mid }, cmKind);
   }
   async function cmAnswer(accept: boolean) {
     const v = cmView;

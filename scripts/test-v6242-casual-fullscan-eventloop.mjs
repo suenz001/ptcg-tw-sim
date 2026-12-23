@@ -243,11 +243,11 @@ await T('⑤ ⭐ 事件迴圈實測：全量掃描期間，玩家探針不得被
   // (a) 出貨碼（cursor + 每 200 筆讓路）
   const shipped = await measure(statsArrow, extra, BIG, 8000);
   // (b) 正對照：把讓路拿掉 ⇒ 必須明顯更糟（否則代表探針壓根量不到東西＝儀器壞了，Rule 33）
-  const noYield = statsArrow.replace(/\n\s*const _y = adminScanYield\(scanned\.casualMatches \+ scanned\.rankedMatches\); if \(_y\) await _y;/, '');
+  const noYield = statsArrow.replace(/\n\s*const _y = adminScanYield\(scanned\.casualMatches \+ scanned\.rankedMatches\); if \(_y\) (?:await _y;|\{ await _y;[^\n]*\})/, '');
   assert.notStrictEqual(noYield, statsArrow, '突變錨點對不上（讓路那行寫法改了？）');
   const bare = await measure(noYield, { _archStatsCache: new Map() }, BIG, 8000);
   // (c) 改前：limit(20000).toArray() —— 一發連續同步阻塞
-  const before = TO_ARRAY(statsArrow).replace(/\n\s*const _y = adminScanYield\([^)]*\); if \(_y\) await _y;/, '');
+  const before = TO_ARRAY(statsArrow).replace(/\n\s*const _y = adminScanYield\([^)]*\); if \(_y\) (?:await _y;|\{ await _y;[^\n]*\})/, '');
   assert.notStrictEqual(before, statsArrow, '「改前」重建錨點對不上');
   const old = await measure(before, { _archStatsCache: new Map() }, BIG, 8000);
 
