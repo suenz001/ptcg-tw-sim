@@ -47,6 +47,7 @@
   import { buildDeckSheetModel, deckSheetHtml } from '$lib/decks/deck-sheet';   // ⭐v6.559 匯出套牌構築表（道館賽報名用）
   import type { Deck } from '$lib/decks/types';
   import { normalizeDeckCoinPref } from '$lib/decks/coin-pref';   // ⭐v6.599 牌組先後攻偏好（唯一判準）
+  import DeckToolRow from '$lib/decks/DeckToolRow.svelte';   // ⭐v6.755
   import DeckCoinPref from '$lib/decks/DeckCoinPref.svelte';      // ⭐v6.599 先後攻偏好選單（獨立元件、自己的樣式）
   import { downloadDeckImage, renderDeckImage } from '$lib/decks/deck-image';
   import { compareDeckCards } from '$lib/decks/deck-order';   // ⭐v6.594 牌組卡片順序（與牌組公布欄共用）
@@ -2432,34 +2433,37 @@
           />
           <span class="count" class:bad={totalCount !== 60}>{totalCount} / 60</span>
           <div class="deck-actions">
+            <!-- ⭐v6.755 分成三排、每一顆等寬（排版在 DeckToolRow）；完整名稱放在 aria-label 與 title -->
+            {#snippet exportRest()}
+              <button class="small" onclick={openTextExport} disabled={!active || active.entries.length === 0} aria-label="匯出文字/圖片">文字／圖片</button>
+              <button class="small" onclick={exportDeckSheet} disabled={!active || active.entries.length === 0 || !poolReady} aria-label="匯出套牌構築表" title="產生可列印的套牌構築表（道館賽報名用）">構築表</button>
+              <button class="small" onclick={exportJson} aria-label="匯出 JSON">JSON</button>
+            {/snippet}
             {#if isPresetActive}
               <span class="preset-badge" title="內建預組，僅供檢視">🔒 預組（唯讀）</span>
-              <button class="small" onclick={copyPresetToMine}>📋 複製到我的牌組</button>
-              <button class="small" onclick={openTextExport} disabled={!active || active.entries.length === 0}>🖼️ 匯出文字/圖片</button>
-              <button class="small" onclick={exportDeckSheet} disabled={!active || active.entries.length === 0 || !poolReady} title="產生可列印的套牌構築表（道館賽報名用）">📋 匯出套牌構築表</button>
-              <button class="small" onclick={exportJson}>💾 匯出 JSON</button>
+              <DeckToolRow label="匯出">{@render exportRest()}</DeckToolRow>
+              <DeckToolRow label="管理"><button class="small primary" onclick={copyPresetToMine} aria-label="複製到我的牌組" title="複製到我的牌組，就可以修改">複製</button></DeckToolRow>
             {:else}
-              <button class="small" onclick={copyPresetToMine} title="複製一份這副牌組（做 A／B 版用）">📋 複製一份</button>
-              <button class="small" onclick={openTextExport} disabled={!active || active.entries.length === 0}>🖼️ 匯出文字/圖片</button>
-              <button class="small" onclick={exportDeckSheet} disabled={!active || active.entries.length === 0 || !poolReady} title="產生可列印的套牌構築表（道館賽報名用）">📋 匯出套牌構築表</button>
-              <button class="small" onclick={openTextImport} disabled={!poolReady} title="貼上 PTCG 文字格式（包含官方訓練家網站可透過下方書籤工具一鍵匯入）">📝 匯入文字</button>
-              <!-- v3.83: 提供顯眼的官方匯入入口，避免玩家找不到（書籤教學原本藏在「匯入文字」modal 摺疊區內） -->
-              <!-- v4.972：官網代碼匯入(🎫)取代了書籤工具流程，舊按鈕隱藏但保留 code -->
-              <button class="small primary" hidden onclick={openOfficialImport} disabled={!poolReady} title="從官方訓練家網站一鍵匯入牌組（首次需設定書籤）">🔖 從官方匯入</button>
-              <!-- v4.970：直接貼官網代碼匯入（XXXXXX-XXXXXX-XXXXXX 格式），透過 Oracle backend 爬解 -->
-              <button class="small primary" onclick={importFromTwOfficialCode} disabled={!poolReady || twCodeImportLoading} title="貼上台灣官網牌組代碼（如 BYkvfk-zjikXf-SGtfpc）自動匯入">
-                {twCodeImportLoading ? '⏳ 解析中…' : '🎫 官網代碼匯入'}
-              </button>
-              <!-- v4.973：匯出此牌組成官網代碼（會寫入官網 DB，client 端先 confirm 警告） -->
-              <button class="small primary" onclick={exportToTwOfficialCode} disabled={!active || activeEntries.length === 0 || twCodeExportLoading} title="把此牌組發行到官方訓練家網站並取得分享代碼（會在官網永久留下紀錄）">
-                {twCodeExportLoading ? '⏳ 發行中…' : '📤 匯出為官網代碼'}
-              </button>
-              <button class="small" onclick={exportJson}>💾 匯出 JSON</button>
-              <label class="small file">
-                📂 匯入 JSON
-                <input type="file" accept="application/json" onchange={onFileChosen} />
-              </label>
-              <button class="small danger" onclick={clearDeck}>🗑️ 清空</button>
+              <DeckToolRow label="匯入">
+                <!-- v4.970：直接貼官網代碼匯入（XXXXXX-XXXXXX-XXXXXX 格式），透過 Oracle backend 爬解 -->
+                <button class="small primary" onclick={importFromTwOfficialCode} disabled={!poolReady || twCodeImportLoading} aria-label="官網代碼匯入" title="貼上台灣官網牌組代碼（如 BYkvfk-zjikXf-SGtfpc）自動匯入">{twCodeImportLoading ? '⏳ 解析中…' : '官網代碼'}</button>
+                <!-- v4.972：官網代碼匯入取代了書籤工具流程，舊按鈕隱藏但保留 code -->
+                <button class="small primary" hidden onclick={openOfficialImport} disabled={!poolReady} title="從官方訓練家網站一鍵匯入牌組（首次需設定書籤）">🔖 從官方匯入</button>
+                <button class="small" onclick={openTextImport} disabled={!poolReady} aria-label="匯入文字" title="貼上 PTCG 文字格式（包含官方訓練家網站可透過下方書籤工具一鍵匯入）">文字</button>
+                <label class="small file" aria-label="匯入 JSON">
+                  JSON
+                  <input type="file" accept="application/json" onchange={onFileChosen} />
+                </label>
+              </DeckToolRow>
+              <DeckToolRow label="匯出">
+                <!-- v4.973：匯出此牌組成官網代碼（會寫入官網 DB，client 端先 confirm 警告） -->
+                <button class="small" onclick={exportToTwOfficialCode} disabled={!active || activeEntries.length === 0 || twCodeExportLoading} aria-label="匯出為官網代碼" title="把此牌組發行到官方訓練家網站並取得分享代碼（會在官網永久留下紀錄）">{twCodeExportLoading ? '⏳ 發行中…' : '官網代碼'}</button>
+                {@render exportRest()}
+              </DeckToolRow>
+              <DeckToolRow label="管理">
+                <button class="small" onclick={copyPresetToMine} title="複製一份這副牌組（做 A／B 版用）">複製一份</button>
+                <button class="small danger" onclick={clearDeck}>清空</button>
+              </DeckToolRow>
             {/if}
           </div>
         </div>
@@ -3755,7 +3759,7 @@
 
   /* Tag chips */
   .pk-chip-tag { color: #4b5563; }
-  .pk-chip-tag.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+  .pk-chip-tag.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
 
   /* Type chips */
   .pk-chip-type {
@@ -3765,9 +3769,9 @@
     color: #4b5563;
   }
   .pk-chip-type.active {
-    background: var(--type-bg, #4f46e5);
-    color: var(--type-fg, #fff);   /* ⭐v6.512 字色跟著屬性（淺色屬性用深字） */
-    border-color: var(--type-bg, #4f46e5);
+    background: var(--type-bg, var(--ui-chip-active-bg));
+    color: var(--type-fg, var(--ui-chip-active-text));   /* ⭐v6.512 字色跟著屬性（淺色屬性用深字） */
+    border-color: var(--type-bg, var(--ui-chip-active-bg));
   }
   .pk-chip-type.active .pk-type-dot {
     background: rgba(255,255,255,0.35) !important;
@@ -3787,12 +3791,12 @@
   }
 
   /* Stage chips */
-  .pk-chip-stage { border-color: #6c5a8a; font-size: 0.75rem; }
-  .pk-chip-stage.active { background: #6c5a8a; color: #fff; border-color: #6c5a8a; }
+  .pk-chip-stage { font-size: 0.75rem; }
+  .pk-chip-stage.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
 
   /* Regulation mark chips */
-  .pk-chip-mark { border-color: #5a7a8a; font-size: 0.75rem; }
-  .pk-chip-mark.active { background: #5a7a8a; color: #fff; border-color: #5a7a8a; }
+  .pk-chip-mark { font-size: 0.75rem; }
+  .pk-chip-mark.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
 
   /* Set dropdown */
   .pk-set-select {
@@ -4678,7 +4682,7 @@
       border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: #374151;
       font: inherit; font-size: 0.95rem; font-weight: 600; cursor: pointer;
     }
-    .pk-filter-toggle.has-active { border-color: #4f46e5; color: #4f46e5; background: #eef2ff; }
+    .pk-filter-toggle.has-active { border-color: var(--ui-accent); color: var(--ui-link); background: var(--ui-accent-soft); }
     /* 觸控目標（站長手機清單第 5 項）：篩選鈕 36px、其餘按鈕與輸入框 40px 高；摺疊標題用上下內距放大可點範圍 */
     .pk-chip { min-height: 36px; box-sizing: border-box; }
     .to-board, .auth-btn, button.small, .deck-title, .pk-search, .pk-set-select { min-height: 40px; box-sizing: border-box; }
@@ -4777,12 +4781,12 @@
     .pk-chip:hover:not(.active) { background: var(--ui-bg-sunken); border-color: var(--ui-accent); }
     .pk-chip.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
     .pk-chip-tag, .pk-chip-type { color: var(--ui-text); }
-    .pk-chip-tag.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
-    .pk-chip-type.active { background: var(--type-bg, #4f46e5); border-color: var(--type-bg, #4f46e5); color: var(--type-fg, #fff); }
-    .pk-chip-stage { border-color: #8a77aa; }
-    .pk-chip-stage.active { background: #6c5a8a; border-color: #6c5a8a; color: #fff; }
-    .pk-chip-mark { border-color: #6f8f9f; }
-    .pk-chip-mark.active { background: #5a7a8a; border-color: #5a7a8a; color: #fff; }
+    .pk-chip-tag.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+    .pk-chip-type.active { background: var(--type-bg, var(--ui-chip-active-bg)); border-color: var(--type-bg, var(--ui-chip-active-bg)); color: var(--type-fg, var(--ui-chip-active-text)); }
+    .pk-chip-stage { border-color: var(--ui-border); }
+    .pk-chip-stage.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+    .pk-chip-mark { border-color: var(--ui-border); }
+    .pk-chip-mark.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
     button.small, label.file, button.icon {
       background: var(--ui-bg-elev);
       color: var(--ui-text);
@@ -4892,12 +4896,12 @@
   :global(html:not([data-ui-wide])) .pk-chip.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
   :global(html:not([data-ui-wide])) .pk-chip-tag,
   :global(html:not([data-ui-wide])) .pk-chip-type { color: var(--ui-text); }
-  :global(html:not([data-ui-wide])) .pk-chip-tag.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
-  :global(html:not([data-ui-wide])) .pk-chip-type.active { background: var(--type-bg, #4f46e5); border-color: var(--type-bg, #4f46e5); color: var(--type-fg, #fff); }
-  :global(html:not([data-ui-wide])) .pk-chip-stage { border-color: #8a77aa; }
-  :global(html:not([data-ui-wide])) .pk-chip-stage.active { background: #6c5a8a; border-color: #6c5a8a; color: #fff; }
-  :global(html:not([data-ui-wide])) .pk-chip-mark { border-color: #6f8f9f; }
-  :global(html:not([data-ui-wide])) .pk-chip-mark.active { background: #5a7a8a; border-color: #5a7a8a; color: #fff; }
+  :global(html:not([data-ui-wide])) .pk-chip-tag.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+  :global(html:not([data-ui-wide])) .pk-chip-type.active { background: var(--type-bg, var(--ui-chip-active-bg)); border-color: var(--type-bg, var(--ui-chip-active-bg)); color: var(--type-fg, var(--ui-chip-active-text)); }
+  :global(html:not([data-ui-wide])) .pk-chip-stage { border-color: var(--ui-border); }
+  :global(html:not([data-ui-wide])) .pk-chip-stage.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+  :global(html:not([data-ui-wide])) .pk-chip-mark { border-color: var(--ui-border); }
+  :global(html:not([data-ui-wide])) .pk-chip-mark.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
   :global(html:not([data-ui-wide])) button.small,
   :global(html:not([data-ui-wide])) label.file,
   :global(html:not([data-ui-wide])) button.icon { background: var(--ui-bg-elev); color: var(--ui-text); border-color: var(--ui-border); }

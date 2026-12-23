@@ -186,7 +186,7 @@
               </div>
               {#if me.placement}
                 <div class="dots" aria-hidden="true">{#each Array.from({ length: placementGames }) as _, i (i)}<i class:on={i < me.games}></i>{/each}</div>
-                <p class="note">再打 {Math.max(0, placementGames - me.games)} 場完成定級，之後才會顯示積分、階級與排行榜名次。</p>
+                <p class="note">再打 {Math.max(0, placementGames - me.games)} 場完成定級，之後才會顯示積分、階級、PR 與排行榜名次。</p>
               {:else if prog}
                 <div class="prog" aria-hidden="true"><i style:width={prog.pct + '%'}></i></div>
                 <div class="prog-txt">
@@ -196,6 +196,10 @@
                     <span>已達最高階級 <b>{prog.cur.name}</b></span>
                   {/if}
                 </div>
+              {/if}
+              <!-- ⭐v6.755 自己的 PR（只有本人看得到；伺服器約每 10 分鐘統計一次） -->
+              {#if board && 'myPct' in board && !me.placement}
+                <div class="pr">{#if board.myPct}<b>PR {board.myPct}</b><span>{board.myPct > 1 ? `積分高於約 ${board.myPct}% 的玩家` : '和本季完成定級的玩家相比'}</span>{:else}<b>PR —</b><span>{me.hold ? '有一場結果正在確認，確認後才會計算' : '目前沒有資料：約 10 分鐘統計一次，完成定級的玩家滿 20 位才會顯示'}</span>{/if}</div>
               {/if}
               <div class="stats">
                 <div class="stat"><b>{me.games}</b><span>場數</span></div>
@@ -331,7 +335,7 @@
 {/snippet}
 
 <style>
-  .rk-page { max-width: 1180px; margin: 0 auto; padding: calc(16px + var(--safe-top, 0px)) 12px 24px; color: var(--ui-text); }
+  .rk-page { max-width: 1200px; margin: 0 auto; padding: calc(16px + var(--safe-top, 0px)) 12px 24px; color: var(--ui-text); }
   .rk-page.wide { padding: 24px 24px 40px; }
   .rk-muted { color: var(--ui-text-muted); margin: 4px 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--ui-bg-elev); font-size: 13px; color: var(--ui-text-muted); max-width: 100%; overflow-wrap: anywhere; }
@@ -432,4 +436,7 @@
   .rw-list b { flex: none; color: var(--ui-accent); font-variant-numeric: tabular-nums; } .rw-list b.off { color: var(--ui-text-muted); }
   .rk-retry { margin-top: 8px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-weight: 600; cursor: pointer; }
   .lb-foot { text-align: center; color: var(--ui-text-muted); font-size: 12px; margin: 10px 0 0; }
+  .pr { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--ui-accent-soft); color: var(--ui-text); }
+  .pr b { flex: none; font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ui-link); }
+  .pr span { min-width: 0; font-size: 13px; line-height: 1.5; }
 </style>

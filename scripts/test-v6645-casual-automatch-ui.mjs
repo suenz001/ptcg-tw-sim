@@ -114,7 +114,9 @@ async function checkE(pageSrc, sapSrc, tag) {
     s2.A.api.setDeck('d1'); await s2.A.api.cmStart(); await s2.clock.advance(100);
     s2.A.st.destroy && s2.A.st.destroy();
     await s2.clock.advance(10);
-    ok(`★★ E5b${tag} 離開頁面（onDestroy）⇒ 送 leave`, typeof s2.A.st.destroy === 'function' && s2.server.calls.some((c) => c.path === 'leave'), JSON.stringify(s2.server.calls));
+    const kept = !s2.server.calls.some((c) => c.path === 'leave');
+    if (s2.A.api.hub) { s2.A.st.pagehide(); await s2.clock.advance(10); }   // ⭐v6.755（站長：換頁照樣排隊）離開這一頁不取消；關分頁才取消
+    ok(`★★ E5b${tag} 離開頁面 ⇒ v6.755 起繼續排、關分頁才送 leave（以前離開就送）`, typeof s2.A.st.destroy === 'function' && kept === !!s2.A.api.hub && s2.server.calls.some((c) => c.path === 'leave'), JSON.stringify(s2.server.calls));
   }
   // E6 匿名／沒選牌組／張數
   {
@@ -156,7 +158,8 @@ async function checkE(pageSrc, sapSrc, tag) {
     const { clock, server, A } = await scenario();
     A.api.setDeck('d1'); await A.api.cmStart(); await clock.advance(100);
     A.api.setMode(null); A.api.runEffects(); await clock.advance(10);
-    ok(`★★★ E9${tag} 按「← 返回」離開線上大廳 ⇒ 自動取消配對（送 leave、停止輪詢）`, A.st.effects.length >= 1 && server.calls.some((c) => c.path === 'leave') && A.peek().view === null, JSON.stringify(server.calls.slice(-3)));
+    if (A.api.hub) ok(`★★★ E9${tag} 離開線上大廳 ⇒ ⭐v6.755 照樣繼續排`, !server.calls.some((c) => c.path === 'leave') && A.peek().view?.state === 'searching', JSON.stringify(server.calls.slice(-3)));
+    else ok(`★★★ E9${tag} 按「← 返回」離開線上大廳 ⇒ 自動取消配對（送 leave、停止輪詢）`, A.st.effects.length >= 1 && server.calls.some((c) => c.path === 'leave') && A.peek().view === null, JSON.stringify(server.calls.slice(-3)));
   }
   // E10（審查 P2-3）分頁回到前景 ⇒ 立刻查一次
   {
@@ -267,15 +270,16 @@ async function checkR2(srcRoot, key, tag) {
 function checkU(pageRaw, tag) {
   const page = stripCommentsBlankChecked(normEol(pageRaw), 'svelte');
   ok(`★★ U1${tag} 入口只在 cmAvailable（有連線對戰伺服器）時出現，且標明標準賽與限登入`, /\{#if cmAvailable\}\s*<div class="cm-block"/.test(page) && /自動配對（標準賽）/.test(page) && /限登入玩家|限定登入/.test(page) && /const cmAvailable = casualMatchAvailable\(\);/.test(page));
-  ok(`★★ U2${tag} 找到對手 ⇒ 接受／拒絕視窗（顯示對手暱稱與剩餘秒數；已接受就顯示等待）`, /\{#if cmView\?\.state === 'found'\}\s*<div class="cm-found-backdrop"/.test(page) && /onclick=\{\(\) => cmAnswer\(true\)\}/.test(page) && /onclick=\{\(\) => cmAnswer\(false\)\}/.test(page) && /\{cmView\.opponentNick\}/.test(page));
+  ok(`★★ U2${tag} 找到對手 ⇒ 接受／拒絕視窗（顯示對手暱稱與剩餘秒數；已接受就顯示等待）`, (/match-hub-live/.test(page) ? /matchHub\.answer\(foundKind, ok\)/.test(dock) && /opponentNick/.test(dock) && /接受<\/button>/.test(dock) && /拒絕<\/button>/.test(dock) && /剩下 \{left\} 秒/.test(dock) && /accepted/.test(dock) : /\{#if cmView\?\.state === 'found'\}\s*<div class="cm-found-backdrop"/.test(page) && /onclick=\{\(\) => cmAnswer\(true\)\}/.test(page) && /onclick=\{\(\) => cmAnswer\(false\)\}/.test(page) && /\{cmView\.opponentNick\}/.test(page)));
   const cr = page.slice(page.indexOf('async function handleCreateRoomCommit()'), page.indexOf('async function handleCreateRoomCommit()') + 600);
   const jr = page.slice(page.indexOf('async function handleJoinRoomCommit()'), page.indexOf('async function handleJoinRoomCommit()') + 600);
   ok(`★★ U3${tag} 手動開房／進房會先取消自動配對`, /cmActive\) cmStop\(\);/.test(cr) && /cmActive\) cmStop\(\);/.test(jr));
-  ok(`★★ U5${tag} 「取消配對」只在搜尋中／找到對手時出現（審查 P2-1：開房中途取消會變成半套）`, /\{#if cmView\?\.state === 'searching' \|\| cmView\?\.state === 'found'\}<button class="btn-sm cm-cancel" onclick=\{\(\) => cmStop\(\)\}>取消配對<\/button>\{\/if\}/.test(page));
+  ok(`★★ U5${tag} 「取消配對」只在搜尋中／找到對手時出現（審查 P2-1：開房中途取消會變成半套）`, /match-hub-live/.test(page) ? /onclick=\{\(\) => matchHub\.stop\(cmQKind\)\}>取消配對/.test(page) && !/cmStop\(\)\}>取消配對/.test(page) : /\{#if cmView\?\.state === 'searching' \|\| cmView\?\.state === 'found'\}<button class="btn-sm cm-cancel" onclick=\{\(\) => cmStop\(\)\}>取消配對<\/button>\{\/if\}/.test(page));
   ok(`★ U4${tag} 離開頁面 onDestroy 收尾（不帶大括號的箭頭函式，不影響以大括號 onDestroy 當錨點的舊守衛）`, /onDestroy\(\(\) => cmStop\(true\)\);/.test(page));
 }
 
 // ═══ 現行版
+const dock = readFileSync(join(ROOT, 'src/lib/casual-match/MatchDock.svelte'), 'utf8').replace(/\r\n/g, '\n');   // ⭐v6.755 找到對手的視窗
 const pageSrc = readFileSync(join(ROOT, PAGE), 'utf8'), sapSrc = readFileSync(join(ROOT, SAP), 'utf8').replace(/\r\n/g, '\n');
 console.log('【E】端到端（兩位玩家＋真的伺服器區塊）'); await checkE(normEol(pageSrc), sapSrc, '');
 console.log('【A】match-api.ts'); await checkA(ROOT, 'head', '');

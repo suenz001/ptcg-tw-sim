@@ -1907,9 +1907,10 @@
   .ev-name { font-weight: 600; }
   .done { font-size: .78rem; opacity: .6; }
 
-  .tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-  .tabs > button { padding: 5px 14px; border-radius: 6px; border: 1px solid rgba(128,128,128,.35); background: transparent; cursor: pointer; font: inherit; color: inherit; font-size: .85rem; }
-  .tabs > button.active { background: rgba(128,128,128,.18); font-weight: 600; }
+  /* ⭐v6.755 分頁＝底線（排序、篩選＝圓角按鈕），兩種不再長得一樣 */
+  .tabs { display: flex; align-items: center; gap: 4px 18px; margin-bottom: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--ui-border); }
+  .tabs > button { min-height: 40px; padding: 6px 2px; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; background: transparent; cursor: pointer; font: inherit; color: inherit; font-size: .85rem; }
+  .tabs > button.active { border-bottom-color: var(--ui-accent); font-weight: 700; }
   button.primary { background: rgba(80,140,255,.9); border-color: transparent; color: #fff; font-weight: 600; }
   button.primary:disabled { opacity: .5; }
   button.small { padding: 4px 12px; border-radius: 6px; border: 1px solid rgba(128,128,128,.35); background: transparent; cursor: pointer; font: inherit; color: inherit; font-size: .8rem; }
@@ -2033,7 +2034,7 @@
       box-shadow: var(--ui-shadow);
       margin-bottom: 16px;
     }
-    .sorts button, .pager button, .tabs > button { color: var(--ui-text); border-color: var(--ui-border); }
+    .sorts button, .pager button { color: var(--ui-text); border-color: var(--ui-border); }
     .sorts button.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
     .search input { background: var(--ui-input-bg); border-color: var(--ui-border); }
     .post-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -2071,7 +2072,6 @@
   :global(html:not([data-ui-wide])) .toolbar { background: var(--ui-bg-elev); border-color: var(--ui-border); box-shadow: var(--ui-shadow); }
   :global(html:not([data-ui-wide])) .sorts button,
   :global(html:not([data-ui-wide])) .pager button,
-  :global(html:not([data-ui-wide])) .tabs > button { color: var(--ui-text); border-color: var(--ui-border); }
   :global(html:not([data-ui-wide])) .sorts button.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
   :global(html:not([data-ui-wide])) .search input { background: var(--ui-input-bg); border-color: var(--ui-border); }
   :global(html:not([data-ui-wide])) .post-card { background: var(--ui-bg-elev); border-color: var(--ui-border); box-shadow: var(--ui-shadow); }
@@ -2103,7 +2103,7 @@
   /* <<< v6504-unify */
   /* >>> v6629-post-cta */
   /* v6.629：投稿主要按鈕固定森林綠白字，不沿用深色主題的淡綠底深字。 */
-  .tabs > button.primary.post-submit-cta { background: #236447; color: #fff; border-color: #236447; }
+  .tabs > button.primary.post-submit-cta { background: #236447; color: #fff; border: 0; border-radius: 999px; padding: 6px 16px; margin: 0 0 8px; font-weight: 700; }
   /* <<< v6629-post-cta */
   /* >>> v6594-deck-post-thumbs-css */
   /* ⭐v6.594 牌組明細：縮圖／文字切換、縮圖格、大圖檢視（站長 2026-10-23 核准第一期）。

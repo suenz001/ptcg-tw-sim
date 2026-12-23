@@ -19,14 +19,6 @@ export type DeckCoinPref = 'random' | 'first' | 'second';
 
 export const DECK_COIN_PREF_VALUES: readonly DeckCoinPref[] = ['random', 'first', 'second'];
 
-/** 牌組編輯器下拉選單的顯示文字（'' ＝ 不設定）。 */
-export const DECK_COIN_PREF_OPTIONS: readonly { value: '' | DeckCoinPref; label: string }[] = [
-  { value: '', label: '不設定（每次自己選）' },
-  { value: 'random', label: '🎲 隨機' },
-  { value: 'first', label: '⚡ 先攻' },
-  { value: 'second', label: '🛡️ 後攻' },
-];
-
 /**
  * 消毒：只有三個合法值會被採用，其餘（undefined、舊資料、匯入 JSON 的亂值）一律回 undefined。
  * ⚠ 匯入的 JSON、雲端文件都是未消毒輸入，任何讀取端都要先過這一支。

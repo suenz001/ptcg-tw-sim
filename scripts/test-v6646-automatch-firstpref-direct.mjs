@@ -38,7 +38,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS ' + n); } else { 
 
 function cmFormOf(page) {
   const i = page.indexOf('<div class="cm-block"');
-  const j = i >= 0 ? page.indexOf('{#if cmError}', i) : -1;   // ⚠ HTML 註解會被剝掉，不能拿註解當終點
+  const j = i >= 0 ? (page.indexOf('{#if cmError || cmQErr}', i) + 1 || page.indexOf('{#if cmError}', i) + 1) - 1 : -1;   // ⚠ HTML 註解會被剝掉，不能拿註解當終點
   return i >= 0 && j > i ? page.slice(i, j) : '';
 }
 const spans = (s) => [...s.matchAll(/value="(random|first|second|opponent)"[^\n]*?<span>([^<]*)<\/span>/g)].map((m) => m[1] + ':' + m[2]);
@@ -51,7 +51,9 @@ function checkStatic(pageRaw, tag) {
   ok(`★★★ N1${tag} 牌組選單：📁 我的牌組在前、🎴 內建預組在後（同對戰房），不再用 allDecks（預組在前）`, iMy > 0 && iPre > iMy && !/\{#each allDecks/.test(form), JSON.stringify({ iMy, iPre }));
   const room = page.slice(page.indexOf('<div class="first-pref-group lobby">'), page.indexOf('<div class="first-pref-group lobby">') + 2000);
   const roomSpans = spans(room), cmSpans = spans(form);
-  ok(`★★★ N2${tag} 先後攻選項：四個值、順序與文字都和對戰房座位相同；手動選會記成上次的偏好`, roomSpans.length === 4 && JSON.stringify(cmSpans) === JSON.stringify(roomSpans)
+  // ⭐v6.755（站長：先後攻選法全站統一）兩處都改用 FirstPrefPicker 的同一組選項
+  if (page.includes('<FirstPrefPicker')) ok(`★★★ N2${tag} 先後攻選項：與對戰房座位用同一個元件、同一組選項；手動選會記成上次的偏好`, (page.match(/<FirstPrefPicker options=\{FIRST_PREF_BATTLE\}/g) || []).length === 4 && /<FirstPrefPicker options=\{FIRST_PREF_BATTLE\} value=\{cmFirstPref\} onpick=\{\(v\) => \{ cmFirstPref = v as typeof cmFirstPref; _saveFirstPref\(cmFirstPref\); \}\} \/>/.test(form) && /narrow value=\{s\.firstChoicePreference \?\? 'random'\} disabled=\{s\.ready\}/.test(page));
+  else ok(`★★★ N2${tag} 先後攻選項：四個值、順序與文字都和對戰房座位相同；手動選會記成上次的偏好`, roomSpans.length === 4 && JSON.stringify(cmSpans) === JSON.stringify(roomSpans)
     && ['random', 'first', 'second', 'opponent'].every((v) => form.includes(`onchange={() => { cmFirstPref = '${v}'; _saveFirstPref('${v}'); }}`)) && /贏得擲硬幣時/.test(form), JSON.stringify({ roomSpans, cmSpans }));
   ok(`★★ N6${tag} 配對說明文字已移除（連 .cm-hint 樣式也不留）`, !/cm-hint/.test(pageRaw) && !/配對中請保持這個頁面開著/.test(pageRaw) && !/只開放標準賽合法的牌組。找到對手後/.test(pageRaw));
   ok(`★★ N7${tag} 建局前清掉上一次的 startGame 寫入錯誤（審查 P3：否則舊錯誤會讓進場遮罩提早拿掉並顯示無關訊息）`, /try \{ delete \(globalThis as any\)\.__ptcgStartGameError; \} catch \{[^}]*\}\s*startGame\(roomCode, _pendingGame\)\.then\(/.test(page));

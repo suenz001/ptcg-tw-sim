@@ -382,7 +382,9 @@ const PS = SFX.slice(SFX.indexOf('export function playSfx('), SFX.indexOf('// �
 chk('G3 playSfx 有分派兩個新音效', PS.includes("name === 'match-found') playMatchFound(") && PS.includes("name === 'coin-spin') playCoinSpin(") && /function playMatchFound\(/.test(SFX) && /function playCoinSpin\(/.test(SFX));
 const GP = stripCommentsBlank(R('src/routes/game/+page.svelte'));
 const CMA = GP.slice(GP.indexOf('function cmApply('), GP.indexOf('async function cmStart('));
-chk('G4 ⭐ 自動配對進入「找到對手」時播 match-found（只在從別的狀態轉進來那一次）', /if \(v\.state === 'found' && prev !== 'found'\) \{ try \{ playSfx\('match-found'\);/.test(CMA), CMA.length);
+chk('G4 ⭐ 自動配對進入「找到對手」時播 match-found（只在從別的狀態轉進來那一次）', /if \(v\.state === 'found' && prev !== 'found'\) \{ try \{ playSfx\('match-found'\);/.test(CMA)
+  // ⭐v6.755（Rule 40）：配對移到全站共用的 match-hub（同一個「剛轉進來」判準在 ranked-match-client；提示音在 match-hub-live 的 onFound）
+  || (/if \(v\.state === 'found' && prev !== 'found'\) d\.onFound\?\.\(v\);/.test(R('src/lib/ranked/ranked-match-client.ts')) && /onFound: \(\) => \{[\s\S]{0,260}?playSfx\('match-found'\);/.test(R('src/lib/casual-match/match-hub-live.ts'))), CMA.length);
 const CS = sentinel(R('src/routes/game/+page.svelte'), 'v6726-coin-sfx');
 chk('G5 ⭐ 開局擲幣：進入旋轉播 coin-spin、揭曉播 coin', /if \(st === 'flipping'\) playSfx\('coin-spin'\);/.test(CS) && /else if \(st === 'revealing'\) playSfx\('coin', \{ force: true \}\);/.test(CS) && /if \(st === _coinSfxStage\) return;/.test(CS));
 const GPR = R('src/routes/game/+page.svelte');

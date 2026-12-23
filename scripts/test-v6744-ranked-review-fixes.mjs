@@ -314,7 +314,7 @@ CHK.standBudget = async (S) => {
   const L = load(S, { ...seedBoard(), rankedPlayers: players });
   const r = await L.call(ME, 'GET', '/api/ranked/leaderboard');
   assert.equal(r.code, 200);
-  const n = count(L, 'rankedPlayers.find');
+  const n = count(L, 'rankedPlayers.find') - (S.includes('// >>> v226-ranked-percentile') ? 1 : 0);   // v6.755：PR 統計那一次不算
   assert.ok(n >= 2 && n <= 10, '讀取次數要有上界（≤10 批）：' + n);
 };
 CHK.standPlacement = async (S) => {

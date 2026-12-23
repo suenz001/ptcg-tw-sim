@@ -100,7 +100,7 @@ B.handoff = async (S) => {   // 積分賽頁 → 對戰頁：代號延續
   const H = await mod(S.client, 'src/lib/ranked'), box = new Map(), st = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) }; let got = null; const f = { who: { uid: 'u1' }, cid: 'tabtabtab1-7' };
   const m = H.createRankedMatcher({ begin: () => f, join: async () => ({ ok: true, view: { state: 'host', matchId: 'q', opponentNick: 'x' } }), poll: async () => null, accept: async () => null, leave() {}, pollMs: () => 0, setTimer: () => 1, clearTimer() {}, onChange() {}, onEnter: (v, x) => { got = x; } }); await m.start(); assert.equal(got, f, '進場時交出這一輪');
   const deck = { id: 'd', name: 'd', entries: [{ cardId: '1', count: 60 }] }; H.saveRankedHandoff({ uid: 'u1', deckId: 'd', firstPref: 'random', name: 'n', view: { state: 'host', matchId: 'q', opponentNick: 'x' }, at: 1000, cid: f.cid, deck }, st); assert.equal(H.rankedHandoffCid(st), f.cid); assert.equal(H.takeRankedHandoff('u1', 1500, st)?.cid, f.cid); assert.equal(H.rankedHandoffCid(st), '');
-  assert.ok(S.panel.includes('cid: flow?.cid, deck:')); assert.ok(S.page.includes('cmFlow = newMatchFlow(h.cid); cmFlowJoined = !!h.cid;'));
+  assert.ok((S.panel + rd('src/lib/casual-match/match-hub.ts')).includes('cid: flow?.cid, deck:'));   /* v6.755：交接移到 match-hub */ assert.ok(S.page.includes('cmFlow = newMatchFlow(h.cid); cmFlowJoined = !!h.cid;'));
   const r = takeRankedHandoffSrc(S.page), sent = []; r(sent); assert.deepEqual(sent, [{ fail: true, flow: { cid: 'late-9' }, auto: true }], '放棄接手 ⇒ 之後的取消只動那一輪');
 };
 await t('B1 兩個分頁：自動清理只動自己那一次；玩家按取消全部取消（一般＋積分賽，真的前端接真的伺服器）', () => B.tabs(CUR));

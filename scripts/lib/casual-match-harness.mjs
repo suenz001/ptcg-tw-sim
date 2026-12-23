@@ -3,7 +3,7 @@
 //   pageBlockJs：把 +page.svelte 的 v6645-casual-automatch 腳本區塊轉成可執行 JS（esbuild 去型別、runes 換成一般變數）；
 //   makePlayer：一位玩家（假的房間模組與座位操作，記錄呼叫）。
 import { flowSrc } from './match-flow-src.mjs';   // ⭐v6.753
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const slotJs = (await transform(readFileSync(join(ROOT, 'src/lib/casual-match/poll-slot.ts'), 'utf8'), { loader: 'ts' })).code;
 const SLOT = await import('data:text/javascript;base64,' + Buffer.from(slotJs).toString('base64'));
+// ⭐v6.755 排隊與「找到對手」搬到全站共用的管理員（match-hub.ts）⇒ 用真的那一份接起來；頁面還沒有 matchHub 的舊版本（HEAD-FAIL）照舊
+const HUB = await import('data:text/javascript;base64,' + Buffer.from((await build({ stdin: { contents: "export { createMatchHub } from './src/lib/casual-match/match-hub.ts';", resolveDir: ROOT, loader: 'ts' }, bundle: true, write: false, format: 'esm', logLevel: 'silent' })).outputFiles[0].text).toString('base64'));
 export const blockOf = (src, tag) => { const i = src.indexOf('// >>> ' + tag), j = src.indexOf('// <<< ' + tag); return i >= 0 && j > i ? src.slice(i, j) : ''; };
 
 // ── 假時鐘＋計時器（兩個玩家與伺服器共用）
@@ -64,7 +66,7 @@ export async function pageBlockJs(pageSrc) {
   const blk = blockOf(pageSrc, 'v6645-casual-automatch');
   if (!blk) return null;
   let code = blk
-    .replace(/\$state<[^>]*?>\(/g, '(').replace(/\$state\(/g, '(')
+    .replace(/\$state\.snapshot\(/g, '(').replace(/\$state<[^>]*?>\(/g, '(').replace(/\$state\(/g, '(')
     .replace(/const cmActive = \$derived\(([\s\S]*?)\);\n/, 'const __cmActive = () => ($1);\n')
     // ⭐v6.742（Rule 40，意圖不變）：積分賽入口 rkEntry 改成 $derived（線上大廳就是正式入口）⇒ 跟 cmActive 一樣轉成函式；
     //   替身給 isTournament: true ⇒ 入口關閉、不發積分賽請求，一般自動配對的流程與斷言一個字都不改（積分賽入口由 test-v6742 驗）。
@@ -115,29 +117,43 @@ export async function makePlayer(js, server, clock, me, shared) {
     //   它在頁面上讀 ranked-api 的四個函式與 firebaseUser。這裡給「沒帶 ?ranked=1」的替身（入口關閉、不發請求），
     //   一般自動配對的流程與斷言一個字都不改；積分賽本身由 test-v6693 實跑。
     rankedEntryRequested: () => false,
-    isTournament: true,   // ⭐v6.742 見 pageBlockJs 的說明（rkEntry 永遠為假；mode 替身本來就有）
+    isTournament: true, isTReplay: false,   // ⭐v6.742 見 pageBlockJs 的說明（rkEntry 永遠為假；mode 替身本來就有）
     rankedStatus: async () => { st.calls.push('rankedStatus'); return null; },
     rankedReport: async () => { st.calls.push('rankedReport'); return { ok: false, status: 0, result: null, error: '' }; },
     rankedResultText: () => '',
     rankedBind: async () => { st.calls.push('rankedBind'); return false; },   // ⭐v6.694 同上（開局登記；一般配對永遠不會呼叫）
   };
+  // ⭐v6.755 真的管理員；雙方都接受 ⇒ 交給頁面的 cmTakeOver 接手（正式站的接線在 match-hub-live.ts）
+  const useHub = js.includes('cmTakeOver'); let hubView = { casual: null, ranked: null }, inst;
+  const hub = useHub ? HUB.createMatchHub({ begin: () => env.newMatchFlow(), join: (k, m) => env.casualMatchJoin(m.deck.entries, m.deck.name, m.name), poll: () => env.casualMatchPoll(), pollBoth: async () => ({ both: false }), accept: (k, id, ok) => env.casualMatchAccept(id, ok),
+    leave: (k, keepalive, flow, auto) => { void env.casualMatchLeave({ keepalive, flow, auto, fail: false }); }, pollMs: shared.pollMs, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout, now: () => clock.t, onChange: (v) => { hubView = v; env.document.title = v.casual?.state.view?.state === 'found' ? '⚔️ 找到對手！' : 'PTCG'; }, onFound: () => { st.calls.push('sfx'); }, onEnter: (h) => { inst.api.takeOver(h); hub.entered(); } }) : null;
+  Object.assign(env, { matchHub: hub, startMatch: (k, m) => hub.start(k, m), setMatchHost: () => {} });
   const names = Object.keys(env);
   const body = `
     let isAnonymous = __anon, myName = __name, myDeckId = '', myOldRooms = [], myUid = null, mode = 'online';
-    const allDecks = __decks;
+    const allDecks = __decks; let cmPlaying = false, onlineLoading = false;
     const __st = __S;
-    let roomData = null, game = null, roomGone = false, firebaseUser = null;
+    let roomData = null, game = null, roomGone = false, firebaseUser = { uid: 'fbA' };
     Object.defineProperty(__st, 'roomCodeLive', { get: () => roomCode });
     let roomCode = '', onlineError = '', amIHost = false, onlineStep = 'join';
     async function handleSetDeck() { if (__st.deckFail) return false; __st.deckSet = myDeckId; return true; }
     ${js}
     return {
-      api: { cmAccountCheck: typeof cmAccountCheck === 'undefined' ? undefined : cmAccountCheck, cmStart, cmStop, cmAnswer, setDeck: (id) => { if (typeof cmPickDeck === 'function') cmPickDeck(id); else cmDeckId = id; }, setGame: (g) => { game = g; }, setFirstPref: (v) => { cmFirstPref = v; }, setOnlineStep: (v) => { onlineStep = v; }, setRoomGone: (v) => { roomGone = v; }, setOnlineError: (v) => { onlineError = v; }, setCmError: (v) => { cmError = v; }, leaveOverlay: () => (typeof cmLeaveFromOverlay === 'function' ? cmLeaveFromOverlay() : null), setAnon: (v) => { isAnonymous = v; }, setRoomData: (r) => { roomData = r; }, setMode: (m) => { mode = m; }, runEffects: () => { for (const f of __st.effects) f(); } },
+      api: { cmAccountCheck: typeof cmAccountCheck === 'undefined' ? undefined : cmAccountCheck, cmStart, cmStop, cmAnswer: typeof cmAnswer === 'undefined' ? undefined : cmAnswer, takeOver: typeof cmTakeOver === 'undefined' ? undefined : cmTakeOver, setDeck: (id) => { if (typeof cmPickDeck === 'function') cmPickDeck(id); else cmDeckId = id; }, setGame: (g) => { game = g; }, setFirstPref: (v) => { cmFirstPref = v; }, setOnlineStep: (v) => { onlineStep = v; }, setRoomGone: (v) => { roomGone = v; }, setOnlineError: (v) => { onlineError = v; }, setCmError: (v) => { cmError = v; }, leaveOverlay: () => (typeof cmLeaveFromOverlay === 'function' ? cmLeaveFromOverlay() : null), setAnon: (v) => { isAnonymous = v; }, setRoomData: (r) => { roomData = r; }, setMode: (m) => { mode = m; }, runEffects: () => { for (const f of __st.effects) f(); } },
       peek: () => ({ view: cmView, err: cmError, notice: cmNotice, roomCode, amIHost, onlineStep, onlineError, active: __cmActive(), overlay: typeof cmRoomOverlay === 'undefined' ? undefined : cmRoomOverlay, firstPref: typeof cmFirstPref === 'undefined' ? undefined : cmFirstPref }),
     };`;
-  let inst;
   try { inst = new Function(...names, '__anon', '__name', '__decks', '__S', body)(...names.map((k) => env[k]), !!me.anon, me.name, DECKS, st); }
   catch (e) { return { err: e.message, st }; }
+  if (hub) {
+    const p = inst.peek, a = inst.api, stop0 = a.cmStop, acc0 = a.cmAccountCheck, live = () => hub.active('casual'), e = () => hubView.casual?.state;
+    inst.peek = () => { const x = p(); return { ...x, view: x.view ?? e()?.view ?? null, err: x.err || e()?.error || '', notice: x.notice || e()?.notice || '', active: x.active || !!e()?.view }; };
+    a.cmAnswer = (ok) => hub.answer('casual', ok); a.hub = hub;
+    a.cmStop = (...x) => { if (live() && !p().view) { if (x[0]) hub.stopAll('', true); else hub.stop('casual'); } else stop0(...x); };
+    a.cmAccountCheck = (u) => { hub.account(u); acc0?.(u); };
+    let vis = st.vis, ph = st.pagehide; a.stopPage = stop0; st.visPage = () => vis?.();
+    Object.defineProperty(st, 'vis', { get: () => () => { hub.wake(); vis?.(); }, set: (f) => { vis = f; } });
+    Object.defineProperty(st, 'pagehide', { get: () => () => { hub.stopAll('', true); ph?.(); }, set: (f) => { ph = f; } });
+  }
   return { ...inst, st, env };
 }
 

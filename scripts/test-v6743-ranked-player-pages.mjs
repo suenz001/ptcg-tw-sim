@@ -83,7 +83,7 @@ await t('A3 排行榜：60 秒內全站共用一份（不再查 DB）、同時�
   let now = NOW;
   const FakeDate = class extends Date { static now() { return now; } };
   const L = load(SRC, seedBoard(), { Date: FakeDate });
-  const finds = () => L.calls.filter((c) => c === 'rankedPlayers.find').length;
+  const finds = () => L.calls.filter((c) => c === 'rankedPlayers.find').length - (SRC.includes('// >>> v226-ranked-percentile') ? 1 : 0);   // v6.755：PR 統計另外讀一次（10 分鐘一份，test-v6755 F4 守）
   await Promise.all([L.call(ME, 'GET', '/api/ranked/leaderboard'), L.call(null, 'GET', '/api/ranked/leaderboard', { auth: false }), L.call(ME, 'GET', '/api/ranked/leaderboard')]);
   assert.equal(finds(), 1, '同時三個請求應只查一次：' + finds());
   now += 59000; await L.call(ME, 'GET', '/api/ranked/leaderboard');
@@ -110,7 +110,7 @@ await t('A5 季末結算與排行榜同一份判準：定級場數 0 時，沒�
   assert.equal(r.body.minGames, 1);
   assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
   // ⭐v6.744 起過濾改在讀回來之後做（每批讀取量固定）；判準仍只有一份 _rkBoardMinGames
-  assert.equal((SRC.match(/games: \{ \$gte: /g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
+  assert.equal((SRC.match(/games: \{ \$gte: (?!_rkBoardMinGames\(cfg\))/g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
 });
 // 最近 20 場的種子：p1 打了 25 場配對（一半在 a、一半在 b），外加一場沒有比賽紀錄（沒開打就作廢）與一場別季
 function seedHist() {
@@ -286,7 +286,7 @@ await t('A15 排行榜快取：admin 改設定或換季 ⇒ 60 秒內也要重�
   assert.equal(cfgPost.code, 200, JSON.stringify(cfgPost.body));
   now += 1000;
   const r2 = await L.call(ME, 'GET', '/api/ranked/leaderboard');
-  assert.equal(finds(), 2, '改設定後要重建'); assert.ok(r2.body.rows.some((x) => x.rating === 1560), '定級場數改 2 ⇒ p3 上榜');
+  assert.equal(finds(), SRC.includes('// >>> v226-ranked-percentile') ? 4 : 2, '改設定後要重建（v6.755：PR 統計也各讀一次）'); assert.ok(r2.body.rows.some((x) => x.rating === 1560), '定級場數改 2 ⇒ p3 上榜');
   L.data.rankedSeasons = [{ ...SEASON, endAt: NOW - 1, endedEarly: true }, { _id: 's2', name: '第二季', startAt: NOW - 10, endAt: NOW + 86400000 }];
   L.api.__seasonReset(); now += 1000;
   const r3 = await L.call(ME, 'GET', '/api/ranked/leaderboard');
@@ -430,7 +430,7 @@ await t('C1 每個突變都要被抓到', async () => {
   const A1 = async (S) => { const L = load(S, seedBoard()); const r = await L.call(ME, 'GET', '/api/ranked/leaderboard');
     assert.deepEqual(r.body.rows.map((x) => x.rating), [1740, 1720, 1700, 1680, 1660, 1640, 1540, 1520, 1390, 1380]); noEmail(r.body); };
   const A3 = async (S) => { const L = load(S, seedBoard()); await Promise.all([L.call(ME, 'GET', '/api/ranked/leaderboard'), L.call(ME, 'GET', '/api/ranked/leaderboard')]);
-    await L.call(ME, 'GET', '/api/ranked/leaderboard'); assert.equal(L.calls.filter((c) => c === 'rankedPlayers.find').length, 1); };
+    await L.call(ME, 'GET', '/api/ranked/leaderboard'); assert.equal(L.calls.filter((c) => c === 'rankedPlayers.find').length, SRC.includes('// >>> v226-ranked-percentile') ? 2 : 1); };
   const A9 = async (S) => { const L = load(S, seedFrame()); assert.equal((await L.call(ME, 'POST', '/api/ranked/frame', { body: { frame: 'dragon_crest' } })).code, 400); };
   const A10 = async (S) => { const L = load(S, seedFrame({ playerProfiles: [{ _id: 'p1@x.com', avatarFrame: 'admin_gold' }] }));
     await L.call(ME, 'POST', '/api/ranked/frame', { body: { frame: 'steel_gear' } }); assert.equal(L.data.playerProfiles[0].avatarFrame, 'admin_gold'); };

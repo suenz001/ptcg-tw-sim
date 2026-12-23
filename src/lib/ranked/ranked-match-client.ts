@@ -10,11 +10,13 @@
  * 純邏輯、不碰 DOM：請求、計時器、通知都由呼叫端傳進來（守衛直接實跑）。
  */
 import type { Deck } from '$lib/decks/types';
-import type { CasualMatchResult, CasualMatchState, CasualMatchView, MatchFlow } from '$lib/casual-match/match-api';
+import type { CasualMatchResult, CasualMatchState, CasualMatchView, MatchFlow, MatchKind } from '$lib/casual-match/match-api';
 import { createPollSlot } from '../casual-match/poll-slot';
 
 /** 雙方都接受之後的狀態：要換到對戰頁了。（hosting＝房間已經開好：只會是同一個帳號在別的分頁接手了，這裡不可以再接）*/
 export const RANKED_ENTER_STATES: readonly CasualMatchState[] = ['host', 'wait-host', 'join'];
+
+export const RANKED_DECLINED = '已拒絕這次配對';
 
 export interface RankedMatcherDeps {
   /** ⭐v6.752 每次開始配對叫一次：綁定當下的帳號與流程代號；這一輪的每個請求（含之後的取消）都用它 */
@@ -48,7 +50,7 @@ export const RANKED_ROOM_RE = /^[A-Z0-9]{4,12}$/;
 
 export function createRankedMatcher(d: RankedMatcherDeps) {
   const s: RankedMatcherState = { view: null, busy: false, answering: false, entered: false, error: '', notice: '', unfinished: '' };
-  let gen = 0, seq = 0, applied = 0;      // gen：停止／重新開始 +1，舊的回應與計時器作廢；seq：回應可能亂序，只採用比已採用的更晚送出的
+  let gen = 0, seq = 0, applied = 0, polling = 0;      // gen：停止／重新開始 +1，舊的回應與計時器作廢；seq：回應可能亂序，只採用比已採用的更晚送出的
   let timer: unknown = null, disposed = false;
   let flow: MatchFlow | undefined;        // 目前這一輪的帳號與代號
   const slot = createPollSlot();
@@ -62,7 +64,8 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
   }
   async function pollNow(g: number, wake = false) {
     if (g !== gen) return;
-    const n = ++seq, f = flow, r = await slot.run(g, (signal) => d.poll(f, signal), wake);
+    const n = ++seq, f = flow; polling++;
+    const r = await slot.run(g, (signal) => d.poll(f, signal), wake).finally(() => { polling--; });
     if (!r || g !== gen) return;   // null＝已經有一個在路上（它回來會排下一次），或這一個被取代了
     if (!r.ok && r.code === 'account-changed') { halt(false, true); s.notice = r.message; emit(); return; }
     if (!r.ok) { s.error = r.message; emit(); schedule(g); return; }   // 網路抖一下 ⇒ 下一輪再試
@@ -91,6 +94,16 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
   }
   return {
     isActive: active,
+    state: () => s.view?.state ?? 'idle',
+    /**
+     * ⭐v6.755 同時排兩種配對時，另一種查詢順便把這一種也查了：先拿票（這一種自己的下一次查詢先停掉），結果回來再交進來。
+     *   null＝這一種自己已經有查詢在路上，或正在回答接受／拒絕 ⇒ 不必順便查。feed(null)＝沒拿到 ⇒ 照原本的節奏自己查。
+     */
+    ticket(): { flow: MatchFlow | undefined; feed: (r: CasualMatchResult | null) => void } | null {
+      if (!active() || polling || s.answering || s.entered) return null;
+      const g = gen, n = ++seq; clear();
+      return { flow, feed: (r) => { if (g !== gen || s.entered) return; if (r && r.ok) apply(r.view, g, n); else if (timer === null) schedule(g); } };
+    },
     async start() {
       if (disposed || s.busy || active() || s.entered) return;
       const g = ++gen, n = ++seq, f = (flow = d.begin?.());
@@ -101,6 +114,8 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
       if (!r.ok) { s.unfinished = rankedUnfinishedRoom(r); s.error = s.unfinished ? '' : r.message; s.view = null; emit(); return; }
       apply(r.view, g, n);
     },
+    /** ⭐v6.755 接續一輪已經在佇列裡的配對（不重新加入）。 */
+    adopt(view: CasualMatchView, f?: MatchFlow) { if (disposed || active() || s.busy || s.entered) return; flow = f; const g = ++gen, n = ++seq; apply(view, g, n); },
     async answer(ok: boolean) {
       const v = s.view;
       if (!v || v.state !== 'found' || !v.matchId || s.answering) return;
@@ -109,7 +124,7 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
       const r = await d.accept(v.matchId, ok, flow);
       if (g !== gen) return;
       s.answering = false;
-      if (!ok) { gen++; clear(); s.view = null; s.notice = '已拒絕這次配對'; emit(); return; }
+      if (!ok) { gen++; clear(); s.view = null; s.notice = RANKED_DECLINED; emit(); return; }
       if (!r.ok) { s.error = r.message; emit(); schedule(g); return; }
       apply(r.view, g, n);
     },
@@ -130,6 +145,8 @@ export const RANKED_NOTICE_KEY = 'ptcg-ranked-notice';
 export const RANKED_HANDOFF_MAX_MS = 25000;
 export type RankedFirstPref = 'random' | 'first' | 'second' | 'opponent';
 export interface RankedHandoff { uid: string; deckId: string; firstPref: RankedFirstPref; name: string; view: CasualMatchView; at: number;
+  /** ⭐v6.755 哪一種配對（沒寫＝積分賽） */
+  kind?: MatchKind;
   /** 整副牌組一起帶過去：對戰頁不必等雲端牌組同步完才能進房（建房時限只有 25 秒） */
   deck: Deck;
   /** ⭐v6.753 這一輪的流程代號：對戰頁接著用同一個 ⇒ 之後的清理只動這一輪 */

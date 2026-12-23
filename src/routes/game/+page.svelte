@@ -267,7 +267,12 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
     clearUndoRequest as clearUndoRequestApi,
     type Room, type Seat, type ChatMessage,
   } from '$lib/game/room';
-  import { casualMatchAvailable, casualMatchPollMs, casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, newMatchFlow, MATCH_ACCOUNT_CHANGED, type MatchFlow, type CasualMatchView, type MatchKind } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
+  import CheckinPopup from '$lib/tournament/CheckinPopup.svelte';   // ⭐v6.755
+  import { pickCheckinEvent } from '$lib/notify-core';
+  import FirstPrefPicker, { FIRST_PREF_BATTLE, FIRST_PREF_TOURN } from '$lib/ui/FirstPrefPicker.svelte';   // ⭐v6.755 全站同一種先後攻選法
+  import { matchHub, matchView, setMatchHost, startMatch } from '$lib/casual-match/match-hub-live';   // ⭐v6.755 排隊與接受由全站共用的管理員管
+  import { showMatchInline } from '$lib/casual-match/match-dock-signal';
+  import { casualMatchAvailable, casualMatchPollMs, casualMatchPoll, casualMatchReportRoom, casualMatchLeave, casualMatchRoomName, newMatchFlow, MATCH_ACCOUNT_CHANGED, type MatchFlow, type CasualMatchView, type MatchKind } from '$lib/casual-match/match-api';   // ⭐v6.645 自動配對
   import { rankedAutoPushOk, rankedAutoSeat, rankedClockMinutes, rankedClockView, rankedSeatAway, RANKED_AWAY_TURNS, RANKED_AWAY_WAIT_MS, sealRankedAuto, stampRankedClock } from '$lib/ranked/ranked-clock';   // ⭐v6.745 積分賽個人計時
   import { timeoutStep } from '$lib/game/timeout-step';
   import { autoStepCount } from '$lib/game/auto-step';
@@ -283,7 +288,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { tryPredictAction, OPTIMISTIC_ACTION_TYPES } from '$lib/game/optimistic';  // v6.137 錦標賽樂觀更新
   // ⭐⭐⭐v6.173 錦標賽同步的結構共享（純函式，等價性由 test-v6173-adopt-structural-share 釘住）
   import { shareStateIdentity } from '$lib/game/state-share';
-  import { takeRankedHandoff, rankedHandoffCid, hasRankedHandoff, saveRankedNotice, markRankedReturn, rankedReplayIdOf, RANKED_ROOM_RE, rankedUnfinishedRoom } from '$lib/ranked/ranked-match-client';   // ⭐v6.747
+  import { takeRankedHandoff, rankedHandoffCid, hasRankedHandoff, saveRankedNotice, markRankedReturn, rankedReplayIdOf, RANKED_ROOM_RE, type RankedHandoff } from '$lib/ranked/ranked-match-client';   // ⭐v6.747
   import { VERSION } from '$lib/version';
   // ⭐⭐⭐v6.160 錦標賽報到的「client 版本太舊」提示。清快取動作與首頁那顆鈕**共用同一份實作**。
   import { hardRefreshNow } from '$lib/hard-refresh';
@@ -1003,6 +1008,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // v5.585 跨房提醒：在「一般對戰」中也輪詢錦標賽「我的對戰」，可入場時跳頂部橫幅
   let tAlertEvent = $state<any>(null);
   let tAlertMatch = $state<any>(null);
+  // ⭐v6.755 對戰中的報到視窗
+  let tAlertEvents = $state<any[]>([]), tCheckinLater = $state<Record<string, number>>({}), tCheckinDone = $state<any>(null);
+  let tCheckinBusy = $state(false), tCheckinPopErr = $state('');
   let tAlertOffset = $state(0);
   let tAlertNow = $state(0);
   let tAlertDismissedId = $state('');
@@ -1193,6 +1201,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
             tAlertEvent = r?.event ?? null;
             tAlertMatch = r?.myMatch ?? null;
             if (r?.serverNow) tAlertOffset = r.serverNow - Date.now();
+            tAlertNow = Date.now() + tAlertOffset;
+            if (Array.isArray(r?.events)) tAlertEvents = r.events;   // ⭐v6.755 對戰中的報到視窗（同一發回應，不多查）；時間先更新，免得剛打開時算錯
             notifyScan(r?.events ?? [], tAlertMatch, Date.now() + tAlertOffset);   // v6.022 人在其他頁也能收到
           } catch { /* 未登入錦標賽 / 無賽事 / 網路 → 略過，不影響一般對戰 */ }
         };
@@ -1210,9 +1220,35 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } else {
       if (tAlertPollTimer) { clearInterval(tAlertPollTimer); tAlertPollTimer = null; }
       if (tAlertTickTimer) { clearInterval(tAlertTickTimer); tAlertTickTimer = null; }
-      tAlertMatch = null; tAlertEvent = null;
+      tAlertMatch = null; tAlertEvent = null; tAlertEvents = [];
     }
   });
+  // >>> v6755-battle-checkin
+  const tCheckinEv = $derived(isTournament ? null : pickCheckinEvent(tAlertEvents, tAlertNow, tCheckinLater));
+  const tCheckinPop = $derived(isTournament || tAlertReady ? null : tCheckinDone ?? tCheckinEv);   // 可以進場的橫幅在同一個位置而且更急 ⇒ 讓開
+  const tCheckinPopId = $derived(tCheckinPop && !tCheckinDone ? tCheckinPop._id : '');
+  $effect(() => { if (!tCheckinDone) return; const id = setTimeout(() => { tCheckinDone = null; }, 8000); return () => clearTimeout(id); });
+  const tAlertUid = $derived(firebaseUser?.uid ?? '');
+  $effect(() => { void tAlertUid; untrack(() => { tAlertEvents = []; tCheckinDone = null; tCheckinLater = {}; tCheckinPopErr = ''; }); });   // 換帳號 ⇒ 全部重來
+  $effect(() => { if (tCheckinPopId) { tCheckinPopErr = ''; try { playSfx('match-found'); } catch { /* 音效不影響報到 */ } } });
+  async function tCheckinInBattle(): Promise<void> {
+    const ev = tCheckinEv;
+    if (!ev || tCheckinBusy) return;
+    tCheckinBusy = true; tCheckinPopErr = '';
+    try {
+      const r = await tApi('/checkin', { eventId: ev._id, ver: VERSION });
+      if (r?.error) { tCheckinPopErr = r.error; return; }
+      tAlertEvents = tAlertEvents.map((e: any) => (e._id === ev._id ? { ...e, checkedIn: true } : e));
+      tCheckinLater = { ...tCheckinLater, [ev._id]: 2 };   // 報到前送出、現在才回來的清單不可以讓視窗再跳一次
+      tCheckinDone = ev;
+    } catch (e: any) { tCheckinPopErr = '報到失敗：' + (e?.message ?? e); }
+    finally { tCheckinBusy = false; }
+  }
+  function tCheckinPopLater(): void {
+    if (tCheckinDone) { tCheckinDone = null; return; }
+    if (tCheckinEv) tCheckinLater = { ...tCheckinLater, [tCheckinEv._id]: (tCheckinEv.checkInDeadline - tAlertNow <= 60000 ? 1 : tCheckinLater[tCheckinEv._id] ?? 0) + 1 };
+  }
+  // <<< v6755-battle-checkin
   // v5.585 倒數格式化：>1天顯示「X 天 HH:MM:SS」，否則 HH:MM:SS
   function fmtCountdown(ms: number): string {
     if (!ms || ms <= 0) return '00:00:00';
@@ -5817,7 +5853,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // inviteRooms 每次大廳列表更新（前景 2 秒）都會換一份 ⇒ 過期判斷跟著重算，不需要另外的計時器
   const roomInvitePick = $derived(
     // 正在自動配對（排隊／找到對手／進房中）時不跳邀請，免得兩條進房流程打架
-    !isTournament && !isTReplay && mode === 'online' && onlineStep === 'join' && (cmView?.state ?? 'idle') === 'idle'
+    !isTournament && !isTReplay && mode === 'online' && onlineStep === 'join' && (cmView?.state ?? 'idle') === 'idle' && !$matchView.casual?.state.view && !$matchView.ranked?.state.view
       ? pickRoomInvite(roomInvites, inviteRooms, inviteDismissed, Date.now(), myUid)
       : null,
   );
@@ -10142,6 +10178,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!myName.trim()) { onlineError = '請輸入玩家名稱'; return; }
     if (!roomNameInput.trim()) { onlineError = '請輸入房間名稱'; return; }
     if (typeof cmActive !== 'undefined' && cmActive) cmStop();   // ⭐v6.645 自己開房／進房 ⇒ 取消自動配對（typeof：守衛會單獨抽這支函式實跑）
+    if (typeof matchHub !== 'undefined') matchHub.stopAll('已經進入對戰房間，配對已取消');   // ⭐v6.755
     onlineLoading = true; onlineError = '';
     try {
       // v4.75：傳 allowUndo 旗標決定是否為練習房
@@ -10178,6 +10215,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!myName.trim()) { onlineError = '請輸入玩家名稱'; return; }
     if (!joinInput.trim()) { onlineError = '請輸入房號'; return; }
     if (typeof cmActive !== 'undefined' && cmActive) cmStop();   // ⭐v6.645 自己開房／進房 ⇒ 取消自動配對（typeof：守衛會單獨抽這支函式實跑）
+    if (typeof matchHub !== 'undefined') matchHub.stopAll('已經進入對戰房間，配對已取消');   // ⭐v6.755
     onlineLoading = true; onlineError = '';
     try {
       // ⭐v6.525（Fable 審查 P1-1）：伺服器說這間是「我 email 的房」⇒ 先把座位認回現在的身分再進房。
@@ -10331,25 +10369,38 @@ function _setupSelfPending(g: any, seat: number): string | null {
    * ⭐v6.747 積分賽頁（/ranked）配對成功、雙方都接受後換到這裡：接手同一筆配對，後面的建房／進房／帶牌組／準備都走原本那一套（cmApply）。
    *   過期、不是這個帳號 ⇒ 說明原因，畫面是帶積分賽卡片的大廳，可以在這裡重新配對。
    */
-  let rkHandoffWait = $state(rkEntryUrl && casualMatchAvailable() && hasRankedHandoff(Date.now()));   // 一打開就蓋住畫面，等登入狀態回來（約一秒內）
+  const cmEntryUrl = typeof location !== 'undefined' && new URLSearchParams(location.search).get('match') === '1';   // ⭐v6.755 一般對戰在別的頁面配對成功後換過來
+  let rkHandoffWait = $state((rkEntryUrl || cmEntryUrl) && casualMatchAvailable() && hasRankedHandoff(Date.now()));   // 一打開就蓋住畫面，等登入狀態回來（約一秒內）
   let rkHandoffTimer: ReturnType<typeof setTimeout> | undefined, rkLateCid: string | null = null;
   /** 積分賽頁排隊用的那一副（已核對過雲端版本）。本機那份可能是舊的、之後的雲端同步也會整份換掉 decks ⇒ 這一輪配對套牌只認這一副。 */
   let rkHandoffDeck: { gen: number; deck: Deck } | null = null;
+  /** ⭐v6.755 雙方都接受時人就在對戰頁 ⇒ 原地接手，不必重新載入；正在看回放、觀戰、錦標賽 ⇒ 不接（由管理員整頁換過去）。 */
+  function cmHostHere(h: RankedHandoff): boolean {
+    if (isTournament || isTReplay || game || onlineStep === 'room' || rkHandoffWait || !firebaseUser || firebaseUser.uid !== h.uid) return false;
+    mode = 'online'; onlineStep = 'join';
+    cmTakeOver(h);
+    return true;
+  }
   if (rkHandoffWait) {
     mode = 'online';
     // 12 秒還沒有登入狀態 ⇒ 不再蓋著、說明原因；取消要有登入身分才送得出去 ⇒ 記下來，登入狀態一回來就送（送不出去時伺服器 25 秒後自己取消）
     rkHandoffTimer = setTimeout(() => { if (!rkHandoffWait) return; rkHandoffWait = false; rkLateCid = rankedHandoffCid(); takeRankedHandoff('', Date.now()); cmError = '進入對戰逾時，請重新配對'; }, 12000);
   }
   function rkResumeHandoff(uid: string) {
-    if (rkLateCid !== null) { const c = rkLateCid; rkLateCid = null; if (uid) void casualMatchLeave({ fail: true, ...(c ? { flow: newMatchFlow(c), auto: true } : {}) }, 'ranked'); return; }
+    if (rkLateCid !== null) { const c = rkLateCid; rkLateCid = null; if (uid) void casualMatchLeave({ fail: true, ...(c ? { flow: newMatchFlow(c), auto: true } : {}) }, cmEntryUrl ? 'casual' : 'ranked'); return; }
     if (!rkHandoffWait) return;
     rkHandoffWait = false;
     clearTimeout(rkHandoffTimer);
     const h = takeRankedHandoff(uid, Date.now());
     mode = 'online';
     if (!h) { cmError = '配對已失效，請重新配對'; return; }
+    cmTakeOver(h);
+  }
+  /** ⭐v6.755 接手一筆雙方都已接受的配對（從別頁換過來，或本來就在這一頁）。 */
+  function cmTakeOver(h: RankedHandoff) {
     rkAutoOpened = true;
-    myName = h.name; cmDeckId = h.deckId; cmFirstPref = h.firstPref; cmKind = 'ranked'; cmFormKind = 'ranked';
+    cmEntering = false;
+    myName = h.name; cmDeckId = h.deckId; cmFirstPref = h.firstPref; cmKind = h.kind ?? 'ranked'; cmFormKind = cmKind;
     cmError = ''; cmNotice = '';
     const gen = ++cmGen;
     cmFlow = newMatchFlow(h.cid); cmFlowJoined = !!h.cid;   // ⭐v6.752 之後的請求都綁這個帳號；⭐v6.753 流程代號接著積分賽頁那一輪用
@@ -10404,15 +10455,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let cmView = $state<CasualMatchView | null>(null);
   let cmBusy = $state(false);
   let cmError = $state('');
-  let cmUnfinished = $state('');            // ⭐v6.751 積分賽還沒結束的那一場的房號 ⇒ 給「回到那一場對戰」
   let cmNotice = $state('');
   let cmGen = 0;                            // 輪詢世代號：停止／重新開始時 +1，舊的計時器自動作廢
   let cmTimer: ReturnType<typeof setTimeout> | null = null;
   let cmHostWaitTimer: ReturnType<typeof setTimeout> | null = null;
   let cmEntering = false;                   // 正在建房／進房（只做一次）
-  let cmOrigTitle: string | null = null;   // 「找到對手」時暫存原本的分頁標題
   // ⭐v6.752（Sol P2-3／P2-4）這一輪配對綁定的帳號與流程代號；輪詢同時最多一個在路上（說明在 match-api.ts、poll-slot.ts）
-  let cmFlow: MatchFlow | undefined, cmFlowJoined = false, cmJoining = false;   // cmFlowJoined：是本頁自己加入佇列的（⭐v6.753 或從積分賽頁帶著代號接手的）⇒ 自動取消時帶代號
+  let cmFlow: MatchFlow | undefined, cmFlowJoined = false;   // cmFlowJoined：是本頁自己加入佇列的（⭐v6.753 或從積分賽頁帶著代號接手的）⇒ 自動取消時帶代號
   const cmPollSlot = createPollSlot();
   let cmReqSeq = 0, cmAppliedSeq = 0;      // 審查 P2-1：同一世代內回應可能亂序（accept 與 poll 同時在途）⇒ 只採用比已採用的更晚送出的回應
   const cmActive = $derived(!!cmView && cmView.state !== 'idle' && cmView.state !== 'hosting' && cmView.state !== 'join');
@@ -10425,7 +10474,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   /** 配對途中換了帳號（或登出）⇒ 用原本的帳號取消這一輪，不碰新帳號。 */
   function cmAccountCheck(uid: string) {
-    if (!cmFlow?.who || cmFlow.who.uid === uid || !(cmActive || cmJoining)) return;
+    if (!cmFlow?.who || cmFlow.who.uid === uid || !cmActive) return;
     cmStop(false, false, 'auto');
     cmError = '登入的帳號已經變更，請重新開始配對';
   }
@@ -10446,13 +10495,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (v.notice) cmNotice = v.notice;
     const prev = cmView?.state;
     cmView = v;
-    if (v.state === 'searching' || v.state === 'found') rkOppTier = null;
-    else if (cmKind === 'ranked' && v.opponentTier !== undefined) rkOppTier = { tier: v.opponentTier };
-    // 找到對手時分頁標題提示（切到別的分頁也看得到）；離開這個狀態就還原
-    if (v.state === 'found' && prev !== 'found') { try { cmOrigTitle = document.title; document.title = '⚡ 找到對手！'; } catch { /* noop */ } }
-    // ⭐v6.726 配對到對手時播提示音（站長 2026-12-14）；靜音／背景頁籤設定照 playSfx 既有規則
-    if (v.state === 'found' && prev !== 'found') { try { playSfx('match-found'); } catch { /* 音效不影響配對 */ } }
-    if (v.state !== 'found' && cmOrigTitle !== null) { try { document.title = cmOrigTitle; } catch { /* noop */ } cmOrigTitle = null; }
+    // ⭐v6.755 對手沒開成房，伺服器讓我回到佇列 ⇒ 交回全站的管理員繼續排（可以離開這一頁），等待時間不變
+    if ((v.state === 'searching' || v.state === 'found') && rkHandoffDeck) {
+      const _m = { uid: firebaseUser?.uid ?? '', deck: rkHandoffDeck.deck, name: myName.trim(), firstPref: cmFirstPref }, _k = cmKind, _f = cmFlow;
+      cmGen++; cmClearTimer(); cmPollSlot.drop(); cmHideRoomOverlay(); cmView = null; cmEntering = false; rkOppTier = null;
+      matchHub.adopt(_k, _m, v, _f);
+      return;
+    }
+    if (cmKind === 'ranked' && v.opponentTier !== undefined) rkOppTier = { tier: v.opponentTier };
     if (v.state === 'idle' && prev && prev !== 'idle') { cmGen++; cmClearTimer(); if (!v.notice) cmNotice = '配對已中斷，請重新開始'; return; }
     if (CM_PRE_ROOM_STATES.includes(v.state) && !cmRoomOverlay) cmShowRoomOverlay(v.opponentNick ?? cmView?.opponentNick ?? '', false);   // ⭐v6.648 雙方都接受了 ⇒ 立刻蓋上「正在進入對戰」
     if (v.state === 'host' && !cmEntering) { void cmHostCreate(v, gen); return; }
@@ -10461,9 +10511,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   async function cmStart(kind: MatchKind = 'casual') {
     if (cmBusy) return;
-    if (cmActive) return;   // ⭐v6.693 進行中不換種類
+    if (cmActive || matchHub.active(kind)) return;   // ⭐v6.693 進行中不重複
     cmKind = kind;
-    cmError = ''; cmNotice = ''; cmUnfinished = '';
+    cmError = ''; cmNotice = ''; matchHub.message(kind, '');
     if (isAnonymous) { cmError = '自動配對限定登入的玩家使用，請先登入'; return; }
     if (!myName.trim()) { cmError = '請輸入玩家名稱'; return; }
     const deck = allDecks.find((d) => d.id === cmDeckId);
@@ -10476,46 +10526,26 @@ function _setupSelfPending(g: any, seat: number): string | null {
     await cmStartCommit();
   }
   async function cmStartCommit() {
+    if (cmPlaying || onlineLoading) return;   // 等版本檢查的時候已經去開房、加入房間 ⇒ 不排
     const deck = allDecks.find((d) => d.id === cmDeckId);
     if (!deck) { cmError = '請先選擇牌組'; return; }
     cmBusy = true;
-    try {
-      const gen = ++cmGen;
-      cmEntering = false;
-      const seq = ++cmReqSeq;
-      const flow = (cmFlow = newMatchFlow()), kind = cmKind;
-      cmFlowJoined = true; cmJoining = true;
-      const r = await casualMatchJoin(deck.entries, deck.name, myName.trim(), kind, flow).finally(() => { cmJoining = false; });
-      if (gen !== cmGen) { if (r.ok) void casualMatchLeave({ flow, auto: true }, kind); return; }   // ⭐v6.752 等待期間離開了 ⇒ 伺服器可能已經排進去，要退掉
-      if (!r.ok) { cmError = r.message; cmView = null; cmUnfinished = cmKind === 'ranked' ? rankedUnfinishedRoom(r) : ''; return; }
-      cmApply(r.view, gen, seq);
-    } finally { cmBusy = false; }
+    // ⭐v6.755 排隊與「找到對手」由全站共用的管理員管（離開這一頁照樣排）；雙方都接受才回到這裡接手（cmTakeOver）
+    try { await startMatch(cmKind, { uid: firebaseUser?.uid ?? '', deck: $state.snapshot(deck) as Deck, name: myName.trim(), firstPref: cmFirstPref }, () => !cmPlaying && !onlineLoading); } finally { cmBusy = false; }
   }
   /** 取消配對（按鈕、離開頁面）。 */
   /** ⭐v6.752 進房後的自動流程失敗（套牌、先後攻、準備、逾時）⇒ 告訴伺服器不是玩家自己要走（只記一筆，不影響房間；一般配對不用送）。 */
   function cmReportFault() { if (cmKind === 'ranked' && cmView?.matchId) void casualMatchLeave({ flow: cmFlow, fail: true, report: true, matchId: cmView.matchId }, cmKind); }
-  function cmRestoreTitle() { if (cmOrigTitle !== null) { try { document.title = cmOrigTitle; } catch { /* noop */ } cmOrigTitle = null; } }
   // ⭐v6.752 why：user＝玩家自己按的；auto＝關頁或換帳號；fail＝自動流程失敗（不算玩家自己離開）。後兩者只取消這一輪加入的
   function cmStop(keepalive = false, forceLeave = false, why: 'user' | 'auto' | 'fail' = keepalive ? 'auto' : 'user') {   // ⭐v6.675 forceLeave：遮罩上的「離開」一定通知伺服器
-    const wasActive = cmActive || cmJoining || (forceLeave && !!cmView);
+    const wasActive = cmActive || (forceLeave && !!cmView);
     cmPollSlot.drop();
     const _mid = cmView?.matchId;
-    cmGen++; cmClearTimer(); cmRestoreTitle();
+    cmGen++; cmClearTimer();
     if (cmHostWaitTimer) { clearTimeout(cmHostWaitTimer); cmHostWaitTimer = null; }   // 審查 P2-4：離開頁面時不留殭屍計時器
     cmHideRoomOverlay();   // 審查 P3-1：結束配對時遮罩一起拿掉（含計時器）
     cmView = null; cmEntering = false;
     if (wasActive) void casualMatchLeave({ keepalive, flow: cmFlow, auto: why !== 'user' && cmFlowJoined, fail: why === 'fail', matchId: _mid }, cmKind);
-  }
-  async function cmAnswer(accept: boolean) {
-    const v = cmView;
-    if (!v || v.state !== 'found' || !v.matchId) return;
-    const gen = cmGen;
-    const seq = ++cmReqSeq;
-    const r = await casualMatchAccept(v.matchId, accept, cmKind, cmFlow);
-    if (gen !== cmGen) return;
-    if (!accept) { cmGen++; cmClearTimer(); cmRestoreTitle(); cmView = null; cmNotice = '已拒絕這次配對'; return; }
-    if (!r.ok) { cmError = r.message; cmSchedule(gen); return; }
-    cmApply(r.view, gen, seq);
   }
   /** 進房後：帶入配對用的牌組（含牌組的先後攻偏好）並按準備 ⇒ 既有流程在雙方都準備好時自動開局。 */
   async function cmSeatReady() {
@@ -10667,7 +10697,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // 審查 P2-2：離開線上大廳（← 返回、切到本機對戰）⇒ 取消配對；否則配到了也看不到接受視窗，只會白白逾時
   $effect(() => { if (mode !== 'online' && cmActive) cmStop(); });
   // 審查 P2-3：分頁回到前景 ⇒ 立刻查一次（背景分頁的計時器會被瀏覽器節流）
-  function cmOnPageHide() { if (cmActive || cmJoining) cmStop(true); }
+  function cmOnPageHide() { if (cmActive) cmStop(true); }
   function cmOnVisible() { if (typeof document !== 'undefined' && document.visibilityState === 'visible' && cmActive) { cmClearTimer(); void cmPollNow(cmGen, true); } }
   $effect(() => {
     if (typeof document === 'undefined') return;
@@ -10678,6 +10708,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
   });
   onDestroy(() => cmStop(true));
   // <<< v6645-casual-automatch
+  // >>> v6755-match-hub
+  // ⭐v6.755 跨頁配對：這一頁登記「可以原地接手」；真的開始打別的對戰 ⇒ 兩種排隊都自動取消
+  setMatchHost(cmHostHere);
+  matchHub.entered();   // 從別的頁面換過來 ⇒ 管理員還停在「正在進入對戰」；這一頁接手了（或說明失效的原因），全站的遮罩要收掉
+  onDestroy(() => setMatchHost(null));
+  const cmPlaying = $derived(!isTReplay && !isTournSpectator && ((mode === 'local' && !!game && game.phase !== 'game-over')
+    || (mode === 'online' && !isTournament && onlineStep === 'room' && (mySeatIdx === 0 || mySeatIdx === 1))
+    || (isTournament && !!game && game.phase !== 'game-over' && (mySeatIdx === 0 || mySeatIdx === 1))));
+  $effect(() => { if (cmPlaying) untrack(() => matchHub.stopAll('已經開始對戰，配對已取消')); });
+  /** 大廳的配對卡片顯示哪一種：從積分賽頁進來看積分賽，其餘看一般對戰。 */
+  const cmQKind = $derived<MatchKind>($matchView.casual?.state.view || !rkEntry ? 'casual' : cmFormKind);
+  const cmQ = $derived($matchView[cmQKind]);
+  const cmQErr = $derived(cmQ?.state.error || ''), cmQNote = $derived(cmQ?.state.notice || ''), cmUnfinished = $derived(cmQ?.state.unfinished || '');
+  let cmQNow = $state(Date.now());
+  const cmQWaited = $derived(Math.floor(((cmQ?.state.view?.waitedMs ?? 0) + Math.max(0, cmQNow - (cmQ?.at ?? cmQNow))) / 1000));
+  $effect(() => { if (!cmQ?.state.view) return; cmQNow = Date.now(); const cmTick = setInterval(() => { cmQNow = Date.now(); }, 1000); return () => clearInterval(cmTick); });
+  $effect(() => { if (mode === 'online' && !isTournament && !game && onlineStep !== 'room' && cmQ?.state.view) return showMatchInline(cmQKind); });
+  // <<< v6755-match-hub
   // >>> v6751-ranked-return
   /**
    * ⭐v6.751（玩家回報：要打下一場時出現「還有一場積分賽對局沒有結束」卻不知道怎麼辦）積分賽頁的「回到那一場對戰」：
@@ -12649,6 +12697,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   </div>
 {/if}
 
+<!-- ⭐v6.755 對戰中的報到視窗：放在所有版面分支之外（v6.167 的教訓） -->
+{#if tCheckinPop}
+  <CheckinPopup name={tCheckinPop.name || '錦標賽'} leftMs={(tCheckinPop.checkInDeadline ?? 0) - tAlertNow} busy={tCheckinBusy} error={tCheckinPopErr} done={!!tCheckinDone} oncheckin={() => { void tCheckinInBattle(); }} onlater={tCheckinPopLater} />
+{/if}
+
 <!-- ⭐⭐⭐v6.167 這個視窗**必須留在「大廳／對戰」兩個版面分支之外**（＝現在這個位置）。
      v6.160~v6.166 它被寫在下面那個 isTournament && tStep !== 'playing' 區塊的 else
      （＝對戰中）分支裡，而「✋ 我要報到」鈕在 then（＝大廳）分支 —— 兩者條件互斥，
@@ -12950,10 +13003,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
               </select>
             </label>
             {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
-            <label class="tourn-field">硬幣勝出時，你要：
-              <select class="deck-select" bind:value={tCoinPref} disabled={tBusy}><option value="random">隨機（不指定）</option><option value="first">先攻</option><option value="second">後攻</option></select>
-              <span class="tourn-coin-hint">（贏得開場擲硬幣時，依此自動安排；輸的話由對手決定）</span>
-            </label>
+            <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
+              <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
               <button class="btn-primary tourn-join" onclick={tPropose} disabled={tBusy || !tDeckId || !tNickname.trim() || !tProposeName.trim()}>{tBusy ? '發起中…' : '📣 確認發起（你會自動報名）'}</button>
               <button class="btn-secondary small" onclick={() => { tProposeOpen = false; tError = ''; }} disabled={tBusy}>取消</button>
@@ -12981,14 +13032,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
                   </select>
                 </label>
                 {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
-                <label class="tourn-field">硬幣勝出時，你要：
-                  <select class="deck-select" bind:value={tCoinPref} disabled={tBusy}>
-                    <option value="random">隨機（不指定）</option>
-                    <option value="first">先攻</option>
-                    <option value="second">後攻</option>
-                  </select>
-                  <span class="tourn-coin-hint">（贏得開場擲硬幣時，依此自動安排；輸的話由對手決定）</span>
-                </label>
+                <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
+              <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
                 <div class="tourn-reg-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
                   <button class="btn-primary tourn-join" onclick={() => (lateJoin ? tLateJoin(ev._id) : tournEnroll(ev._id))} disabled={tBusy || !tDeckId || !tNickname.trim()}>{tBusy ? (lateJoin ? '補報名中…' : '報名中…') : (lateJoin ? '✅ 確認補報名並直接報到' : '✅ 確認報名（鎖定暱稱與牌組）')}</button>
                   <button class="btn-secondary small" onclick={() => { tRegFormEventId = ''; tError = ''; }} disabled={tBusy}>取消</button>
@@ -13599,13 +13644,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {/if}
         {/if}
         <!-- v3.75：先後攻偏好 -->
-        <div class="first-pref-group">
-          <div class="first-pref-label">{aiPlayerIndex === 1 ? '先後攻偏好' : '贏得擲硬幣時'}</div>
-          <label class="first-pref-radio"><input type="radio" value="random" bind:group={p1FirstPref} onchange={() => _saveFirstPref(p1FirstPref)} /><span>🎲 隨機</span></label>
-          <label class="first-pref-radio"><input type="radio" value="first" bind:group={p1FirstPref} onchange={() => _saveFirstPref(p1FirstPref)} /><span>⚡ 先攻</span></label>
-          <label class="first-pref-radio"><input type="radio" value="second" bind:group={p1FirstPref} onchange={() => _saveFirstPref(p1FirstPref)} /><span>🛡️ 後攻</span></label>
-          <label class="first-pref-radio"><input type="radio" value="opponent" bind:group={p1FirstPref} onchange={() => _saveFirstPref(p1FirstPref)} /><span>🤝 對手決定</span></label>
-        </div>
+        <FirstPrefPicker options={FIRST_PREF_BATTLE} value={p1FirstPref} label={aiPlayerIndex === 1 ? '🪙 先後攻偏好' : undefined} onpick={(v) => { p1FirstPref = v as typeof p1FirstPref; _saveFirstPref(p1FirstPref); }} />
       </div>
       <div class="vs-badge">VS</div>
       <div class="setup-card" class:ai-card={aiPlayerIndex===1}>
@@ -13654,13 +13693,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         {/if}
         <!-- v3.75：P2 先後攻偏好（AI 模式不顯示，因為由 P1 的偏好直接決定） -->
         {#if aiPlayerIndex !== 1}
-          <div class="first-pref-group">
-            <div class="first-pref-label">贏得擲硬幣時</div>
-            <label class="first-pref-radio"><input type="radio" value="random" bind:group={p2FirstPref} /><span>🎲 隨機</span></label>
-            <label class="first-pref-radio"><input type="radio" value="first" bind:group={p2FirstPref} /><span>⚡ 先攻</span></label>
-            <label class="first-pref-radio"><input type="radio" value="second" bind:group={p2FirstPref} /><span>🛡️ 後攻</span></label>
-            <label class="first-pref-radio"><input type="radio" value="opponent" bind:group={p2FirstPref} /><span>🤝 對手決定</span></label>
-          </div>
+          <FirstPrefPicker options={FIRST_PREF_BATTLE} value={p2FirstPref} onpick={(v) => { p2FirstPref = v as typeof p2FirstPref; }} />
         {/if}
       </div>
     </div>
@@ -13706,25 +13739,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </div>
       </div>
     {/if}
-    <!-- ⭐v6.645 自動配對：找到對手 ⇒ 雙方 15 秒內按接受 -->
-    {#if cmView?.state === 'found'}
-      <div class="cm-found-backdrop" role="dialog" aria-modal="true" aria-label="找到對手">
-        <div class="cm-found" use:modalDrag={{ collapsible: false }}>   <!-- ⭐v6.675（審查 P2-1）折疊後「接受」會消失、背景仍擋住 -->
-          <h3 class="modal-drag-handle">⚡ 找到對手！</h3>
-          {#if cmKind === 'ranked'}<p class="cm-text">雙方都接受後，才會顯示對手的名稱和階級。</p>{:else}<p class="cm-opp">{cmView.opponentNick}</p>{/if}
-          <p class="cm-left">剩下 {Math.ceil((cmView.msLeft ?? 0) / 1000)} 秒</p>
-          {#if cmView.accepted}
-            <p class="cm-text">已接受，等待對手接受…</p>
-          {:else}
-            <div class="form-btns">
-              <button class="btn-primary" onclick={() => cmAnswer(true)}>接受</button>
-              <button class="btn-sm" onclick={() => cmAnswer(false)}>拒絕</button>
-            </div>
-          {/if}
-        </div>
-      </div>
-    {/if}
-
+    <!-- ⭐v6.755「找到對手」視窗改由全站的 MatchDock 顯示（在哪一頁都看得到） -->
     {#if onlineStep === 'join' || onlineStep === 'choose' || onlineStep === 'create'}
       <!-- ⭐v6.733 原本包在「🌐 對戰」分頁條件裡；分頁列拿掉後大廳一律顯示（內容逐字不動） -->
       <!-- v5.008：統一大廳頁面 — 建立 / 加入 / 房間列表 合併單頁顯示 -->
@@ -13736,19 +13751,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
         <!-- ⭐v6.645 自動配對（標準賽）：只有正式站（有連線對戰伺服器）才顯示；限定登入玩家 -->
         {#if cmAvailable}
-          <div class="cm-block" class:expanded={cmOpen || cmActive}>
+          <div class="cm-block" class:expanded={cmOpen || cmActive || !!cmQ?.state.view}>
             {#if cmActive}
+              <div class="cm-status"><span class="cm-text">配對成功（對手：<b>{cmView?.opponentNick}</b>），正在建立房間…</span></div>
+            {:else if cmQ?.state.view}
               <div class="cm-status">
-                {#if cmView?.state === 'searching'}
-                  <span class="cm-spin">⚡</span>
-                  <span class="cm-text">搜尋對手中… 已等待 {Math.floor((cmView.waitedMs ?? 0) / 1000)} 秒{#if (cmView.waitingCount ?? 0) > 1}（目前 {cmView.waitingCount} 人在配對）{/if}</span>
-                {:else if cmView?.state === 'found'}
-                  <span class="cm-text">{cmKind === 'ranked' ? '🏆 積分賽　' : ''}找到對手{#if cmKind !== 'ranked'}：<b>{cmView.opponentNick}</b>{/if}{cmView.accepted ? '，等待對手接受…' : ''}</span>
-                {:else}
-                  <span class="cm-text">配對成功（對手：<b>{cmView?.opponentNick}</b>），正在建立房間…</span>
-                {/if}
-                {#if cmView?.state === 'searching' || cmView?.state === 'found'}<button class="btn-sm cm-cancel" onclick={() => cmStop()}>取消配對</button>{/if}
+                <span class="cm-spin">⚡</span>
+                <span class="cm-text">{cmQKind === 'ranked' ? '🏆 積分賽　' : ''}{cmQ.state.view.state === 'found' ? '找到對手' : `搜尋對手中… 已等待 ${Math.floor(cmQWaited / 60)}:${String(cmQWaited % 60).padStart(2, '0')}`}{#if (cmQ.state.view.waitingCount ?? 0) > 1}（目前 {cmQ.state.view.waitingCount} 人在配對）{/if}</span>
+                <button class="btn-sm cm-cancel" onclick={() => matchHub.stop(cmQKind)}>取消配對</button>
               </div>
+              <p class="cm-notice">可以切換到網站其他頁面，照樣繼續配對{#if cmQKind === 'casual'}；也可以同時排<a href="{base}/ranked">積分賽</a>，先配到哪個就打哪個{/if}。</p>
             {:else if !cmOpen}
               <button class="btn-create-room-cta cm-cta" onclick={() => { cmFormKind = 'casual'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
                 <span class="cri-icon">⚡</span>
@@ -13795,13 +13807,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                       {/if}
                     </select>
                   </label>
-                  <div class="first-pref-group lobby cm-first-pref">
-                    <div class="first-pref-label">贏得擲硬幣時</div>
-                    <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="random" checked={cmFirstPref === 'random'} onchange={() => { cmFirstPref = 'random'; _saveFirstPref('random'); }} /><span>🎲 隨機</span></label>
-                    <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="first" checked={cmFirstPref === 'first'} onchange={() => { cmFirstPref = 'first'; _saveFirstPref('first'); }} /><span>⚡ 先攻</span></label>
-                    <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="second" checked={cmFirstPref === 'second'} onchange={() => { cmFirstPref = 'second'; _saveFirstPref('second'); }} /><span>🛡️ 後攻</span></label>
-                    <label class="first-pref-radio"><input type="radio" name="cm-first-pref" value="opponent" checked={cmFirstPref === 'opponent'} onchange={() => { cmFirstPref = 'opponent'; _saveFirstPref('opponent'); }} /><span>🤝 對手決定</span></label>
-                  </div>
+                  <FirstPrefPicker options={FIRST_PREF_BATTLE} value={cmFirstPref} onpick={(v) => { cmFirstPref = v as typeof cmFirstPref; _saveFirstPref(cmFirstPref); }} />
                   {#if cmFormKind === 'ranked' && rkStatus?.clockMin}<p class="cm-notice">⏱ 每人每場總時間 {rkStatus.clockMin} 分鐘，用完後每半回合 30 秒，時間到由電腦自動結束回合。</p>{/if}
                   <div class="form-btns">
                     <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
@@ -13809,9 +13815,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 {/if}
               </div>
             {/if}
-            {#if cmError}<p class="warn">{cmError}</p>{/if}
-            {#if cmUnfinished}<button class="btn-primary" onclick={() => { rkBackCode = cmUnfinished; cmUnfinished = ''; void rkReturnToUnfinished(false); }}>⚔️ 回到那一場對戰</button>{/if}
-            {#if cmNotice && !cmError}<p class="cm-notice">{cmNotice}</p>{/if}
+            {#if cmError || cmQErr}<p class="warn">{cmError || cmQErr}</p>{/if}
+            {#if cmUnfinished}<button class="btn-primary" onclick={() => { rkBackCode = cmUnfinished; matchHub.message(cmQKind, ''); void rkReturnToUnfinished(false); }}>⚔️ 回到那一場對戰</button>{/if}
+            {#if (cmNotice || cmQNote) && !cmError}<p class="cm-notice">{cmNotice || cmQNote}</p>{/if}
           </div>
         {/if}
 
@@ -14103,13 +14109,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                         {s.ready ? '取消準備' : '準備完成'}
                       </button>
                       <!-- v3.75：先後攻偏好（只有自己看得到自己的，對手看不到） -->
-                      <div class="first-pref-group lobby">
-                        <div class="first-pref-label">贏得擲硬幣時</div>
-                        <label class="first-pref-radio"><input type="radio" name="seat-pref-{i}" value="random" checked={(s.firstChoicePreference ?? 'random') === 'random'} disabled={s.ready} onchange={() => { _saveFirstPref('random'); roomCode && setSeatFirstChoice(roomCode, 'random').catch(console.error); }} /><span>🎲 隨機</span></label>
-                        <label class="first-pref-radio"><input type="radio" name="seat-pref-{i}" value="first" checked={s.firstChoicePreference === 'first'} disabled={s.ready} onchange={() => { _saveFirstPref('first'); roomCode && setSeatFirstChoice(roomCode, 'first').catch(console.error); }} /><span>⚡ 先攻</span></label>
-                        <label class="first-pref-radio"><input type="radio" name="seat-pref-{i}" value="second" checked={s.firstChoicePreference === 'second'} disabled={s.ready} onchange={() => { _saveFirstPref('second'); roomCode && setSeatFirstChoice(roomCode, 'second').catch(console.error); }} /><span>🛡️ 後攻</span></label>
-                        <label class="first-pref-radio"><input type="radio" name="seat-pref-{i}" value="opponent" checked={s.firstChoicePreference === 'opponent'} disabled={s.ready} onchange={() => { _saveFirstPref('opponent'); roomCode && setSeatFirstChoice(roomCode, 'opponent').catch(console.error); }} /><span>🤝 對手決定</span></label>
-                      </div>
+                      <FirstPrefPicker options={FIRST_PREF_BATTLE} narrow value={s.firstChoicePreference ?? 'random'} disabled={s.ready} onpick={(v) => { const p = v as typeof cmFirstPref; _saveFirstPref(p); if (roomCode) setSeatFirstChoice(roomCode, p).catch(console.error); }} />
                     {:else}
                       <!-- 別人坐：只顯示狀態（v3.38：補張數警告；v5.217：補 G 標警告） -->
                       {#if hasValidDeck}
@@ -19509,7 +19509,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .cm-status .cm-text{ flex:1; min-width:12rem; }
   .cm-spin{ display:inline-block; animation:cm-pulse 1.2s ease-in-out infinite; font-size:1.2rem; }
   @keyframes cm-pulse{ 0%,100%{ opacity:.45; } 50%{ opacity:1; } }
-  .cm-block .cm-first-pref{ margin:.5rem 0 .2rem; }
   .cm-notice{ font-size:.85rem; color:#ffd88a; margin:0; }
   .cm-found-backdrop{ position:fixed; inset:0; z-index:9000; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.6); padding:16px; }
   /* ⭐v6.648 進入對戰的遮罩不透明：底下的房間畫面完全看不到、也按不到 */
@@ -21538,53 +21537,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .sel-empty{ color:#666; font-size:.85rem; grid-column:1/-1; text-align:center; padding:1rem; }
   .sel-footer{ display:flex; gap:.75rem; justify-content:flex-end; flex-wrap:wrap; }
 
-  /* v3.75 先後攻偏好 radio group */
-  .first-pref-group {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin-top: 0.5rem;
-    padding: 0.4rem 0.6rem;
-    background: rgba(255, 200, 100, 0.06);
-    border: 1px solid rgba(255, 200, 100, 0.25);
-    border-radius: 6px;
-  }
-  .first-pref-group .first-pref-label {
-    font-size: 0.75rem;
-    color: #ffd070;
-    font-weight: 600;
-    margin-right: 0.3rem;
-  }
-  .first-pref-group .first-pref-radio {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    cursor: pointer;
-    padding: 0.2rem 0.4rem;
-    border-radius: 4px;
-    font-size: 0.78rem;
-    color: #eee;
-  }
-  .first-pref-group .first-pref-radio:hover {
-    background: rgba(255, 255, 255, 0.05);
-  }
-  .first-pref-group .first-pref-radio input { margin: 0; }
-  .first-pref-group .first-pref-radio:has(input:checked) {
-    background: rgba(255, 200, 100, 0.15);
-    color: #ffeaa0;
-  }
-  .first-pref-group .first-pref-radio:has(input:disabled) {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-  /* lobby variant — slightly more compact */
-  .first-pref-group.lobby {
-    margin-top: 0.3rem;
-    padding: 0.3rem 0.45rem;
-  }
-  .first-pref-group.lobby .first-pref-radio { font-size: 0.72rem; padding: 0.15rem 0.3rem; }
-
   /* v3.81：取得獎賞 10s 倒數計時器顯示 */
   .prize-countdown {
     display: inline-block;
@@ -23512,11 +23464,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .deck-count-info.ok { color: #006600; background: rgba(219,231,219,0.15); border: 1px solid rgba(161,217,161,0.30); }
     :global(html[data-theme='light']:not([data-battle-view])) .deck-count-info.bad { color: #774400; background: rgba(226,213,213,0.18); border: 1px solid rgba(212,106,106,0.40); }
     :global(html[data-theme='light']:not([data-battle-view])) .deck-issue-list { color: #774400; }
-    :global(html[data-theme='light']:not([data-battle-view])) .first-pref-group { background: rgba(237,224,201,0.06); border: 1px solid rgba(255,174,28,0.25); }
-    :global(html[data-theme='light']:not([data-battle-view])) .first-pref-group .first-pref-label { color: #7b5200; }
-    :global(html[data-theme='light']:not([data-battle-view])) .first-pref-group .first-pref-radio { color: #111111; }
-    :global(html[data-theme='light']:not([data-battle-view])) .first-pref-group .first-pref-radio:hover { background: rgba(0,0,0,0.03); }
-    :global(html[data-theme='light']:not([data-battle-view])) .first-pref-group .first-pref-radio:has(input:checked) { background: rgba(237,224,201,0.15); color: #5f4a00; }
     :global(html[data-theme='light']:not([data-battle-view])) .admin-spy-banner { background: linear-gradient(90deg,#f3e9e9,#efe2e2); color: #5f2f00; border: 1px solid #e2968b; }
     :global(html[data-theme='light']:not([data-battle-view])) .ai-card { border-color: #9573c7 !important; }
     :global(html[data-theme='light']:not([data-battle-view])) .ai-tag { background: #eee9f2; color: #40005f; }

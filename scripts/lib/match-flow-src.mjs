@@ -7,5 +7,5 @@ export function flowSrc(src) {
 /** 對戰頁「登入狀態太慢、放棄接手」之後補送的取消：抽 rkResumeHandoff 的第一行實跑，送出的內容寫進 sent。 */
 export function takeRankedHandoffSrc(page) {
   const line = page.split('\n').find((l) => l.trim().startsWith('if (rkLateC'));
-  return (sent) => new Function('sent', `let rkLateCid = 'late-9', rkLateCancel = true; const uid = 'u1', newMatchFlow = (cid) => ({ cid }), casualMatchLeave = (o) => { sent.push(o); }; ${line}`)(sent);
+  return (sent) => new Function('sent', `let rkLateCid = 'late-9', rkLateCancel = true; const cmEntryUrl = false, uid = 'u1', newMatchFlow = (cid) => ({ cid }), casualMatchLeave = (o) => { sent.push(o); }; ${line}`)(sent);
 }

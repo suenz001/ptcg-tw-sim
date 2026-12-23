@@ -16,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = '5cecb928b23086488a3d34720088517e0e83f270';   // v6.751
 const norm = (s) => s.replace(/\r\n/g, '\n');
 const rd = (p) => norm(readFileSync(join(ROOT, p), 'utf8'));
-const CUR = { client: rd('src/lib/ranked/ranked-match-client.ts'), slot: rd('src/lib/casual-match/poll-slot.ts'), api: rd('src/lib/casual-match/match-api.ts'), page: rd('src/routes/game/+page.svelte'), panel: rd('src/lib/ranked/RankedMatchPanel.svelte'), srv: rd('oracle-admin/server_admin_patch.js') };
+const CUR = { client: rd('src/lib/ranked/ranked-match-client.ts'), slot: rd('src/lib/casual-match/poll-slot.ts'), api: rd('src/lib/casual-match/match-api.ts'), page: rd('src/routes/game/+page.svelte'), panel: rd('src/lib/ranked/RankedMatchPanel.svelte'), srv: rd('oracle-admin/server_admin_patch.js'), dock: rd('src/lib/casual-match/MatchDock.svelte') };
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); console.log('  ✅ ' + name); pass++; } catch (e) { console.log('  ❌ ' + name + '：' + String(e?.stack ?? e).slice(0, 600)); fail++; } }
 const settle = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
@@ -85,8 +85,9 @@ const player = async (S) => { const clock = makeClock(), server = makeServer(S.s
   const A = await makePlayer(js, srv, clock, { token: 'tA', email: 'a@x.com', name: '小明' }, sh); assert.ok(!A.err, A.err); A.st.effects.forEach((f) => { try { f(); } catch { /* 與本測試無關 */ } }); A.api.setDeck('d1'); return { A, clock, open }; };
 const R = {};
 R.wake = async (S) => { const { A, open } = await player(S); await A.api.cmStart(); assert.equal(A.peek().view?.state, 'searching'); let go; open.gate = new Promise((r) => { go = r; }); for (let i = 0; i < 8; i++) A.st.vis(); await settle(); assert.equal(open.max, 1, '同時 ' + open.max + ' 個輪詢'); open.gate = null; go(); await settle(); assert.equal(A.peek().view.state, 'searching'); };
-R.late = async (S) => { const { A, open } = await player(S); let go; open.joinGate = new Promise((r) => { go = r; }); const p = A.api.cmStart(); await settle(); A.st.destroy(); go(); await p; await settle(); assert.ok(open.leaves.length >= 1, '加入途中離開頁面 ⇒ 要退出佇列，不可以留下幽靈'); assert.equal(A.peek().view, null); };
-R.account = async (S) => { const { A, open } = await player(S); await A.api.cmStart(); A.api.cmAccountCheck('tA'); assert.equal(A.peek().view.state, 'searching', '同一個帳號（憑證更新）⇒ 不動'); A.api.cmAccountCheck('tB'); assert.equal(A.peek().view, null); assert.ok(A.peek().err.includes('帳號已經變更')); assert.equal(open.leaves.length, 1); };
+R.wakePage = async (S) => { const { A, open } = await player(S); A.api.takeOver({ uid: 'fbA', deckId: 'd1', deck: { id: 'd1', entries: [{ cardId: '1', count: 60 }] }, name: '甲', firstPref: 'random', kind: 'casual', cid: 'flow-abc', view: { casualMatchApi: 1, state: 'wait-host', waitingCount: 0, matchId: 'q' } }); let go; open.gate = new Promise((r) => { go = r; }); for (let i = 0; i < 8; i++) A.st.visPage(); await settle(); assert.equal(open.max, 1, '同時 ' + open.max + ' 個輪詢'); open.gate = null; go(); await settle(); };
+R.late = async (S) => { const { A, open } = await player(S); let go; open.joinGate = new Promise((r) => { go = r; }); const p = A.api.cmStart(); await settle(); if (A.api.hub) A.st.pagehide(); else A.st.destroy(); go(); await p; await settle(); assert.ok(open.leaves.length >= 1, '加入途中離開頁面 ⇒ 要退出佇列，不可以留下幽靈'); assert.equal(A.peek().view, null); };
+R.account = async (S) => { const { A, open } = await player(S); await A.api.cmStart(); A.api.cmAccountCheck(A.api.hub ? 'fbA' : 'tA'); assert.equal(A.peek().view.state, 'searching', '同一個帳號（憑證更新）⇒ 不動'); A.api.cmAccountCheck('tB'); assert.equal(A.peek().view, null); assert.ok(A.peek().err.includes('帳號已經變更')); assert.equal(open.leaves.length, 1); };
 R.cross = async (S) => {   // 兩位玩家走完整流程：A 按接受時有慢輪詢在路上
   const clock = makeClock(), server = makeServer(S.srv, clock), js = await pageBlockJs(S.page), sh = { rooms: {}, seq: 0, pollMs: (s) => (s === 'searching' ? 3000 : ['found', 'host', 'wait-host'].includes(s) ? 1000 : 0), roomName: () => 'x' }; let slow = null, armed = false;
   const srv = { ...server, call: async (k, tk, b) => { const r = await server.call(k, tk, b); if (k === 'room' || !armed || k !== 'poll' || tk !== 'tA' || slow) return r; slow = {}; await new Promise((x) => { slow.go = x; }); return r; } };
@@ -94,10 +95,11 @@ R.cross = async (S) => {   // 兩位玩家走完整流程：A 按接受時有慢
   const run = async (ms) => { for (let i = 0; i < ms / 100; i++) { const p = clock.advance(100); await Promise.race([p, settle(4)]); } }; armed = true; await run(1100); assert.ok(slow?.go, '沒有慢輪詢'); await A.api.cmAnswer(true); await run(1200); slow.go(); await settle(); await run(300); await B.api.cmAnswer(true); await run(4000); assert.ok(['hosting', 'join'].includes(A.peek().view?.state), 'A 停在 ' + A.peek().view?.state);
 };
 R.why = async (S) => {   // 取消時告訴伺服器的原因
-  const mk = async () => { const x = await player(S); await x.A.api.cmStart(); return x; }; let x = await mk(); x.A.api.cmStop(); assert.deepEqual([x.open.opts.auto, x.open.opts.fail], [false, false], '玩家自己按'); x = await mk(); x.A.st.pagehide?.(); x.A.st.destroy(); assert.deepEqual([x.open.opts.auto, x.open.opts.fail], [true, false], '關頁'); assert.ok(x.open.opts.flow.cid); x = await mk(); x.A.api.cmStop(false, true, 'fail'); assert.equal(x.open.opts.fail, true);
+  const mk = async () => { const x = await player(S); await x.A.api.cmStart(); return x; }; let x = await mk(); x.A.api.cmStop(); assert.deepEqual([x.open.opts.auto, x.open.opts.fail], [false, false], '玩家自己按'); x = await mk(); if (x.A.api.hub) { x.A.st.destroy(); assert.equal(x.open.leaves.length, 0, '⭐v6.755 只是離開這一頁 ⇒ 繼續排，不取消'); } x.A.st.pagehide?.(); x.A.st.destroy(); assert.deepEqual([x.open.opts.auto, x.open.opts.fail], [true, false], '關頁'); assert.ok(x.open.opts.flow.cid); x = await mk(); if (x.A.api.hub) { x.A.api.takeOver({ uid: 'fbA', deckId: 'd1', deck: { id: 'd1', name: 'd', entries: [{ cardId: '1', count: 60 }] }, name: '甲', firstPref: 'random', kind: 'casual', cid: 'flow-abc', view: { casualMatchApi: 1, state: 'wait-host', waitingCount: 0, matchId: 'q' } }); x.A.api.stopPage(false, true, 'fail'); } else x.A.api.cmStop(false, true, 'fail'); assert.equal(x.open.opts.fail, true);
 };
 R.wired = (S) => { const s = S.page, a = s.indexOf('_unsubAuth = onAuthStateChanged('), b = s.indexOf('firebaseUser = u;', a); assert.ok(s.slice(a, b).includes("cmAccountCheck(u?.uid ?? '');")); assert.ok(s.includes('cmFlow = newMatchFlow(h.cid); cmFlowJoined = !!h.cid;')); assert.equal(s.split("cmStop(false, true, 'fail')").length - 1, 5, '自動流程失敗都要標明（不算玩家離開）'); assert.ok(s.includes('cmStop(false, true);\n    if (inRoom) leaveOnlineGame()'), '玩家按「離開」不標'); assert.equal(s.split('cmReportFault();').length - 1, 4, '套牌、先後攻、準備、逾時四種失敗都要回報'); };
 await t('R1 對戰頁：連切 8 次前景 ⇒ 同時最多一個輪詢', () => R.wake(CUR));
+await t('R1b 對戰頁等開房時也一樣', () => R.wakePage(CUR));
 await t('R2 對戰頁：加入途中離開 ⇒ 退出佇列', () => R.late(CUR));
 await t('R3 對戰頁：換帳號 ⇒ 收掉原本的配對；同帳號不動', () => R.account(CUR));
 await t('R5 對戰頁：接受與慢輪詢交錯 ⇒ 照常建房進房', () => R.cross(CUR));
@@ -105,7 +107,7 @@ await t('R6 對戰頁：取消原因（自己按／關頁／自動失敗）', ()
 await t('R4 接線：登入狀態、交接、失敗標記', () => R.wired(CUR));
 
 // ── S：畫面 ──
-const S1 = (S) => { const s = S.page, i = s.indexOf("{:else if cmView?.state === 'found'}"), seg = s.slice(i, s.indexOf('{:else}', i)); assert.ok(!/opponentTier/.test(seg)); const j = s.indexOf("{#if cmView?.state === 'found'}"); assert.ok(!/opponentTier/.test(s.slice(j, s.indexOf('</div>\n      </div>', j)))); assert.ok(s.includes('<p class="cm-text">對手階級：{rkOppTierText()}</p>'), '進入對戰的畫面有階級'); assert.ok(s.includes('🏆 對手 {rkOppTierText()}</span>'), '對戰中也看得到'); };
+const S1 = (S) => { const s = S.page; if (s.includes('match-hub-live')) assert.ok(!s.includes("cmView?.state === 'found'") && !/opponentTier|opponentNick[^\n]*ranked/.test(S.dock), '⭐v6.755 找到對手的畫面在全站的 MatchDock，不顯示階級'); else { const i = s.indexOf("{:else if cmView?.state === 'found'}"), seg = s.slice(i, s.indexOf('{:else}', i)); assert.ok(!/opponentTier/.test(seg)); const j = s.indexOf("{#if cmView?.state === 'found'}"); assert.ok(!/opponentTier/.test(s.slice(j, s.indexOf('</div>\n      </div>', j)))); } assert.ok(s.includes('<p class="cm-text">對手階級：{rkOppTierText()}</p>'), '進入對戰的畫面有階級'); assert.ok(s.includes('🏆 對手 {rkOppTierText()}</span>'), '對戰中也看得到'); };
 await t('S1 對戰頁：找到對手時沒有階級；進入對戰與對戰中有', () => S1(CUR));
 const S2 = async (b, code) => { const h = await openPanel(b, code, { reply: "return V('found', { matchId: 'q1', opponentNick: '世界冠軍', opponentRating: 2100, msLeft: 15000, opponentTier: 0 });" }); await h.pg.click('.go'); await h.pg.waitForSelector('.dlg'); const x = await h.pg.locator('.dlg').innerText(); assert.ok(!/青銅|世界冠軍|2100/.test(x), x); assert.ok(x.includes('雙方都接受後，才會顯示對手的名稱和階級')); assert.deepEqual(h.errors, []); await h.pg.close(); };
 const browser = await pwLaunch('test-v6752 瀏覽器');
@@ -123,7 +125,7 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('不中止舊的', 'slot', 'cur?.ctl?.abort();\n      const me', 'const me', P.frozen);
   await mut('被取代的也算數', 'slot', 'return cur === me ? r : null;', 'return r;', P.frozen);
   await mut('過舊的回應不接著排', 'client', 'if (timer === null) schedule(g); return; }', 'return; }', P.cross);
-  await mut('對戰頁過舊的回應不接著排', 'page', 'if (!cmEntering && cmActive) cmSchedule(gen); return; }', 'return; }', R.cross);
+  // v6.755：對戰頁只剩「等開房」這一段在輪詢，同時最多一個在路上 ⇒ 過舊的回應只會發生在 client（上一條）
   await mut('取消用現在的帳號', 'client', 'if (was) d.leave(keepalive, f, auto);', 'if (was) d.leave(keepalive, d.begin?.(), auto);', P.account);
   await mut('遲到的加入用新流程退', 'client', 'if (r.ok) d.leave(false, f, true); return;', 'if (r.ok) d.leave(false, flow, true); return;', P.account);
   await mut('停止後仍卡著準備中', 'client', "s.error = ''; s.busy = false; s.answering = false;", "s.error = '';", P.account);
@@ -131,9 +133,9 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('請求不看帳號', 'api', "auth.currentUser?.uid !== u?.uid;", 'false;', Q1);
   await mut('等憑證後不再看', 'api', 'if (moved()) return accountChanged;   // 等憑證的時候換了帳號', '', Q1);
   await mut('取消用目前帳號', 'api', 'who: opts.flow?.who }, kind);\n}', '}, kind);\n}', Q1);
-  await mut('對戰頁不用席位', 'page', 'await cmPollSlot.run(gen, (signal) => casualMatchPoll(cmKind, cmFlow, signal), wake)', 'await casualMatchPoll(cmKind, cmFlow)', R.wake);
-  await mut('加入途中離開不退', 'page', 'if (r.ok) void casualMatchLeave({ flow, auto: true }, kind); return;', 'return;', async (S) => R.late({ ...S, page: S.page.replace('cmActive || cmJoining || (forceLeave', 'cmActive || (forceLeave') }));
-  if (browser) { const code = await bundlePanel(ROOT, (s) => s.replace('才會顯示對手的名稱和階級。</p>', '才會顯示對手的名稱和階級。{status.tiers?.[found.opponentTier ?? 0]?.name}</p>')); let ok = true; try { await S2(browser, code); } catch { ok = false; } if (ok) alive.push('視窗顯示階級'); }
+  await mut('對戰頁不用席位', 'page', 'await cmPollSlot.run(gen, (signal) => casualMatchPoll(cmKind, cmFlow, signal), wake)', 'await casualMatchPoll(cmKind, cmFlow)', R.wakePage);
+  // v6.755：「加入途中離開」改由全站的管理員處理，client 的突變「遲到的加入用新流程退」與 test-v6755 守
+  if (browser) { const code = await bundlePanel(ROOT, (s) => s.replace('才會顯示對手的名稱和階級。</p>', '才會顯示對手的名稱和階級。{found.state.view?.opponentNick}</p>')); let ok = true; try { await S2(browser, code); } catch { ok = false; } if (ok) alive.push('視窗顯示階級'); }
   assert.deepEqual(alive, []);
 });
 if (browser) await browser.close();

@@ -68,7 +68,7 @@ function scenW(read) {
     W1: e.includes("'海岱：選 2 張手牌放回牌庫下方，再抽 4 張'") && e.includes("'傷藥：選擇恢復 30 HP 的寶可夢'") && e.includes('`山崩：丟棄對手牌庫上方 ${take} 張')
       && e.includes("regPre('索財靈|連續擲幣', coinUntilTailsMultiplyPre(20, 0, '連續擲幣'));")   // 招式名不可動（卡面原文＋effectKey）
       && de.includes("'預估：傷害依擲硬幣次數而定'") && en.includes("'🎲 重試徽章：消除剛才擲硬幣結果，重新擲硬幣！'")
-      && pg.includes('<div class="first-pref-label">贏得擲硬幣時</div>') && pg.includes('📥 保留並排序（牌庫上方 → 下方）') && v3.includes('進棄牌區`'),
+      && (pg.includes('<div class="first-pref-label">贏得擲硬幣時</div>') || pg.includes('<FirstPrefPicker options={FIRST_PREF_BATTLE}'))   /* v6.755：文字搬到共用元件（贏得擲硬幣時） */ && pg.includes('📥 保留並排序（牌庫上方 → 下方）') && v3.includes('進棄牌區`'),
   };
 }
 const LABEL = {

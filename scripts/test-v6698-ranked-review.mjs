@@ -753,7 +753,7 @@ if (!HEAD_FAIL) {
   await mutate('前端 409 也重送', 'PAGE', "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;", "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 400;", 'R6');
   await mutate('等待後判準忽略代次', 'SRV', "        if (cg === _rkCfgGen && sg === _rkSeasonGen) return { cfg, season: se ? _rkSeasonLive(se, Date.now()) : se };",
     "        return { cfg, season: se ? _rkSeasonLive(se, Date.now()) : se };", 'S1');
-  await mutate('輪詢不用等待後判準', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        if (!_ctx) return res.json(_rqView(me.uid, cfg, Date.now()));",
+  await mutate('輪詢不用等待後判準', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        if (!_ctx) return _rqView(me.uid, cfg, Date.now());",
     "        const _ctx = { cfg, season: _se ? _rkSeasonLive(_se, Date.now()) : _se };", 'S3');
   await mutate('移除完整配對的一秒節流', 'SRV', '      if (!force && now - _rqPairAt < 1000) return;\n', '', 'M1');
   await mutate('移除建房等待後的設定重讀', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        now = Date.now();\n        const cfgR",
@@ -766,7 +766,7 @@ if (!HEAD_FAIL) {
   await mutate('戰報不認首局 id', 'SRV', "      if (e.gameId && typeof gameId === 'string' && gameId === e.gameId) return true;\n", "", 'W3');
   await mutate('戰報採信玩家端旗標', 'SRV', "if (_rkCand && typeof _rkRec === 'function' && _rkRec(doc.roomCode, _rkRoomSeen, body.matchId)) write.$set",
     "if ((body.ranked === true || _rkCand) && typeof _rkRec === 'function' && (body.ranked === true || _rkRec(doc.roomCode, _rkRoomSeen, body.matchId))) write.$set", 'W4');
-  await mutate('輪詢不分有沒有狀態', 'SRV', "        if (!_rqQueue.has(me.uid) && !_rqByUid.has(me.uid)) return res.json(_rqView(me.uid, null, now));\n        const _cg = _rkCfgGen;\n        const cfg = await _rkGetConfig();",
+  await mutate('輪詢不分有沒有狀態', 'SRV', "        if (!_rqQueue.has(me.uid) && !_rqByUid.has(me.uid)) return _rqView(me.uid, null, now);\n        const _cg = _rkCfgGen;\n        const cfg = await _rkGetConfig();",
     "        const _cg = _rkCfgGen;\n        const cfg = await _rkGetConfig();", 'Z3');
   await mutate('設定快取改回 30 秒到期', 'SRV', "if (!force && _rkCfgCache && (_rkCfgOk || now - _rkCfgAt < 30000)) return _rkCfgCache;", "if (!force && _rkCfgCache && now - _rkCfgAt < 30000) return _rkCfgCache;", 'Z3');
   await mutate('回報不等索引', 'SRV', "        if (!(await _rqEnsureIndexes()) || !(await _rkRoomsEnsure())) return res.status(503).json({ rankedApi: 1, error: '結算中，請稍後再試' });",

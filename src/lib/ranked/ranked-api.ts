@@ -54,6 +54,8 @@ export interface RankedBoard {
   minGames?: number;
   updatedAt?: number;
   myRank?: number | null;
+  /** ⭐v6.755 自己的 PR（1～99；null＝還沒統計到或人數不足；舊伺服器沒有這個欄位） */
+  myPct?: number | null;
   rows?: RankedBoardRow[];
 }
 /** ⭐v6.743 最近 20 場的一列。state：scored 計分／unscored 不計分／voided 作廢／pending 結算中 */

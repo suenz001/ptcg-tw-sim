@@ -28,7 +28,7 @@
   <div class="dsb-banner dsb-anon">
     <span class="dsb-text">📱 目前僅存在此瀏覽器，登入後可同步跨裝置使用。</span>
     {#if onOpenAuth}
-      <button type="button" class="dsb-btn" onclick={onOpenAuth}>登入／建帳</button>
+      <button type="button" class="dsb-btn" onclick={onOpenAuth}>登入／建立帳號</button>
     {/if}
   </div>
 {:else if !anonymous && syncStatus === 'error'}

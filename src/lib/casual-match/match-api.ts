@@ -142,6 +142,14 @@ export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name
   return post('join', { deckEntries: deckEntries.map((e) => ({ cardId: String(e.cardId), count: Number(e.count) || 0 })), deckName, name, ...(flow ? { cid: flow.cid } : {}) }, { who: flow?.who }, kind);
 }
 export function casualMatchPoll(kind: MatchKind = 'casual', flow?: MatchFlow, signal?: AbortSignal): Promise<CasualMatchResult> { return post('poll', flow ? { cid: flow.cid } : {}, { who: flow?.who, signal }, kind); }
+/** ⭐v6.755 同時排兩種時一次查完兩邊（server v2.26）：請求數與只排一種時一樣。伺服器還沒更新 ⇒ both＝false，呼叫端改成各查各的。 */
+export async function matchPollBoth(flows: Record<MatchKind, MatchFlow | undefined>, signal?: AbortSignal): Promise<{ both: boolean; casual: CasualMatchResult; ranked: CasualMatchResult }> {
+  const cid = (k: MatchKind) => (flows[k] ? { cid: flows[k]!.cid } : {});
+  const r = await post('queue-poll', { casual: cid('casual'), ranked: cid('ranked') }, { who: (flows.casual ?? flows.ranked)?.who, signal });
+  if (!r.ok) return { both: r.code !== 'unsupported', casual: r, ranked: r };
+  const q = (r.view as CasualMatchView & { ranked?: CasualMatchView | null }).ranked;
+  return { both: true, casual: r, ranked: q?.casualMatchApi === 1 ? { ok: true, view: q } : { ok: false, message: '連線不穩或伺服器忙碌，請稍後再試', code: 'network', status: 0 } };
+}
 export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual', flow?: MatchFlow): Promise<CasualMatchResult> { return post('accept', { matchId, accept, ...(flow ? { cid: flow.cid } : {}) }, { who: flow?.who }, kind); }
 export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs?: number, flow?: MatchFlow): Promise<CasualMatchResult> { return post('room', { matchId, roomCode, ...(flow ? { cid: flow.cid } : {}) }, { ...(timeoutMs ? { timeoutMs } : {}), who: flow?.who }, kind); }
 /** keepalive：關頁面時也送得出去。⭐v6.752 flow：用哪個帳號取消；auto：自動清理 ⇒ 只取消這一次加入的（玩家自己按取消帶 mcid ⇒ 一律取消，見 MatchFlow）；fail：自動流程失敗，不是玩家要走；report：只回報、不取消。 */

@@ -540,9 +540,12 @@ await T('E1 三支端點的 client 呼叫**都沒有**送 playerId（body 字面
   for (const [needle, label] of calls) {
     const i = PAGE.indexOf(needle);
     assert.ok(i > 0, '找不到 client 呼叫：' + label);
-    assert.strictEqual(PAGE.split(needle).length - 1, 1, label + ' 的呼叫點不只一處（新增的那處也要檢查）');
-    const seg = PAGE.slice(i, PAGE.indexOf('}', PAGE.indexOf('{', i)) + 1);
-    assert.ok(!/playerId/.test(seg), '⚠⚠ ' + label + ' 的 body 帶了 playerId ⇒ 這道 gate 會擋到真玩家：' + seg.slice(0, 200));
+    // ⭐v6.755（Rule 40）：/checkin 多一處（對戰中的報到視窗）⇒ 每一處都檢查
+    assert.strictEqual(PAGE.split(needle).length - 1, label === '/checkin' ? 2 : 1, label + ' 的呼叫點數量變了（新增的那處也要檢查）');
+    for (let k = i; k >= 0; k = PAGE.indexOf(needle, k + 1)) {
+      const seg = PAGE.slice(k, PAGE.indexOf('}', PAGE.indexOf('{', k)) + 1);
+      assert.ok(!/playerId/.test(seg), '⚠⚠ ' + label + ' 的 body 帶了 playerId ⇒ 這道 gate 會擋到真玩家：' + seg.slice(0, 200));
+    }
   }
 });
 

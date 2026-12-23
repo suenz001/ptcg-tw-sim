@@ -558,7 +558,8 @@ T('F7 ⭐⭐⭐ 零額外請求：整份 +page.svelte 的診斷送出點數量�
   assert.strictEqual(send, 16, '_tSendClientDiag 的出現次數變了（＝多了送出點），實際 ' + send);
   // 本版一行 tApi 都沒有新增（錦標賽零接觸）。
   const tapi = (PAGE.match(/\btApi\(/g) || []).length;
-  assert.strictEqual(tapi, 37, 'tApi 的呼叫點數量變了（錦標賽必須零接觸），實際 ' + tapi);
+  // ⭐v6.755（Rule 40）：對戰中的報到視窗合法新增 1 個呼叫點（玩家按「立即報到」才送；不是輪詢、不是診斷）⇒ 37 → 38。
+  assert.strictEqual(tapi, 38, 'tApi 的呼叫點數量變了（錦標賽必須零接觸），實際 ' + tapi);
   const fet = (PAGE.match(/\bfetch\(/g) || []).length;
   // ⭐v6.384 合法新增 1 個 fetch 呼叫點（3 → 4）：休閒（一般）對戰的版本閘要抓公開門檻
   //   GET /api/client-min-version（站長 2026-09-14 裁定「所有人都擋，含匿名」⇒ 門檻

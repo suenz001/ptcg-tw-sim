@@ -43,7 +43,7 @@ const COLLAPSE_OFF_ALLOW = ['<div class="cm-found" use:modalDrag={{ collapsible:
 await T('A2 ⭐對戰頁關掉折疊的視窗只有白名單裡那幾個（collapsible:false 需要理由）', () => {
   const offAll = (PAGE.match(/collapsible:\s*false/g) || []).length;
   const offAllowed = COLLAPSE_OFF_ALLOW.reduce((k, w) => k + PAGE.split(w).length - 1, 0);
-  assert.ok(offAll === offAllowed && offAllowed === 2 && !/collapsible:\s*false/.test(MPB), '有不在白名單的視窗關掉了折疊鈕（' + offAll + ' 處、白名單命中 ' + offAllowed + '）');
+  assert.ok(offAll === offAllowed && offAllowed === (PAGE.includes('$lib/casual-match/match-hub-live') ? 1 : 2) && !/collapsible:\s*false/.test(MPB), '有不在白名單的視窗關掉了折疊鈕（' + offAll + ' 處、白名單命中 ' + offAllowed + '）');
   const n = (PAGE.match(/use:modalDrag/g) || []).length + (MPB.match(/use:modalDrag/g) || []).length;
   assert.ok(n >= 25, '只掃到 ' + n + ' 個 use:modalDrag（掃描器壞了？）');
 });

@@ -58,7 +58,9 @@ function unitChecks(M) {
     && O({}, 'opponent') === 'opponent' && O({ coinPref: 'opponent' }, 'first') === 'first' && O({ coinPref: 'x' }, 'second') === 'second'
     && O(undefined, 'first') === 'first' && O(null, 'second') === 'second';
   // U3 選項清單：第一個是「不設定」（''），其餘恰好是三個合法值
-  const vals = (M.DECK_COIN_PREF_OPTIONS || []).map((o) => o.value);
+  // ⭐v6.755（Rule 40）：選項搬到全站共用的 FirstPrefPicker.svelte（FIRST_PREF_DECK），判準不變
+  const pickP = join(ROOT, 'src/lib/ui/FirstPrefPicker.svelte');
+  const vals = (M.DECK_COIN_PREF_OPTIONS || (M.DECK_COIN_PREF_VALUES && existsSync(pickP) ? [...(/FIRST_PREF_DECK: [^=]*= \[([^\]]*)\]/.exec(readFileSync(pickP, 'utf8'))?.[1] ?? '').matchAll(/'([^']*)'/g)].map((m) => ({ value: m[1] })) : [])).map((o) => o.value);
   r.U3 = vals.join('|') === '|random|first|second' && JSON.stringify([...(M.DECK_COIN_PREF_VALUES || [])]) === '["random","first","second"]';
   return r;
 }

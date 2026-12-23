@@ -530,16 +530,14 @@
           <button
             type="button"
             class="ppe-stat-toggle is-engagement"
+            class:is-off={!showPostEngagement}
             aria-pressed={showPostEngagement}
-            title="公開牌組投稿的按讚與下載合計"
+            title="公開牌組投稿的按讚與下載合計；點一下顯示／再點一下不顯示"
             onclick={() => { showPostEngagement = !showPostEngagement; postEngagementTouched = true; saveMsg = ''; }}
-          >
-            <span>投稿互動 {formatProfilePostEngagement(serverProfile.postEngagement) ?? '—'}</span>
-            <span class="ppe-engagement-state">{showPostEngagement ? '顯示' : '隱藏'}</span>
-          </button>
+          >投稿互動 {formatProfilePostEngagement(serverProfile.postEngagement) ?? '—'}</button>
         </div>
         {#if !collapsible || !collapsed}
-          <div class="ppe-pv-tip">💡 點一下上方統計徽章即可切換「顯示／不顯示」（按下方儲存後生效）</div>
+          <div class="ppe-pv-tip">💡 點一下上方徽章即可切換；有刪除線＝名片上不顯示（按下方儲存後生效）</div>
         {/if}
       </div>
       <button
@@ -845,24 +843,9 @@
     color: #9ae8cb;
   }
   .ppe-stat-toggle.is-engagement {
-    flex-wrap: wrap;
-    gap: 4px;
-    min-height: 28px;
-    max-width: 100%;
-    overflow-wrap: anywhere;
     border-color: #507e80;
     background: #15363a;
     color: #c1edf0;
-  }
-  .ppe-engagement-state {
-    padding: 1px 5px;
-    border-radius: 999px;
-    background: #286a4c;
-    color: #fff;
-  }
-  .ppe-stat-toggle[aria-pressed='false'] .ppe-engagement-state {
-    background: #3e5148;
-    color: #f2f7f4;
   }
   .ppe-stat-toggle.is-off {
     opacity: 0.46;

@@ -16,7 +16,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rd = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); console.log('  ✅ ' + name); pass++; } catch (e) { console.log('  ❌ ' + name + '：' + String(e?.message ?? e).slice(0, 400)); fail++; } }
-const CLIENT = rd('src/lib/ranked/ranked-match-client.ts'), PANEL = rd('src/lib/ranked/RankedMatchPanel.svelte'), PAGE = rd('src/routes/ranked/+page.svelte'), GAME = rd('src/routes/game/+page.svelte');
+const CLIENT = rd('src/lib/ranked/ranked-match-client.ts'), PANEL = rd('src/lib/ranked/RankedMatchPanel.svelte'), PAGE = rd('src/routes/ranked/+page.svelte'), GAME = rd('src/routes/game/+page.svelte'), DOCK = rd('src/lib/casual-match/MatchDock.svelte'), PICK = rd('src/lib/ui/FirstPrefPicker.svelte');
 let toJs = null;
 try { const e = await import('esbuild'); toJs = (s) => e.transformSync(s, { loader: 'ts', format: 'esm' }).code; }
 catch { const m = await import('node:module'); if (typeof m.stripTypeScriptTypes === 'function') { process.removeAllListeners('warning'); toJs = (s) => m.stripTypeScriptTypes(s); } }
@@ -126,18 +126,18 @@ await t('D2 回放鈕：對得到本機回放才出現；只讀瀏覽器資料�
 });
 await t('D3 對戰頁：登入狀態一回來就接手（不等雲端牌組同步）、同一套建房流程；回放看完或讀不到都回積分賽頁', () => {
   const a = GAME.indexOf('_unsubAuth = onAuthStateChanged('), b = GAME.indexOf("if (u) rkResumeHandoff(u.isAnonymous ? '' : u.uid);", a), c = GAME.indexOf('await retryPendingDecksRevBump(u.uid)', a); assert.ok(a > 0 && b > a && c > b);
-  const f = GAME.slice(GAME.indexOf('  let rkHandoffWait = $state('), GAME.indexOf('// ⭐v6.694 積分賽房的對局「雙方都完成開局」')); assert.ok(f.includes('cmApply(h.view, gen, ++cmReqSeq);') && f.includes("cmKind = 'ranked'") && f.includes('rkAutoOpened = true;'));
+  const f = GAME.slice(GAME.indexOf('  let rkHandoffWait = $state('), GAME.indexOf('// ⭐v6.694 積分賽房的對局「雙方都完成開局」')); assert.ok(f.includes('cmApply(h.view, gen, ++cmReqSeq);') && f.includes("cmKind = h.kind ?? 'ranked'") && f.includes('rkAutoOpened = true;'));
   const x = GAME.slice(GAME.indexOf('  function tExitReplay() {'), GAME.indexOf('  function tExitReplay() {') + 400); assert.ok(x.includes("if (rkReplayBack) { rkReplayBack = false; void goto(base + '/ranked'); return; }"));
   assert.ok(GAME.includes('if (_rkr) void playSavedReplay(_rkr, true);')); assert.ok(/if \(!data && fromRanked\) \{ saveRankedNotice\([^\n]*goto\(base \+ '\/ranked'/.test(GAME));
 });
 /** ⭐複審 P2-A／P3-1：把對戰頁「接手＋套牌」原文抽出來跑（假的房間 API、可推進的計時器）。 */
 const handoffRun = async (G, o = {}) => {
   const cut = (a, b) => { const i = G.indexOf(a), j = G.indexOf(b, i); assert.ok(i > 0 && j > i, a); return G.slice(i, j); };
-  const src = cut('  let rkHandoffWait = $state(', '  // ⭐v6.694 積分賽房的對局「雙方都完成開局」').replace(/\$state\(/g, '(') + cut('  async function cmSeatReady() {', '  // >>> v6698-ranked-room-pending') + cut('  async function handleSetDeck(', '  // v3.9993：偵測');
+  const src = cut(G.includes('  const cmEntryUrl = ') ? '  const cmEntryUrl = ' : '  let rkHandoffWait = $state(', '  // ⭐v6.694 積分賽房的對局「雙方都完成開局」').replace(/\$state\(/g, '(') + cut('  async function cmSeatReady() {', '  // >>> v6698-ranked-room-pending') + cut('  async function handleSetDeck(', '  // v3.9993：偵測');
   const log = [], tm = []; const old = { ...DECK('a'), entries: [{ cardId: 'old', count: 60 }] }, neu = { ...DECK('a'), entries: [{ cardId: 'new', count: 60 }] };
   const h = o.noHandoff ? null : { uid: 'u1', deckId: 'a', deck: neu, name: '甲', firstPref: 'first', view: { state: 'host' } };
   const f = fnOf('X', (`const { log, h, setTimeout, clearTimeout } = X; let decks = X.decks, mode = '', cmError = '', cmNotice = '', rkAutoOpened = false, myName = '', cmDeckId = '', cmFirstPref = '', cmKind = '', cmFormKind = '', cmGen = 0, cmReqSeq = 0, roomCode = '', myDeckId = '', onlineError = '', hidden = false;
-    const rkEntryUrl = true, casualMatchAvailable = () => true, hasRankedHandoff = () => true, takeRankedHandoff = (u) => (u && h && h.uid === u ? h : null), countDeckCards = (e) => e.reduce((a, x) => a + x.count, 0);
+    const rkEntryUrl = true, URLSearchParams = globalThis.URLSearchParams, location = { search: '?ranked=1' }, isTournament = false, isTReplay = false, game = null, firebaseUser = null; let onlineStep = 'join', cmEntering = false; const casualMatchAvailable = () => true, hasRankedHandoff = () => true, takeRankedHandoff = (u) => (u && h && h.uid === u ? h : null), countDeckCards = (e) => e.reduce((a, x) => a + x.count, 0);
     let cmFlow, cmFlowJoined; const newMatchFlow = (cid) => ({ cid: cid || 'new' }), rankedHandoffCid = () => '', casualMatchLeave = async (_, k) => { log.push('leave:' + k); }, setSeatDeck = async (c, e, id) => { log.push('deck:' + id + ':' + e[0].cardId); }, setSeatFirstChoice = async (c, p) => { log.push('fp:' + p); }, setSeatReady = async () => { log.push('ready'); }, cmHideRoomOverlay = () => { hidden = true; };
     const cmApply = (v, g) => { log.push('apply:' + v.state + ':' + (g === cmGen)); };
     ${src.replace(/allDecks/g, '(decks)')}
@@ -175,9 +175,9 @@ await t('D5 選牌組只讀不寫：不動本機牌組、歸屬、雲端版本',
   const s = rd('src/lib/decks/member-deck-read.ts'); for (const w of ['saveDecks', 'writeDeckOwnership', 'recordCloudDecksRev', 'isolateCrossAccountLocalStorage', 'syncDeckToCloud', 'removeDeckFromCloud', 'setItem', 'markMember', 'BumpP']) assert.ok(!s.includes(w), w);
 });
 await t('D6 卡片：開始前不發請求（沒有 onMount 請求）、舊版先提示更新、關分頁退出佇列、暱稱不用 at-html', () => {
-  const om = PANEL.slice(PANEL.indexOf('  onMount('), PANEL.indexOf('  onDestroy(')); assert.ok(!/fetch\(|mt\.start|casualMatch/.test(om)); assert.ok(om.includes("window.addEventListener('pagehide', onHide)")); assert.ok(!PANEL.includes('{@html'));
-  assert.ok(om.includes('loadAudioPrefs();'), '不讀設定 ⇒ 設過靜音的人仍會聽到提示音');
-  const st = PANEL.slice(PANEL.indexOf('  async function start() {'), PANEL.indexOf('  async function refresh()')); assert.ok(st.indexOf('await versionOk()') < st.indexOf('await mt.start()')); assert.ok(!PANEL.includes('你'), '對外文字不用「你」');
+  const om = PANEL.slice(PANEL.indexOf('  onMount('), PANEL.indexOf('  onDestroy(')); assert.ok(!/fetch\(|mt\.start|casualMatch/.test(om)); const LIVE = rd('src/lib/casual-match/match-hub-live.ts'); assert.ok(LIVE.includes("window.addEventListener('pagehide', () => matchHub.stopAll('', true))"), '⭐v6.755 關分頁退出佇列改由全站的管理員做'); assert.ok(!PANEL.includes('{@html'));
+  assert.ok(LIVE.includes('loadAudioPrefs();'), '不讀設定 ⇒ 設過靜音的人仍會聽到提示音');
+  const st = PANEL.slice(PANEL.indexOf('  async function start() {'), PANEL.indexOf('  async function refresh()')); assert.ok(st.indexOf('await versionOk()') < st.indexOf("await startMatch('ranked'")); assert.ok(!PANEL.includes('你'), '對外文字不用「你」');
 });
 
 await t('D7 選牌組實跑：只列自己的（前一個帳號的一副都不列、匿名期間自己建的留著）、讀取次數、讀不到雲端的退路', async () => {
@@ -201,9 +201,9 @@ await t('D7 選牌組實跑：只列自己的（前一個帳號的一副都不�
 console.log('E 版面（Playwright）');
 const browser = await pwLaunch('test-v6747 E 版面');
 if (browser) {
-  const g = (s) => s.replace(/:global\(((?:[^()]|\([^()]*\))*)\)/g, '$1'), css = g(cssOf(PAGE)) + '\n' + g(cssOf(PANEL)) + '\nbody{margin:0;font-family:sans-serif}*{animation:none!important}';
+  const g = (s) => s.replace(/:global\(((?:[^()]|\([^()]*\))*)\)/g, '$1'), css = g(cssOf(PAGE)) + '\n' + g(cssOf(PANEL)) + '\n' + g(cssOf(DOCK)) + '\n' + g(cssOf(PICK)) + '\n:root{--ui-border:#ccc}' + '\nbody{margin:0;font-family:sans-serif}*{animation:none!important}';
   const long = '超級長的玩家名稱與牌組名稱'.repeat(3);
-  const form = `<section class="mt"><h2>⚔️ 積分賽配對 <small>標準賽</small></h2><label class="f">玩家名稱<input type="text" value="${long}"></label><label class="f">使用牌組<select><option>${long}</option></select></label><div class="f" id="rk-fp">贏得擲硬幣時</div><div class="fp">${['🎲 隨機', '⚡ 先攻', '🛡️ 後攻', '🤝 對手決定'].map((x) => `<button>${x}</button>`).join('')}</div><button class="go">開始配對</button></section>`;
+  const form = `<section class="mt"><h2>⚔️ 積分賽配對 <small>標準賽</small></h2><label class="f">玩家名稱<input type="text" value="${long}"></label><label class="f">使用牌組<select><option>${long}</option></select></label><div class="fpp"><div class="fpp-l">贏得擲硬幣時</div><div class="fp four">${['🎲 隨機', '⚡ 先攻', '🛡️ 後攻', '🤝 對手決定'].map((x) => `<button>${x}</button>`).join('')}</div></div><button class="go">開始配對</button></section>`;
   const li = (rp) => `<li><span class="res w">勝</span><div class="h-main"><div class="h-opp">vs ${long}</div><div class="h-sub">12/22 13:40</div></div>${rp ? '<a class="rp" href="#">▶<span class="rp-t">&nbsp;回放</span></a>' : ''}<div class="h-delta"><b class="up">+18</b><span>1703 → 1721</span></div></li>`;
   const dlg = `<div class="bk"><div class="dlg"><h3>找到對手！</h3><div class="o">${long}</div><p class="s">剩下 11 秒</p><div class="two"><button class="go">接受</button><button class="cx">拒絕</button></div></div></div>`;
   for (const w of [320, 360, 390]) await t(`E1 手機 ${w} 寬：不撐寬、按鈕字不被切、觸控高度夠、名字看得到`, async () => {
@@ -227,7 +227,8 @@ if (browser) {
   if (code) {
     const OPEN = { visible: true, open: true, season: { id: 's', name: 'S' }, tiers: [{ name: '青銅', min: 0 }] }, n = (T, k) => T.log.filter((x) => x[0] === k).length;
     const G = {};
-    G.idle = async (c) => { const h = await openPanel(browser, c); await h.wait(300); const T = await h.T(); await h.pg.close(); assert.deepEqual(h.errors, []); assert.ok(!T.mountErr, T.mountErr); assert.deepEqual([T.local, T.cloud, T.log.length, T.prefs], [1, 0, 0, 1], '打開頁面：本機讀一次、雲端零讀取、零配對請求'); };
+    G.idle = async (c) => { const h = await openPanel(browser, c); await h.wait(300); const T = await h.T(); await h.pg.close(); assert.deepEqual(h.errors, []); assert.ok(!T.mountErr, T.mountErr); assert.deepEqual([T.local, T.cloud, T.log.length, T.prefs], [1, 0, 0, 0], '打開頁面：本機讀一次、雲端零讀取、零配對請求（⭐v6.755 音量設定改在開始配對時讀）'); };
+    G.idle2 = async (c) => { const h = await openPanel(browser, c); await h.wait(100); for (let i = 0; i < 3; i++) { await h.set({ status: { ...OPEN, tiers: [...OPEN.tiers] } }); await h.wait(60); } const T = await h.T(); await h.pg.close(); assert.equal(T.local, 1, '狀態更新不可以重讀牌組'); };
     G.cloudOnce = async (c) => {
       const h = await openPanel(browser, c, { localDecks: null }); await h.wait(200); assert.equal((await h.T()).cloud, 0, '本機沒有這個帳號的牌組：只是來看頁面也不可以讀整批'); await h.pg.click('.pull'); await h.wait(300); const T = await h.T(); assert.equal(T.cloud, 1, '按了才讀，而且只讀一次'); assert.ok((await h.text()).includes('牌組b')); assert.deepEqual(h.errors, []); await h.pg.close();
       const k = await openPanel(browser, c); await k.pg.click('h2'); await k.pg.focus('input'); await k.pg.click('.fp button'); await k.wait(200); assert.equal((await k.T()).cloud, 1, '碰到卡片核對一次，之後不再讀'); await k.pg.close();
@@ -240,7 +241,7 @@ if (browser) {
     G.leaveEarly = async (c) => { const h = await openPanel(browser, c); await h.pg.evaluate(() => { window.fetch = () => new Promise(() => {}); }); await h.pg.click('.go'); await h.wait(100); await h.set({ show: false }); await h.wait(1700); const T = await h.T(); await h.pg.close(); assert.equal(n(T, 'join'), 0, '還在等版本檢查就離開頁面 ⇒ 不可在背景排隊'); };
     const FOUND = "if (k === 'join') return V('found', { matchId: 'q1', opponentNick: '小華', msLeft: 15000, opponentTier: 0 }); if (k === 'accept') return ok ? V('host', { matchId: 'q1', opponentNick: '小華' }) : V('idle'); return V('found', { matchId: 'q1', opponentNick: '小華', msLeft: 9000, opponentTier: 0 });";
     G.enter = async (c) => {
-      const h = await openPanel(browser, c, { reply: FOUND }); await h.pg.click('.go'); await h.pg.waitForSelector('.dlg'); assert.ok(await h.pg.evaluate(() => document.activeElement?.textContent === '接受'), '焦點放到接受'); assert.deepEqual((await h.T()).sfx, ['match-found']); await h.pg.click('.dlg .go'); await h.wait(200);
+      const h = await openPanel(browser, c, { reply: FOUND }); await h.pg.click('.go'); await h.pg.waitForSelector('.dlg'); assert.ok(await h.pg.evaluate(() => document.activeElement?.textContent === '接受'), '焦點放到接受'); assert.deepEqual((await h.T()).sfx, ['match-found']); assert.equal((await h.T()).prefs, 1, '播提示音之前要先讀音量設定'); await h.pg.click('.dlg .go'); await h.wait(200);
       let T = await h.T(); assert.deepEqual(T.goto, ['/game?mode=online&ranked=1']); const o = await h.pg.evaluate(() => JSON.parse(sessionStorage.getItem('ptcg-ranked-handoff'))); assert.deepEqual([o.uid, o.deckId, o.deck.entries[0].count, o.name, o.firstPref, o.view.state], ['u1', 'a', 60, '阿明', 'random', 'host']);
       const q = n(T, 'poll'); await h.set({ show: false }); await h.wait(150); T = await h.T(); assert.equal(n(T, 'leave'), 0, '換頁時不可退掉剛成立的配對'); assert.equal(n(T, 'poll'), q); assert.deepEqual(h.errors, []); await h.pg.close();
     };
@@ -256,12 +257,12 @@ if (browser) {
     G.old = async (c) => { const h = await openPanel(browser, c, { minVer: '{"enabled":true,"min":"99.0"}' }); await h.pg.click('.go'); await h.wait(300); assert.equal(n(await h.T(), 'join'), 0, '舊版先提示更新'); await h.pg.click('.two .cx'); await h.wait(300); assert.equal(n(await h.T(), 'join'), 1, '可以略過'); await h.pg.close(); };
     for (const [k, v] of Object.entries({ idle: 'G1 打開頁面：不自我觸發、零雲端讀取、零配對請求', cloudOnce: 'G2 牌組：需要才讀，每次進頁最多一次', keep: 'G3 配對中：牌組核對回來、狀態更新都不取消；登出才取消', leaveEarly: 'G4 按了開始馬上離開 ⇒ 不在背景排隊', enter: 'G5 找到對手 → 接受 → 帶著牌組換到對戰頁', reopen: 'G9 開放時間到了自動重讀：最多 3 次、逐次拉長', closed: 'G6 沒開放／沒登入：不讀牌組與預組，可重新檢查', old: 'G7 舊版網頁先提示更新' })) await t(v, () => G[k](code));
     await t('G8 元件突變都要翻紅（含審查抓到的第一版寫法）', async () => {
-      const alive = [], fixed = "untrack(() => { deckSeq++; pull = null; pulling = false; mt.stop(false, true); decks = u ? readMemberDecksLocal(u) : []; });";
+      const alive = [], fixed = "untrack(() => { deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; });";
       for (const [name, a, b, k] of [
-        ['第一版：effect 讀自己剛寫的牌組', fixed, 'deckSeq++; pull = null; mt.stop(); decks = u ? readMemberDecksLocal(u) : []; if (u && !decks) void pullDecks();', 'idle'],
-        ['沒有 untrack', fixed, "deckSeq++; pull = null; pulling = false; mt.stop(); decks = u ? readMemberDecksLocal(u) : []; void status.open;", 'keep'],
+        ['第一版：effect 讀自己剛寫的牌組', fixed, 'deckSeq++; pull = null; decks = u ? readMemberDecksLocal(u) : []; if (u && !decks) void pullDecks();', 'idle'],
+        ['沒有 untrack', fixed, "deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; void status.tiers;", 'idle2'],
         ['進頁就讀整批', fixed, fixed + ' if (u && !untrack(() => decks)) void untrack(pullDecks);', 'cloudOnce'],
-        ['不帶牌組', ', deck: $state.snapshot(startedDeck) as Deck', '', 'enter'],
+        ['不帶牌組', 'deck: $state.snapshot(d) as Deck', 'deck: { ...d, entries: [] } as Deck', 'enter'],
         ['自動重讀沒有上限', ' || autoN >= 3) return;', ') return;', 'reopen'],
         ['關著也讀預組', '{#if usable}<PresetCatalog', '{#if true}<PresetCatalog', 'closed'],
       ]) { assert.equal(PANEL.split(a).length - 1, 1, '突變錨點不唯一：' + name); const c = await bundlePanel(ROOT, (s) => s.replace(a, () => b)); try { await G[k](c); alive.push(name); } catch { /* 預期翻紅 */ } }

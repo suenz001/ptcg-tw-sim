@@ -10255,6 +10255,15 @@ import('firebase-admin').then(async ({ default: admin }) => {
         },
       };
     }
+    // ⭐v2.26（站長 2026-12-23）可以同時排一般對戰與積分賽，先配到哪個就打哪個。兩邊的佇列都在同一個行程的記憶體裡，配對是同步做完的 ⇒ 用下面兩條規則就不會同時配到兩場：
+    //   ・另一邊已經找到對手（等接受起）⇒ 這一邊的排隊先暫停：不拿來配，但位置與等待時間都留著；另一邊沒成 ⇒ 自動恢復。
+    //   ・另一邊雙方都接受了 ⇒ 這一邊才正式退出（_mqWon）。全部只看記憶體，不增加任何查詢。
+    //   ・另一邊的配對已經過了期限、但沒有人查過那一邊 ⇒ 先請那一邊照自己的規則收掉（sweep），不可以讓這一邊一直暫停。
+    const _mqBusy = (byUid, matches, uid, sweep) => { let m = matches.get(byUid.get(uid)); if (m && m.deadline && Date.now() > m.deadline && m.phase !== 'done' && m.phase !== 'cancelled') { sweep(Date.now()); m = matches.get(byUid.get(uid)); } return !!m && (m.phase === 'accept' || m.phase === 'create' || m.phase === 'verifying'); };
+    /** 這場雙方都接受了 ⇒ 兩個人都退出另一邊的排隊（不必提示：前端已經要進對戰了）。 */
+    function _mqWon(m, queue) { queue.delete(m.a.uid); queue.delete(m.b.uid); }
+    /** 另一邊的這一場擋不擋「加入」：等接受中不擋（先暫停著排）；雙方都接受之後（建房、剛交付）照舊擋。 */
+    const _mqJoinBlocked = (byUid, matches, uid, sweep) => { if (matches.has(byUid.get(uid))) sweep(Date.now()); /* 過期、打完很久的先照那一邊的規則清掉，否則沒有人排那一種時會一直擋著 */ const m = matches.get(byUid.get(uid)); return !!m && m.phase !== 'accept' && m.phase !== 'cancelled'; };
     // <<< v224-match-flow
     // >>> v185-casual-automatch
     // ⭐⭐ server v1.85（2026-11-15 站長需求）：休閒線上對戰「⚡ 自動配對」。
@@ -10331,11 +10340,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
       for (const [k, v] of _cmNotice) if (now - v.at > CM_DONE_KEEP_MS) _cmNotice.delete(k);
       if (_cmLastOpp.size > 5000) for (const [k, v] of _cmLastOpp) if (now - v.at > CM_LAST_OPP_KEEP_MS) _cmLastOpp.delete(k);
     }
+    const _cmPaused = (uid) => typeof _rqByUid !== 'undefined' && _mqBusy(_rqByUid, _rqMatches, uid, (t) => _rqSweep(t));   // ⭐v2.26 積分賽已經找到對手 ⇒ 一般對戰先暫停（規則見 v224-match-flow）
     /** 先到先配：依排隊順序，每個人找第一個可以配的；上一場的對手只在雙方都等滿 CM_REPEAT_WAIT_MS 且沒有別人時才配。 */
     function _cmTryPair(now, force) {
       if (!force && !_cmPairDirty && now - _cmPairAt < 1000) return;
       _cmPairDirty = false; _cmPairAt = now;
-      const waiting = [..._cmQueue.values()].filter((e) => !_cmByUid.has(e.uid)).sort((x, y) => x.joinedAt - y.joinedAt);
+      const waiting = [..._cmQueue.values()].filter((e) => !_cmByUid.has(e.uid) && !_cmPaused(e.uid)).sort((x, y) => x.joinedAt - y.joinedAt);
       const used = new Set();
       for (let i = 0; i < waiting.length; i++) {
         const x = waiting[i];
@@ -10413,16 +10423,16 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (_m && (_m.phase === 'accept' || _m.phase === 'create')) { _cmFlow.take(f); return res.json(_cmView(me.uid, now)); }
           _cmByUid.delete(me.uid);
         }
-        // ⭐v1.92 一般與積分賽自動配對互斥（積分賽佇列在後面的 v191 區塊宣告；處理請求時早已初始化）
-        if (typeof _rqQueue !== 'undefined' && (_rqQueue.has(me.uid) || _rqByUid.has(me.uid))) return res.status(409).json({ casualMatchApi: 1, error: '正在積分賽配對中，請先取消再開始自動配對', code: 'casual-match-busy' });
+        // ⭐v2.26 可以同時排積分賽；只有積分賽已經成立才擋（積分賽佇列在後面的 v191 區塊宣告；處理請求時早已初始化）
+        if (typeof _rqQueue !== 'undefined' && _mqJoinBlocked(_rqByUid, _rqMatches, me.uid, (t) => _rqSweep(t))) return res.status(409).json({ casualMatchApi: 1, error: '積分賽已經配對成功，正在進入對戰', code: 'casual-match-busy' });
         const cur = _cmQueue.get(me.uid);
         if (!cur && _cmQueue.size >= CM_QUEUE_MAX) return res.status(503).json({ casualMatchApi: 1, error: '目前配對的人太多，請稍後再試', code: 'casual-match-full' });
         const blocked = await _cmLoadBlocked(me.email);
         if (f.dead) return res.json(f.cid ? _cmIdle() : _cmView(me.uid, now));   // 等封鎖名單時已經取消 ⇒ 不放回佇列
         { const _m = _cmMatches.get(_cmByUid.get(me.uid)); if (_m && (_m.phase === 'accept' || _m.phase === 'create')) { _cmFlow.take(f); return res.json(_cmView(me.uid, now)); } }   // ⭐v2.24 等待期間另一個分頁已經配到
         const cur2 = _cmQueue.get(me.uid);   // ⭐v2.24 用等待後的那一份（等待期間可能有別的分頁排進去）
-        // ⭐v1.93 等待期間另一個請求已經排進積分賽 ⇒ 同步再擋一次（不新增 DB／網路請求）
-        if (typeof _rqQueue !== 'undefined' && (_rqQueue.has(me.uid) || _rqByUid.has(me.uid))) return res.status(409).json({ casualMatchApi: 1, error: '正在積分賽配對中，請先取消再開始自動配對', code: 'casual-match-busy' });
+        // ⭐v1.93 等待期間積分賽已經成立 ⇒ 同步再擋一次（不新增 DB／網路請求）
+        if (typeof _rqQueue !== 'undefined' && _mqJoinBlocked(_rqByUid, _rqMatches, me.uid, (t) => _rqSweep(t))) return res.status(409).json({ casualMatchApi: 1, error: '積分賽已經配對成功，正在進入對戰', code: 'casual-match-busy' });
         _cmQueue.set(me.uid, { uid: me.uid, email: me.email, nick: _cmNick(body.name), joinedAt: cur2 ? cur2.joinedAt : now, lastSeen: now, blocked, cid: cur2 ? cur2.cid : '', fn: cur2 ? cur2.fn : 0 });
         _cmFlow.take(f);
         _cmPairDirty = true;
@@ -10430,16 +10440,20 @@ import('firebase-admin').then(async ({ default: admin }) => {
         res.json(_cmView(me.uid, now));
       } catch (e) { res.status(500).json({ casualMatchApi: 1, error: e.message }); } finally { _cmFlow.end(f); }
     });
+    /** 查詢一次（一般的查詢與「兩邊一起查」共用）：純記憶體。 */
+    function _cmPoll(uid, body) {
+      const now = Date.now();
+      if (!_cmFlow.live(uid, body)) return _cmIdle();   // ⭐v2.25 這個分頁的這一輪已經結束 ⇒ 不顯示別的分頁的配對
+      const e = _cmQueue.get(uid);
+      if (e) e.lastSeen = now;
+      _cmSweep(now);
+      _cmTryPair(now);
+      return _cmView(uid, now);
+    }
     app.post('/api/casual-match/poll', async (req, res) => {
       try {
         const me = await _cmAuth(req, res); if (!me) return;
-        const now = Date.now();
-        if (!_cmFlow.live(me.uid, req.body)) return res.json(_cmIdle());   // ⭐v2.25 這個分頁的這一輪已經結束 ⇒ 不顯示別的分頁的配對
-        const e = _cmQueue.get(me.uid);
-        if (e) e.lastSeen = now;
-        _cmSweep(now);
-        _cmTryPair(now);
-        res.json(_cmView(me.uid, now));
+        res.json(_cmPoll(me.uid, req.body));
       } catch (e) { res.status(500).json({ casualMatchApi: 1, error: e.message }); }
     });
     app.post('/api/casual-match/accept', async (req, res) => {
@@ -10455,7 +10469,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (body.accept === true) {
           m.acc[me.uid] = true;
           _cmFlow.adopt(me.uid, body);   // ⭐v2.24
-          if (m.acc[m.a.uid] === true && m.acc[m.b.uid] === true) { m.phase = 'create'; m.deadline = now + CM_CREATE_MS; }
+          if (m.acc[m.a.uid] === true && m.acc[m.b.uid] === true) { m.phase = 'create'; m.deadline = now + CM_CREATE_MS; if (typeof _rqQueue !== 'undefined') _mqWon(m, _rqQueue); }
         } else {
           // 拒絕：自己退出配對；對手回佇列
           const opp = m.a.uid === me.uid ? m.b : m.a;
@@ -13081,6 +13095,38 @@ import('firebase-admin').then(async ({ default: admin }) => {
       _rkLbInFlight = { key, p };
       try { return await p; } finally { if (_rkLbInFlight && _rkLbInFlight.p === p) _rkLbInFlight = null; }
     }
+    // >>> v226-ranked-percentile
+    // ⭐v2.26（站長 2026-12-23，玩家建議）「自己大約 PR 多少」：和本季打完定級的玩家比（與排行榜同一套門檻：禁賽、保留中、分數壞掉的不算）。
+    //   全站共用一份：最多每 10 分鐘讀一次（只取 email、分數、保留記錄），在記憶體排序；有舊的先給舊的、背景更新。只有自己看得到。
+    const RK_PCT_TTL_MS = 10 * 60 * 1000, RK_PCT_RETRY_MS = 60 * 1000, RK_PCT_MIN = 20, RK_PCT_WAIT_MS = 1500;
+    let _rkPct = null;           // { key, at, by: Map(email → 分數), arr: 分數由低到高 }
+    let _rkPctJob = null, _rkPctFailAt = 0;
+    function _rkPctLoad(cfg, key, seasonId) {
+      if (_rkPctJob && _rkPctJob.key === key) return _rkPctJob.p;
+      const p = (async () => {
+        try {
+          const bans = await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 }, maxTimeMS: 10000 }).limit(5000).toArray();
+          const banned = new Set(bans.map((b) => b._id)), by = new Map();
+          const rows = await db.collection(RK_PLAYER_COLL).find({ seasonId, games: { $gte: _rkBoardMinGames(cfg) } }, { projection: { email: 1, rating: 1, holds: 1 }, maxTimeMS: 10000 }).limit(50000).toArray();
+          for (const x of rows) if (x.email && !banned.has(x.email) && !_rkOnHold(x) && Number.isFinite(x.rating)) by.set(x.email, Math.round(x.rating));
+          return (_rkPct = { key, at: Date.now(), by, arr: Float64Array.from(by.values()).sort() });
+        } catch (e) { _rkPctFailAt = Date.now(); console.warn('[ranked] percentile failed:', e && e.message); return null; }
+        finally { if (_rkPctJob && _rkPctJob.key === key) _rkPctJob = null; }
+      })();
+      _rkPctJob = { key, p };
+      return p;
+    }
+    /** 回傳 1～99；人數不足、還沒統計到這個人、讀取失敗 ⇒ null。 */
+    async function _rkPercentileOf(cfg, seasonId, email) {
+      const key = seasonId + '|' + _rkBoardMinGames(cfg), now = Date.now();
+      let c = _rkPct && _rkPct.key === key ? _rkPct : null;
+      if ((!c || now - c.at >= RK_PCT_TTL_MS) && now - _rkPctFailAt >= RK_PCT_RETRY_MS) { const job = _rkPctLoad(cfg, key, seasonId); if (!c) c = await Promise.race([job, new Promise((r) => setTimeout(() => r(null), RK_PCT_WAIT_MS))]); }   // 重啟後第一次最多等 1.5 秒，不拖住排行榜
+      if (!c || c.arr.length < RK_PCT_MIN || !c.by.has(email)) return null;
+      const mine = c.by.get(email); let lo = 0, hi = c.arr.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (c.arr[m] < mine) lo = m + 1; else hi = m; }
+      return Math.min(99, Math.max(1, Math.floor((lo / c.arr.length) * 100)));
+    }
+    // <<< v226-ranked-percentile
     // GET /api/ranked/leaderboard：本季排行榜（前 leaderboardSize 名）；有登入就多回「我的名次」
     app.get('/api/ranked/leaderboard', async (req, res) => {
       try {
@@ -13104,6 +13150,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         res.json({
           rankedApi: 1, visible: true, season: { id: season._id, name: season.name },
           size: cfg.leaderboardSize, minGames: _rkBoardMinGames(cfg), updatedAt: lb.at, myRank,
+          myPct: email ? await _rkPercentileOf(cfg, season._id, email) : null,   // ⭐v2.26
           // ⚠ 白名單：不含 email
           rows: lb.rows.map((r) => ({ rank: r.rank, nick: r.nick, profileKey: r.profileKey, avatar: r.avatar, avatarFrame: r.avatarFrame,
             tier: r.tier, rating: r.rating, wins: r.wins, losses: r.losses })),
@@ -14346,12 +14393,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
       _rqMatches.set(id, { id, a: { ...first }, b: { ...second }, hostUid: first.uid, phase: 'accept', createdAt: now, deadline: now + RQ_ACCEPT_MS, acc: {}, roomCode: null, doneAt: 0 });
       _rqByUid.set(x.uid, id); _rqByUid.set(pick.uid, id);
     }
+    const _cmM = typeof _cmMatches !== 'undefined' ? _cmMatches : new Map();
+    const _rqPaused = (uid) => _mqBusy(_cmByUid, _cmM, uid, (t) => _cmSweep(t));   // ⭐v2.26 一般對戰已經找到對手 ⇒ 積分賽先暫停（規則見 v185 區塊）
     /** ⭐v1.93 新加入的人只跟目前等待中的人比一次（O(n)），不重跑整個佇列。 */
     function _rqTryPairOne(cfg, now, season, x) {
-      if (!x || _rqByUid.has(x.uid) || !_rqStillEligible(cfg, season, x, now)) return;
+      if (!x || _rqByUid.has(x.uid) || _rqPaused(x.uid) || !_rqStillEligible(cfg, season, x, now)) return;
       let pick = null;
       for (const y of _rqQueue.values()) {
-        if (y.uid === x.uid || _rqByUid.has(y.uid) || !_rqStillEligible(cfg, season, y, now) || !_rqCanPair(cfg, x, y, now)) continue;
+        if (y.uid === x.uid || _rqByUid.has(y.uid) || _rqPaused(y.uid) || !_rqStillEligible(cfg, season, y, now) || !_rqCanPair(cfg, x, y, now)) continue;
         const dy = Math.abs(y.rating - x.rating), dp = pick ? Math.abs(pick.rating - x.rating) : Infinity;
         if (dy < dp || (dy === dp && y.joinedAt < pick.joinedAt)) pick = y;
       }
@@ -14363,7 +14412,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     function _rqTryPair(cfg, now, force, season) {
       if (!force && now - _rqPairAt < 1000) return;
       _rqPairDirty = false; _rqPairAt = now;
-      const waiting = [..._rqQueue.values()].filter((e) => !_rqByUid.has(e.uid) && _rqStillEligible(cfg, season, e, now)).sort((x, y) => x.joinedAt - y.joinedAt);
+      const waiting = [..._rqQueue.values()].filter((e) => !_rqByUid.has(e.uid) && !_rqPaused(e.uid) && _rqStillEligible(cfg, season, e, now)).sort((x, y) => x.joinedAt - y.joinedAt);
       const used = new Set();
       for (let i = 0; i < waiting.length; i++) {
         const x = waiting[i];
@@ -14454,7 +14503,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const cur = _rqQueue.get(me.uid);
         if (cur) { cur.lastSeen = now; _rqFlow.take(f); return res.json(_rqView(me.uid, cfg, now)); }   // 已在排隊 ⇒ 冪等（⭐v2.23 由最後加入的分頁接手）
         { const _left = _rqFledLeft(cfg, me.email, now); if (_left) return _rqFledErr(res, _left); }   // ⭐v2.23
-        if (_cmQueue.has(me.uid) || _cmByUid.has(me.uid)) return _rqErr(res, 409, 'ranked-busy', '正在一般自動配對中，請先取消再加入積分賽');
+        if (_mqJoinBlocked(_cmByUid, _cmM, me.uid, (t) => _cmSweep(t))) return _rqErr(res, 409, 'ranked-busy', '一般對戰已經配對成功，正在進入對戰');
         if (_rqQueue.size >= RQ_QUEUE_MAX) return _rqErr(res, 503, 'ranked-full', '目前排隊的人太多，請稍後再試');
         if (!_rkRate('rqjoin:' + me.email, 10, 60000)) return _rqErr(res, 429, 'ranked-rate', '操作太頻繁，請稍後再試');
         // ⭐v1.96 依賴查詢（賽季排序、進行中配對、玩家資料）一律在索引建好之後才發
@@ -14521,7 +14570,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const now2 = Date.now();
         if (f.dead) return res.json(f.cid ? _rqIdle() : _rqView(me.uid, cfg2, now2));   // 這一次加入在等待期間已經取消
         if (_rqQueue.has(me.uid) || _rqByUid.has(me.uid)) { _rqFlow.take(f); return res.json(_rqView(me.uid, cfg2, now2)); }   // ⭐v2.24 等待期間另一個分頁已經排進去 ⇒ 一樣要接手
-        if (_cmQueue.has(me.uid) || _cmByUid.has(me.uid)) return _rqErr(res, 409, 'ranked-busy', '正在一般自動配對中，請先取消再加入積分賽');
+        if (_mqJoinBlocked(_cmByUid, _cmM, me.uid, (t) => _cmSweep(t))) return _rqErr(res, 409, 'ranked-busy', '一般對戰已經配對成功，正在進入對戰');
         if (_rkBannedMem.has(me.email)) return _rqErr(res, 403, 'ranked-banned', '這個帳號目前不能參加積分賽');   // ⭐v1.99 等待期間被禁賽
         // ⭐v1.93 跨過截止時間：賽季以「現在」重驗（等待期間季末、admin 結束賽季）
         const _entry = { email: me.email, seasonId: season._id };
@@ -14534,14 +14583,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
         res.json(_rqView(me.uid, cfg2, now2));
       } catch (e) { console.warn('[ranked] join failed:', e && e.message); _rqErr(res, 500, 'ranked-error', '加入積分賽失敗'); } finally { _rqFlow.end(f); }
     });
-    app.post('/api/ranked-match/poll', async (req, res) => {
-      try {
-        const me = await _rqAuth(req, res); if (!me) return;
-        if (!_rqFlow.live(me.uid, req.body)) return res.json(_rqIdle());   // ⭐v2.25 這個分頁的這一輪已經結束
+    /** 查詢一次（積分賽的查詢與「兩邊一起查」共用）。 */
+    async function _rqPoll(me, body) {
+        if (!_rqFlow.live(me.uid, body)) return _rqIdle();   // ⭐v2.25 這個分頁的這一輪已經結束
         // ⭐v1.97 輪詢不做任何作廢待辦（v1.96 會替別場配對讀寫 DB）；結果不明的配對由雙方自己的排隊／回報結算處理
         const now = Date.now();
         // ⭐v1.95 這個人不在排隊、也沒有配對 ⇒ 輪詢沒有事可做：不讀設定、不讀賽季（停用時直接呼叫也零 DB）
-        if (!_rqQueue.has(me.uid) && !_rqByUid.has(me.uid)) return res.json(_rqView(me.uid, null, now));
+        if (!_rqQueue.has(me.uid) && !_rqByUid.has(me.uid)) return _rqView(me.uid, null, now);
         const _cg = _rkCfgGen;
         const cfg = await _rkGetConfig();
         // ⭐v1.93 停用或這個人看不到積分賽 ⇒ 不讀賽季、不跑配對；還在搜尋的人移出（已配到的由接受／建房流程自行取消）
@@ -14550,26 +14598,40 @@ import('firebase-admin').then(async ({ default: admin }) => {
             _rqSweep(now);
             if (_rqQueue.has(me.uid) && !_rqByUid.has(me.uid)) _rqDropUser(me.uid, '積分賽目前沒有開放', now);
           }
-          return res.json(_rqView(me.uid, cfg, now));
+          return _rqView(me.uid, cfg, now);
         }
         const _sg = _rkSeasonGen;
         const _se = await _rkSeasonCached(now);
         // ⭐v1.95 等待之後同一判準：設定或賽季在等待中改過 ⇒ 重讀
         const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);
-        if (!_ctx) return res.json(_rqView(me.uid, cfg, Date.now()));
+        if (!_ctx) return _rqView(me.uid, cfg, Date.now());
         const season = _ctx.season;
         const now2 = Date.now();   // ⭐v1.93 等待之後一律用新的時間
         const e = _rqQueue.get(me.uid);
         if (e) e.lastSeen = now2;
         _rqSweep(now2);
         // 停用、開放時段結束、換季 ⇒ 還在搜尋的人移出（已配到、已開打的照常完成與結算）
-        if (season === undefined) return res.json(_rqView(me.uid, cfg, now2));   // 讀賽季暫時失敗 ⇒ 不移出、不配對，下次再看
+        if (season === undefined) return _rqView(me.uid, cfg, now2);   // 讀賽季暫時失敗 ⇒ 不移出、不配對，下次再看
         if (e && _rqQueue.get(me.uid) === e && !_rqByUid.has(me.uid) && !_rqStillEligible(_ctx.cfg, season, e, now2)) {
           _rqDropUser(me.uid, !_rkWindowState(_ctx.cfg, now2).open ? '積分賽開放時段已結束' : '積分賽目前沒有開放', now2);
         }
         _rqTryPair(_ctx.cfg, now2, false, season);
-        res.json(_rqView(me.uid, _ctx.cfg, now2));
+        return _rqView(me.uid, _ctx.cfg, now2);
+    }
+    app.post('/api/ranked-match/poll', async (req, res) => {
+      try {
+        const me = await _rqAuth(req, res); if (!me) return;
+        res.json(await _rqPoll(me, req.body));
       } catch (e) { _rqErr(res, 500, 'ranked-error', '讀取配對狀態失敗'); }
+    });
+    // ⭐v2.26 同時排一般對戰與積分賽時，兩邊一次查完 ⇒ 請求數與只排一種時一樣。body：{ casual: { cid }, ranked: { cid } }；回應＝一般對戰的狀態＋ ranked（讀不到 ⇒ null，前端下一次再看）
+    app.post('/api/casual-match/queue-poll', async (req, res) => {
+      try {
+        const me = await _cmAuth(req, res); if (!me) return;
+        const b = req.body || {}, casual = _cmPoll(me.uid, b.casual || {});
+        let ranked = null; try { ranked = await _rqPoll({ uid: me.uid, email: _rkEmail(me.email) }, b.ranked || {}); } catch (e) { /* 下一次再看 */ }
+        res.json({ ...casual, ranked });
+      } catch (e) { res.status(500).json({ casualMatchApi: 1, error: e.message }); }
     });
     app.post('/api/ranked-match/accept', async (req, res) => {
       try {
@@ -14606,7 +14668,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (body.accept === true) {
           m.acc[me.uid] = true;
           _rqFlow.adopt(me.uid, body);   // ⭐v2.24
-          if (m.acc[m.a.uid] === true && m.acc[m.b.uid] === true) { m.phase = 'create'; m.deadline = now + RQ_CREATE_MS; }
+          if (m.acc[m.a.uid] === true && m.acc[m.b.uid] === true) { m.phase = 'create'; m.deadline = now + RQ_CREATE_MS; _mqWon(m, _cmQueue); }   // ⭐v2.26 一般對戰的排隊到此結束
         } else {
           const opp = m.a.uid === me.uid ? m.b : m.a;
           _rqCancel(m, now);

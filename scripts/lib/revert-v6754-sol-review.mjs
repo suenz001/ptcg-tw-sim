@@ -2,6 +2,7 @@
 //   歷史守衛的還原鏈由新到舊：revert-v6753 先呼叫本檔，把 v6.754 的改動退回 v6.753。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { V6755_EDITS, revertV6755IfPresent } from './revert-v6755-match-hub.mjs';
 
 export const V6754_EDITS = {
  "oracle-admin/admin.html": {
@@ -309,7 +310,7 @@ export const V6754_EDITS = {
 
 export function revertV6754IfPresent(path, source) {
   const edit = V6754_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6755IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     if (!text.includes(from) && text.split(to).length === 2) continue;   // 錦標賽區塊那一段可能已經先被 revertV6754Tail 退回
@@ -322,6 +323,7 @@ export function revertV6754IfPresent(path, source) {
 /** 錦標賽區塊錨點往後的那一段（一路到檔尾，包含公布欄）：只退回落在這一段裡的改動。 */
 export function revertV6754Tail(source) {
   let text = normEol(source);
+  if (text.includes(V6755_EDITS['oracle-admin/server_admin_patch.js'].marker)) text = revertV6755IfPresent('oracle-admin/server_admin_patch.js', text);   // 傳進來的是整份檔案 ⇒ 先退回 v6.754（v6.755 沒有動到錦標賽區塊那一段）
   if (!text.includes('officialFilter: 1')) return text;
   for (const [from, to] of V6754_EDITS['oracle-admin/server_admin_patch.js'].pairs) if (text.split(from).length === 2) text = text.replace(from, () => to);
   return text;

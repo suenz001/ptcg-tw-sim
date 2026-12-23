@@ -8,6 +8,7 @@
   import SiteTopBar from '$lib/SiteTopBar.svelte';          // ⭐v6.474 網頁版（≥1024px）全站頂端列
   import SiteBottomNav from '$lib/SiteBottomNav.svelte';
   import AccountPanelHost from '$lib/account/AccountPanelHost.svelte';   // ⭐v6.733 帳號面板（名片／好友／通知）    // ⭐v6.497 手機／平板（<1024px）全站底部導覽列
+  import { matchDockOn } from '$lib/casual-match/match-dock-signal';   // ⭐v6.755 有在配對才載入配對小列
   import { VERSION } from '$lib/version';
   import { routeTitleFor } from '$lib/route-titles';
   // ⭐v6.717 頁內確認／提示視窗全站共用（取代原生 alert／confirm／prompt）：對戰頁自己掛一份，其他頁由這裡掛（依路由互斥）
@@ -161,6 +162,7 @@
 {/if}
 
 {@render children()}
+{#if $matchDockOn}{#await import('$lib/casual-match/MatchDock.svelte') then M}<M.default pathname={curPath} />{:catch}<p role="alert" style="position:fixed;left:0;right:0;bottom:0;z-index:10000;margin:0;padding:12px 16px 76px;background:#7a1f1f;color:#fff;text-align:center">配對畫面載入失敗，請重新整理頁面</p>{/await}{/if}
 {#if !isBattleDialogHostedByPage(curPath, base)}<BattleDialog />{/if}
 
 <style>

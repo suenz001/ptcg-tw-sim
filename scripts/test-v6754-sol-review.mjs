@@ -218,7 +218,7 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('積分賽接受不看', 'if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());', '', A.accept, 'srv', 2);
   await mut('接受等待後不看', 'if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());   // ⭐v2.25 等待期間那個分頁關了', '', A.wait);
   await mut('留下幽靈', 'return !!x && over(uid, x.cid);', 'return false;', A.ghost); await mut('取消不清已結束的', 'hit(e.cid || \'\') || over(uid, e.cid)', 'hit(e.cid || \'\')', A.ghost);
-  await mut('一般輪詢不看', 'if (!_cmFlow.live(me.uid, req.body)) return res.json(_cmIdle());', '', A.poll); await mut('積分賽輪詢不看', 'if (!_rqFlow.live(me.uid, req.body)) return res.json(_rqIdle());', '', A.poll); await mut('輪詢不帶代號', 'flow ? { cid: flow.cid } : {}, {', '{}, {', A.poll, 'api');
+  await mut('一般輪詢不看', 'if (!_cmFlow.live(uid, body)) return _cmIdle();', '', A.poll); await mut('積分賽輪詢不看', 'if (!_rqFlow.live(me.uid, body)) return _rqIdle();', '', A.poll); await mut('輪詢不帶代號', 'flow ? { cid: flow.cid } : {}, {', '{}, {', A.poll, 'api');
   await mut('補開不記', 'if (_rkApCur && a.finishedAt <= _rkApCur.at) _rkApCur.late.add(email);', '', B.late);
   await mut('一般建房不看', 'if (!_cmFlow.live(me.uid, body) || !m ||', 'if (!m ||', A.room);
   await mut('一般建房等完不看', "if (!_cmFlow.live(me.uid, body)) return res.status(409)", 'if (false) return res.status(409)', A.roomWait);

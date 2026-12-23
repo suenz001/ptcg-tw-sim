@@ -136,7 +136,9 @@ async function sheet(M, srcRoot) {
   const a = src.indexOf('// >>> v6559-deck-sheet'), b = src.indexOf('// <<< v6559-deck-sheet');
   const blk = a >= 0 && b > a ? (await transform(src.slice(a, b), { loader: 'ts' })).code : '';   // 去掉 TS 型別
   const nBtn = (src.match(/onclick=\{exportDeckSheet\}/g) || []).length;
-  r.D6 = nBtn === 2 && (src.match(/onclick=\{exportDeckSheet\} disabled=\{!active \|\| active\.entries\.length === 0 \|\| !poolReady\}/g) || []).length === 2 && /import \{ buildDeckSheetModel, deckSheetHtml \} from '\$lib\/decks\/deck-sheet';/.test(src);
+  // v6.755（Rule 40）：按鈕寫一次（snippet），預組與自己的牌組兩個分支各放一次
+  const nUse = /\{#snippet exportRest\(\)\}/.test(src) ? (src.match(/\{@render exportRest\(\)\}/g) || []).length : 1;
+  r.D6 = nBtn * nUse === 2 && (src.match(/onclick=\{exportDeckSheet\} disabled=\{!active \|\| active\.entries\.length === 0 \|\| !poolReady\}/g) || []).length === nBtn && /import \{ buildDeckSheetModel, deckSheetHtml \} from '\$lib\/decks\/deck-sheet';/.test(src);
   r.D6n = `按鈕數 ${nBtn}`;
   if (blk) {
     const run = (blocked) => {

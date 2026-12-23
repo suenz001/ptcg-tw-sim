@@ -1237,9 +1237,9 @@
     color: #4b5563;
   }
   .filter-tag.active {
-    background: #4f46e5;
+    background: #236447;
     color: #fff;
-    border-color: #4f46e5;
+    border-color: #236447;
   }
   /* v2.74: 屬性篩選 chip — 帶能量色 dot */
   .filter-type {
@@ -1251,9 +1251,9 @@
     gap: 0.25rem;
   }
   .filter-type.active {
-    background: var(--type-bg, #4f46e5);
+    background: var(--type-bg, #236447);
     color: var(--type-fg, #fff);   /* ⭐v6.512 字色跟著屬性（淺色屬性用深字） */
-    border-color: var(--type-bg, #4f46e5);
+    border-color: var(--type-bg, #236447);
   }
   .filter-type.active .typeChip {
     background: rgba(255,255,255,0.35) !important;
@@ -1275,21 +1275,21 @@
   .filter-stage {
     font-size: 0.8rem;
     padding: 0.2rem 0.5rem;
-    border-color: #6c5a8a;
   }
   .filter-stage.active {
-    background: #6c5a8a;
+    background: #236447;
     color: #fff;
+    border-color: #236447;
   }
 
   .filter-mark {
     font-size: 0.8rem;
     padding: 0.2rem 0.5rem;
-    border-color: #5a7a8a;
   }
   .filter-mark.active {
-    background: #5a7a8a;
+    background: #236447;
     color: #fff;
+    border-color: #236447;
   }
 
   /* v6.118 增量渲染的哨兵列（捲到這裡自動載下一批） */
@@ -1759,7 +1759,7 @@
       border: 1px solid #ccc; border-radius: 8px; background: #fff; color: #333;
       font: inherit; font-size: 0.95rem; font-weight: 600; cursor: pointer;
     }
-    .filterToggle.hasActive { border-color: #4f46e5; color: #4f46e5; background: #eef2ff; }
+    .filterToggle.hasActive { border-color: #236447; color: #236447; background: #e4f0e9; }
     /* 展開後的篩選鈕至少 36px 高（原本約 27～30px，站長手機清單第 5 項） */
     .filter { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
     /* 一排三張時卡號／卡名放大（原本 9.7px／10.9px，站長手機清單第 4 項）；長卡名最多兩行 */
@@ -1846,12 +1846,12 @@
     .filter:hover:not(.active) { border-color: var(--ui-accent); }
     .filter.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
     .filter-tag, .filter-type { color: var(--ui-text); }
-    .filter-tag.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
-    .filter-type.active { background: var(--type-bg, #4f46e5); border-color: var(--type-bg, #4f46e5); color: var(--type-fg, #fff); }
-    .filter-stage { border-color: #8a77aa; }
-    .filter-stage.active { background: #6c5a8a; border-color: #6c5a8a; color: #fff; }
-    .filter-mark { border-color: #6f8f9f; }
-    .filter-mark.active { background: #5a7a8a; border-color: #5a7a8a; color: #fff; }
+    .filter-tag.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+    .filter-type.active { background: var(--type-bg, var(--ui-chip-active-bg)); border-color: var(--type-bg, var(--ui-chip-active-bg)); color: var(--type-fg, var(--ui-chip-active-text)); }
+    .filter-stage { border-color: var(--ui-border); }
+    .filter-stage.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+    .filter-mark { border-color: var(--ui-border); }
+    .filter-mark.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
     .tagLabel { color: var(--ui-text-muted); }
 
     .grid { gap: 16px; }
@@ -1943,12 +1943,12 @@
   :global(html:not([data-ui-wide])) .filter.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
   :global(html:not([data-ui-wide])) .filter-tag,
   :global(html:not([data-ui-wide])) .filter-type { color: var(--ui-text); }
-  :global(html:not([data-ui-wide])) .filter-tag.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
-  :global(html:not([data-ui-wide])) .filter-type.active { background: var(--type-bg, #4f46e5); border-color: var(--type-bg, #4f46e5); color: var(--type-fg, #fff); }
-  :global(html:not([data-ui-wide])) .filter-stage { border-color: #8a77aa; }
-  :global(html:not([data-ui-wide])) .filter-stage.active { background: #6c5a8a; border-color: #6c5a8a; color: #fff; }
-  :global(html:not([data-ui-wide])) .filter-mark { border-color: #6f8f9f; }
-  :global(html:not([data-ui-wide])) .filter-mark.active { background: #5a7a8a; border-color: #5a7a8a; color: #fff; }
+  :global(html:not([data-ui-wide])) .filter-tag.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+  :global(html:not([data-ui-wide])) .filter-type.active { background: var(--type-bg, var(--ui-chip-active-bg)); border-color: var(--type-bg, var(--ui-chip-active-bg)); color: var(--type-fg, var(--ui-chip-active-text)); }
+  :global(html:not([data-ui-wide])) .filter-stage { border-color: var(--ui-border); }
+  :global(html:not([data-ui-wide])) .filter-stage.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
+  :global(html:not([data-ui-wide])) .filter-mark { border-color: var(--ui-border); }
+  :global(html:not([data-ui-wide])) .filter-mark.active { background: var(--ui-chip-active-bg); border-color: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
   :global(html:not([data-ui-wide])) .tagLabel { color: var(--ui-text-muted); }
   :global(html:not([data-ui-wide])) .cardBtn { background: var(--ui-bg-elev); border-color: var(--ui-border); box-shadow: var(--ui-shadow); }
   :global(html:not([data-ui-wide])) .cardBtn:hover { border-color: var(--ui-accent); box-shadow: var(--ui-shadow-hover); }

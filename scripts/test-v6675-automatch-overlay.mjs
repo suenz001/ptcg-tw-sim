@@ -120,7 +120,7 @@ function checkP(pageRaw) {
   return {
     stage: /<p class="cm-left">\{cmOverlayStage\} <span class="cm-secs" aria-hidden="true">\{cmOverlaySecs\} 秒<\/span><\/p>/.test(ov),
     hint: /\{#if cmOverlaySecs \* 1000 >= CM_OVERLAY_LEAVE_HINT_MS && !\(onlineStep === 'room' && roomData\?\.status && roomData\.status !== 'lobby'\)\}<p class="cm-wait-hint">/.test(ov),
-    noCollapse: (page.match(/<div class="cm-found" use:modalDrag=\{\{ collapsible: false \}\}>/g) || []).length === 2 && !/<div class="cm-found" use:modalDrag>/.test(page),   // 審查 P2-1
+    noCollapse: (page.match(/<div class="cm-found" use:modalDrag=\{\{ collapsible: false \}\}>/g) || []).length === (page.includes('match-hub-live') ? 1 : 2) && !/<div class="cm-found" use:modalDrag>/.test(page),   // 審查 P2-1
     ariaSecs: /<span class="cm-secs" aria-hidden="true">/.test(ov),
     errFilter: /ResizeObserver loop\|\^Script error/.test(page),
     err: /\{#if cmOverlayErr\}<p class="cm-err">⚠ 發生錯誤：\{cmOverlayErr\}<\/p>\{\/if\}/.test(ov),

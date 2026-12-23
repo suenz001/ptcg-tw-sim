@@ -157,6 +157,19 @@ export function scanTournamentAlerts(
   return out;
 }
 
+/**
+ * ⭐v6.755 對戰中要不要跳出「報到」視窗：我已報名、還沒報到、沒有棄賽或被衝突剔除、還沒截止的那一場（多場 ⇒ 先截止的先）。
+ *   later[賽事 id]＝按過幾次「稍後」：一次 ⇒ 剩 60 秒時再提醒一次；兩次 ⇒ 不再提醒。
+ */
+export function pickCheckinEvent<E extends AlertEventLite & { dropped?: boolean; autoRemovedConflict?: boolean }>(events: readonly E[] | null | undefined, now: number, later: Record<string, number>): E | null {
+  const ok = (events ?? []).filter((e) => {
+    if (!e || !e._id || e.status !== 'checkin' || !e.registered || e.checkedIn || e.dropped || e.autoRemovedConflict) return false;
+    const left = (e.checkInDeadline ?? 0) - now, n = later[e._id] ?? 0;
+    return left > 0 && (n === 0 || (n === 1 && left <= 60000));
+  });
+  return ok.sort((a, b) => (a.checkInDeadline ?? 0) - (b.checkInDeadline ?? 0))[0] ?? null;
+}
+
 /** 「換你行動」意圖。 */
 export function buildTurnIntent(payload: { roomId: string; turn: number; apIdx: number; eventName?: string }): NotifyIntent {
   return {
