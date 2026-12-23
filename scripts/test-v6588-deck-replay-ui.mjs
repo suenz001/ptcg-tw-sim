@@ -121,7 +121,7 @@ ok('S remove 不修改牌組內容／非目標附件', removeServer.collections.
 
 async function pagingFacts(text) {
   const code = (await transform(functionSource(text, 'fetchList'), { loader: 'ts', format: 'esm' })).code.replace(/^export \{[\s\S]*?\};?\s*$/gm, '');
-  const factory = new Function('api', `let page=2,total=21,posts=[],listSeq=0,loading=false,loadError='',sort='replays',pageSize=20,tournamentOnly=false,replayStatsSupported=true,searchQ='',searchUnsupported=false;${code};return {run:fetchList,state:()=>({page,total,posts,loading}),setPage:n=>{page=n}}`);
+  const factory = new Function('api', `let page=2,total=21,posts=[],listSeq=0,loading=false,loadError='',sort='replays',pageSize=20,tournamentOnly=false,replayStatsSupported=true,officialOnly=false,officialSupported=false,searchQ='',searchUnsupported=false;${code};return {run:fetchList,state:()=>({page,total,posts,loading}),setPage:n=>{page=n}}`);
   const queries = [];
   const x = factory(async path => { const p = new URL(path, 'https://fixture').searchParams; queries.push(p.get('page')); return { total: 20, posts: p.get('page') === '1' ? [{ id: 'valid' }] : [], replayStats: 1 }; });
   await x.run(true);
@@ -174,7 +174,7 @@ if (browser) {
         const buttons=[...document.querySelectorAll('.sorts button')],stats=[...document.querySelectorAll('.replay-stat')];
         const within=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;};
         return { count:stats.length, layout:[...buttons,...document.querySelectorAll('.filters,.post-card,.post-meta,.post-meta .date,.post-meta .author,.post-stats,.stat')].every(within)&&document.documentElement.scrollWidth<=innerWidth,
-          targets:buttons.every(e=>innerWidth>600||e.getBoundingClientRect().height>=44), controls:buttons.some(e=>e.textContent.includes('最多對戰紀錄'))&&!document.body.textContent.includes('只看有對戰紀錄') };
+          targets:buttons.every(e=>innerWidth>600||e.getBoundingClientRect().height>=44), controls:buttons.some(e=>e.textContent.includes('最多對戰'))&&!document.body.textContent.includes('只看有對戰紀錄') };
       });
       ok(`U ${width} ${theme} 顯示20篇附加次數與新按鈕`, measured.count===20 && measured.controls);
       ok(`U ${width} ${theme} 控制／日期／統計無水平溢出`, measured.layout && measured.targets);
@@ -187,7 +187,7 @@ if (browser) {
       ok('M 版面突變仍正常載入次數',await page.locator('.replay-stat').count()===20);
     }else ok('M 手機寬度前置結構',false);
     await showPosts(postJs, 390, 'light');
-    const sortButton=page.getByRole('button',{name:'最多對戰紀錄',exact:true});
+    const sortButton=page.getByRole('button',{name:'最多對戰',exact:true});
     if (await sortButton.count()) {
       await sortButton.click(); await page.waitForFunction(()=>document.querySelector('.post-card .deck-name')?.textContent==='測試牌組 1');
       ok('U 點排序真的換成全站最多30場的第1篇', await page.locator('.post-card').first().locator('.replay-stat').textContent()==='📼 30');
@@ -196,10 +196,10 @@ if (browser) {
       ok('U 紀錄排序可搭配原賽事篩選，保留無紀錄投稿', bridge.calls.some(c=>c.op==='aggregate'&&c.stages.some(s=>s.$match?.tournament?.$ne===null)));
     } else { ok('U 點排序前置按鈕',false); }
     await showPosts(postJs,390,'light',baseSource||source);
-    ok('U 舊伺服器無哨兵：保留舊功能、隱藏新控制與未知統計', !(await page.locator('.replay-stat').count())&&!(await page.getByRole('button',{name:'最多對戰紀錄',exact:true}).count())&&await page.locator('.post-card').count()===20);
+    ok('U 舊伺服器無哨兵：保留舊功能、隱藏新控制與未知統計', !(await page.locator('.replay-stat').count())&&!(await page.getByRole('button',{name:'最多對戰',exact:true}).count())&&await page.locator('.post-card').count()===20);
     if (basePage) {
       await showPosts(await postListBundle(ROOT,basePage),390,'light');
-      ok('H BASE 列表缺新按鈕與計數', !(await page.locator('.replay-stat').count())&&!(await page.getByRole('button',{name:'最多對戰紀錄',exact:true}).count()));
+      ok('H BASE 列表缺新按鈕與計數', !(await page.locator('.replay-stat').count())&&!(await page.getByRole('button',{name:'最多對戰',exact:true}).count()));
     }
     const openingJs = await openingBundle(ROOT,opening,asset);
     const oldOpeningJs = baseOpening ? await openingBundle(ROOT,baseOpening,asset) : null;
@@ -224,7 +224,7 @@ if (browser) {
     const backMutations=[['漏圖',opening.replace("url('../assets/pokemon-card-back.jpg')",'none')],['縮為零',opening.replace('center / cover no-repeat','center / 0px 0px no-repeat')],['圖案重複',opening.replace('center / cover no-repeat','center / cover repeat')],['錯誤位置',opening.replace('center / cover no-repeat','left top / cover no-repeat')],['卡背隱藏',opening.replace('.ohs-back { background:', '.ohs-back { visibility: hidden; background:')]];
     for(const [name,text]of backMutations){if(text===opening){ok('M 卡背前置 '+name,false);continue;}const r=await showOpening(await openingBundle(ROOT,text,asset),390);ok('M 卡背 '+name+' 指定外觀紅',!r.official);ok('M 卡背 '+name+' 手牌／資訊正對照綠',r.hand===7&&r.hiddenNames);}
     ok('U 無瀏覽器執行錯誤',errors.length===0,errors.join('|'));
-    await showPosts(postJs,390,'light');ok('最後 HEAD 公布欄控制／次數回綠',await page.locator('.replay-stat').count()===20&&await page.getByRole('button',{name:'最多對戰紀錄',exact:true}).count()===1);
+    await showPosts(postJs,390,'light');ok('最後 HEAD 公布欄控制／次數回綠',await page.locator('.replay-stat').count()===20&&await page.getByRole('button',{name:'最多對戰',exact:true}).count()===1);
     const final=await showOpening(openingJs,390);ok('最後 HEAD 官方卡背回綠',final.official&&final.hand===7);
   } finally { await browser.close(); }
 }

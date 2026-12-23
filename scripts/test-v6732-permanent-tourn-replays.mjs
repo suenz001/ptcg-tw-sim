@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
-import { revertV6732IfPresent, revertV6732Tail, NEW_TAIL_SHA_V6732, NEW_TEV_SHA_V6732, NEW_TEV_LEN_V6732 } from './lib/revert-v6732-permanent-tourn-replays.mjs';
+import { revertV6732IfPresent, revertV6732Tail } from './lib/revert-v6732-permanent-tourn-replays.mjs';
+import { NEW_TAIL_SHA_V6754, NEW_TEV_SHA_V6754, NEW_TEV_LEN_V6754 } from './lib/tourn-fp-v6754.mjs';
 const root = fileURLToPath(new URL('..',import.meta.url));
 const path = 'oracle-admin/server_admin_patch.js';
 const baseArg=process.argv.find(x=>x.startsWith('--src-base='));
@@ -62,7 +63,7 @@ if(!baseArg){
   ];
   for(const [label,from,to,i] of mutations){assert.ok(source.includes(from));check('突變 '+label,!verify(await readWriters(source.replace(from,to)))[i]);}
   const tail=source.slice(source.indexOf(TAIL)),tev=source.slice(source.indexOf(TEV));
-  check('現行錦標賽指紋',sha(tail)===NEW_TAIL_SHA_V6732&&sha(tev)===NEW_TEV_SHA_V6732&&tev.length===NEW_TEV_LEN_V6732);
+  check('現行錦標賽指紋',sha(tail)===NEW_TAIL_SHA_V6754&&sha(tev)===NEW_TEV_SHA_V6754&&tev.length===NEW_TEV_LEN_V6754);
   const base='7a7f8ef8b53c4b599a47aa24a5e78d3bdda8bdbd';
   if(!hasBaseCommit(root,base))shallowSkip('v6732 歷史對照','真突變仍驗證舊 TTL 路徑');
   else{

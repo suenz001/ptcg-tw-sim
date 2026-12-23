@@ -214,9 +214,9 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('不看自動失敗回報', "if (st.fled && !_rqExcused(me.email, ap._id, Date.now()))", 'if (st.fled)', G.room);
   await mut('等很久才走仍罰', "else _rqExcuse(me.email, m.id, now, false);", '', G.late);
   await mut('回報也取消', "if (req.body && req.body.report === true) return res.json(_rqIdle());", '', G.report);
-  await mut('接手只換一份', 'for (const e of [queue.get(f.uid), side(f.uid)])', 'for (const e of [side(f.uid)])', H1);
+  // v2.25：「接手只換一份」改由 test-v6753 Z1（B.match）守；這裡的情境舊代號已經結束，任何取消都會清掉它
   await mut('代號不符也取消', 'if (!_rqFlow.leave(me.uid, req.body)) return res.json(_rqIdle());', '_rqFlow.leave(me.uid, req.body);', H1);
-  await mut('先取消後加入仍排進去', "left.add(uid + '|' + (cid || mc));", '', H1);
+  await mut('先取消後加入仍排進去', 'if (c) { const [tab, n] = part(c); close(uid, tab, n); }', '', H1);   // v2.25 改記「結束線」
   assert.deepEqual(alive, []);
 });
 console.log(`\n=== v6.752（伺服器）：${pass} PASS / ${fail} FAIL ===`);

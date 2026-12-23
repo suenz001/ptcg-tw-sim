@@ -293,7 +293,7 @@ await t('D2 每個突變都要翻紅', async () => {
   for (const [name, from, to, k] of [
     ['結算不互斥', ' && !_rkBusyN.has(rw.email)) {', ') {', 'race'],
     ['結算不等入帳', '      while (_rkRwNow && emails.includes(_rkRwNow.email)) await _rkRwNow.p;\n', '', 'race'],
-    ['不看未續完的結算', 'else if (!later.has(rw.email) && !hold.has(rw.email) && ', 'else if (', 'resume'],
+    ['不看未續完的結算', 'else if (!late.has(rw.email) && !hold.has(rw.email) && ', 'else if (', 'resume'],
     ['不認已加過的', "if (had) {", 'if (false) {', 'crash'],
     ['不記賽事已處理', "if (!done.has('ev|' + l._id)) {", 'if (true) {', 'once'],
     ['定級中也加', '!!p && !_rkIsPlacement(cfg, p.games) && ', '!!p && ', 'placing'],
@@ -337,7 +337,7 @@ await t('D2 每個突變都要翻紅', async () => {
     try { await A[k](SRC.replace(from, () => to)); alive.push(name); } catch { /* 預期翻紅 */ }
   }
   // 清名單的位置移到讀完之後 ⇒ 讀的期間才出錯的人會漏掉
-  const clr = '      _rkRwHold.clear();\n'; assert.equal(SRC.split(clr).length - 1, 1); const bansAt = "      let n = 0;\n      const later = new Set();   // 這次有一張沒入帳的人\n      for (const rw of list) {"; assert.equal(SRC.split(bansAt).length - 1, 1);
+  const clr = '      _rkRwHold.clear();\n'; assert.equal(SRC.split(clr).length - 1, 1); const bansAt = "      let n = 0;\n      for (const rw of list) {"; assert.equal(SRC.split(bansAt).length - 1, 1);
   try { await A.holdOrder(SRC.replace(clr, '').replace(bansAt, () => clr + bansAt)); alive.push('讀完才清名單'); } catch { /* 預期翻紅 */ }
   const bq = '      const bans = new Set((await db'; assert.equal(SRC.split(bq).length - 1, 1);
   try { await A.holdOrder(SRC.replace(clr, '').replace(bq, () => clr + bq)); alive.push('讀完名單、讀禁賽前才清'); } catch { /* 預期翻紅 */ }

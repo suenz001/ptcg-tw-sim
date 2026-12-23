@@ -1,6 +1,7 @@
 // v6.732 還原表；歷史守衛只還原本文確實改動的快照保存段。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6754Tail } from './revert-v6754-sol-review.mjs';   // ⭐v6.754 動到公布欄 API（錦標賽區塊錨點往後那一段）
 import { revertV6733IfPresent } from './revert-v6733-site-account.mjs';   // ⭐v6.733：還原鏈由新到舊，先退回 v6.732
 
 const EDITS = {
@@ -69,7 +70,7 @@ function restore(source, pairs, marker, path) {
   return text;
 }
 export function revertV6732Tail(source) {
-  return restore(source, TAIL_PAIRS, '// >>> v213-replay-permanent-turns', '錦標賽區塊');
+  return restore(revertV6754Tail(source), TAIL_PAIRS, '// >>> v213-replay-permanent-turns', '錦標賽區塊');
 }
 export function revertV6732IfPresent(path, source) {
   source = revertV6733IfPresent(path, source);

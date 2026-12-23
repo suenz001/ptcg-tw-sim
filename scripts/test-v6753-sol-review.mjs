@@ -165,8 +165,8 @@ const many = (n) => Array.from({ length: n }, (_, i) => RW('m' + String(i).padSt
 const world = (rw, over = {}) => base({ rankedConfig: CFG({ tournRewardEnabled: true, rewardSince: 1, rewardSeasonCap: 60, ...over }), rankedPlayers: [P(1, 1500, { games: 20 })], rankedRewards: rw });
 const stat = (L, id) => { const r = L.data.rankedRewards.find((x) => x._id === id); return [r.status, r.skip]; };
 F.strict = async ({ srv }) => { const L = load(srv, { ...world([RW('a-new', 1, { finishedAt: NOW - 1000 }), ...many(5000), RW('z-old', 1, { finishedAt: NOW - 900000 })]), rankedSeasons: [{ ...SEASON, endedEarly: true }] }); await L.api._rkRewardSweep(await L.api._rkGetConfig(), L.data.rankedSeasons[0]); assert.deepEqual([stat(L, 'z-old'), stat(L, 'a-new')], [['applied', undefined], ['skipped', 'cap']], '先結束的先入帳'); };
-F.resume = async ({ srv }) => {   // 平常：舊單在第一批時本人被保留，斷點往後到第二批時已解除 ⇒ 仍先入舊的
-  const L = load(srv, world([RW('b-old', 1, { finishedAt: NOW - 900000 }), ...many(5000), RW('a-new', 1, { finishedAt: NOW - 1000 })])), p = L.data.rankedPlayers[0], cfg = await L.api._rkGetConfig(); p.holds = ['x']; await L.api._rkRewardSweep(cfg); assert.deepEqual(stat(L, 'b-old'), ['pending', undefined]); p.holds = []; await L.api._rkRewardSweep(cfg); assert.deepEqual([stat(L, 'b-old'), stat(L, 'a-new')], [['applied', undefined], ['skipped', 'cap']]);
+F.resume = async ({ srv }) => {   // 平常：舊單在第一批時本人被保留，斷點往後到第二批時已解除 ⇒ 仍先入舊的（v2.25：第二批先跳過較晚的那張，下一輪從頭依時間做；不再為了補齊另外查）
+  const L = load(srv, world([RW('b-old', 1, { finishedAt: NOW - 900000 }), ...many(5000), RW('a-new', 1, { finishedAt: NOW - 1000 })])), p = L.data.rankedPlayers[0], cfg = await L.api._rkGetConfig(); p.holds = ['x']; await L.api._rkRewardSweep(cfg); assert.deepEqual(stat(L, 'b-old'), ['pending', undefined]); p.holds = []; await L.api._rkRewardSweep(cfg); assert.deepEqual(stat(L, 'a-new'), ['pending', undefined], '較晚的不可以先入帳'); await L.api._rkRewardSweep(cfg); await L.api._rkRewardSweep(cfg); assert.deepEqual([stat(L, 'b-old'), stat(L, 'a-new')], [['applied', undefined], ['skipped', 'cap']]);
 };
 F.tie = async ({ srv }) => {   // 同一時刻結束、跨批 ⇒ 不漏不重
   const rw = Array.from({ length: 5200 }, (_, i) => RW('k' + String((i * 7919) % 5200).padStart(5, '0'), i % 26 === 0 ? 1 : 900 + (i % 9), { finishedAt: NOW - 5000, points: 1 })), L = load(srv, { ...world(rw, { rewardSeasonCap: 5000 }), rankedSeasons: [{ ...SEASON, endedEarly: true }] }); await L.api._rkRewardSweep(await L.api._rkGetConfig(), L.data.rankedSeasons[0]); assert.equal(L.data.rankedRewards.filter((r) => r.email === em(1) && r.status === 'applied').length, 200); assert.equal(L.data.rankedPlayers[0].rating, 1700);
@@ -183,7 +183,7 @@ await t('Y1 HEAD-FAIL：v6.752 每一項都要失敗', async () => {
   if (!hasBaseCommit(ROOT, BASE)) { shallowSkip('test-v6753 Y1', '由 Z1 突變涵蓋'); return; }
   const O = Object.fromEntries(Object.entries(FILES).map(([k, p]) => { const r = readBaseBlob(ROOT, BASE, p); assert.ok(r.ok); return [k, norm(r.out)]; })), ok = [];
   for (const [k, f] of Object.entries({ A_gate: A.gate, A_wait: A.wait, A_scan: A.scan, A_wired: A.wired, B_tabs: B.tabs, B_race: B.race, B_order: B.order, B_late: B.late, B_old: B.old, B_match: B.match, B_accept: B.accept, E_slow: E.slow, F_tie: F.tie, B_handoff: B.handoff, C1, D_settle: D.settle, D_quiet: D.quiet, E_limit: E.limit, E_own: E.own, E_server: E.server, E_off: E.off, F_strict: F.strict, F_resume: F.resume, F_block: F.block })) { try { await f(O); ok.push(k); } catch { /* 預期 */ } }
-  assert.deepEqual(ok, ['E_slow', 'F_tie', 'D_quiet', 'E_off'], '這四項是回歸保護');
+  assert.deepEqual(ok, ['E_slow', 'F_tie', 'D_quiet', 'E_off', 'F_resume'], '這五項是回歸保護（F_resume：v2.25 改成下一輪依序做，多跑幾次後新舊結果相同；中間不搶先由突變與 test-v6754 守）');
 });
 await t('Z1 突變都要翻紅', async () => {
   const alive = [], mut = async (name, a, b, f, k = 'srv') => { assert.equal(CUR[k].split(a).length - 1, 1, '突變錨點不唯一：' + name); let tm; const dead = new Promise((_, no) => { tm = setTimeout(() => no(new Error('卡住')), 15000); });   // 有些突變會讓請求永遠等不到 ⇒ 算翻紅
@@ -196,9 +196,9 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('積分賽不看流程', 'if (!_rqFlow.leave(me.uid, req.body)) return res.json(_rqIdle());', '_rqFlow.leave(me.uid, req.body);', B.tabs);
   await mut('先等完的搶走', 'if (e && f.n >= (e.fn || 0))', 'if (e)', B.race);
   await mut('等待後不接手', "if (_rqQueue.has(me.uid) || _rqByUid.has(me.uid)) { _rqFlow.take(f);", 'if (_rqQueue.has(me.uid) || _rqByUid.has(me.uid)) {', B.order);
-  await mut('晚到的取消照動', '!(mc && newer(c, mc))', 'true', B.late);
-  await mut('加入途中的不作廢', 'if (hit(f.cid)) f.dead = true;', '', B.late);
-  await mut('取消先到不記', "dead: !!cid && left.has(uid + '|' + cid)", 'dead: false', B.late);
+  await mut('晚到的取消照動', 'if (late) { const x = side(uid); return !!x && over(uid, x.cid); }', '', B.late);   // v2.25 同步（Rule 40）
+  await mut('加入途中的不作廢', 'if (hit(f.cid)) { f.killed = true; stop(f.cid); }', '', B.late);
+  await mut('取消先到不記', 'return this.killed || over(uid, cid);', 'return this.killed;', B.late);
   await mut('只換一份', 'for (const e of [queue.get(f.uid), side(f.uid)])', 'for (const e of [side(f.uid)])', B.match);
   await mut('手動取消當自動', '{ mcid: opts.flow.cid }', '{ cid: opts.flow.cid }', B.tabs, 'api');
   await mut('交接不帶代號', 'd.onEnter(v, flow);', 'd.onEnter(v);', B.handoff, 'client');
@@ -210,12 +210,12 @@ await t('Z1 突變都要翻紅', async () => {
   await mut('建房失敗不算', "m.phase = 'create'; m.roomErr = true; return res.status(503).json({ ..._rqView(me.uid, cfgR, now), error: '房間確認中", "m.phase = 'create'; return res.status(503).json({ ..._rqView(me.uid, cfgR, now), error: '房間確認中", E.server);
   await mut('假房號也免', "if (m.phase === 'verifying') m.phase = 'create'; }\n        _rqQueue", "if (m.phase === 'verifying') m.phase = 'create'; if (m.phase === 'create') m.roomErr = true; }\n        _rqQueue", E.fake);
   await mut('慢的也佔次數', '!m || _rqFleeEarly(m, now)', 'true', E.slow);
-  await mut('已取消的也接手', "if (cid && !left.has(uid + '|' + cid)) this", 'if (cid) this', B.accept);
+  await mut('已取消的也接手', 'return !!k && n <= k.n;', 'return false;', B.accept);
   await mut('接受不接手', '_cmFlow.adopt(me.uid, body);', '', B.accept);
   await mut('單子不看 _id', 'RK_RW_ORDER = { finishedAt: 1, _id: 1 }', 'RK_RW_ORDER = { finishedAt: 1 }', F.tie);
   await mut('依 _id 分批', 'RK_RW_ORDER = { finishedAt: 1, _id: 1 }', 'RK_RW_ORDER = { _id: 1 }', F.strict);
-  await mut('續掃不補齊', 'if (resumed && can.size)', 'if (false)', F.resume);
-  await mut('前一張沒成照入後一張', "if (r === 'wait') later.add(rw.email);", '', F.block);
+  await mut('續掃忘了前面沒入帳的人', 'const late = last ? last.late : new Set()', 'const late = new Set()', F.resume);
+  await mut('前一張沒成照入後一張', "if (r === 'wait') late.add(rw.email);", '', F.block);
   assert.deepEqual(alive, []);
 });
 console.log(`\n=== v6.753：${pass} PASS / ${fail} FAIL ===`);

@@ -120,6 +120,9 @@
   //     一律排在有留言的之後、彼此依發布時間新→舊，名次穩定不亂跳。
   let sort = $state<'new' | 'likes' | 'downloads' | 'comments' | 'replays'>('new');
   let tournamentOnly = $state(false);
+  // ⭐v6.754 只看網站官方帳號（網站小秘書）投稿的牌組；舊伺服器不認識（回應沒有 officialFilter）⇒ 不顯示這個選項
+  let officialOnly = $state(false);
+  let officialSupported = $state(false);
   let replayStatsSupported = $state(false);
   // ── v6.218 關鍵字搜尋 ──────────────────────────────────────────────
   //   同一個輸入框：空白分隔多個關鍵字＝每個都要命中（AND）；單一關鍵字命中＝
@@ -452,6 +455,7 @@
     try {
       const q = new URLSearchParams({ sort, page: String(page), pageSize: String(pageSize) });
       if (tournamentOnly) q.set('tournamentOnly', '1');
+      if (officialOnly) q.set('official', '1');
       // v6.218：空白輸入＝不篩選（不送 q 參數，回到原本列表）。
       const qs = searchQ.trim();
       if (qs) q.set('q', qs);
@@ -460,6 +464,7 @@
       const lastPage = Math.max(1, Math.ceil((r.total || 0) / pageSize));
       if (page > lastPage) { page = lastPage; await fetchList(quiet); return; }
       replayStatsSupported = r.replayStats === 1;
+      officialSupported = r.officialFilter === 1;
       coverSelectionSupported = r.coverSelection === 1;
       posts = r.posts || [];
       total = r.total || 0;
@@ -478,6 +483,9 @@
   }
   function toggleTournamentOnly() {
     tournamentOnly = !tournamentOnly; page = 1; void fetchList();
+  }
+  function toggleOfficialOnly() {
+    officialOnly = !officialOnly; page = 1; void fetchList();
   }
   function goPage(p: number) {
     const np = Math.max(1, Math.min(totalPages, p));
@@ -1290,9 +1298,10 @@
       <div class="sorts">
         <button class:active={sort === 'new'} onclick={() => changeSort('new')}>最新</button>
         <button class:active={sort === 'likes'} onclick={() => changeSort('likes')}>最多讚</button>
-        <button class:active={sort === 'downloads'} onclick={() => changeSort('downloads')}>最多人收藏</button>
+        <button class:active={sort === 'downloads'} onclick={() => changeSort('downloads')}>最多收藏</button>
         <button class:active={sort === 'comments'} onclick={() => changeSort('comments')}>最新留言</button>
-        {#if replayStatsSupported}<button class:active={sort === 'replays'} onclick={() => changeSort('replays')}>最多對戰紀錄</button>{/if}
+        {#if replayStatsSupported}<button class:active={sort === 'replays'} onclick={() => changeSort('replays')}>最多對戰</button>{/if}
+        {#if officialSupported}<button class="official" class:active={officialOnly} aria-pressed={officialOnly} title="只看網站官方（網站小秘書）投稿的牌組，可以和排序一起用" onclick={toggleOfficialOnly}>網站官方</button>{/if}
       </div>
       <div class="filters">
         <label class="filter">

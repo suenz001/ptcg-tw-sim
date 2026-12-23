@@ -56,7 +56,7 @@ const BASE_SHA_V6274 = '4edf9e7f8ec13892d9abd4d22d9f675fbc6b8b54';
 const BASE_SHA_V6309 = '039625c870f5243548d54c20abb1139bc34acc53';
 // ⚠ v6.276 對錦標賽區塊做了 6 處**純 additive** 插入（報名/歸檔帶 deckId）⇒ 重釘；
 //   「只有那 6 處」由 test-v6276 的 revert-diff 證明（還原後 sha 回到 34a8448b…）。
-const TOURN_TAIL_SHA256_V6276 = '2874497d57a0d495d6f6f67dfa522beb73b5ac6ac77f70c2153f4da590f01176';
+const TOURN_TAIL_SHA256_V6276 = '910c0c4e4f4c177bb9a2095878267e8219f7a69c88900a04b7e5dd75a10b6139';
 const RO_PATH = 'src/lib/game/room-oracle.ts';
 const RO = normEol(readFileSync(join(ROOT, RO_PATH), 'utf8'));
 const ROOM = readFileSync(join(ROOT, 'src/lib/game/room.ts'), 'utf8');

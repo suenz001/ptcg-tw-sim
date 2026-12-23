@@ -327,6 +327,7 @@ const stubs = {
   // v1.59 Rule 40：原型端點的錦標賽側改走中央述詞 archTournMatchCounts（未進場不計）；本守衛守的是「全量掃描」，
   //   這裡給與正式版同語義的替身（盤面沒有 noShow 場 ⇒ 不影響全量計數），判準本身由 test-admin-v181 N2 實跑。
   archTournMatchCounts: (m) => !!m && !m.bye && !!m.winnerUid && !m.noShow,
+  adminScanYield: () => null,   // v2.25 Rule 40：錦標賽迴圈也逐場讓路（節拍本身由 test-v6242、v6754 守）
   getCardAttrMap: async () => new Map(),
   getPokemonNameSet: async () => new Set(['皮卡丘']),
   getSupportPokemonNames: async () => new Set(),
@@ -396,8 +397,8 @@ await T('【B】③ 總表端點：600 場全部進入統計，usage/勝負為�
 });
 
 await T('【B】④ 突變測試：把 limit(200).toArray() 加回去 ⇒ ①②③ 必須翻紅', async () => {
-  const MUT_FROM = "const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });\n          for await (const a of _cursor) {";
-  const MUT_TO = "const _archives = await db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 }).limit(200).toArray();\n          for (const a of _archives) {";
+  const MUT_FROM = "const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });\n          let _nt = 0;\n          for await (const a of _cursor) {";
+  const MUT_TO = "const _archives = await db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 }).limit(200).toArray();\n          let _nt = 0;\n          for (const a of _archives) {";
   for (const [n, src, extra, read] of [
     ['明細', detailArrow, { _archDetailCache: new Map(), normCardName: (x) => String(x || ''), wilsonLower: () => 0 },
       (b) => b.sample.decks],
@@ -474,8 +475,8 @@ await T('⑦ benchmark：真的跑 handler —— 改前（toArray 200 筆）vs 
     const db = { collection: () => coll };
     const src = mode === 'before'
       ? statsArrow.replace(
-          "const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });\n          for await (const a of _cursor) {",
-          "const _archives = await db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 }).limit(200).toArray();\n          for (const a of _archives) {")
+          "const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });\n          let _nt = 0;\n          for await (const a of _cursor) {",
+          "const _archives = await db.collection('tournamentArchives').find(q).sort({ finishedAt: -1 }).limit(200).toArray();\n          let _nt = 0;\n          for (const a of _archives) {")
       : statsArrow;
     const names = ['db', 'console', '_archStatsCache', ...Object.keys(stubs)];
     const vals = [db, console, new Map(), ...Object.values(stubs)];

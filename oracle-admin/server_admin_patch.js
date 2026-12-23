@@ -1238,7 +1238,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
   function getSupportPokemonCol() { return db.collection('deckRuleSettings'); }
   async function getSupportPokemonNames() {
     try {
-      const doc = await getSupportPokemonCol().findOne({ _id: 'supportPokemon' });
+      const doc = await getSupportPokemonCol().findOne({ _id: 'supportPokemon' }, { maxTimeMS: 60000 });
       return new Set((doc && Array.isArray(doc.names) ? doc.names : []).map((x) => String(x)));
     } catch { return new Set(); }
   }
@@ -2927,7 +2927,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     async function getEnabledRulesCached() {
       const now = Date.now();
       if (_rulesCache.rules && now - _rulesCache.at < 30000) return _rulesCache.rules;
-      const rules = await TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray();
+      const rules = await TRULES.find({ enabled: { $ne: false } }, { maxTimeMS: 60000 }).sort({ priority: 1 }).toArray();
       _rulesCache = { at: now, rules };
       return rules;
     }
@@ -3388,7 +3388,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (hit2 && Date.now() - hit2.at < 60000) return res.json({ ...hit2.data, cached: true });
         const nameMap = await getCardNameMap();
         if (!nameMap.size) return res.status(503).json({ error: '伺服器卡名對照尚未載入，稍後再試' });
-        const rules = await TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray();
+        const rules = await TRULES.find({ enabled: { $ne: false } }, { maxTimeMS: 60000 }).sort({ priority: 1 }).toArray();
         const target = rules.find((r) => String(r._id) === ruleId);
         if (!target) return res.status(404).json({ error: '找不到這條規則（可能已刪除）' });
 
@@ -3467,12 +3467,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
           // ⚠ 刻意**不**搬去 mongo aggregate：分類走的是本檔 node 端的 deckToSets/classifyDeck，
           //   搬過去會變成「總表一份、明細一份」兩套口徑，同一副牌會被分到不同原型。
           const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });
+          let _nt = 0;
           for await (const a of _cursor) {
             scannedSrc++;
             const deckByUid = new Map();
             for (const p of (a.players || [])) if (p && p.uid) deckByUid.set(String(p.uid), p.deckEntries || []);
             for (const m of (a.matches || [])) {
               if (!archTournMatchCounts(m)) continue;   // v159-arch-noshow（原：非 bye、有勝方）
+              const _yt = adminScanYield(++_nt); if (_yt) { await _yt; if (_heavy.check) _heavy.check(); }   // ⭐v2.25 逐場讓路並看時間上限（以前錦標賽這一段沒有）
               for (const uid of [m.p1uid, m.p2uid]) {
                 if (!uid) continue;
                 const entries = deckByUid.get(String(uid));
@@ -3490,6 +3492,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           return res.json(empty);
         }
 
+        if (_heavy.check) _heavy.check();   // ⭐v2.25 進入彙整、排序之前再看一次
         // 眾數張數（只在「有放這張卡」的牌組內取）＋ 代表印刷版本 id
         const modeOf = (m) => {
           let best = 0, bestN = -1;
@@ -4094,7 +4097,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (hit2 && Date.now() - hit2.at < 60000) return res.json({ ...hit2.data, cached: true });
         const nameMap = await getCardNameMap();
         if (!nameMap.size) return res.status(503).json({ error: '伺服器卡名對照尚未載入，稍後再試' });
-        const rules = (await TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray());
+        const rules = (await TRULES.find({ enabled: { $ne: false } }, { maxTimeMS: 60000 }).sort({ priority: 1 }).toArray());
         const mk = () => ({ usage: 0, wins: 0, losses: 0, draws: 0 });
         const stat = { casual: new Map(), ranked: new Map(), tourn: new Map() };
         const mkU = () => ({ usage: 0, wins: 0, losses: 0, draws: 0, cardFreq: new Map() });
@@ -4150,12 +4153,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
           //   勝負／勝率」的統計聚合，限制筆數＝統計數字本身失真（只算最新 200 場）。
           //   同樣改 cursor 逐筆，不把含 deckEntries 的整批歸檔 toArray 進記憶體。
           const _cursor = db.collection('tournamentArchives').find(q, { maxTimeMS: 600000 }).sort({ finishedAt: -1 });
+          let _nt = 0;
           for await (const a of _cursor) {
             scanned.tournEvents++;
             const deckByUid = new Map();
             for (const p of (a.players || [])) if (p && p.uid) deckByUid.set(String(p.uid), p.deckEntries || []);
             for (const m of (a.matches || [])) {
               if (!archTournMatchCounts(m)) continue;   // v159-arch-noshow（原：非 bye、有勝方）
+              const _yt = adminScanYield(++_nt); if (_yt) { await _yt; if (_heavy.check) _heavy.check(); }   // ⭐v2.25 逐場讓路並看時間上限（以前錦標賽這一段沒有）
               for (const uid of [m.p1uid, m.p2uid]) {
                 if (!uid) continue;
                 const entries = deckByUid.get(String(uid));
@@ -4170,6 +4175,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // v1.00 未分類高頻卡的兩道過濾（在輸出階段做，不影響 tally 效能；
         //   清單一改也不必重掃資料）：①只留寶可夢 ②排除玩家自訂的支援型寶可夢。
         const [pokeNames, supportNames] = await Promise.all([getPokemonNameSet(), getSupportPokemonNames()]);
+        if (_heavy.check) _heavy.check();
         const pack = (bucket) => {
           const out = [];
           for (const r of rules) {
@@ -4247,7 +4253,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
   //   ⚠ 分類一律走本 IIFE 的中央 archetypeNameOf（Rule 38：不另寫一份分類）。
   async function freshRulesForReclassify() {
     invalidateRulesCache();
-    return TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray();
+    return TRULES.find({ enabled: { $ne: false } }, { maxTimeMS: 60000 }).sort({ priority: 1 }).toArray();
   }
   // 公布欄存的語義與投稿時的 dpClassify 相同：命中＝規則名、沒命中／不知道＝''（不存「未分類」字樣）
   function storedPostArchetype(entries, nameMap, rules) {
@@ -4391,7 +4397,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const map = {};
     let n = 0;
     const cur = db.collection('tournamentMatches').find({ eventId, status: 'done' },
-      { projection: { round: 1, idx: 1, 'finalState.firstPlayerIdx': 1 } });
+      { projection: { round: 1, idx: 1, 'finalState.firstPlayerIdx': 1 }, maxTimeMS: 120000 });
     for await (const tm of cur) {
       n++; const _y = adminScanYield(n); if (_y) await _y;
       const f = tm && tm.finalState ? tm.finalState.firstPlayerIdx : undefined;
@@ -4448,7 +4454,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const nameMap = await getCardNameMap();
       if (!nameMap.size) return res.status(503).json({ error: '伺服器卡名對照尚未載入，稍後再試' });
       // 與 deck-archetype-stats 同一份查詢（啟用中、依 priority）——不走 30 秒規則快取，規則一改立刻反映
-      const rules = await TRULES.find({ enabled: { $ne: false } }).sort({ priority: 1 }).toArray();
+      const rules = await TRULES.find({ enabled: { $ne: false } }, { maxTimeMS: 60000 }).sort({ priority: 1 }).toArray();
       const mkBucket = () => ({ usage: {}, pairs: {}, turnOrder: {} });   // v159：turnOrder[原型] = { first:[勝,負,和], second:[勝,負,和] }
       const out = { casual: mkBucket(), ranked: mkBucket(), tourn: mkBucket() };
       const scanned = { casualMatches: 0, casualDecks: 0, casualPairs: 0, tournEvents: 0, tournDecks: 0, tournPairs: 0,
@@ -4554,6 +4560,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         let tt;
         try { tt = await archTurnLoad([...new Set(pend.map((p) => p.eventId).filter((x) => x != null))], _bud); }
         finally { if (_bud) _archTurnBusy = false; }
+        if (_heavy.check) _heavy.check();
         scanned.tournTurnEventsMissing = tt.missing;
         let np = 0;
         for (const p of pend) {
@@ -6777,6 +6784,39 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     // <<< PTCG-DELTA-PUT-BLOCK-END
 
+    // >>> v225-room-create-fresh
+    // ⭐v2.25 建房抽到用過的房號（站長 2026-12-23 回報：積分賽進房看到別人以前的聊天）。
+    //   房號只有 4 碼（約 105 萬種），打完的房間又保留 90 天；核心的建房是「有就蓋掉」，前端以為撞號會失敗換一個，其實從來沒有失敗過 ⇒
+    //   新房間接手了舊房間：看得到舊聊天，沒被蓋到的舊設定（私密、練習模式）和建立時間也留著，舊紀錄則被蓋掉。
+    //   現在：這個房號還有房間 ⇒ 回 409（既有前端本來就會換一個房號再試）；沒有房間 ⇒ 建好之後先清掉可能殘留的聊天再回應。
+    //   只在建房那一次（沒有帶版本、狀態是等待中、還沒有盤面）查一筆、刪一次（都走索引）；對戰中的寫入、輪詢只多一個布林判斷。出錯 ⇒ 照舊放行。
+    try {
+      const _rcMw = async (req, res, next) => {
+        try {
+          const b = req && req.method === 'PUT' ? req.body : null;
+          if (!b || typeof b !== 'object' || b.expectedVersion !== undefined || b.patchProto !== undefined || !b.data || b.data.status !== 'lobby' || b.data.gameState != null) return next();
+          if (!(req.headers && req.headers.authorization)) return next();   // 沒登入 ⇒ 交給核心擋
+          const m = /^\/api\/rooms\/([A-Za-z0-9]{1,12})$/.exec(String(req.originalUrl || req.url || '').split('?')[0]);
+          if (!m) return next();
+          const code = m[1].toUpperCase(), old = await db.collection('rooms').findOne({ _id: code }, { projection: { _version: 1, status: 1, hostUid: 1, updatedAt: 1 } });
+          // 同一個建房請求被瀏覽器重送（同房主、剛建好、還沒人動過）⇒ 照舊放行，不留下孤兒房
+          if (old && old.status === 'lobby' && old._version === 1 && old.hostUid && old.hostUid === b.data.hostUid && Date.now() - old.updatedAt < 120000) return next();
+          if (old) return res.status(409).json({ conflict: true, currentVersion: old._version ?? null, room: null });
+          // 核心真的建好了才清（沒通過驗證的請求不會動到資料）；清完才回應 ⇒ 不會刪到新房間的聊天
+          const send = res.json.bind(res);
+          res.json = (o) => { if (!o || o.ok !== true) return send(o); db.collection('messages').deleteMany({ roomCode: code }).catch(() => {}).then(() => send(o)); return res; };
+        } catch (_e) { /* 照舊放行 */ }
+        return next();
+      };
+      app.use(_rcMw);
+      // 搬到核心路由之前（同上面幾支的手法）；搬不動 ⇒ 維持原本行為
+      const st = (app._router && app._router.stack) || (app.router && app.router.stack) || [];
+      const mi = st.map((l) => l && l.handle).lastIndexOf(_rcMw), fr = st.findIndex((l) => !!(l && l.route)), ok = mi > 0 && fr >= 0 && fr < mi;
+      if (ok) st.splice(fr, 0, st.splice(mi, 1)[0]);
+      console.log('[rooms] create-fresh middleware (v2.25) hoisted=' + ok);
+    } catch (e) { console.warn('[rooms] create-fresh 啟用失敗,略過(不影響服務):', e && e.message); }
+    // <<< v225-room-create-fresh
+
     // >>> PTCG-FRIENDS-BLOCK-START  (守衛 test-v6282-friends-p0.mjs 會把這一段抽出來實跑)
     // ══ v1.36（v6.282）好友功能【P0：純伺服器端，玩家完全無感】═══════════════════════
     //   計劃書 docs/plan-friends-feature.md（站長已核准）。本版只上伺服器端：
@@ -7125,7 +7165,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         { $match: { email: { $in: emails } } },
         { $sort: { email: 1, registeredAt: -1 } },
         { $group: { _id: '$email', name: { $first: '$name' } } },
-      ], { hint: FR_REG_IDX, allowDiskUse: false }).toArray();
+      ], { hint: FR_REG_IDX, allowDiskUse: false, maxTimeMS: 60000 }).toArray();
       let k = 0;
       for (const r of (rows || [])) {
         const key = (r && typeof r._id === 'string') ? r._id.trim().toLowerCase() : null;
@@ -10167,35 +10207,51 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // <<< v178-seo-meta-and-sitemaps
     // >>> v224-match-flow
     // ⭐v2.24（Sol 6.2 複審 v6.752 P2-2、P2-3）配對流程身分的唯一一份判準：一般自動配對與積分賽共用（各自一個實例）。只看記憶體，不增加任何查詢。
-    //   前端每次開始配對產生一個代號 cid＝「分頁代號-第幾次」，加入時帶上：
-    //     ・取消帶 cid ⇒ 自動清理（關頁、換帳號、遲到的回應）：只取消那一次加入；同帳號別的分頁、剛重新開始的配對不受影響。
-    //     ・取消帶 mcid ⇒ 玩家自己按的（或自動流程失敗）：不管哪個分頁排的都取消；唯一例外是「同一個分頁、更晚開始的那一次」⇒ 這個取消是晚到的，不動。
-    //     ・都沒帶 ⇒ 舊版網頁：一律取消。
+    //   前端每次開始配對產生一個代號 cid＝「分頁代號-第幾次」，之後這一輪的每個請求都帶上（加入、接受／拒絕、建房回報、取消）。
+    //   ⭐v2.25（Sol 6.2 複審 v6.753 P2-1、P2-2）規則收斂成一條：每個分頁記一個「結束線」cut（到第幾次為止都已經結束）。
+    //     ・分頁開始第 n 次 ⇒ 第 n-1 次以前都結束；取消第 n 次（自動或手動）⇒ 第 n 次以前都結束。
+    //     ・已經結束的那一輪，不管哪一種請求、什麼時候才到，一律不可以再改任何狀態（over()）。每個端點都要在改狀態之前問 live()。
+    //   取消帶 cid ⇒ 自動清理（關頁、換帳號、遲到的回應、自動流程失敗）：只取消那一次加入，別的分頁不受影響。
+    //   取消帶 mcid ⇒ 玩家自己按的：不管哪個分頁排的都取消；但那一輪早就結束了（同一個分頁已經重新開始過）⇒ 這個取消是晚到的，不動。
+    //   都沒帶 ⇒ 舊版網頁：一律有效、取消就全部取消。更舊的代號沒有次序 ⇒ 當成只有一次。
     //   加入：在第一個等待點之前 begin()，之後每個等待點後看 f.dead；排進去、或發現已經在排，都用 take() 接手（依到達順序，後到的分頁為準，跟誰先等完無關）；結束一定要 end()。
     function _mqFlow(queue, byUid, matches) {
-      const left = new Set(), joining = new Map(); let seq = 0;   // left：uid|代號（取消比加入先到）；joining：uid → 加入途中的流程
+      const CUT_MAX = 5000, CUT_KEEP_MS = 10 * 60 * 1000;   // 請求不可能晚到 10 分鐘以上 ⇒ 舊的結束線可以丟；全部最多 5000 條
+      const cut = new Map(), joining = new Map(); let seq = 0;   // cut：uid|分頁 → { n, at }（最近動到的在最後）；joining：uid → 加入途中的流程
       const id = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(v) ? v : '');
-      const part = (c) => { const x = /^(.+)-([0-9a-z]{1,8})$/.exec(c || ''); return x ? [x[1], parseInt(x[2], 36)] : null; };
-      const newer = (c, than) => { const a = part(c), b = part(than); return !!a && !!b && a[0] === b[0] && a[1] > b[1]; };
+      const part = (c) => { const x = /^(.+)-([0-9a-z]{1,8})$/.exec(c); return x ? [x[1], parseInt(x[2], 36)] : [c, 1]; };
+      const over = (uid, c) => { if (!c) return false; const [tab, n] = part(c), k = cut.get(uid + '|' + tab); return !!k && n <= k.n; };
+      const close = (uid, tab, n) => {
+        const key = uid + '|' + tab, old = cut.get(key), at = Date.now();
+        cut.delete(key); cut.set(key, { n: Math.max(n, old ? old.n : 0), at });
+        for (const [k, v] of cut) { if (cut.size <= CUT_MAX && at - v.at <= CUT_KEEP_MS) break; cut.delete(k); }
+      };
       const side = (uid) => { const m = matches.get(byUid.get(uid)); return m ? (m.a.uid === uid ? m.a : m.b) : queue.get(uid); };
       return {
         begin(uid, body) {
-          const cid = id(body && body.cid), f = { uid, cid, n: ++seq, dead: !!cid && left.has(uid + '|' + cid) };
+          const cid = id(body && body.cid), f = { uid, cid, n: ++seq, killed: false, get dead() { return this.killed || over(uid, cid); } };
+          if (cid && !f.dead) { const [tab, n] = part(cid); if (n > 1) close(uid, tab, n - 1); }
           if (!joining.has(uid)) joining.set(uid, new Set());
           joining.get(uid).add(f); return f;
         },
         end(f) { const s = f && joining.get(f.uid); if (s) { s.delete(f); if (!s.size) joining.delete(f.uid); } },
+        /** 這個請求屬於還沒結束的那一輪嗎？接受、拒絕、建房回報在改任何狀態之前都要問；中間有等待 ⇒ 等完再問一次。 */
+        live(uid, body) { return !over(uid, id(body && body.cid)); },
         /** 佇列那一份與配對裡的複本一起換（只換一份的話，配對取消後回到佇列又變回舊代號）。 */
-        take(f) { for (const e of [queue.get(f.uid), side(f.uid)]) if (e && f.n >= (e.fn || 0)) { e.cid = f.cid; e.fn = f.n; } },
-        /** 玩家在這個分頁按了接受 ⇒ 之後以這個分頁為準（別的分頁關掉不影響）。舊版網頁不帶代號、或那個分頁已經取消（接受晚到）⇒ 不變。 */
-        adopt(uid, body) { const cid = id(body && body.cid); if (cid && !left.has(uid + '|' + cid)) this.take({ uid, cid, n: ++seq }); },
+        take(f) { if (f.dead) return; for (const e of [queue.get(f.uid), side(f.uid)]) if (e && f.n >= (e.fn || 0)) { e.cid = f.cid; e.fn = f.n; } },
+        /** 玩家在這個分頁按了接受 ⇒ 之後以這個分頁為準（別的分頁關掉不影響）。舊版網頁不帶代號 ⇒ 不變。 */
+        adopt(uid, body) { const cid = id(body && body.cid); if (cid) this.take({ uid, cid, n: ++seq, dead: over(uid, cid) }); },
         /** 這次取消要不要動目前的排隊／配對。加入途中、該被這次取消的流程一併作廢。 */
         leave(uid, body) {
-          const cid = id(body && body.cid), mc = cid ? '' : id(body && body.mcid), hit = (c) => (cid ? c === cid : !(mc && newer(c, mc)));
-          if (cid || mc) { left.add(uid + '|' + (cid || mc)); if (left.size > 5000) left.delete(left.values().next().value); }
-          for (const f of joining.get(uid) || []) if (hit(f.cid)) f.dead = true;
+          const cid = id(body && body.cid), mc = cid ? '' : id(body && body.mcid), c = cid || mc, late = !!mc && over(uid, mc);
+          if (c) { const [tab, n] = part(c); close(uid, tab, n); }
+          if (late) { const x = side(uid); return !!x && over(uid, x.cid); }   // 晚到的取消不動新的；但排著的那一筆本身就屬於已結束的一輪（請求亂序）⇒ 清掉，不留幽靈
+          const hit = (x) => (cid ? x === cid : true);
+          const stop = (x) => { if (x && x !== c) { const [tab, n] = part(x); close(uid, tab, n); } };   // 玩家自己按的 ⇒ 被一起取消的別的分頁那一輪也算結束
+          for (const f of joining.get(uid) || []) if (hit(f.cid)) { f.killed = true; stop(f.cid); }
           const e = side(uid);
-          return e ? hit(e.cid || '') : !cid;
+          if (e && hit(e.cid || '')) stop(e.cid);
+          return e ? hit(e.cid || '') || over(uid, e.cid) : !cid;
         },
       };
     }
@@ -10378,6 +10434,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       try {
         const me = await _cmAuth(req, res); if (!me) return;
         const now = Date.now();
+        if (!_cmFlow.live(me.uid, req.body)) return res.json(_cmIdle());   // ⭐v2.25 這個分頁的這一輪已經結束 ⇒ 不顯示別的分頁的配對
         const e = _cmQueue.get(me.uid);
         if (e) e.lastSeen = now;
         _cmSweep(now);
@@ -10392,6 +10449,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         _cmSweep(now);
         const body = req.body || {};
         const m = _cmMatches.get(String(body.matchId || ''));
+        if (!_cmFlow.live(me.uid, body)) return res.json(_cmIdle());   // ⭐v2.25 那個分頁的這一輪已經結束（關頁、取消後才送到）⇒ 接受、拒絕都不算
         if (!m || _cmByUid.get(me.uid) !== m.id || m.phase !== 'accept') return res.json(_cmView(me.uid, now));
         const e = _cmQueue.get(me.uid); if (e) e.lastSeen = now;
         if (body.accept === true) {
@@ -10417,7 +10475,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const body = req.body || {};
         const code = String(body.roomCode || '').toUpperCase();
         const m = _cmMatches.get(String(body.matchId || ''));
-        if (!m || m.hostUid !== me.uid || m.phase !== 'create') return res.status(409).json({ ..._cmView(me.uid, now), error: '這場配對已經失效', code: 'casual-match-stale' });
+        if (!_cmFlow.live(me.uid, body) || !m || m.hostUid !== me.uid || m.phase !== 'create') return res.status(409).json({ ...(_cmFlow.live(me.uid, body) ? _cmView(me.uid, now) : _cmIdle()), error: '這場配對已經失效', code: 'casual-match-stale' });
         if (!CM_ROOM_RE.test(code)) return res.status(400).json({ casualMatchApi: 1, error: '房號格式不正確', code: 'casual-match-room' });
         // 審查 P3-2：確認這間房真的是房主自己剛開的（座位 0 是他的 email、還在等待中），不能拿別人的房號（例如別人的私密房）來配。
         //   只讀一份小投影；每場配對只有這一次。⚠ 座位的 uid 是各瀏覽器的匿名身分，不能拿 Firebase uid 比 ⇒ 比 email（建房時寫入）。
@@ -10426,6 +10484,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const _s0 = _room && Array.isArray(_room.seats) && _room.seats[0] ? String(_room.seats[0].email || '').trim().toLowerCase() : '';
         if (!_room || _room.status !== 'lobby' || _s0 !== me.email) return res.status(409).json({ ..._cmView(me.uid, now), error: '找不到你剛建立的房間', code: 'casual-match-room-check' });
         if (m.phase !== 'create') return res.status(409).json({ ..._cmView(me.uid, now), error: '這場配對已經失效', code: 'casual-match-stale' });   // 讀房間的這段時間配對逾時／被取消
+        if (!_cmFlow.live(me.uid, body)) return res.status(409).json({ ..._cmIdle(), error: '這場配對已經失效', code: 'casual-match-stale' });   // ⭐v2.25 讀房間的這段時間，回報的那個分頁關了
         m.roomCode = code; m.phase = 'done'; m.doneAt = now;
         _cmQueue.delete(m.a.uid); _cmQueue.delete(m.b.uid);
         _cmLastOpp.set(m.a.email, { opp: m.b.email, at: now });
@@ -12743,6 +12802,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             if (!email || points <= 0) continue;
             await db.collection(RK_REWARD_COLL).updateOne({ _id: a._id + '|' + email }, { $setOnInsert: { seasonId: season._id, email, eventId: a.eventId || null,
               eventName: String(a.eventName || '錦標賽').slice(0, 60), kind, place, points, status: 'pending', finishedAt: a.finishedAt, createdAt: now } }, { upsert: true });
+            if (_rkApCur && a.finishedAt <= _rkApCur.at) _rkApCur.late.add(email);   // ⭐v2.25 補開了比入帳斷點更早的單子
             made++;
           }
           // 整場處理完才記「這場做過了」：之後 admin 改分數、重啟，都不會回頭補發或重算
@@ -12786,22 +12846,25 @@ import('firebase-admin').then(async ({ default: admin }) => {
      */
     //   ⭐v2.23（Sol P2-7）等待中的單子分批讀（每批 5000）：平常一次一批、下一次接著往後；季末結算讀到完 ⇒ 前面一直不能入帳的人不會擋住後面的人。
     //   ⭐v2.24（Sol 6.2 複審 v6.752 P3-1）分批依「賽事結束時間＋_id」，不再依 _id（以前跨批會讓較晚的獎勵先用掉每季上限）。
-    //     接著上次斷點往後時，前面那批可能還有同一人的舊單 ⇒ 把這批可入帳的人等待中的單子一次補齊再照時間做；同一人前一張這次沒入帳 ⇒ 後面的也留到下次。
+    //     同一人前一張這次沒入帳 ⇒ 後面的也留到下次。
+    //   ⭐v2.25（Sol 6.2 複審 v6.753 P2-3）一次最多就是一批（5000 張），不再為了補齊舊單另外查（以前每 500 人又各讀最多 5000 張）。改成記住「這一輪前面已經有單子沒入帳的人」（late）：
+    //     從斷點往後時，這些人較晚的單子先跳過，等下一輪從頭開始時依時間一起做 ⇒ 順序不亂、不多讀。late 和斷點放在一起（重啟就一起沒了 ⇒ 從頭開始）；掃描補開了比斷點更早的單子，也把那個人加進 late。
     const RK_RW_APPLY_PAGE = 5000, RK_RW_PROJ = { seasonId: 1, email: 1, eventName: 1, place: 1, points: 1, finishedAt: 1 }, RK_RW_ORDER = { finishedAt: 1, _id: 1 };
-    let _rkApCur = null;   // { sid, at, id }
+    let _rkApCur = null;   // { sid, at, id, late: Set<email> }
     async function _rkRewardApply(cfg, season, now, strict) {
       let n = 0, last = !strict && _rkApCur && _rkApCur.sid === season._id ? _rkApCur : null;
-      const resumed = !!last, base = { status: 'pending', seasonId: season._id };
+      const late = last ? last.late : new Set(), base = { status: 'pending', seasonId: season._id };
       for (;;) {
         const all = await db.collection(RK_REWARD_COLL).find({ ...base, ...(last ? { $or: [{ finishedAt: { $gt: last.at } }, { finishedAt: last.at, _id: { $gt: last.id } }] } : {}) }, { projection: RK_RW_PROJ })
           .sort(RK_RW_ORDER).limit(RK_RW_APPLY_PAGE).toArray();
         const more = all.length >= RK_RW_APPLY_PAGE;
-        if (all.length) { const z = all[all.length - 1]; last = { sid: season._id, at: z.finishedAt, id: z._id }; n += await _rkRewardApplyPage(cfg, season, now, strict, all, resumed); }
+        if (all.length) { const z = all[all.length - 1]; last = { sid: season._id, at: z.finishedAt, id: z._id, late }; n += await _rkRewardApplyPage(cfg, season, now, strict, all, late); }
         if (!strict) { _rkApCur = more ? last : null; return n; }
         if (!more) return n;
       }
     }
-    async function _rkRewardApplyPage(cfg, season, now, strict, all, resumed) {
+    /** late：這一輪到目前為止有單子沒入帳的人（會加上這一批的）；他們較晚的單子不可以先入帳。 */
+    async function _rkRewardApplyPage(cfg, season, now, strict, all, late) {
       const mails = [...new Set(all.map((x) => x.email))], can = new Set(), paid = [];
       for (let i = 0; i < mails.length; i += 500) {
         const ps = await db.collection(RK_PLAYER_COLL).find({ _id: { $in: mails.slice(i, i + 500).map((e) => _rkPlayerId(season._id, e)) } }, { projection: { email: 1, games: 1, holds: 1, rating: 1, rewardTotal: 1 } }).toArray();
@@ -12809,33 +12872,27 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       // ⭐v2.24（Sol P2-5）現在不能入帳、但這一季領過獎勵的人（之後才調高定級門檻、被保留…）：可能有「分數已加、單子還沒改」的，照樣要補記。
       //   只讀這些人的入帳紀錄、分批一次讀；沒有這種人 ⇒ 不多查
-      const had = new Set();
-      for (let i = 0; i < paid.length; i += 500) for (const p of await db.collection(RK_PLAYER_COLL).find({ _id: { $in: paid.slice(i, i + 500) } }, { projection: { 'rewardIds.id': 1 } }).toArray()) for (const x of p.rewardIds || []) had.add(x.id);
-      let src = all;
-      if (resumed && can.size) {
-        src = all.filter((x) => !can.has(x.email));
-        const who = [...can];
-        for (let i = 0; i < who.length; i += 500) src.push(...await db.collection(RK_REWARD_COLL).find({ email: { $in: who.slice(i, i + 500) }, seasonId: season._id, status: 'pending' }, { projection: RK_RW_PROJ }).sort(RK_RW_ORDER).limit(RK_RW_APPLY_PAGE).toArray());   // {email, seasonId} 索引
-      }
-      const list = src.filter((x) => can.has(x.email) || had.has(x._id)).sort((x, y) => (x.finishedAt || 0) - (y.finishedAt || 0) || (x._id < y._id ? -1 : 1));
+      const had = new Set(), want = new Set(paid.length ? all.map((x) => x._id) : []);   // 只留這一批的單號，不把整份入帳紀錄放進記憶體
+      for (let i = 0; i < paid.length; i += 500) for (const p of await db.collection(RK_PLAYER_COLL).find({ _id: { $in: paid.slice(i, i + 500) } }, { projection: { 'rewardIds.id': 1 } }).toArray()) for (const x of p.rewardIds || []) if (want.has(x.id)) had.add(x.id);
+      const list = all.filter((x) => can.has(x.email) || had.has(x._id));   // 查詢已經依時間＋_id 排好
+      for (const x of all) if (!can.has(x.email) && !had.has(x._id)) late.add(x.email);
       if (!list.length) return 0;
       // 還沒續完的結算（計畫已算好、還沒套用完：重啟或中途出錯）⇒ 那兩位先不入帳。先清記憶體名單再讀，讀的期間才出錯的會重新進名單
       _rkRwHold.clear();
       const mid = await db.collection(RK_MATCH_COLL).find({ status: 'pending', seasonId: season._id }, { projection: { a: 1, b: 1 } }).limit(5000).toArray();   // 走 status 索引；平常是 0～幾筆
-      if (mid.length >= 5000) { if (strict) throw Object.assign(new Error('too many pending matches'), { rkMsg: '還沒結算完成的比賽太多' }); return 0; }   // ⭐v2.23 名單不完整 ⇒ 不入帳
+      if (mid.length >= 5000) { if (strict) throw Object.assign(new Error('too many pending matches'), { rkMsg: '還沒結算完成的比賽太多' }); for (const x of list) late.add(x.email); return 0; }   // ⭐v2.23 名單不完整 ⇒ 不入帳
       const hold = new Set(mid.flatMap((m) => [m.a, m.b]));
       const bans = new Set((await db.collection(RK_BAN_COLL).find({ _id: { $in: [...can] }, active: true }, { projection: { _id: 1 } }).toArray()).map((b) => b._id));
       let n = 0;
-      const later = new Set();   // 這次有一張沒入帳的人
       for (const rw of list) {
         let r = 'wait';
         if (had.has(rw._id)) r = await _rkRewardOne(rw, cfg, now, bans.has(rw.email));   // 分數早就加過 ⇒ 只補記單子，不動分數，不必等
-        else if (!later.has(rw.email) && !hold.has(rw.email) && !_rkRwHold.has(rw.email) && !_rkBusyN.has(rw.email)) {
+        else if (!late.has(rw.email) && !hold.has(rw.email) && !_rkRwHold.has(rw.email) && !_rkBusyN.has(rw.email)) {
           const p = _rkRewardOne(rw, cfg, now, bans.has(rw.email));
           _rkRwNow = { email: rw.email, p: p.then(() => {}, () => {}) };
           try { r = await p; } finally { _rkRwNow = null; }
         }
-        if (r === 'wait') later.add(rw.email);
+        if (r === 'wait') late.add(rw.email);
         if (r === 'applied') n++;
         else if (r === 'wait' && strict) {
           const stuck = mid.filter((m) => m.a === rw.email || m.b === rw.email).map((m) => m._id);
@@ -12952,7 +13009,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const map = new Map();
       if (!list.length) return map;
       const docs = await db.collection(PROF_COLL).find({ _id: { $in: list } },
-        { projection: { _id: 1, nick: 1, avatar: 1, avatarFrame: 1, profileKey: 1 } }).toArray();
+        { projection: { _id: 1, nick: 1, avatar: 1, avatarFrame: 1, profileKey: 1 }, maxTimeMS: 60000 }).toArray();
       for (const d of docs) {
         map.set(d._id, { nick: typeof d.nick === 'string' ? d.nick : '', avatar: _profClampCrop(d.avatar), avatarFrame: _profClampFrame(d.avatarFrame),
           profileKey: typeof d.profileKey === 'string' ? d.profileKey : '' });
@@ -13870,12 +13927,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
       });
     }
     /** 名片暱稱 → 積分賽記下的 → 最近報名錦標賽的（與排行榜同一套順序）。分批查，回傳 (email) => 暱稱（查無＝''）。 */
-    async function _rkStatsNicks(emails, own) {
+    async function _rkStatsNicks(emails, own, check) {
       const all = [...new Set(emails)], prof = new Map();
-      for (let i = 0; i < all.length; i += 500) { for (const [k, v] of await _rkProfilesOf(all.slice(i, i + 500))) prof.set(k, v); if (all.length > 500) await _rkStatsPause(20); }
+      for (let i = 0; i < all.length; i += 500) { for (const [k, v] of await _rkProfilesOf(all.slice(i, i + 500))) prof.set(k, v); if (check) check(); if (all.length > 500) await _rkStatsPause(20); }
       const nk = (e) => (prof.get(e) || {}).nick || own(e) || '';
       const rest = all.filter((e) => !nk(e)); let reg = () => '';
-      for (let i = 0; i < rest.length; i += 500) { reg = await _rkRegNicks(rest.slice(i, i + 500)); if (rest.length > 500) await _rkStatsPause(20); }
+      for (let i = 0; i < rest.length; i += 500) { reg = await _rkRegNicks(rest.slice(i, i + 500)); if (check) check(); if (rest.length > 500) await _rkStatsPause(20); }
       return (e) => nk(e) || reg(e) || '';
     }
     const _rkWinnerOk = (m) => m.winner === 0 || m.winner === 1;
@@ -13906,7 +13963,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         }
       };
       let batch = [], seen = 0;
-      const flush = async () => { if (!batch.length) return; let k = 0; for (const x of await _rkStatsEnrich(batch, nameOf)) { handle(x); const w = yieldAt(++k); if (w) await w; } batch = []; await _rkStatsPause(20); };
+      const flush = async () => { if (!batch.length) return; let k = 0; const rows = await _rkStatsEnrich(batch, nameOf); if (check) check(); for (const x of rows) { handle(x); const w = yieldAt(++k); if (w) await w; } batch = []; await _rkStatsPause(20); };
       const cur = db.collection(RK_MATCH_COLL).find({ seasonId: season._id }, { maxTimeMS: 600000, projection: _rkStatsMatchProj });
       for await (const m of cur) {
         const w = yieldAt(++seen); if (w) await w;
@@ -13917,9 +13974,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
       for await (const p of db.collection(RK_PAIR_COLL).find({ status: 'void', seasonId: season._id }, { maxTimeMS: 600000, projection: { voidReason: 1 } })) { const w = yieldAt(++seen); if (w) await w; const k = p.voidReason || 'other'; sum.voidPairs[k] = (sum.voidPairs[k] || 0) + 1; }
       const docs = [];
       for await (const p of db.collection(RK_PLAYER_COLL).find({ seasonId: season._id }, { maxTimeMS: 600000, projection: { email: 1, rating: 1, rd: 1, games: 1, wins: 1, losses: 1, peakTier: 1, peakRating: 1, holds: 1, nick: 1, lastPlayedAt: 1 } })) { const w = yieldAt(++seen); if (w) await w; if (p && p.email) docs.push(p); }
-      const banned = new Set((await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 } }).limit(5000).toArray()).map((b) => b._id));
+      const banned = new Set((await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 }, maxTimeMS: 60000 }).limit(5000).toArray()).map((b) => b._id));
       const own = new Map(docs.map((p) => [p.email, _rkPairNick(p) || (per.get(p.email) || {}).nick || '']));
-      const nick = await _rkStatsNicks(docs.map((p) => p.email), (e) => own.get(e) || '');
+      const nick = await _rkStatsNicks(docs.map((p) => p.email), (e) => own.get(e) || '', check);
+      if (check) check();
       const deckRow = ([name, d]) => ({ name, n: d.n, w: d.w, first: d.first, second: d.second });
       const byN = (a, b) => b.n - a.n || (a.name < b.name ? -1 : 1);
       const players = docs.map((p) => {
@@ -13934,6 +13992,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         tiers: cfg.tiers.map((t) => ({ name: t.name, min: t.min })), placementGames: cfg.placementGames, summary: sum,
         daily: [...daily.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([day, n]) => ({ day, n })), decks: [...decks.entries()].map(deckRow).sort(byN), players };
     }
+    /** ⭐v2.25 賽季索引（站長 2026-12-23 同意）：整季統計只讀那一季的對局。只在後台打開統計時建一次；建不起來照樣能算，只是要多讀。 */
+    const _rkStatsIndex = _rkOnce('stats index', RK_IDX_RETRY_MS, () => db.collection(RK_MATCH_COLL).createIndex({ seasonId: 1 }, { maxTimeMS: 120000 }));
     /** 重新整理失敗 ⇒ 原本那份還留著給一般讀取用。 */
     function _rkStatsFor(season, cfg, fresh) {
       const id = season._id, c = _rkStatsCache.get(id), now = Date.now();
@@ -13941,7 +14001,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (_rkStatsIn.has(id)) return _rkStatsIn.get(id);
       if (c && c.failAt && now - c.failAt < RK_STATS_FAIL_MS) return Promise.reject(new Error('stats backoff'));
       const enter = app.locals && app.locals._adminHeavyEnter;   // ⭐v2.23（Sol P2-2）與牌組原型統計共用一個閘：全站一次只跑一份
-      const p = (async () => { const off = typeof enter === 'function' ? await enter() : () => {}; if (!off) throw new Error('heavy queue full'); try { return await _rkStatsBuild(season, cfg, off.check); } finally { off(); } })().then((data) => { if (_rkStatsCache.size > 8) _rkStatsCache.clear(); _rkStatsCache.set(id, { at: Date.now(), data }); return data; },
+      const p = (async () => { const off = typeof enter === 'function' ? await enter() : () => {}; if (!off) throw new Error('heavy queue full'); try { await _rkStatsIndex().catch(() => false); return await _rkStatsBuild(season, cfg, off.check); } finally { off(); } })().then((data) => { if (_rkStatsCache.size > 8) _rkStatsCache.clear(); _rkStatsCache.set(id, { at: Date.now(), data }); return data; },
         (e) => { const o = _rkStatsCache.get(id); _rkStatsCache.set(id, { ...(o && o.data ? { at: o.at, data: o.data } : {}), failAt: Date.now() }); throw e; }).finally(() => { _rkStatsIn.delete(id); });
       _rkStatsIn.set(id, p);
       return p;
@@ -14136,19 +14196,21 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (left > 0) return left;
       _rqFled.delete(email); return 0;
     }
-    // ⭐v2.24（Sol 6.2 複審 v6.752 P2-6）哪些配對不算他逃跑。伺服器自己看得出來的（建房回報被伺服器退回、等到超過 15 秒才走）直接記；
-    //   前端回報的「自動流程失敗」（進不了房、套牌失敗…）伺服器無從查證，只能有限度採信：要對得上他自己的配對，而且每人每小時最多 2 場，超過就照一般離開處理。
-    //   每人最多留 6 筆、70 分鐘失效（冷卻最長 60 分鐘）、全部最多 2000 人（先清過期、再丟最舊的），只用記憶體。
+    // ⭐v2.24（Sol 6.2 複審 v6.752 P2-6）哪些配對不算他逃跑，分成兩本帳（⭐v2.25，Sol 複審 v6.753 P2-4：以前記在同一個最多 6 筆的陣列，不佔次數的紀錄會把已採信的擠掉，等於重新拿到次數）：
+    //   ・_rqClaims：前端回報的「自動流程失敗」。伺服器無從查證 ⇒ 要對得上他自己的配對，而且每人每小時最多採信 2 場；同一場重複回報不重複計。
+    //   ・_rqNoFault：伺服器自己看得出來的（資料庫、賽季讀不到、等超過 15 秒才走），不佔次數；每人最多留 6 筆。
+    //   都是 70 分鐘失效（冷卻最長 60 分鐘），各自最多 2000／5000 人（先清過期、再丟最舊的），只用記憶體。
     const RQ_FAULT_CLAIMS = 2, RQ_FAULT_KEEP_MS = 70 * 60 * 1000;
-    const _rqNoFault = new Map();   // email → [{ id, at, claim }]
-    const _rqExcused = (email, id, now) => (_rqNoFault.get(email) || []).some((x) => x.id === id && now - x.at <= RQ_FAULT_KEEP_MS);
+    const _rqClaims = new Map(), _rqNoFault = new Map();   // email → [{ id, at }]
+    const _rqFaultOf = (book, email, now) => (book.get(email) || []).filter((x) => now - x.at <= RQ_FAULT_KEEP_MS);
+    const _rqExcused = (email, id, now) => [_rqClaims, _rqNoFault].some((b) => _rqFaultOf(b, email, now).some((x) => x.id === id));
     function _rqExcuse(email, id, now, claim) {
       if (_rkCfgCache && !(_rkCfgCache.fleeCooldownSec > 0)) return true;   // 沒開 ⇒ 什麼都不記
       if (_rqExcused(email, id, now)) return true;
-      const l = (_rqNoFault.get(email) || []).filter((x) => now - x.at <= RQ_FAULT_KEEP_MS);
-      if (claim && l.filter((x) => x.claim && now - x.at < 3600000).length >= RQ_FAULT_CLAIMS) return false;
-      _rqNoFault.delete(email); _rqNoFault.set(email, [...l, { id, at: now, claim }].slice(-6));
-      if (_rqNoFault.size > 2000) { for (const [k, v] of _rqNoFault) if (v.every((x) => now - x.at > RQ_FAULT_KEEP_MS)) _rqNoFault.delete(k); while (_rqNoFault.size > 2000) _rqNoFault.delete(_rqNoFault.keys().next().value); }
+      const book = claim ? _rqClaims : _rqNoFault, max = claim ? 5000 : 2000, l = _rqFaultOf(book, email, now);
+      if (claim && l.filter((x) => now - x.at < 3600000).length >= RQ_FAULT_CLAIMS) return false;
+      book.delete(email); book.set(email, claim ? [...l, { id, at: now }] : [...l, { id, at: now }].slice(-6));
+      if (book.size > max) { for (const [k, v] of book) if (v.every((x) => now - x.at > RQ_FAULT_KEEP_MS)) book.delete(k); while (book.size > max) book.delete(book.keys().next().value); }
       return true;
     }
     /** 前端回報自動流程失敗：回傳採信的配對 id（不採信 ⇒ 空字串）；只免那一場。配對還在記憶體 ⇒ 必須是他自己的、而且雙方已接受；已清掉（配對成立 60 秒後）⇒ 先照格式記下，之後只有真的是他的那一場才用得到。 */
@@ -14475,6 +14537,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     app.post('/api/ranked-match/poll', async (req, res) => {
       try {
         const me = await _rqAuth(req, res); if (!me) return;
+        if (!_rqFlow.live(me.uid, req.body)) return res.json(_rqIdle());   // ⭐v2.25 這個分頁的這一輪已經結束
         // ⭐v1.97 輪詢不做任何作廢待辦（v1.96 會替別場配對讀寫 DB）；結果不明的配對由雙方自己的排隊／回報結算處理
         const now = Date.now();
         // ⭐v1.95 這個人不在排隊、也沒有配對 ⇒ 輪詢沒有事可做：不讀設定、不讀賽季（停用時直接呼叫也零 DB）
@@ -14515,6 +14578,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const mid0 = String(body.matchId || '');
         const _m0 = _rqMatches.get(mid0);
         // ⭐v1.95 不是自己的配對（或已不存在）⇒ 沒有事可做：不讀設定（停用時直接呼叫也零 DB）
+        if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());   // ⭐v2.25 那個分頁的這一輪已經結束 ⇒ 接受、拒絕都不算
         if (!_m0 || _rqByUid.get(me.uid) !== _m0.id) return res.json(await _rqViewAuto(me.uid, Date.now()));
         const _cg = _rkCfgGen;
         const cfg0 = await _rkGetConfig();
@@ -14528,6 +14592,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const _se = _ctx.season;
         const cfg = _ctx.cfg;
         const now = Date.now();   // 等待之後的時間
+        if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());   // ⭐v2.25 等待期間那個分頁關了
         _rqSweep(now);
         const m = _rqMatches.get(mid0);
         if (!m || _rqByUid.get(me.uid) !== m.id || m.phase !== 'accept' || now > m.deadline) return res.json(_rqView(me.uid, cfg, now));
@@ -14582,6 +14647,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const code = String(body.roomCode || '').toUpperCase();
         const mid = String(body.matchId || '');
         const m = _rqMatches.get(mid);
+        const _gone = () => res.status(409).json({ ..._rqIdle(), error: '這場配對已經失效', code: 'casual-match-stale' });
+        if (!_rqFlow.live(me.uid, body)) return _gone();   // ⭐v2.25 回報的那個分頁已經結束這一輪
         const _stale = async (t) => res.status(409).json({ ...(await _rqViewAuto(me.uid, t)), error: '這場配對已經失效', code: 'casual-match-stale' });
         // ⭐v1.95 重送（上一次已寫入正式配對、只是回應遺失）：同一個房號 ⇒ 直接回成功，不重寫、不取消
         //   ⭐v1.96 回應依「原配對＋房號」產生（玩家之後又開始排隊、_rqByUid 已換成別的配對時，仍回這場的確認結果）
@@ -14629,6 +14696,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }
         // （審查 P3-1）過了首次建房期限又換了房號（重新整理、換裝置）⇒ 原本的建房流程已不在，直接判建房逾時（房客回佇列，不再空等到 55 秒）
         if (now > m.deadline && m.confirmCode !== code) { _rqCreateTimeout(m, now); return _stale(now); }
+        if (!_rqFlow.live(me.uid, body)) return _gone();   // ⭐v2.25 讀設定、賽季的期間那個分頁關了
         // 同一場只處理一次回報（同帳號兩個分頁同時送）：先標記，失敗再還原
         m.confirmCode = code;
         m.phase = 'verifying';
@@ -14643,6 +14711,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         now = Date.now();
         const cfgR = _ctx ? _ctx.cfg : cfg;
         if (m.phase !== 'verifying') return res.status(409).json({ ..._rqView(me.uid, cfgR, now), error: '這場配對已經失效', code: 'casual-match-stale' });   // 讀房間期間被取消
+        if (!_rqFlow.live(me.uid, body)) { m.phase = 'create'; m.confirmCode = null; return _gone(); }   // ⭐v2.25 讀房間的期間那個分頁關了 ⇒ 不寫入，讓接手的分頁自己開房
         // ⭐v1.97 等待期間跨過建房的絕對期限 ⇒ 建房逾時（不寫入）
         if (now > _rqConfirmBy(m)) { _rqCreateTimeout(m, now); return res.status(409).json({ ..._rqView(me.uid, cfgR, now), error: '這場配對已經失效', code: 'casual-match-stale' }); }
         // ⭐v1.93 讀賽季暫時失敗（建房前或重讀時）⇒ 不取消配對，還原後回 503 讓房主重送
@@ -17869,12 +17938,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const arche = String((req.query && req.query.archetype) || '').slice(0, 60);
           if (arche) q.archetype = arche;
           if (String((req.query && req.query.tournamentOnly) || '') === '1') q.tournament = { $ne: null };
+          const official = String((req.query && req.query.official) || '') === '1';   // ⭐v2.25 只看網站官方帳號投稿的（email 只用來篩選，不會回傳）
+          if (official) q.email = 'admin@ptcg-tw-sim.com';
           // v6.218 關鍵字搜尋：q 缺席時 qTokens=[] ⇒ 整段搜尋邏輯不執行，查詢物件與舊版完全相同。
           const qTokens = dpSearchTokens((req.query && req.query.q) || '');
           if (qTokens.length && !dpRate('s:' + dpIp(req), 60000, 60)) return res.status(429).json({ error: '搜尋太頻繁，請稍候再試' });
           // ⚠ 快取鍵不可放 q 物件本身：$and 裡若混進 RegExp，JSON.stringify 會把它變 {}，
           //   不同搜尋就撞成同一份快取。改放 token 原文（$regex 也一律用字串形式，雙保險）。
-          const ck = JSON.stringify([sort, page, pageSize, arche, q.tournament ? 1 : 0, qTokens]);
+          const ck = JSON.stringify([sort, page, pageSize, arche, q.tournament ? 1 : 0, qTokens, official ? 1 : 0]);
           const hit = _dpListCache.get(ck);
           if (hit && Date.now() - hit.at < DP_LIST_TTL) return res.json(hit.payload);
           if (qTokens.length) {
@@ -17899,7 +17970,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             DPOSTS.countDocuments(q),
           ]);
           // ⚠ q 欄位是**哨兵**：舊伺服器的回應沒有它，前端據此分辨「伺服器還不支援搜尋」。
-          const payload = { posts: docs.map((d) => dpPublic(d)), total, page, pageSize, q: qTokens.join(' '), coverSelection: 1, ...(replayStats ? { replayStats: 1 } : {}) };
+          const payload = { posts: docs.map((d) => dpPublic(d)), total, page, pageSize, q: qTokens.join(' '), coverSelection: 1, officialFilter: 1, ...(replayStats ? { replayStats: 1 } : {}) };
           _dpListCache.set(ck, { at: Date.now(), payload });
           if (_dpListCache.size > 200) _dpListCache.clear();
           res.json(payload);

@@ -649,7 +649,7 @@ await TA('M7 admin.html 拿掉 msgCounts 參數 ⇒「按開關要帶 msgCounts=
 // ⑨ ⭐⭐ 錦標賽區塊逐位元未動（內嵌 sha256，淺複製下也在守）
 // ══════════════════════════════════════════════════════════════════════════
 console.log('\n⑨ 錦標賽區塊指紋');
-const TOURN_TAIL_SHA256 = '2874497d57a0d495d6f6f67dfa522beb73b5ac6ac77f70c2153f4da590f01176' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
+const TOURN_TAIL_SHA256 = '910c0c4e4f4c177bb9a2095878267e8219f7a69c88900a04b7e5dd75a10b6139' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
 function tournTail(src) {
   const i = src.indexOf("app.get('/api/tournament");
   if (i < 0) throw new assert.AssertionError({ message: '找不到第一支 /api/tournament 端點' });
@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '66e4708303188ee8ef9988eeb3e7307bbddc5001';   // v6.752（上一版）
+const PREV_SHA = '87003fb8a0d377305c5e2ac580deff0368eef8f5';   // v6.753（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,19 +763,30 @@ const PREV_SHA = '66e4708303188ee8ef9988eeb3e7307bbddc5001';   // v6.752（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.753 前移：PREV_SHA 從 66e47083（v6.752）起算。
+  // ⚠⚠ v6.754 前移：PREV_SHA 從 87003fb8（v6.753）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.753：配對取消帶流程代號（分頁＋次序）、積分賽頁交接給對戰頁時延續同一個代號（都不碰 Firestore）；對外 changelog 三檔。
+  // ⭐v6.754：配對的建房回報帶流程代號（不碰 Firestore）、公布欄網站官方篩選與按鈕用詞；對外 changelog 三檔。
   'src/lib/casual-match/match-api.ts',
-  'src/lib/ranked/RankedMatchPanel.svelte',
-  'src/lib/ranked/ranked-match-client.ts',
   'src/lib/version.ts',
-  'src/routes/game/+page.svelte',
+  'src/routes/deck-posts/+page.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.753）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.753 前移：PREV_SHA 從 66e47083（v6.752）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.753：配對取消帶流程代號（分頁＋次序）、積分賽頁交接給對戰頁時延續同一個代號（都不碰 Firestore）；對外 changelog 三檔。
+//   'src/lib/casual-match/match-api.ts',
+//   'src/lib/ranked/RankedMatchPanel.svelte',
+//   'src/lib/ranked/ranked-match-client.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.752）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.752 前移：PREV_SHA 從 5cecb928（v6.751）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -943,16 +954,6 @@ const PREV_ALLOWED = [
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',
 //   'static/site-version.txt',
-// ── 上一版（v6.741）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.741 前移：PREV_SHA 從 917c5a06（v6.740）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.741（hidden）：SEO 與 AI 搜尋引擎定位強化（全自動規則引擎說明、FAQPage、llms.txt、sitemap lastmod、SW CRAWLER_ONLY）
-//   'src/app.html',
-//   'src/lib/version.ts',
-//   'src/service-worker.ts',
-//   'static/llms.txt',
-//   'static/site-version.txt',
-//   'static/sitemap.xml',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }
   // ⚠⚠ v6.378 C-7：舊寫法是「對**工作樹位元組**算 blob sha1，再跟 BASE tree 的 sha 比」。
