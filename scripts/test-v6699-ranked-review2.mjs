@@ -484,7 +484,7 @@ function hostHarness(src, kind, replies, fallback, onReport) {
   const triesLine = (src.match(/\n {2}const CM_RANKED_REPORT_TRIES = \d+;/) || [''])[0] + (src.match(/\n {2}const CM_RANKED_CONFIRM_MS = [\d *]+;/) || [''])[0]
     + (src.match(/\n {2}const CM_RANKED_CONFIRMING = '[^']*';/) || [''])[0];   // Rule 40（v6.700）：次數上限改成絕對期限 CM_RANKED_CONFIRM_MS
   const code = transformSync(triesLine + '\n' + names.map((n) => getFn(src, n)).join('\n') + '\nreturnApi({ cmHostCreate, bump: () => { cmGen++; }, err: () => cmError });', { loader: 'ts' }).code;
-  const init = "let __now=1000000;const Date={now:()=>__now};let cmRankedConfirm=null;\n"   // Rule 40（v6.700）：假時鐘（等待會推進時間）
+  const init = "let __now=1000000;const Date={now:()=>__now};let cmRankedConfirm=null,cmFlow;\n"   // Rule 40（v6.700）：假時鐘（等待會推進時間）
     + "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='',cmHostWaitTimer=null,roomData=null,onlineError='';\n"
     + "const events=[],rec=(k)=>(...a)=>{events.push([k,...a]);return Promise.resolve();};\n"
     + "const createRoom=(...a)=>{events.push(['createRoom']);return Promise.resolve('RK12');};\n"
@@ -641,7 +641,7 @@ if (!HEAD_FAIL) {
   await mutate('前端確認期限超過伺服器記憶', 'PAGE', "  const CM_RANKED_CONFIRM_MS = 9 * 60 * 1000;", "  const CM_RANKED_CONFIRM_MS = 11 * 60 * 1000;", 'U4');
   await mutate('前端成功後不清提示', 'PAGE', "      if (cmError === CM_RANKED_CONFIRMING && (r.ok || gen !== cmGen)) cmError = '';", "", 'U1');
   await mutate('前端離開後不清提示', 'PAGE', "(r.ok || gen !== cmGen)) cmError = '';", "r.ok) cmError = '';", 'U5');
-  await mutate('前端換房號重送', 'PAGE', "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, _by - Date.now());", "          r = await casualMatchReportRoom(v.matchId ?? '', code + 'X', cmKind, _by - Date.now());", 'U1');
+  await mutate('前端換房號重送', 'PAGE', "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, _by - Date.now(), cmFlow);", "          r = await casualMatchReportRoom(v.matchId ?? '', code + 'X', cmKind, _by - Date.now(), cmFlow);", 'U1');
   await mutate('前端 409 也重送', 'PAGE', "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;", "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 400;", 'U2');
   await mutate('前端離開後還繼續重送', 'PAGE', "          if (gen !== cmGen || Date.now() >= _by) break;\n          await new Promise",
     "          if (Date.now() >= _by) break;\n          await new Promise", 'U5', "          if (gen !== cmGen || Date.now() >= _by) break;   // 等待期間離開或到期 ⇒ 不再送\n", "          if (Date.now() >= _by) break;\n");

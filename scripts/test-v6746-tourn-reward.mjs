@@ -321,16 +321,16 @@ await t('D2 每個突變都要翻紅', async () => {
     ['排行榜不補報名暱稱', "|| r.nick || reg(r.email) || '玩家'", "|| r.nick || '玩家'", 'nick'],
     ['最近對戰不補', "|| _rkPairNick(opp) || reg(oppEmails[i]) || '玩家'", "|| _rkPairNick(opp) || '玩家'", 'nick'],
     ['每次都重查', 'return !c || now - c.at >= 3600000;', 'return true;', 'nick'],
-    ['每次都看 14 天', 'if (!season) _rkRwOkAt = now;', '', 'idle'],
+    ['每次都看 14 天', 'if (!season && !_rkRwCur) _rkRwOkAt = now;', '', 'idle'],
     ['隔很久才掃仍只看 3 天', 'season || now - _rkRwOkAt > 86400000 ?', 'season || !_rkRwOkAt ?', 'idle'],
-    ['結算從現在往回看', '$gte: to - back', '$gte: now - back', 'settle'],
+    ['結算從現在往回看', 'at: to - back, ids', 'at: now - back, ids', 'settle'],
     ['季末不收單', "skip: 'season-ended', ", '', 'settle'],
     ['開啟前的也補發', 'const from = Math.max(Number(cfg.rewardSince) || now, season.startAt)', 'const from = season.startAt', 'gate'],
     ['收表單的開啟時刻', '...patch, rewardSince: cur.rewardSince }', '...patch }', 'cfg'],
     ['社群賽當網站賽', "const kind = a.communityEvent === true ? 'comm' : 'site';", "const kind = 'site';", 'comm'],
     ['結算前不入帳', 'await _rkRewardSweep(cfg, s); }', '}', 'settle'],
     ['沒開也掃', 'const on = cfg.tournRewardEnabled && !_rkDisabled(cfg);', 'const on = true;', 'off'],
-    ['不更新最高階級', 'if (!Number.isInteger(cur.peakTier) || t > cur.peakTier) set.peakTier = t;\n      if (cur.peakRating == null || to > cur.peakRating) set.peakRating = to;\n      const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid, ver: curVer }, { $set: set });\n      if (!r || !r.matchedCount) return \'wait\';', "const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid, ver: curVer }, { $set: set });\n      if (!r || !r.matchedCount) return 'wait';", 'peak'],
+    ['不更新最高階級', 'if (!Number.isInteger(cur.peakTier) || t > cur.peakTier) set.peakTier = t;\n      if (cur.peakRating == null || to > cur.peakRating) set.peakRating = to;\n      _rkPeakMark(pid, set);\n      const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid, ver: curVer }, { $set: set });\n      if (!r || !r.matchedCount) return \'wait\';', "const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid, ver: curVer }, { $set: set });\n      if (!r || !r.matchedCount) return 'wait';", 'peak'],
   ]) {
     assert.equal(SRC.split(from).length - 1, 1, '突變錨點不唯一：' + name);
     try { await A[k](SRC.replace(from, () => to)); alive.push(name); } catch { /* 預期翻紅 */ }

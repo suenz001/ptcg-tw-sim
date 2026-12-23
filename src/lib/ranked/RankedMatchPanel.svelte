@@ -10,9 +10,9 @@
   import PresetCatalog from '$lib/decks/PresetCatalog.svelte';
   import { normalizeDeckCoinPref } from '$lib/decks/coin-pref';
   import { readMemberDecks, readMemberDecksLocal } from '$lib/decks/member-deck-read';
-  import { casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchLeave, casualMatchPollMs } from '$lib/casual-match/match-api';
+  import { casualMatchJoin, casualMatchPoll, casualMatchAccept, casualMatchLeave, casualMatchPollMs, newMatchFlow } from '$lib/casual-match/match-api';
   import { createRankedMatcher, saveRankedHandoff, takeRankedNotice, type RankedFirstPref, type RankedMatcherState } from './ranked-match-client';
-  import { rankedTierClass, rankedTimeText } from './ranked-view';
+  import { rankedTimeText } from './ranked-view';
   import type { RankedStatus } from './ranked-api';
   import { accountMenuRequest } from '$lib/account/account-store';
   import { evaluateVersionGate, readMinVersionPayload } from '$lib/version-gate';
@@ -54,10 +54,11 @@
   let lastView: unknown = null, startedDeck: Deck | null = null, startedName = '';   // 排隊時用的牌組與名稱（交接到對戰頁要同一份；排隊中改了名片，下一場才用新名稱）
   let enterUrl = '', slowEnter = $state(false);
   const mt = createRankedMatcher({
-    join: () => { const d = startedDeck = deckOf(deckId); startedName = name.trim(); return d ? casualMatchJoin(d.entries, d.name, startedName, 'ranked') : Promise.resolve({ ok: false as const, message: '請先選擇牌組', code: 'no-deck', status: 0 }); },
-    poll: () => casualMatchPoll('ranked'),
-    accept: (id, ok) => casualMatchAccept(id, ok, 'ranked'),
-    leave: (keepalive) => { void casualMatchLeave({ keepalive }, 'ranked'); },
+    begin: newMatchFlow,
+    join: (f) => { const d = startedDeck = deckOf(deckId); startedName = name.trim(); return d ? casualMatchJoin(d.entries, d.name, startedName, 'ranked', f) : Promise.resolve({ ok: false as const, message: '請先選擇牌組', code: 'no-deck', status: 0 }); },
+    poll: (f, signal) => casualMatchPoll('ranked', f, signal),
+    accept: (id, ok, f) => casualMatchAccept(id, ok, 'ranked', f),
+    leave: (keepalive, flow, auto) => { void casualMatchLeave({ keepalive, flow, auto }, 'ranked'); },
     pollMs: casualMatchPollMs,
     setTimer: (f, ms) => setTimeout(f, ms),
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
@@ -76,7 +77,6 @@
   const found = $derived(m.view?.state === 'found' ? m.view : null);
   const waited = $derived(Math.floor(((m.view?.waitedMs ?? 0) + Math.max(0, now - viewAt)) / 1000));
   const left = $derived(Math.max(0, Math.ceil(((found?.msLeft ?? 0) - Math.max(0, now - viewAt)) / 1000)));
-  const tierName = (i: number | null | undefined) => (i != null && status.tiers?.[i] ? status.tiers[i].name : '');
 
   $effect(() => {
     if (!searching && !found) return;
@@ -101,7 +101,7 @@
   $effect(() => {
     const u = uid;
     // ⚠ 只依賴 uid：這裡面讀寫的其他狀態不可以讓它重跑（重跑會取消進行中的配對、重讀雲端牌組）
-    untrack(() => { deckSeq++; pull = null; pulling = false; mt.stop(); decks = u ? readMemberDecksLocal(u) : []; });
+    untrack(() => { deckSeq++; pull = null; pulling = false; mt.stop(false, true); decks = u ? readMemberDecksLocal(u) : []; });
   });
   // 上次用的牌組還在 ⇒ 預先選好（只在還沒選的時候）
   $effect(() => { if (deckId || (!decks && !presets.length)) return; const id = lsGet(LS_DECK); if (id && deckOf(id)) deckId = id; });
@@ -237,8 +237,7 @@
   <div class="bk" role="dialog" aria-modal="true" aria-label="找到對手">
     <div class="dlg" use:focusFirst>
       <h3>⚔️ 找到對手！</h3>
-      <p class="s">雙方都接受後，才會顯示對手的名稱。</p>
-      <p class="s">{#if found.opponentTier !== undefined}<span class="tier-pill {rankedTierClass(found.opponentTier)}">{found.opponentTier === null ? '定級中' : tierName(found.opponentTier)}</span>{/if}</p>
+      <p class="s">雙方都接受後，才會顯示對手的名稱和階級。</p>
       <p class="s">剩下 {left} 秒</p>
       <div class="bar" aria-hidden="true"><i style:width={Math.min(100, (left / 15) * 100) + '%'}></i></div>
       {#if m.error}<p class="err">{m.error}</p>{/if}
@@ -285,7 +284,6 @@
   .uf .s2 { margin-top: 8px; font-size: 13px; color: var(--ui-text-muted); }
   .uf .go { margin-top: 10px; box-sizing: border-box; text-align: center; text-decoration: none; }
   .s { margin: 8px 0; font-size: 13px; color: var(--ui-text-muted); }
-  .tier-pill { display: inline-block; font-weight: 700; padding: 1px 10px; border-radius: 999px; border: 1px solid currentColor; }
   .bar { height: 8px; border-radius: 999px; background: var(--ui-bg-sunken); overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--ui-accent); transition: width 1s linear; }
   .wait { margin: 16px 0 0; font-weight: 700; }

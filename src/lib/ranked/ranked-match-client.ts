@@ -10,16 +10,20 @@
  * 純邏輯、不碰 DOM：請求、計時器、通知都由呼叫端傳進來（守衛直接實跑）。
  */
 import type { Deck } from '$lib/decks/types';
-import type { CasualMatchResult, CasualMatchState, CasualMatchView } from '$lib/casual-match/match-api';
+import type { CasualMatchResult, CasualMatchState, CasualMatchView, MatchFlow } from '$lib/casual-match/match-api';
+import { createPollSlot } from '../casual-match/poll-slot';
 
 /** 雙方都接受之後的狀態：要換到對戰頁了。（hosting＝房間已經開好：只會是同一個帳號在別的分頁接手了，這裡不可以再接）*/
 export const RANKED_ENTER_STATES: readonly CasualMatchState[] = ['host', 'wait-host', 'join'];
 
 export interface RankedMatcherDeps {
-  join: () => Promise<CasualMatchResult>;
-  poll: () => Promise<CasualMatchResult>;
-  accept: (matchId: string, ok: boolean) => Promise<CasualMatchResult>;
-  leave: (keepalive: boolean) => void;
+  /** ⭐v6.752 每次開始配對叫一次：綁定當下的帳號與流程代號；這一輪的每個請求（含之後的取消）都用它 */
+  begin?: () => MatchFlow;
+  join: (f?: MatchFlow) => Promise<CasualMatchResult>;
+  poll: (f?: MatchFlow, signal?: AbortSignal) => Promise<CasualMatchResult>;
+  accept: (matchId: string, ok: boolean, f?: MatchFlow) => Promise<CasualMatchResult>;
+  /** auto：自動清理（只取消這一輪加入的）；false＝玩家自己按取消 */
+  leave: (keepalive: boolean, f?: MatchFlow, auto?: boolean) => void;
   pollMs: (s: CasualMatchState) => number;
   setTimer: (f: () => void, ms: number) => unknown;
   clearTimer: (t: unknown) => void;
@@ -46,6 +50,8 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
   const s: RankedMatcherState = { view: null, busy: false, answering: false, entered: false, error: '', notice: '', unfinished: '' };
   let gen = 0, seq = 0, applied = 0;      // gen：停止／重新開始 +1，舊的回應與計時器作廢；seq：回應可能亂序，只採用比已採用的更晚送出的
   let timer: unknown = null, disposed = false;
+  let flow: MatchFlow | undefined;        // 目前這一輪的帳號與代號
+  const slot = createPollSlot();
   const emit = () => d.onChange({ ...s });
   const clear = () => { if (timer !== null) { d.clearTimer(timer); timer = null; } };
   const active = () => !!s.view && s.view.state !== 'idle';
@@ -54,17 +60,19 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
     const ms = d.pollMs(s.view?.state ?? 'idle');
     if (ms) timer = d.setTimer(() => { timer = null; void pollNow(g); }, ms);
   }
-  async function pollNow(g: number) {
+  async function pollNow(g: number, wake = false) {
     if (g !== gen) return;
-    const n = ++seq, r = await d.poll();
-    if (g !== gen) return;
+    const n = ++seq, f = flow, r = await slot.run(g, (signal) => d.poll(f, signal), wake);
+    if (!r || g !== gen) return;   // null＝已經有一個在路上（它回來會排下一次），或這一個被取代了
+    if (!r.ok && r.code === 'account-changed') { halt(false, true); s.notice = r.message; emit(); return; }
     if (!r.ok) { s.error = r.message; emit(); schedule(g); return; }   // 網路抖一下 ⇒ 下一輪再試
     apply(r.view, g, n);
   }
   function apply(v: CasualMatchView, g: number, n: number) {
     if (g !== gen) return;
     if (v.notice) s.notice = v.notice;
-    if (n < applied) { emit(); return; }
+    // ⭐v6.752 丟掉過舊的回應也要接著排：它在路上時，計時器那一次會被席位擋掉（不排的話就再也沒有下一次）
+    if (n < applied) { emit(); if (timer === null) schedule(g); return; }
     applied = n;
     s.error = '';
     const prev = s.view?.state;
@@ -75,15 +83,21 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
     if (v.state === 'found' && prev !== 'found') d.onFound?.(v);
     emit(); schedule(g);
   }
+  function halt(keepalive: boolean, auto: boolean) {
+    if (s.entered) return;
+    const was = active() || s.busy, f = flow;
+    gen++; clear(); slot.drop(); s.view = null; s.error = ''; s.busy = false; s.answering = false; emit();
+    if (was) d.leave(keepalive, f, auto);
+  }
   return {
     isActive: active,
     async start() {
       if (disposed || s.busy || active() || s.entered) return;
-      const g = ++gen, n = ++seq;
+      const g = ++gen, n = ++seq, f = (flow = d.begin?.());
       s.busy = true; s.error = ''; s.notice = ''; s.unfinished = ''; emit();
-      const r = await d.join();
+      const r = await d.join(f);
+      if (g !== gen) { if (r.ok) d.leave(false, f, true); return; }   // 等待期間取消或離開 ⇒ 伺服器那邊可能已排進去，要退掉（只退這一輪、用這一輪的帳號；畫面已經是新的一輪，不動）
       s.busy = false;
-      if (g !== gen) { emit(); if (r.ok) d.leave(false); return; }   // 等待期間取消或離開 ⇒ 伺服器那邊可能已排進去，要退掉
       if (!r.ok) { s.unfinished = rankedUnfinishedRoom(r); s.error = s.unfinished ? '' : r.message; s.view = null; emit(); return; }
       apply(r.view, g, n);
     },
@@ -92,24 +106,19 @@ export function createRankedMatcher(d: RankedMatcherDeps) {
       if (!v || v.state !== 'found' || !v.matchId || s.answering) return;
       const g = gen, n = ++seq;
       s.answering = true; emit();
-      const r = await d.accept(v.matchId, ok);
+      const r = await d.accept(v.matchId, ok, flow);
+      if (g !== gen) return;
       s.answering = false;
-      if (g !== gen) { emit(); return; }
       if (!ok) { gen++; clear(); s.view = null; s.notice = '已拒絕這次配對'; emit(); return; }
       if (!r.ok) { s.error = r.message; emit(); schedule(g); return; }
       apply(r.view, g, n);
     },
-    /** 取消配對／離開頁面。已經要換到對戰頁 ⇒ 什麼都不做（不可以把剛成立的配對退掉）。 */
-    stop(keepalive = false) {
-      if (s.entered) return;
-      const was = active() || s.busy;
-      gen++; clear(); s.view = null; s.error = ''; emit();
-      if (was) d.leave(keepalive);
-    },
+    /** 取消配對／離開頁面。已經要換到對戰頁 ⇒ 什麼都不做（不可以把剛成立的配對退掉）。auto＝不是玩家按的（關頁、換帳號）。 */
+    stop(keepalive = false, auto = keepalive) { halt(keepalive, auto); },
     /** 元件銷毀：退出佇列，而且從此不能再開始（按了開始、還在等版本檢查時就離開頁面 ⇒ 不可在背景排隊）。 */
     dispose() { this.stop(true); disposed = true; },
     /** 分頁回到前景 ⇒ 立刻查一次（背景分頁的計時器會被瀏覽器節流）。 */
-    wake() { if (active() && !s.entered) { clear(); void pollNow(gen); } },
+    wake() { if (active() && !s.entered) { clear(); void pollNow(gen, true); } },
     setMessage(error: string, notice = '') { s.error = error; s.notice = notice; emit(); },
   };
 }

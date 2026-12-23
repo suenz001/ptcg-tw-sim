@@ -10,7 +10,7 @@ const STUBS = {
   '$app/navigation': "export const goto = async (u) => { T.goto.push(u); }; export const preloadCode = async () => {};",
   '$lib/decks/member-deck-read': 'export const readMemberDecksLocal = (u) => { T.local++; return T.localDecks ? structuredClone(T.localDecks) : null; }; export const readMemberDecks = async (u) => { T.cloud++; await T.cloudGate; return structuredClone(T.cloudDecks); };',
   '$lib/decks/PresetCatalog.svelte': "import { onMount } from 'svelte'; export default function P(_, p) { onMount(() => { T.presets++; p.onupdate([]); }); }",
-  '$lib/casual-match/match-api': "const r = (k, ...a) => { T.log.push([k, ...a]); return T.reply(k, ...a); }; export const casualMatchJoin = (e, n, name) => r('join', n, name, e.length), casualMatchPoll = () => r('poll'), casualMatchAccept = (i, ok) => r('accept', ok), casualMatchLeave = () => r('leave'); export const casualMatchPollMs = (s) => (s === 'searching' ? 60 : s === 'found' ? 40 : 0);",
+  '$lib/casual-match/match-api': "const r = (k, ...a) => { T.log.push([k, ...a]); return T.reply(k, ...a); }; export const casualMatchJoin = (e, n, name) => r('join', n, name, e.length), casualMatchPoll = () => r('poll'), casualMatchAccept = (i, ok) => r('accept', ok), casualMatchLeave = () => r('leave'), newMatchFlow = () => ({ who: { uid: T.uid }, cid: 'flow-test' }); export const casualMatchPollMs = (s) => (s === 'searching' ? 60 : s === 'found' ? 40 : 0);",
   '$lib/hard-refresh': 'export const hardRefreshNow = async () => { T.refresh = 1; };',
   '$lib/audio/sfx': 'export const playSfx = (n) => { T.sfx.push(n); };',
   '$lib/audio/settings': 'export const loadAudioPrefs = () => { T.prefs++; };',

@@ -562,7 +562,7 @@ function fe(src, { kind = 'ranked', reply, cost = () => 0, onDelay } = {}) {
   const init = "let __now=0,__seq=0;const __timers=[];const Date={now:()=>__now};\n"
     + "const setTimeout=(f,t)=>{const id=++__seq;__timers.push({id,at:__now+Math.max(0,t||0),f,t});if(options.onDelay)options.onDelay(t,api,__now);return id;};\n"
     + "const clearTimeout=(id)=>{const i=__timers.findIndex((x)=>x.id===id);if(i>=0)__timers.splice(i,1);};\n"
-    + "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='menu',cmHostWaitTimer=null,roomData=null,onlineError='',cmRoomOverlay=null,cmOverlayTimer=null,cmRankedConfirm=null;\n"
+    + "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='menu',cmHostWaitTimer=null,roomData=null,onlineError='',cmRoomOverlay=null,cmOverlayTimer=null,cmRankedConfirm=null,cmFlow;const cmReportFault=()=>{};\n"
     + "const events=[],rec=(k)=>(...a)=>{events.push([k,__now,...a]);return Promise.resolve();};\n"
     + "const createRoom=()=>{events.push(['createRoom',__now]);return Promise.resolve('RK12');};\n"
     + "const casualMatchRoomName=(a,b)=>a+' vs '+b;\n"
@@ -673,7 +673,7 @@ await T('U7 請求上限：給了 timeoutMs 時取憑證與送出都不超過剩
   let t = 0; const D = { now: () => t };
   const f1 = lim({}, D); assert.equal(f1(15000), 15000);
   const f2 = lim({ timeoutMs: 8000 }, D); t = 5000; assert.equal(f2(15000), 3000);
-  assert.ok(/casualMatchReportRoom\(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs\?: number\)/.test(MAPI_SRC));
+  assert.ok(/casualMatchReportRoom\(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs\?: number, flow\?: MatchFlow\)/.test(MAPI_SRC));
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -775,7 +775,7 @@ if (!HEAD_FAIL) {
   await mutate('成功後不清確認期限（審查 M22）', 'PAGE', "        if (cmRankedConfirm && cmRankedConfirm.gen === gen) cmRankedConfirm = null;\n", "", 'U8');
   await mutate('遮罩 60 秒不看確認期限', 'PAGE', "    if (_hold > 0) { cmOverlayTimer = setTimeout(cmOverlayFire, _hold); return; }\n", "", 'U1');
   await mutate('重送間隔不受剩下時間限制', 'PAGE', "Math.max(0, Math.min(_k < 10 ? 3000 : 10000, _by - Date.now()))", "(_k < 10 ? 3000 : 10000)", 'U2');
-  await mutate('重送請求不帶剩下的期限', 'PAGE', "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, _by - Date.now());", "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind);", 'U2');
+  await mutate('重送請求不帶剩下的期限', 'PAGE', "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, _by - Date.now(), cmFlow);", "          r = await casualMatchReportRoom(v.matchId ?? '', code, cmKind, undefined, cmFlow);", 'U2');
   await mutate('期限從確認開始才起算（不含第一次請求）', 'PAGE', "        const _by = _sentAt + CM_RANKED_CONFIRM_MS;", "        const _by = Date.now() + CM_RANKED_CONFIRM_MS;", 'U2');
   await mutate('只拿掉等待結束後的世代號檢查（sol 指出的存活突變）', 'PAGE', "          if (gen !== cmGen || Date.now() >= _by) break;   // 等待期間離開或到期 ⇒ 不再送\n", "          if (Date.now() >= _by) break;\n", 'U3');
   await mutate('晚到回應不看世代號', 'PAGE', "      if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }   // 這段時間離開了頁面／大廳 ⇒ 收掉房間\n      if (!r.ok || r.view.state !== 'hosting') {",

@@ -13,6 +13,7 @@
  * ⚠ 匿名玩家一律不發請求（伺服器也會擋）。
  */
 import { auth } from '$lib/firebase';
+import type { User } from 'firebase/auth';
 import type { DeckEntry } from '$lib/decks/types';
 
 export type CasualMatchState = 'idle' | 'searching' | 'found' | 'host' | 'wait-host' | 'hosting' | 'join';
@@ -62,13 +63,30 @@ export const CASUAL_MATCH_TOKEN_TIMEOUT_MS = 6000;
 export type MatchKind = 'casual' | 'ranked';
 const MATCH_PATH: Record<MatchKind, string> = { casual: '/api/casual-match/', ranked: '/api/ranked-match/' };
 
-async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean; timeoutMs?: number } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
+// >>> v6752-match-account
+/**
+ * ⭐v6.752（Sol 6.2 複審 v6.751 P2-4）一次配對流程的身分：開始配對當下的帳號＋流程代號。
+ *   以前每個請求都用「送出當下」登入的帳號 ⇒ 配對中換帳號時，替舊帳號送的取消會變成取消新帳號的配對，舊帳號反而留在佇列裡。
+ *   ・who：這一輪從頭到尾都用同一個帳號的憑證；帳號已經換掉 ⇒ 查詢、接受、回報一律不送，只有取消照舊帳號送（一樣只有一個請求）。
+ *   ・cid：自動清理（關頁、換帳號、遲到的回應）的取消帶上它 ⇒ 伺服器只取消這一次加入的，不碰別的分頁或剛重新開始的配對。
+ */
+export interface MatchFlow { who: User | null; cid: string }
+export function newMatchFlow(): MatchFlow {
+  return { who: auth.currentUser, cid: Date.now().toString(36) + Math.random().toString(36).slice(2, 12).padEnd(10, '0') };
+}
+export const MATCH_ACCOUNT_CHANGED = 'account-changed';
+const accountChanged = { ok: false as const, message: '登入的帳號已經變更，請重新開始配對', code: MATCH_ACCOUNT_CHANGED, status: 0 };
+// <<< v6752-match-account
+
+async function post(path: string, body: Record<string, unknown>, opts: { keepalive?: boolean; timeoutMs?: number; who?: User | null; signal?: AbortSignal } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
   // ⭐v6.700 呼叫端可以給更短的上限（積分賽建房確認：請求不可超過剩下的確認期限）；沒給 ⇒ 與原本相同
   const _t0 = Date.now();
   const _lim = (ms: number) => (typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? Math.max(1, Math.min(ms, opts.timeoutMs - (Date.now() - _t0))) : ms);
   const base = apiBase();
   if (!base) return { ok: false, message: '這個網站沒有連線對戰伺服器', code: 'no-api', status: 0 };
-  const u = auth.currentUser;
+  const u = opts.who !== undefined ? opts.who : auth.currentUser;
+  const moved = () => opts.who !== undefined && path !== 'leave' && auth.currentUser?.uid !== u?.uid;
+  if (moved()) return accountChanged;
   if (!u || u.isAnonymous) return { ok: false, message: '自動配對限定登入的玩家使用', code: 'casual-match-auth', status: 0 };
   let token = '';
   // ⭐v6.676（審查 P2-1）取登入憑證也要有上限：手機從背景回來憑證剛好過期時，換新憑證的請求可能一直不回（tApi v6.167 同一個坑）
@@ -79,6 +97,7 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
     token = await Promise.race([u.getIdToken(), new Promise<string>((res) => { t = setTimeout(() => res(TOKEN_TIMEOUT), _lim(CASUAL_MATCH_TOKEN_TIMEOUT_MS)); })]).finally(() => { if (t) clearTimeout(t); });
   } catch { token = ''; }
   if (token === TOKEN_TIMEOUT) return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
+  if (moved()) return accountChanged;   // 等憑證的時候換了帳號
   if (!token) return { ok: false, message: '登入狀態失效，請重新登入', code: 'casual-match-auth', status: 0 };
   let res: Response;
   // ⭐v6.676（v6.675 審查 P3-4）請求原本沒有上限：手機從背景回來時連線可能吊很久，
@@ -87,6 +106,8 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
   const ctl = !opts.keepalive && typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), _lim(CASUAL_MATCH_FETCH_TIMEOUT_MS)) : null;   // ⭐v6.700 扣掉取憑證已花的時間
   let j: Record<string, unknown> | null = null;
+  const stop = () => ctl?.abort();
+  if (opts.signal?.aborted) stop(); else opts.signal?.addEventListener('abort', stop);
   try {
     try {
       res = await fetch(base + MATCH_PATH[kind] + path, {
@@ -102,7 +123,7 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
     try { j = (await res.json()) as Record<string, unknown>; } catch { j = null; }
     // ⭐v6.676（審查 P3-1）讀回應讀到一半逾時被中止 ⇒ 是連線問題，不是「伺服器不支援」
     if (!j && ctl?.signal.aborted) return { ok: false, message: '網路連線不穩，請稍後再試', code: 'network', status: 0 };
-  } finally { if (timer) clearTimeout(timer); }
+  } finally { if (timer) clearTimeout(timer); opts.signal?.removeEventListener('abort', stop); }
   if (!j || j.casualMatchApi !== 1) {
     // 5xx（伺服器重啟中、閘道錯誤）⇒ 連線問題，不是「不支援」（審查 P3-6）
     if (res.status >= 500) return { ok: false, message: '連線不穩或伺服器忙碌，請稍後再試', code: 'network', status: res.status };
@@ -113,14 +134,16 @@ async function post(path: string, body: Record<string, unknown>, opts: { keepali
   return { ok: true, view: j as unknown as CasualMatchView };
 }
 
-export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name: string, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
-  return post('join', { deckEntries: deckEntries.map((e) => ({ cardId: String(e.cardId), count: Number(e.count) || 0 })), deckName, name }, {}, kind);
+export function casualMatchJoin(deckEntries: DeckEntry[], deckName: string, name: string, kind: MatchKind = 'casual', flow?: MatchFlow): Promise<CasualMatchResult> {
+  return post('join', { deckEntries: deckEntries.map((e) => ({ cardId: String(e.cardId), count: Number(e.count) || 0 })), deckName, name, ...(flow ? { cid: flow.cid } : {}) }, { who: flow?.who }, kind);
 }
-export function casualMatchPoll(kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('poll', {}, {}, kind); }
-export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('accept', { matchId, accept }, {}, kind); }
-export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs?: number): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }, timeoutMs ? { timeoutMs } : {}, kind); }
-/** keepalive：關頁面時也送得出去。 */
-export function casualMatchLeave(opts: { keepalive?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> { return post('leave', {}, opts, kind); }
+export function casualMatchPoll(kind: MatchKind = 'casual', flow?: MatchFlow, signal?: AbortSignal): Promise<CasualMatchResult> { return post('poll', {}, { who: flow?.who, signal }, kind); }
+export function casualMatchAccept(matchId: string, accept: boolean, kind: MatchKind = 'casual', flow?: MatchFlow): Promise<CasualMatchResult> { return post('accept', { matchId, accept }, { who: flow?.who }, kind); }
+export function casualMatchReportRoom(matchId: string, roomCode: string, kind: MatchKind = 'casual', timeoutMs?: number, flow?: MatchFlow): Promise<CasualMatchResult> { return post('room', { matchId, roomCode }, { ...(timeoutMs ? { timeoutMs } : {}), who: flow?.who }, kind); }
+/** keepalive：關頁面時也送得出去。⭐v6.752 flow：用哪個帳號取消；auto：自動清理 ⇒ 只取消這一次加入的（玩家自己按取消不帶 ⇒ 一律取消）；fail：自動流程失敗，不是玩家要走；report：只回報、不取消。 */
+export function casualMatchLeave(opts: { keepalive?: boolean; flow?: MatchFlow; auto?: boolean; fail?: boolean; matchId?: string; report?: boolean } = {}, kind: MatchKind = 'casual'): Promise<CasualMatchResult> {
+  return post('leave', { ...(opts.auto && opts.flow ? { cid: opts.flow.cid } : {}), ...(opts.fail ? { fail: true, ...(opts.matchId ? { matchId: opts.matchId } : {}), ...(opts.report ? { report: true } : {}) } : {}) }, { keepalive: opts.keepalive, who: opts.flow?.who }, kind);
+}
 
 /** 自動配對開出來的房間名稱（大廳「對戰中」列表與觀戰看得到）。 */
 export function casualMatchRoomName(hostName: string, guestName: string, kind: MatchKind = 'casual'): string {

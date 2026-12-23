@@ -23,7 +23,10 @@ catch { const m = await import('node:module'); if (typeof m.stripTypeScriptTypes
 /** TS 函式內文 ⇒ 可執行的函式（頂層 return 要先包起來，不然會被當成 CommonJS）。 */
 const fnOf = (...a) => { const body = a.pop(); return new Function(...a, toJs(`function __f() {${body}\n}`) + '\nreturn __f();'); };
 let n = 0;
-const mod = async (src) => import('data:text/javascript;base64,' + Buffer.from(toJs(src) + '\n//' + ++n).toString('base64'));
+// ⭐v6.752：配對邏輯多引用 poll-slot.ts（data: 模組不能用相對路徑）⇒ 把真的那一份接在前面
+const SLOT_LINE = "import { createPollSlot } from '../casual-match/poll-slot';";
+const withSlot = (src) => (src.includes(SLOT_LINE) ? rd('src/lib/casual-match/poll-slot.ts').replace(/^export /gm, '') + src.replace(SLOT_LINE, '') : src);
+const mod = async (src) => import('data:text/javascript;base64,' + Buffer.from(toJs(withSlot(src)) + '\n//' + ++n).toString('base64'));
 const V = (state, x = {}) => ({ ok: true, view: { casualMatchApi: 1, state, waitingCount: 1, ...x } });
 const tick = () => new Promise((r) => setImmediate(r));
 /** 假伺服器：依序回應；計時器由測試推進。 */
@@ -135,7 +138,7 @@ const handoffRun = async (G, o = {}) => {
   const h = o.noHandoff ? null : { uid: 'u1', deckId: 'a', deck: neu, name: '甲', firstPref: 'first', view: { state: 'host' } };
   const f = fnOf('X', (`const { log, h, setTimeout, clearTimeout } = X; let decks = X.decks, mode = '', cmError = '', cmNotice = '', rkAutoOpened = false, myName = '', cmDeckId = '', cmFirstPref = '', cmKind = '', cmFormKind = '', cmGen = 0, cmReqSeq = 0, roomCode = '', myDeckId = '', onlineError = '', hidden = false;
     const rkEntryUrl = true, casualMatchAvailable = () => true, hasRankedHandoff = () => true, takeRankedHandoff = (u) => (u && h && h.uid === u ? h : null), countDeckCards = (e) => e.reduce((a, x) => a + x.count, 0);
-    const casualMatchLeave = async (_, k) => { log.push('leave:' + k); }, setSeatDeck = async (c, e, id) => { log.push('deck:' + id + ':' + e[0].cardId); }, setSeatFirstChoice = async (c, p) => { log.push('fp:' + p); }, setSeatReady = async () => { log.push('ready'); }, cmHideRoomOverlay = () => { hidden = true; };
+    let cmFlow, cmFlowJoined; const newMatchFlow = () => ({}), casualMatchLeave = async (_, k) => { log.push('leave:' + k); }, setSeatDeck = async (c, e, id) => { log.push('deck:' + id + ':' + e[0].cardId); }, setSeatFirstChoice = async (c, p) => { log.push('fp:' + p); }, setSeatReady = async () => { log.push('ready'); }, cmHideRoomOverlay = () => { hidden = true; };
     const cmApply = (v, g) => { log.push('apply:' + v.state + ':' + (g === cmGen)); };
     ${src.replace(/allDecks/g, '(decks)')}
     return { auth: rkResumeHandoff, ready: async (d) => { if (d) decks = d; roomCode = 'R'; await cmSeatReady(); }, again: () => { cmGen++; }, get s() { return { mode, cmError, hidden, onlineError, wait: rkHandoffWait, name: myName, kind: cmKind }; } };`));
@@ -253,7 +256,7 @@ if (browser) {
     G.old = async (c) => { const h = await openPanel(browser, c, { minVer: '{"enabled":true,"min":"99.0"}' }); await h.pg.click('.go'); await h.wait(300); assert.equal(n(await h.T(), 'join'), 0, '舊版先提示更新'); await h.pg.click('.two .cx'); await h.wait(300); assert.equal(n(await h.T(), 'join'), 1, '可以略過'); await h.pg.close(); };
     for (const [k, v] of Object.entries({ idle: 'G1 打開頁面：不自我觸發、零雲端讀取、零配對請求', cloudOnce: 'G2 牌組：需要才讀，每次進頁最多一次', keep: 'G3 配對中：牌組核對回來、狀態更新都不取消；登出才取消', leaveEarly: 'G4 按了開始馬上離開 ⇒ 不在背景排隊', enter: 'G5 找到對手 → 接受 → 帶著牌組換到對戰頁', reopen: 'G9 開放時間到了自動重讀：最多 3 次、逐次拉長', closed: 'G6 沒開放／沒登入：不讀牌組與預組，可重新檢查', old: 'G7 舊版網頁先提示更新' })) await t(v, () => G[k](code));
     await t('G8 元件突變都要翻紅（含審查抓到的第一版寫法）', async () => {
-      const alive = [], fixed = "untrack(() => { deckSeq++; pull = null; pulling = false; mt.stop(); decks = u ? readMemberDecksLocal(u) : []; });";
+      const alive = [], fixed = "untrack(() => { deckSeq++; pull = null; pulling = false; mt.stop(false, true); decks = u ? readMemberDecksLocal(u) : []; });";
       for (const [name, a, b, k] of [
         ['第一版：effect 讀自己剛寫的牌組', fixed, 'deckSeq++; pull = null; mt.stop(); decks = u ? readMemberDecksLocal(u) : []; if (u && !decks) void pullDecks();', 'idle'],
         ['沒有 untrack', fixed, "deckSeq++; pull = null; pulling = false; mt.stop(); decks = u ? readMemberDecksLocal(u) : []; void status.open;", 'keep'],
@@ -272,9 +275,9 @@ console.log('F 突變');
 if (toJs) await t('F1 每個突變都要翻紅', async () => {
   const alive = [];
   for (const [name, a, b, f] of [
-    ['換頁後離開還會退配對', '      if (s.entered) return;\n      const was', '      const was', A.enter], ['換頁後繼續輪詢', "gen++; clear(); s.entered = true; emit(); d.onEnter(v); return; }", 's.entered = true; emit(); d.onEnter(v); schedule(g); return; }', A.enter],
-    ['取消後不退佇列', '      if (was) d.leave(keepalive);\n', '', A.stop], ['晚到的排隊成功不退', 'if (r.ok) d.leave(false); return; }', 'return; }', A.stop], ['舊世代的輪詢照收', '    if (g !== gen) return;\n    if (!r.ok)', '    if (!r.ok)', A.stop],
-    ['亂序照收', '    if (n < applied) { emit(); return; }\n', '', A.stale], ['輪詢失敗不重試', 'emit(); schedule(g); return; }   // 網路', 'emit(); return; }   // 網路', A.fail], ['每次輪詢都提示', "if (v.state === 'found' && prev !== 'found') d", "if (v.state === 'found') d", A.flow], ['銷毀後還能排', 'if (disposed || s.busy', 'if (s.busy', A.dispose], ['別的分頁開好房還接', "readonly CasualMatchState[] = ['host', 'wait-host', 'join'];", "readonly CasualMatchState[] = ['host', 'wait-host', 'hosting', 'join'];", A.dispose], ['連按重複排', 'if (disposed || s.busy || active() || s.entered) return;', 'if (s.entered) return;', A.dup],
+    ['換頁後離開還會退配對', '    if (s.entered) return;\n    const was', '    const was', A.enter], ['換頁後繼續輪詢', "gen++; clear(); s.entered = true; emit(); d.onEnter(v); return; }", 's.entered = true; emit(); d.onEnter(v); schedule(g); return; }', A.enter],
+    ['取消後不退佇列', '    if (was) d.leave(keepalive, f, auto);\n', '', A.stop], ['晚到的排隊成功不退', 'if (r.ok) d.leave(false, f, true); return; }', 'return; }', A.stop] /* ⭐v6.752「舊世代的輪詢照收」改由席位（poll-slot）與世代兩層擋，突變移到 test-v6752-match-flow */,
+    ['亂序照收', '    if (n < applied) { emit(); if (timer === null) schedule(g); return; }\n', '', A.stale], ['輪詢失敗不重試', 'emit(); schedule(g); return; }   // 網路', 'emit(); return; }   // 網路', A.fail], ['每次輪詢都提示', "if (v.state === 'found' && prev !== 'found') d", "if (v.state === 'found') d", A.flow], ['銷毀後還能排', 'if (disposed || s.busy', 'if (s.busy', A.dispose], ['別的分頁開好房還接', "readonly CasualMatchState[] = ['host', 'wait-host', 'join'];", "readonly CasualMatchState[] = ['host', 'wait-host', 'hosting', 'join'];", A.dispose], ['連按重複排', 'if (disposed || s.busy || active() || s.entered) return;', 'if (s.entered) return;', A.dup],
     ['交接不認帳號', 'h.uid !== uid || ', '', B.hand], ['交接不看時間', ' || now - h.at > RANKED_HANDOFF_MAX_MS', '', B.hand], ['交接可重複用', 'st?.removeItem(RANKED_HANDOFF_KEY); } catch', '} catch', B.hand], ['進行中的暫存也能當回放', "&& /^r_\\d+_/.test(v) ? v", '? v', B.replay],
   ]) { assert.equal(CLIENT.split(a).length - 1, 1, '突變錨點不唯一：' + name); const M = await mod(CLIENT.replace(a, () => b)); try { await Promise.race([f(M), new Promise((_, no) => setTimeout(() => no(new Error('卡住')), 500))]); alive.push(name); } catch { /* 預期翻紅 */ } }
   const x = "gameId: typeof m.gameId === 'string' && m.gameId ? m.gameId : null,"; assert.equal(SRC.split(x).length - 1, 1); const b = await hist(SRC.replace(x, () => '')); if (b.rows[0].gameId === 'game-1') alive.push('伺服器不回對局 id');

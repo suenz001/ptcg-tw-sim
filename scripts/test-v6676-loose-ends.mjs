@@ -139,7 +139,7 @@ async function runAll(srcRoot, pageRaw) {
     useTms: /setTimeout\(\(\) => res\(TOKEN_TIMEOUT\), (?:CASUAL_MATCH_TOKEN_TIMEOUT_MS|_lim\(CASUAL_MATCH_TOKEN_TIMEOUT_MS\))\)/.test(ma),
     ctl: /const ctl = !opts\.keepalive && typeof AbortController !== 'undefined' \? new AbortController\(\) : null;/.test(ma),
     sig: /\.\.\.\(ctl \? \{ signal: ctl\.signal \} : \{\}\)/.test(ma),
-    clear: /\} finally \{ if \(timer\) clearTimeout\(timer\); \}/.test(ma) };
+    clear: /\} finally \{ if \(timer\) clearTimeout\(timer\);[^\n]* \}/.test(ma) };
   r.B2 = await runMatchApi(srcRoot);
   // C
   r.C1 = (page.match(/checked=\{notifyEnabled && notifyPerm === 'granted'\}/g) || []).length === 2 && !/checked=\{notifyEnabled\}/.test(page);
@@ -153,7 +153,7 @@ async function runAll(srcRoot, pageRaw) {
   const seat = (() => { const a = page.indexOf('async function cmSeatReady()'); return a < 0 ? '' : page.slice(a, page.indexOf('\n  }\n', a)); })();
   r.D1 = { deck: /if \(_stale\(\)\) \{ if \(!ok\) onlineError = ''; return; \}/.test(seat), ready: /setSeatReady\(roomCode, true\)\.catch\(\(e: any\) => \{ if \(_stale\(\)\) return;/.test(seat) };
   const gj = (() => { const a = page.indexOf('async function cmGuestJoin('); return a < 0 ? '' : page.slice(a, page.indexOf('\n  }\n', a)); })();
-  r.D2 = /'對戰位置被別人佔走了，請重新開始自動配對';\s*cmStop\(false, true\);/.test(gj) && !/cmStop\(\);/.test(gj);
+  r.D2 = /'對戰位置被別人佔走了，請重新開始自動配對';\s*cmStop\(false, true(?:, 'fail')?\);/.test(gj) && !/cmStop\(\);/.test(gj);
   // E
   const bOpen = page.indexOf('<svelte:boundary onerror={onBattleRenderError}>');
   const root = page.indexOf('<div class="battle-root"');

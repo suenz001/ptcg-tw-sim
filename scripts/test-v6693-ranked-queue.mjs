@@ -220,7 +220,8 @@ await T('Z4 一般自動配對的請求路徑與房名不變；積分賽走 /api
   for (const f of ['casualMatchPoll(', 'casualMatchJoin(', 'casualMatchAccept(', 'casualMatchReportRoom(', 'casualMatchLeave(']) {
     const calls = PAGE_SRC.split(f).slice(1).map((s) => s.slice(0, s.indexOf(';')));
     assert.ok(calls.length >= 1, f);
-    for (const c of calls) assert.ok(/cmKind\)/.test(c), f + ' 沒帶 cmKind：' + c.slice(0, 80));
+    for (const c of calls) assert.ok(/cmKind[,)]|, kind[,)]/.test(c)   // ⭐v6.752（Rule 40）後面多了流程資料；加入時先記下 kind
+    , f + ' 沒帶 cmKind：' + c.slice(0, 80));
   }
 });
 

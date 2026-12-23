@@ -437,7 +437,7 @@ await T('R6 前端：結果不確定（網路／5xx／確認中）時保留房�
   assert.ok(_gi > 0, '重送條件不對（只限積分賽、結果不確定）');
   const loop = h.slice(h.indexOf('for (let _k = 0;'), h.indexOf('if (cmRankedConfirm && cmRankedConfirm.gen === gen)'));
   assert.ok(_gi < h.indexOf('for (let _k = 0;') && /!r\.ok && cmReportUncertain\(r\)/.test(loop), '重送條件不對（只限積分賽、結果不確定）');
-  assert.ok(/r = await casualMatchReportRoom\(v\.matchId \?\? '', code, cmKind, _by - Date\.now\(\)\)/.test(loop), '重送沒有用同一個房號');
+  assert.ok(/r = await casualMatchReportRoom\(v\.matchId \?\? '', code, cmKind, _by - Date\.now\(\), cmFlow\)/.test(loop), '重送沒有用同一個房號');
   assert.ok(!/leaveRoom\(/.test(loop), '重送迴圈裡收掉了房間');
   assert.ok(h.indexOf('for (let _k = 0;') < h.indexOf("if (!r.ok || r.view.state !== 'hosting')"), '收房判斷在重送之前');
 });

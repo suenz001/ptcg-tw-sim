@@ -3,6 +3,13 @@
 //   pageBlockJs：把 +page.svelte 的 v6645-casual-automatch 腳本區塊轉成可執行 JS（esbuild 去型別、runes 換成一般變數）；
 //   makePlayer：一位玩家（假的房間模組與座位操作，記錄呼叫）。
 import { transform } from 'esbuild';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+// ⭐v6.752 輪詢席位用真的那一份（頁面 import 它）
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const slotJs = (await transform(readFileSync(join(ROOT, 'src/lib/casual-match/poll-slot.ts'), 'utf8'), { loader: 'ts' })).code;
+const SLOT = await import('data:text/javascript;base64,' + Buffer.from(slotJs).toString('base64'));
 export const blockOf = (src, tag) => { const i = src.indexOf('// >>> ' + tag), j = src.indexOf('// <<< ' + tag); return i >= 0 && j > i ? src.slice(i, j) : ''; };
 
 // ── 假時鐘＋計時器（兩個玩家與伺服器共用）
@@ -78,8 +85,9 @@ export async function makePlayer(js, server, clock, me, shared) {
     casualMatchPoll: () => server.call('poll', me.token),
     casualMatchAccept: (mid, a) => server.call('accept', me.token, { matchId: mid, accept: a }),
     casualMatchReportRoom: async (mid, code) => { const r = await server.call('room', me.token, { matchId: mid, roomCode: code }); if (shared.onReport) await shared.onReport(me); return r; },
-    casualMatchLeave: (o) => server.call('leave', me.token),
+    casualMatchLeave: (o) => server.call('leave', me.token, o),
     casualMatchRoomName: shared.roomName,
+    newMatchFlow: () => ({ who: { uid: me.token }, cid: 'flow' + (++clock.seq) }), MATCH_ACCOUNT_CHANGED: 'account-changed', createPollSlot: () => SLOT.createPollSlot(() => clock.t),   // ⭐v6.752
     countDeckCards: (en) => en.reduce((s, e) => s + e.count, 0),
     normalizeDeckCoinPref: shared.normalizeDeckCoinPref ?? ((x) => x),   // v6.646 起 test-v6646 傳入真的 coin-pref.ts（審查：mock 會讓亂值照單全收）
     casualVerGate: async (k, act) => { st.calls.push('gate:' + k); return false; },
@@ -123,7 +131,7 @@ export async function makePlayer(js, server, clock, me, shared) {
     async function handleSetDeck() { if (__st.deckFail) return false; __st.deckSet = myDeckId; return true; }
     ${js}
     return {
-      api: { cmStart, cmStop, cmAnswer, setDeck: (id) => { if (typeof cmPickDeck === 'function') cmPickDeck(id); else cmDeckId = id; }, setGame: (g) => { game = g; }, setFirstPref: (v) => { cmFirstPref = v; }, setOnlineStep: (v) => { onlineStep = v; }, setRoomGone: (v) => { roomGone = v; }, setOnlineError: (v) => { onlineError = v; }, setCmError: (v) => { cmError = v; }, leaveOverlay: () => (typeof cmLeaveFromOverlay === 'function' ? cmLeaveFromOverlay() : null), setAnon: (v) => { isAnonymous = v; }, setRoomData: (r) => { roomData = r; }, setMode: (m) => { mode = m; }, runEffects: () => { for (const f of __st.effects) f(); } },
+      api: { cmAccountCheck: typeof cmAccountCheck === 'undefined' ? undefined : cmAccountCheck, cmStart, cmStop, cmAnswer, setDeck: (id) => { if (typeof cmPickDeck === 'function') cmPickDeck(id); else cmDeckId = id; }, setGame: (g) => { game = g; }, setFirstPref: (v) => { cmFirstPref = v; }, setOnlineStep: (v) => { onlineStep = v; }, setRoomGone: (v) => { roomGone = v; }, setOnlineError: (v) => { onlineError = v; }, setCmError: (v) => { cmError = v; }, leaveOverlay: () => (typeof cmLeaveFromOverlay === 'function' ? cmLeaveFromOverlay() : null), setAnon: (v) => { isAnonymous = v; }, setRoomData: (r) => { roomData = r; }, setMode: (m) => { mode = m; }, runEffects: () => { for (const f of __st.effects) f(); } },
       peek: () => ({ view: cmView, err: cmError, notice: cmNotice, roomCode, amIHost, onlineStep, onlineError, active: __cmActive(), overlay: typeof cmRoomOverlay === 'undefined' ? undefined : cmRoomOverlay, firstPref: typeof cmFirstPref === 'undefined' ? undefined : cmFirstPref }),
     };`;
   let inst;
