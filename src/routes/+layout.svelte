@@ -10,6 +10,7 @@
   import AccountPanelHost from '$lib/account/AccountPanelHost.svelte';   // ⭐v6.733 帳號面板（名片／好友／通知）    // ⭐v6.497 手機／平板（<1024px）全站底部導覽列
   import { matchDockOn } from '$lib/casual-match/match-dock-signal';   // ⭐v6.755 有在配對才載入配對小列
   import { VERSION } from '$lib/version';
+  import { startIosViewportFix } from '$lib/ios-viewport-fix';   // ⭐v6.757 iOS 鍵盤收起後底部選單停在畫面中間
   import { routeTitleFor } from '$lib/route-titles';
   // ⭐v6.717 頁內確認／提示視窗全站共用（取代原生 alert／confirm／prompt）：對戰頁自己掛一份，其他頁由這裡掛（依路由互斥）
   import BattleDialog from './game/BattleDialog.svelte';
@@ -51,6 +52,11 @@
   //   ⚠ 將來若有頁面在 beforeNavigate 取消導覽：被清掉的視窗等同按了取消，玩家重按一次即可，不會誤執行動作。
   beforeNavigate((nav) => { try { const p = nav.to && nav.to.url && nav.to.url.pathname; if (p && p !== location.pathname) clearBattleDialogs(); } catch { /* 清不掉不影響頁面 */ } });
   afterNavigate((nav) => { try { const t = routeTitleFor((nav.to && nav.to.url && nav.to.url.pathname) || location.pathname, base); if (t) document.title = t; } catch { /* 標題設不了不影響頁面 */ } });
+
+  // ⭐v6.757 換頁前收鍵盤、換頁後確認一次（規則見 $lib/ios-viewport-fix.ts；非 iOS 什麼都不做）
+  let vpFix: ReturnType<typeof startIosViewportFix> | null = null;
+  beforeNavigate((nav) => { try { const p = nav.to && nav.to.url && nav.to.url.pathname; if (p && p !== location.pathname) vpFix?.blurForNavigation(); } catch { /* 收不掉不影響換頁 */ } });
+  afterNavigate(() => vpFix?.check());
 
   let { children } = $props();
 
@@ -94,6 +100,7 @@
     // v5.965:app 掛載完成 → 移除 app.html 的載入畫面(splash),顯示真正內容
     if (typeof document !== 'undefined') document.getElementById('app-splash')?.remove();
     initTracking();
+    try { vpFix = startIosViewportFix(window); } catch { /* 舊瀏覽器：維持原樣 */ }
     // v5.968 version-skew 保險：新版部署後，開著舊分頁 lazy import 舊 hash chunk 若 404(chunk load error)
     //   → 一次性自動 reload 取新版(15 秒內不重複，防 reload loop)。SW 保留舊 cache 是第一道防線，這是最後保險網。
     if (typeof window !== 'undefined') {

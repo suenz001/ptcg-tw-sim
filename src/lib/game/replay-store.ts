@@ -117,8 +117,13 @@ function txWrite(db: IDBDatabase, fn: (s: IDBObjectStore) => void): Promise<bool
 }
 interface Row { id: string; meta?: ReplayMeta; gz: Uint8Array; savedAt: number; gameId?: string }
 
+/** ⭐v6.757 存檔與更正依序執行：同一局先後存兩次、或更正比存檔早到時，不會互相漏看。 */
+let _tail: Promise<unknown> = Promise.resolve();
+function inOrder<T>(fn: () => Promise<T>): Promise<T> { const p = _tail.then(fn, fn); _tail = p.catch(() => {}); return p; }
+
 /** 存一場完成的復盤；超過 10 場就刪最舊的。同一局（gameId）重複存只留一份。回傳存檔 id；⭐v6.681 寫入沒有真的完成（中止、空間不足、例外）回 null。 */
-export async function saveReplay(data: ReplayData): Promise<string | null> {
+export function saveReplay(data: ReplayData): Promise<string | null> { return inOrder(() => saveReplayNow(data)); }
+async function saveReplayNow(data: ReplayData): Promise<string | null> {
   const db = await openDb(); if (!db) return null;
   try {
     const gz = await gzipText(JSON.stringify(data));
@@ -150,13 +155,55 @@ export async function listReplays(): Promise<SavedReplayInfo[]> {
   } finally { db.close(); }
 }
 
+/**
+ * ⭐v6.757 用伺服器計分的勝敗更正這台裝置的回放標示（已存的舊回放也會修好）。只改摘要，不動盤面；資料沒變就不寫。
+ *   讀和寫在同一筆交易裡，不會蓋掉同時在存的回放。回傳更正了幾份。
+ */
+export function correctReplayResults(truth: readonly ReplayTruth[]): Promise<number> { return inOrder(() => correctNow(truth)); }
+export interface ReplayTruth { gameId?: string | null; won: boolean | null; oppNick?: string }
+/** 摘要改成這個勝敗；有改才回 true。 */
+export function applyReplayResult(m: ReplayMeta, won: boolean): boolean {
+  const result = won ? 'win' as const : 'loss' as const;
+  if ((m.viewerSeat !== 0 && m.viewerSeat !== 1) || m.result === result) return false;
+  m.result = result; m.winnerName = (won === (m.viewerSeat === 0) ? m.p1name : m.p2name) ?? null;
+  return true;
+}
+async function correctNow(truth: readonly ReplayTruth[]): Promise<number> {
+  const want = new Map<string, ReplayTruth>();
+  for (const t of truth) if (t.gameId && typeof t.won === 'boolean') want.set(t.gameId, t);
+  if (!want.size) return 0;
+  const db = await openDb(); if (!db) return 0;
+  let n = 0;
+  try {
+    const ok = await txWrite(db, (s) => {
+      const req = s.getAll() as IDBRequest<Row[]>;
+      req.onsuccess = () => {
+        for (const r of req.result) {
+          const t = r.meta ? want.get(String(r.meta.gameId).slice(0, 80)) : undefined;
+          if (r.id === IN_PROGRESS_ID || !r.meta || !t) continue;
+          const m = { ...r.meta };
+          // 回放存在裝置、不分帳號：記錄的那一側就是我的「對手」⇒ 這份是對手的帳號在同一台裝置存的，標示本來就對
+          const own = m.viewerSeat === 1 ? m.p2name : m.p1name, opp = m.viewerSeat === 1 ? m.p1name : m.p2name;
+          if (t.oppNick && own === t.oppNick && opp !== t.oppNick) continue;
+          if (!applyReplayResult(m, t.won === true)) continue;
+          s.put({ ...r, meta: m });
+          n++;
+        }
+      };
+    });
+    return ok ? n : 0;
+  } catch { return 0; } finally { db.close(); }
+}
+
 export async function loadReplay(id: string): Promise<ReplayData | null> {
   const db = await openDb(); if (!db) return null;
   try {
     const row = await tx<Row>(db, 'readonly', (s) => s.get(id) as IDBRequest<Row>);
     if (!row?.gz) return null;
     const r = await parseReplayBytes(new Uint8Array(row.gz));
-    return 'data' in r ? r.data : null;
+    if (!('data' in r)) return null;
+    if (row.meta?.result) { r.data.meta.result = row.meta.result; r.data.meta.winnerName = row.meta.winnerName; }   // ⭐v6.757 摘要更正過勝敗 ⇒ 下載的檔也一致
+    return r.data;
   } catch { return null; } finally { db.close(); }
 }
 

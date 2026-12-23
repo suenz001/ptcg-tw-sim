@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '7667c4360f7f06a0d5b64f71734d17f9f51d7f2f';   // v6.755（上一版）
+const PREV_SHA = 'c25d8bcb8e33bfe696032fa80221680821ed3da0';   // v6.756（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,16 +763,16 @@ const PREV_SHA = '7667c4360f7f06a0d5b64f71734d17f9f51d7f2f';   // v6.755（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.756 前移：PREV_SHA 從 7667c436（v6.755）起算。
+  // ⚠⚠ v6.757 前移：PREV_SHA 從 c25d8bcb（v6.756）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.756：積分賽規則（悔棋、試算、不動的時間）與說明文字精簡，不碰 Firestore；對外 changelog 三檔。
-  'src/lib/casual-match/match-api.ts',
-  'src/lib/decks/DeckCoinPref.svelte',
-  'src/lib/friends/FriendsPanel.svelte',
-  'src/lib/ranked/RankedMatchPanel.svelte',
-  'src/lib/ranked/ranked-api.ts',
-  'src/lib/ranked/ranked-idle.ts',
+  // ⭐v6.757：牌組戰績分三種、回放勝敗更正、iOS 可視範圍修正，不碰 Firestore；對外 changelog 三檔。
+  'src/lib/decks/deck-stats.ts',
+  'src/lib/game/replay-record.ts',
+  'src/lib/game/replay-store.ts',
+  'src/lib/ios-viewport-fix.ts',
   'src/lib/version.ts',
+  'src/routes/+layout.svelte',
+  'src/routes/decks/+page.svelte',
   'src/routes/game/+page.svelte',
   'src/routes/ranked/+page.svelte',
   'static/changelog-archive.html',
@@ -780,6 +780,23 @@ const PREV_ALLOWED = [
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.756）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.756 前移：PREV_SHA 從 7667c436（v6.755）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.756：積分賽規則（悔棋、試算、不動的時間）與說明文字精簡，不碰 Firestore；對外 changelog 三檔。
+//   'src/lib/casual-match/match-api.ts',
+//   'src/lib/decks/DeckCoinPref.svelte',
+//   'src/lib/friends/FriendsPanel.svelte',
+//   'src/lib/ranked/RankedMatchPanel.svelte',
+//   'src/lib/ranked/ranked-api.ts',
+//   'src/lib/ranked/ranked-idle.ts',
+//   'src/lib/version.ts',
+//   'src/routes/game/+page.svelte',
+//   'src/routes/ranked/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.755）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.755 前移：PREV_SHA 從 7f38681e（v6.754）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -934,26 +951,6 @@ const PREV_ALLOWED = [
 //   'src/lib/ranked/ranked-view.ts',
 //   'src/lib/version.ts',
 //   'src/routes/friends/+page.svelte',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/ranked/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.745）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.745 前移：PREV_SHA 從 70c1d5bd（v6.744）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.745：積分賽個人總時數計時：ranked-clock 純函式、對戰頁接線、有條件推送、錦標賽執行器改用共用的 timeoutStep；對外 changelog 三檔。
-//   'src/lib/game/auto-step.ts',
-//   'src/lib/game/room-oracle.ts',
-//   'src/lib/game/room.ts',
-//   'src/lib/game/sync-guards.ts',
-//   'src/lib/game/timeout-step.ts',
-//   'src/lib/game/types.ts',
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/ranked/ranked-clock.ts',
-//   'src/lib/tournament/player-clock-runtime.ts',
-//   'src/lib/version.ts',
 //   'src/routes/game/+page.svelte',
 //   'src/routes/ranked/+page.svelte',
 //   'static/changelog-archive.html',

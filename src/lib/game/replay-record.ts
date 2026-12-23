@@ -66,6 +66,8 @@ export interface ReplayRecorder {
   gameId: string;
   steps: ReplayStep[];
   lastKey: string;
+  /** ⭐v6.757 已存檔的勝負（座位編號或 draw）；之後變了要重存 */
+  endKey?: string;
 }
 
 /** 快照本體：清掉 log（播放時從 finalLog 切），其餘深拷貝。 */

@@ -3057,6 +3057,13 @@
             <div class="ds-rate">{fmtWinRate(statsData.casual.winRate)}</div>
             <div class="ds-sub">{statsData.casual.games} 場：{statsData.casual.wins} 勝 {statsData.casual.losses} 敗{#if statsData.casual.draws > 0} {statsData.casual.draws} 平{/if}</div>
           </div>
+          {#if statsData.ranked}
+            <div class="ds-card">
+              <div class="ds-card-h">積分賽</div>
+              <div class="ds-rate">{fmtWinRate(statsData.ranked.winRate)}</div>
+              <div class="ds-sub">{statsData.ranked.games} 場：{statsData.ranked.wins} 勝 {statsData.ranked.losses} 敗{#if statsData.ranked.draws > 0} {statsData.ranked.draws} 平{/if}</div>
+            </div>
+          {/if}
           <div class="ds-card">
             <div class="ds-card-h">錦標賽</div>
             {#if tournReady}
@@ -3068,7 +3075,7 @@
             {/if}
           </div>
         </div>
-        <h4 class="ds-h4">對各牌組原型的勝率{#if tournReady}（休閒）{/if}</h4>
+        <h4 class="ds-h4">對各牌組原型的勝率{#if tournReady || statsData.ranked}（休閒）{/if}</h4>
         {#if statsData.vsArchetype.length === 0}
           <p class="ds-msg">還沒有可以分類的對手牌組。累積幾場線上休閒對戰之後就會出現。</p>
         {:else}
@@ -3079,6 +3086,26 @@
               </thead>
               <tbody>
                 {#each statsData.vsArchetype as row (row.name)}
+                  <tr>
+                    <td class="ds-name">{row.name}</td>
+                    <td>{row.games}</td>
+                    <td>{row.wins} 勝 {row.losses} 敗{#if row.draws > 0} {row.draws} 平{/if}</td>
+                    <td class:ds-good={row.winRate !== null && row.winRate >= 0.55} class:ds-bad={row.winRate !== null && row.winRate <= 0.45}>{fmtWinRate(row.winRate)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+        {#if statsData.ranked && statsData.ranked.vsArchetype.length > 0}
+          <h4 class="ds-h4">對各牌組原型的勝率（積分賽）</h4>
+          <div class="ds-table-wrap">
+            <table class="ds-table">
+              <thead>
+                <tr><th>對手的牌組原型</th><th>場次</th><th>勝敗</th><th>勝率</th></tr>
+              </thead>
+              <tbody>
+                {#each statsData.ranked.vsArchetype as row (row.name)}
                   <tr>
                     <td class="ds-name">{row.name}</td>
                     <td>{row.games}</td>
@@ -4034,7 +4061,7 @@
   .ds-deckname { margin: 0.2rem 0 0.6rem; font-weight: 700; font-size: 1.02rem; }
   .ds-msg { margin: 0.7rem 0; color: #555; font-size: 0.9rem; line-height: 1.6; }
   .ds-err { color: #b00020; }
-  .ds-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin: 0.6rem 0 0.2rem; }
+  .ds-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; margin: 0.6rem 0 0.2rem; }
   .ds-card { border: 1px solid #e0e0e0; border-radius: 10px; padding: 0.6rem 0.75rem; background: #fafafa; }
   .ds-card-h { font-size: 0.8rem; color: #666; }
   .ds-rate { font-size: 1.5rem; font-weight: 700; line-height: 1.35; }

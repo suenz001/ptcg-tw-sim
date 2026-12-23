@@ -77,6 +77,8 @@ export interface DeckStats {
   /** `scope: 'online-only'` —— 站長裁定：vsAI 與本機雙人一律不計入。 */
   casual: DeckStatsTally & { scope: string };
   vsArchetype: DeckStatsArchetypeRow[];
+  /** ⭐v6.757 積分賽（伺服器 v2.28 起與休閒分開）；舊伺服器沒有 ⇒ null，畫面不顯示這一格。 */
+  ranked: (DeckStatsTally & { vsArchetype: DeckStatsArchetypeRow[] }) | null;
   /**
    * 錦標賽戰績。⭐v6.276 伺服器起有真數字；查無 ⇒ `status:'not-collected'`（UI 顯示「累積中」）。
    * ⚠ 舊伺服器沒有 `since`／`vsArchetype` 等欄位 ⇒ 正規化補預設值並 fail-open 退回「累積中」。
@@ -161,6 +163,7 @@ function toStr(v: unknown, fallback: string): string {
 function normalize(body: Record<string, unknown>): DeckStats {
   const c = (body.casual ?? {}) as Record<string, unknown>;
   const t = (body.tournament ?? {}) as Record<string, unknown>;
+  const k = (body.ranked && typeof body.ranked === 'object' ? body.ranked : null) as Record<string, unknown> | null;
   const rows = Array.isArray(body.vsArchetype) ? (body.vsArchetype as Record<string, unknown>[]) : [];
   // ⭐v6.277 錦標賽側的對各原型列。⚠ 舊伺服器沒有這個欄位 ⇒ 空陣列（不是丟例外）。
   const tRows = Array.isArray(t.vsArchetype) ? (t.vsArchetype as Record<string, unknown>[]) : [];
@@ -180,6 +183,10 @@ function normalize(body: Record<string, unknown>): DeckStats {
       winRate: toRate(c.winRate),
     },
     vsArchetype: rows.map(archRow),
+    ranked: k ? {
+      games: toInt(k.games), wins: toInt(k.wins), losses: toInt(k.losses), draws: toInt(k.draws), winRate: toRate(k.winRate),
+      vsArchetype: Array.isArray(k.vsArchetype) ? k.vsArchetype.map(archRow) : [],
+    } : null,
     tournament: {
       status: toStr(t.status, 'not-collected'),
       games: toInt(t.games), wins: toInt(t.wins), losses: toInt(t.losses), draws: toInt(t.draws),

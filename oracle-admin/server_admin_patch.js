@@ -3866,11 +3866,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
           ? Object.entries(cc).map(([cardId, count]) => ({ cardId, count }))
           : []);
         const oppArchetypeOf = (cc) => archetypeNameOf(ccToEntries(cc), nameMap, rules);
-        const overall = { games: 0, wins: 0, losses: 0, draws: 0 };
-        const byArch = new Map();
+        // ⭐v2.28（站長 2026-12-24）休閒與積分賽分開算：積分賽的紀錄本來就帶 ranked:true（v1.93 起）⇒ 同一趟掃描逐筆分桶，不多查一次，舊紀錄也分得出來。
+        const _tally = () => ({ games: 0, wins: 0, losses: 0, draws: 0 });
+        const casualT = _tally(), rankedT = _tally();
+        const casualArch = new Map(), rankedArch = new Map();
         let scanned = 0, truncated = false;
         const _cursor = db.collection('matchRecords')
-          .find(q, { projection: { 'p1.deckId': 1, 'p2.deckId': 1, 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1 } })
+          .find(q, { projection: { 'p1.deckId': 1, 'p2.deckId': 1, 'p1.cardCounts': 1, 'p2.cardCounts': 1, winner: 1, ranked: 1 } })
           .sort({ endedAt: -1 });
         for await (const m of _cursor) {
           if (scanned >= DECK_STATS_SCAN_CAP) { truncated = true; break; }
@@ -3881,6 +3883,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const isP2 = !!(m.p2 && m.p2.deckId === deckId);
           if (!isP1 && !isP2) continue;
           const r = casualSideResult(m.winner, isP1);            // 雙方同一副牌時以 p1 側為準
+          const overall = m.ranked === true ? rankedT : casualT, byArch = m.ranked === true ? rankedArch : casualArch;   // ⭐v2.28
           overall.games++;
           if (r === 'win') overall.wins++; else if (r === 'loss') overall.losses++; else overall.draws++;
           // 對手原型。⚠ null ＝「還不知道」，一律**不記帳**，絕不可以混進「未分類」那一列。
@@ -3893,6 +3896,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
           byArch.set(an, v);
         }
         const wr = (w, l) => ((w + l) > 0 ? w / (w + l) : null);
+        const _archRows = (map) => [...map.entries()]
+          .map(([name, v]) => ({ name, games: v.games, wins: v.wins, losses: v.losses, draws: v.draws, winRate: wr(v.wins, v.losses) }))
+          .sort((a, b) => b.games - a.games || String(a.name).localeCompare(String(b.name)));
         // ── ⭐v6.276 錦標賽勝率（來源與口徑見上方 DECK_STATS_TARCH_CAP 的說明）────────
         //   ⚠ 迴圈變數刻意用 _ta／_tm（不是 _cursor／m）：G2 守衛以「for await (const m of
         //     _cursor)」計數全檔 cursor 逐筆處，名字撞上會讓那支守衛失準。
@@ -3961,12 +3967,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
           deckId,
           casual: {
             scope: 'online-only',        // 站長裁定：vsAI 與本機雙人不計入
-            games: overall.games, wins: overall.wins, losses: overall.losses, draws: overall.draws,
-            winRate: wr(overall.wins, overall.losses),
+            games: casualT.games, wins: casualT.wins, losses: casualT.losses, draws: casualT.draws,
+            winRate: wr(casualT.wins, casualT.losses),
           },
-          vsArchetype: [...byArch.entries()]
-            .map(([name, v]) => ({ name, games: v.games, wins: v.wins, losses: v.losses, draws: v.draws, winRate: wr(v.wins, v.losses) }))
-            .sort((a, b) => b.games - a.games || String(a.name).localeCompare(String(b.name))),
+          vsArchetype: _archRows(casualArch),
+          // ⭐v2.28 積分賽（舊伺服器沒有這個欄位 ⇒ 前端不顯示這一格）
+          ranked: { ...rankedT, winRate: wr(rankedT.wins, rankedT.losses), vsArchetype: _archRows(rankedArch) },
           // ⭐v6.276（P3a）：錦標賽勝率上線 —— TREGS 報名與歸檔 players[] 從本版起帶 deckId。
           //   查得到資料 ⇒ status:'ok'＋真數字；查不到（含上線前的賽事）⇒ 維持
           //   status:'not-collected'（舊 client 顯示「累積中」，行為與 v6.266 相同）。

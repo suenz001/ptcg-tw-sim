@@ -161,7 +161,7 @@ if (toJs) await t('D9 對戰頁接手實跑：套牌一定用積分賽頁核對�
 });
 await t('D8 剛打完回來的安靜補讀：新的那一場也要有回放鈕', async () => {
   const src = PAGE.slice(PAGE.indexOf('  async function readReplays('), PAGE.indexOf('  /** ⭐v6.747 只重讀狀態')) + PAGE.slice(PAGE.indexOf('  async function refreshQuiet() {'), PAGE.indexOf('  onMount('));
-  const st = { hist: [], replays: null }; await fnOf('S', 'readAll', 'listReplays', 'rankedReplayMap', (`let hist = S.hist, replays = null, status, board, rewards, loadSeq = 1; const loggedIn = true; ${src}\n return refreshQuiet().then(() => { S.replays = replays; });`))(st, async () => [null, null, { rows: [{ gameId: 'g1' }], rewards: [] }], async () => [1], (l) => 'map' + l.length); assert.equal(st.replays, 'map1');
+  const st = { hist: [], replays: null }; await fnOf('S', 'readAll', 'listReplays', 'rankedReplayMap', (`let hist = S.hist, replays = null, status, board, rewards, loadSeq = 1; const loggedIn = true, correctReplayResults = async () => 0; /* v6.757（Rule 40）讀清單前先更正勝敗 */ ${src}\n return refreshQuiet().then(() => { S.replays = replays; });`))(st, async () => [null, null, { rows: [{ gameId: 'g1' }], rewards: [] }], async () => [1], (l) => 'map' + l.length); assert.equal(st.replays, 'map1');
 });
 await t('D4 離開積分賽房：等離房寫完才回積分賽頁、最多等 2 秒、只換頁一次；一般房間不受影響（抽出實跑）', async () => {
   const src = GAME.match(/const _rkBack = ([^;]+);/)[1], back = GAME.slice(GAME.indexOf('  function rkGoBack() {'), GAME.indexOf('  let rkReplayBack = false;'));

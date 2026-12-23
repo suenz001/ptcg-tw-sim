@@ -187,7 +187,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { createReplayRecorder, recordStep, finalizeReplay, stepsForStorage, nextTurnStepIndex, prevTurnStepIndex, type ReplayRecorder, type ReplayData } from '$lib/game/replay-record';
   import { buildReplayIndex, replayStepLog, replayStepSummary, replayTimelineMarks, type ReplayIndex } from '$lib/game/replay-index';   // ⭐v6.649 回放共用索引（每份回放只建一次）
   import { replayKeyAction, REPLAY_KEY_BLOCKING_OVERLAYS } from '$lib/game/replay-keys';   // ⭐v6.649 回放鍵盤快捷鍵的唯一判準
-  import { saveReplay, listReplays, loadReplay, deleteReplay, saveInProgress, loadInProgress, downloadReplayFile, parseReplayBytes, MAX_SAVED_REPLAYS, replayImportByteLimit, type SavedReplayInfo } from '$lib/game/replay-store';
+  import { saveReplay, correctReplayResults, applyReplayResult, listReplays, loadReplay, deleteReplay, saveInProgress, loadInProgress, downloadReplayFile, parseReplayBytes, MAX_SAVED_REPLAYS, replayImportByteLimit, type SavedReplayInfo } from '$lib/game/replay-store';
   import { replayRevealsOpponent } from '$lib/game/replay-policy';   // ⭐v6.557 手牌互疊量依實際寬度計算（唯一判準）
   import { evaluateSelectionFilter, isKnownSelectionFilter, isMegaExCard, isPokemonExCard,
            isBasicEnergyOfType as isBasicEnergyOfTypeCentral,
@@ -6967,7 +6967,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let _replayRec: ReplayRecorder | null = null;
   let _replayFinalizedId = '';
   let _replayLastHalf = '';
-  let lastSavedReplay = $state<ReplayData | null>(null);
+  let lastSavedReplay = $state.raw<ReplayData | null>(null);   // ⭐v6.757 raw：下面用 === 比對是不是同一份（一般 $state 會包一層，永遠不相等 ⇒ 一直停在「正在存」）
   // ⭐v6.600 復盤要標的雙方牌組（站長：我方＝自己取的牌組名稱、對手＝牌組原型）。
   //   對手原型只能在「對戰中」問伺服器（/api/rooms-archetypes 只回 status=playing 的房間；大廳本來就公開顯示，不是新的洩漏）
   //   ⇒ 開打超過 5 分鐘後（審查 P2-1：伺服器快取只用房號當 key，太早問可能拿到同房上一局的）每換半回合問一次，拿到就停，最多 6 次。
@@ -7040,8 +7040,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
         if (toSave) void saveInProgress(rec.gameId, toSave);
       }
     }
-    if (g.phase === 'game-over' && _replayFinalizedId !== g.id && rec.steps.length > 0) {
-      _replayFinalizedId = g.id;
+    // ⭐v6.757 站長回報：積分賽獲勝，回放卻標「敗」。原本只認「第一次看到的結束畫面」；之後對局又繼續（悔棋、伺服器盤面較新）
+    //   或勝負被伺服器那一份更正時，存下來的還是舊結果 ⇒ 繼續打就作廢、勝負變了就重存（同一局只留一份）。
+    if (g.phase === 'playing' && _replayFinalizedId === g.id) { _replayFinalizedId = ''; lastSavedReplay = null; lastReplayStored = false; replaySaveState = 'none'; }
+    const _end = String(g.winner ?? 'draw');
+    if (g.phase === 'game-over' && (_replayFinalizedId !== g.id || (rec.endKey !== undefined && rec.endKey !== _end)) && rec.steps.length > 0) {
+      _replayFinalizedId = g.id; rec.endKey = _end;
       const data = finalizeReplay({ rec, finalState: g, online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null,
         ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent(), appVersion: VERSION, now: gameClockNow(),
         decks: !_store ? undefined : _replayDecks.gameId === g.id ? { my: _replayDecks.my ?? replayMyDeckName(), opp: _replayDecks.opp } : { my: replayMyDeckName() } });   // ⭐v6.600 勝敗＋雙方牌組   // ⭐v6.565 savedAt＝回放終局格的備用結束時刻，跟盤面同一個時鐘
@@ -10430,6 +10434,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // 積分賽房的對局結束 ⇒ 回報一次（伺服器只讀房間判勝負）；房間狀態還沒寫成結束時（409）每 3 秒重試，最多 5 次
   $effect(() => {
     const g = game as any;
+    // ⭐v6.757 回報過的同一局又繼續打（房間其實還沒結束）⇒ 打完要再回報一次
+    if (g && g.phase === 'playing' && rkReportedFor && rkReportedFor === rkRoomCode && rkResultGameId === String(g.id ?? '')) { rkReportedFor = ''; rkResultText = ''; }
     if (!rkRoomCode || roomCode !== rkRoomCode || !g || g.phase !== 'game-over') return;
     if (rkReportedFor === rkRoomCode) return;
     rkReportedFor = rkRoomCode;
@@ -10442,6 +10448,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
         if (rkRoomCode !== code) return;
         if (r.ok) {
           if (r.result?.gameId) rkResultGameId = r.result.gameId;   // 伺服器計的是哪一局就顯示在哪一局
+          if (r.result?.scored && r.result.gameId) {   // ⭐v6.757 回放的勝敗以計分結果為準（已存的、結算視窗正要下載的都改）
+            if (lastSavedReplay?.meta?.gameId === r.result.gameId) applyReplayResult(lastSavedReplay.meta, r.result.won);
+            void correctReplayResults([{ gameId: r.result.gameId, won: r.result.won }]);
+          }
           rkResultText = rankedResultText(r.result, rkStatus?.tiers) || '🏆 積分賽：已結算';
           rkStatusLoaded = false; rkStatusNonce++;   // ⭐v6.742：分數變了 ⇒ 重讀一次狀態（一場只多一個請求）
           return;
