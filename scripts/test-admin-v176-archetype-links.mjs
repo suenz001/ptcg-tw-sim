@@ -260,10 +260,11 @@ await T('B3 ⭐⭐【HEAD-FAIL】openArchetypeRooms：切到 Oracle「已結束�
   }
 });
 await T('B4 ⭐【HEAD-FAIL】switchTab 接受 opts.status（預設仍是「進行中」）並回傳載入的 Promise', async () => {
-  const src = fnSrc(HTML, 'switchTab'); ok(src, '找不到 switchTab');
-  const mkRun = () => new Function('window', 'document', 'loadActive',
+  // v6.759（Rule 40）switchTab 改查 ADMIN_PAGES ⇒ 整個 v6759-admin-pages 區塊一起帶進來跑；意圖（opts.status、回傳載入 Promise）不變
+  const blk = HTML.split('// >>> v6759-admin-pages')[1]?.split('// <<< v6759-admin-pages')[0]; const src = blk || fnSrc(HTML, 'switchTab'); ok(src, '找不到 switchTab');
+  const mkRun = () => new Function('window', 'document', 'loadActive', 'location', 'history',
     "let currentTab = '', statusFilter = 'all';\n" + src + '\nreturn (n, o) => { const p = window.switchTab(n, o); return { p, statusFilter }; };')(
-    {}, { querySelectorAll: () => [] }, () => 'LOADED');
+    {}, { querySelectorAll: () => [], getElementById: () => ({}) }, () => 'LOADED', { hash: '' }, {});
   const a = mkRun()('oracle-rooms');
   ok(a.statusFilter === 'playing' && a.p === 'LOADED', '預設：' + JSON.stringify(a));
   const b = mkRun()('oracle-rooms', { status: 'ended' });

@@ -116,7 +116,8 @@ function countingYield(overrideEvery) {
 }
 
 // v6.751 Rule 40：端點改用中央 v222-arch-sources（一般對戰／積分賽／錦標賽）⇒ 把出貨碼那一段一起帶進來跑
-const ARCH_SRC = (pat.split('// >>> v222-arch-sources')[1] || '').split('// <<< v222-arch-sources')[0];
+const ARCH_SRC = (pat.split('// >>> v222-arch-sources')[1] || '').split('// <<< v222-arch-sources')[0]
+  + (pat.split('// >>> v229-build60')[1] || '').split('// <<< v229-build60')[0];   // v6.759 Rule 40：湊 60 張移到外層共用，一起帶進來
 // v6.751：把「怎麼讀」換回 limit(20000).toArray()（迴圈本體與計數不動，計數已改成分桶）——⑤ 的「改前」與 ⑦ 的突變共用
 const TO_ARRAY = (s) => s.replace(
   /const _cursor = db\.collection\('matchRecords'\)\n(\s*)\.find\(q, (\{ projection: [^\n]*\})\)\n\s*\.sort\(\{ endedAt: -1 \}\);\n(\s*)for await \(const m of _cursor\) \{/,

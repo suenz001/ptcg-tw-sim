@@ -384,7 +384,7 @@ async function adminScenarios(H) {
   await win.tevTlvSet('prizes');
   confirmAns = false; await win.tevTlvSet('double-loss');
   r.A2 = calls.length === 1 && calls[0][0] === '/api/tourn-time-limit-verdict' && calls[0][1] === 'POST' && calls[0][2].mode === 'prizes' && reloads === 2
-    && /const td = await api\('\/api\/tourn-time-limit-verdict'\); if \(td && td\.tlvApi === 1\) tlvData = td;/.test(H) && /\+ tevTlvPanelHtml\(tlvData, btnS\);/.test(H);
+    && /const td = await api\('\/api\/tourn-time-limit-verdict'\); if \(td && td\.tlvApi === 1\) tlvData = td;/.test(H) && /\+ (?:'<div data-av="rules">' \+ )?tevTlvPanelHtml\(tlvData, btnS\)/.test(H);
   r.A2n = JSON.stringify({ calls, reloads });
   const oi = H.indexOf('function _tsMatchOutcome(');
   if (oi >= 0) {

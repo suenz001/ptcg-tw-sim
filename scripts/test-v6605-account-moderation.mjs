@@ -118,7 +118,7 @@ await test('D1 完整補丁啟動可註冊後續錦標賽／好友／公布欄',
   for(const path of ['/api/admin/moderation/grant','/api/friends/dm/send','/api/tournament/checkin','/api/tournament/match/enter','/api/deck-posts-comments'])assert.ok(registered.includes(path),path+' 未註冊：'+errors.join(' | '));
   assert.ok(!errors.some(e=>/is not defined|Cannot access.*initialization/.test(e)),errors.join(' | '));
 });
-await test('D2 admin模組語法與分頁接線',()=>{assert.ok(html.includes('data-tab="moderation"'));assert.ok(html.includes("currentTab === 'moderation') p = loadModeration()"));const script=html.split('<script type="module">')[1].split('</script>')[0].replace(/^import .*;\s*$/gm,'');new Function(script);});
+await test('D2 admin模組語法與分頁接線',()=>{assert.ok(html.includes("label:'處分', tab:'moderation'"));assert.ok(html.includes("currentTab === 'moderation') p = loadModeration()"));const script=html.split('<script type="module">')[1].split('</script>')[0].replace(/^import .*;\s*$/gm,'');new Function(script);});
 await test('D3 admin真瀏覽器確認、重試、解除、失敗訊息與手機排版',async()=>{
   const ui=html.split('// >>> v6605-account-moderation-ui\n')[1]?.split('// <<< v6605-account-moderation-ui')[0];assert.ok(ui);
   const browser=await pwLaunch('v6605處分管理');assert.ok(browser,'管理介面驗收必須有瀏覽器');

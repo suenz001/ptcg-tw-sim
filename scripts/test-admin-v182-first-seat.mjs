@@ -13,6 +13,7 @@
  * 【Z】零回歸：overview 其他 facet 與 BASE 逐字相同；winrate 除了多一條子句之外與 BASE 相同
  * 【H1】BASE（server v1.60／admin v1.81）：O、W、A1～A3 逐條紅（而且不是例外）
  */
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -210,10 +211,11 @@ function judgeAdmin(HTML) {
     const nw = FMr({ firstMover: { all: { firstWin: 3, secondWin: 1, draws: 1 } } });
     const old = FMr({ firstMover: { all: { p1Win: 7, p2Win: 2, draws: 0 } } });
     r.A3 = nw.includes('先攻 3 / 後攻 1 / 平 1') && nw.includes('5 場') && !old.includes('先攻 7') && !old.includes('%') && old.includes('v1.61');
+    // v6.759（Rule 40）雙方各自複製（檔名用暱稱，不再寫先後攻）⇒ 不再有 formatSide。
     // A4：牌組視窗、玩家視窗、表頭都走中央函式（行為端由 A1／A2 驗，這裡只驗接線）
     const deck = adminFn(HTML, 'showMatchDeck') || '';
     r.A4 = /renderSide\(mrSeatLabel\(record, 0\)/.test(deck) && /renderSide\(mrSeatLabel\(record, 1\)/.test(deck)
-      && /formatSide\(mrSeatLabel\(record, 0\)/.test(deck) && !/renderSide\('先攻'/.test(HTML)
+      && !/formatSide\('(?:先攻|後攻)/.test(deck) && !/renderSide\('先攻'/.test(HTML)
       && /const sideTag = mrSeatTag\(m, isP1 \? 0 : 1\)/.test(HTML) && !HTML.includes('<th>先攻 (email)</th>');
   } catch (e) { r.err = e.message; }
   return r;
@@ -233,10 +235,9 @@ console.log('【A】admin');
 ok('★★★[A1] mrSeatLabel／mrSeatTag：知道誰先攻 ⇒ 先攻／後攻；不知道 ⇒ 玩家 1／玩家 2、不標小標籤', !!HA.A1);
 ok('★★★[A2] 對戰列表：p2 先攻的那場，p2 標先攻、p1 標後攻；不知道的場不標；名字缺席顯示玩家 1／2', !!HA.A2);
 ok('★★★[A3] 1.2 區塊：新伺服器顯示先攻／後攻勝場；舊伺服器（p1Win）不顯示錯的數字並提示更新', !!HA.A3);
-ok('★★[A4] 牌組視窗（含複製文字）、玩家視窗、列表表頭都走中央函式，沒有寫死「先攻＝p1」', !!HA.A4);
+ok('★★[A4] 牌組視窗、玩家視窗、列表表頭都走中央函式，沒有寫死「先攻＝p1」', !!HA.A4);
 // ⚠ 不可釘死某一版（下一版合法升號就假紅，IRON_RULES 安慰劑型態 9）⇒ 驗「≥ v1.82 且 title 與 h1 一致」
-const _tv = /<title>PTCG Oracle Admin v1\.(\d+)<\/title>/.exec(HTML), _hv = /PTCG Oracle Admin <span class="small">v1\.(\d+)<\/span>/.exec(HTML);
-ok('★[A5] admin 版本號 ≥ v1.82（title 與 h1 一致）', !!_tv && !!_hv && _tv[1] === _hv[1] && Number(_tv[1]) >= 82, JSON.stringify([_tv && _tv[1], _hv && _hv[1]]));
+ok('★[A5] admin 版本號 ≥ v1.82（title 與 h1 一致）', adminVersion(HTML) >= 1082);
 
 console.log('\n【Z／H】與 BASE 比對');
 if (hasBaseCommit(ROOT, BASE_SHA)) {

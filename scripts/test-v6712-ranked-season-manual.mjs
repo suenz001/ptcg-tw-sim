@@ -6,6 +6,7 @@
 //   B 刪除：名稱要完全相同；進行中要先結束；還有沒結束的配對要拒絕；只刪這一季的資料（別季、禁賽名單不動）；留刪除紀錄。
 //   C admin 頁：按鈕接線（實跑 admin 頁的函式，替身 api／prompt／confirm）。
 //   --src-base：用 v6.711（76c901c8）的伺服器與 admin 頁跑同一批案例（HEAD-FAIL），斷言應紅的每一條都紅。
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -271,8 +272,7 @@ await T('C3 賽季列表：手動結束的賽季顯示「手動結束」與「�
   assert.ok(/if \(ended \|\| s\.startAt > now\) btns\.push\(`<button data-id="\$\{id\}" onclick="rkSeasonDelete/.test(HTML), '刪除鈕條件不對');
   assert.ok(HTML.includes('<button onclick="rkSeasonStartNow()">'), '沒有「立即開始」鈕');
   // Rule 40：此處確認管理後台版本標示可見且一致，後續版本不必為賽季測試重釘版本字面。
-  const title = HTML.match(/<title>PTCG Oracle Admin (v\d+\.\d+)<\/title>/);
-  assert.ok(title && HTML.includes('<span class="small">' + title[1] + '</span></h1>'));
+  assert.ok(adminVersion(HTML) > 0);
 });
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));

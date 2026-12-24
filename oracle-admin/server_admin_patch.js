@@ -513,8 +513,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       let users = { enabled: false };
       let feedback = { enabled: false };
       if (fbInitialized) {
-        // rooms 統計
-        try {
+        // rooms 統計（⭐v2.29 後台首頁帶 ?home=1 ⇒ 不數測試站房間，少 4 次 Firestore count；要看時到「對戰 → 測試站房間」）
+        if (!(req.query && req.query.home === '1')) try {
           const [lobbySnap, playingSnap, endedSnap] = await Promise.all([
             adminDb.collection('rooms').where('status', '==', 'lobby').count().get(),
             adminDb.collection('rooms').where('status', '==', 'playing').count().get(),
@@ -3369,6 +3369,35 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return String(n || '').replace(/[（(][^）)]*[）)]/g, '').trim() || String(n || '');
     }
 
+    // >>> v229-build60
+    // 貪婪湊 60（同名 4 張上限；ACE SPEC 整副 1 張；基本能量無上限）。⭐v2.29 移到外層：原型明細與「牌組查詢」共用這一份。
+    function build60(list, useWinMode, { isBasicEnergy, isAceSpec }) {
+      const picked = []; let total = 0, aceUsed = false;
+      for (const c of list) {
+        if (total >= 60) break;
+        let copies = useWinMode ? (c.modalCountWin ?? c.modalCount) : c.modalCount;
+        if (!copies) continue;
+        if (isAceSpec(c.repCardId)) { if (aceUsed) continue; copies = 1; }
+        else if (!isBasicEnergy(c.repCardId)) copies = Math.min(copies, 4);
+        if (copies > 60 - total) copies = 60 - total;   // 尾端調整：砍張數優於漏整張卡
+        picked.push({ name: c.name, repCardId: c.repCardId, copies, inclusion: c.inclusion });
+        total += copies;
+        if (isAceSpec(c.repCardId)) aceUsed = true;
+      }
+      // 湊不滿（4 張 cap 砍過後可能 <60）→ 用採用率最高的基本能量補（唯一無上限、永遠合法）
+      if (total < 60) {
+        const be = picked.find((p) => isBasicEnergy(p.repCardId)) || list.find((c) => isBasicEnergy(c.repCardId));
+        if (be) {
+          const inList = picked.find((p) => p.repCardId === be.repCardId);
+          if (inList) inList.copies += (60 - total);
+          else picked.push({ name: be.name, repCardId: be.repCardId, copies: 60 - total, inclusion: be.inclusion });
+          total = 60;
+        }
+      }
+      return { list: picked, total };
+    }
+    // <<< v229-build60
+
     app.get('/api/admin/deck-archetype-detail', requireFirebaseAdmin, async (req, res) => {
       if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
       const ruleId = String((req.query && req.query.ruleId) || '');
@@ -3514,39 +3543,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
           };
         }).sort((a, b) => b.inclusion - a.inclusion || b.nWith - a.nWith);
 
-        // 貪婪湊 60（同名 4 張上限；ACE SPEC 整副 1 張；基本能量無上限）
         // ⚠TPOOL 定義在錦標賽段的另一個閉包，admin 段取不到（用了會 ReferenceError）→ 走本段自建的屬性表
         const attrMap = await getCardAttrMap();
         const isBasicEnergy = (id) => !!(id != null && attrMap.get(String(id))?.basicEnergy);
         const isAceSpec = (id) => !!(id != null && attrMap.get(String(id))?.aceSpec);
-        function build60(list, useWinMode) {
-          const picked = []; let total = 0, aceUsed = false;
-          for (const c of list) {
-            if (total >= 60) break;
-            let copies = useWinMode ? (c.modalCountWin ?? c.modalCount) : c.modalCount;
-            if (!copies) continue;
-            if (isAceSpec(c.repCardId)) { if (aceUsed) continue; copies = 1; }
-            else if (!isBasicEnergy(c.repCardId)) copies = Math.min(copies, 4);
-            if (copies > 60 - total) copies = 60 - total;   // 尾端調整：砍張數優於漏整張卡
-            picked.push({ name: c.name, repCardId: c.repCardId, copies, inclusion: c.inclusion });
-            total += copies;
-            if (isAceSpec(c.repCardId)) aceUsed = true;
-          }
-          // 湊不滿（4 張 cap 砍過後可能 <60）→ 用採用率最高的基本能量補（唯一無上限、永遠合法）
-          if (total < 60) {
-            const be = picked.find((p) => isBasicEnergy(p.repCardId)) || list.find((c) => isBasicEnergy(c.repCardId));
-            if (be) {
-              const inList = picked.find((p) => p.repCardId === be.repCardId);
-              if (inList) inList.copies += (60 - total);
-              else picked.push({ name: be.name, repCardId: be.repCardId, copies: 60 - total, inclusion: be.inclusion });
-              total = 60;
-            }
-          }
-          return { list: picked, total };
-        }
-        const rep = build60(cards, false);
+        const rep = build60(cards, false, { isBasicEnergy, isAceSpec });
         const repWin = build60(cards.filter((c) => c._distWinN > 0)
-          .sort((a, b) => (b._distWinN / (winDecks || 1)) - (a._distWinN / (winDecks || 1)) || b.nWith - a.nWith), true);
+          .sort((a, b) => (b._distWinN / (winDecks || 1)) - (a._distWinN / (winDecks || 1)) || b.nWith - a.nWith), true, { isBasicEnergy, isAceSpec });
         const in60 = new Set(rep.list.map((x) => x.name));
 
         // ── 遺珠之憾：同原型內條件勝率差（Wilson 下界 − 基線）──
@@ -3581,6 +3584,282 @@ import('firebase-admin').then(async ({ default: admin }) => {
         res.status(500).json({ error: e.message });
       } finally { _heavy(); }
     });
+
+    // >>> v229-deck-finder
+    // ══ ⭐v2.29（站長 2026-12-25）牌組查詢：「admin 功能有一部分是要參考比賽、一般對戰、積分賽玩家的構築」「輸入某張牌或某幾張牌，
+    //   就會出現與他配合勝率最高的牌型」「輸入牌組原型查詢最高勝率依序排列下來的牌組」；來源「可以讓我自己勾選，也可以三個都勾」。
+    //   ・只有按「查詢」才讀 Mongo；每個（來源, 天數）建一份精簡索引放記憶體 10 分鐘（最多 DF_KEEP 份），換條件、換排序都在索引上算，不再掃資料庫。
+    //   ・掃描走中央那一個閘（adminHeavyEnter，全站一次一份）、cursor 逐筆、每 200 筆讓路（Rule 92）。零 Firestore 讀寫、零新索引、零寫入。
+    //   ・分類、淨化條件、勝負、名次、湊 60 張一律用既有中央函式（Rule 38），這裡只做分組與排序。
+    const DF_SOURCES = ['ranked', 'tourn', 'casual'], DF_DAYS = [7, 30, 90, 180, 365, 0];
+    const DF_TTL_MS = 10 * 60 * 1000, DF_KEEP = 6, DF_MAX_DECKS = 20000, DF_ROWS = 100, DF_CARDS = 6;
+    const DF_Z = 1.64;             // 排名用的 Wilson 下界（與「遺珠之憾」同一個 z）
+    const _dfCache = new Map();    // `${source}|${days}` → 索引
+    const _dfNew = (source, days) => ({ source, days, at: Date.now(), names: [], nameId: new Map(), ids: [], idNo: new Map(), decks: new Map(), rows: new Map(), scanned: 0, truncated: false, oldest: null, sig: '' });
+    const _dfSig = (rules) => JSON.stringify(rules.map((r) => [String(r._id), r.name, r.rank, r.priority, r.includes, r.excludes, r.includeIds, r.excludeIds]));
+    /** 一副牌（cardCounts 物件或 deckEntries 陣列）→ 索引裡共用的牌表；同一份 60 張只存一次、只分類一次。空的回 null。 */
+    function _dfDeck(ix, cardsRef, nameMap, rules) {
+      const list = (Array.isArray(cardsRef) ? cardsRef.map((x) => [x && x.cardId, x && x.count]) : Object.entries(cardsRef || {}))
+        .map(([id, n]) => [String(id), Math.floor(Number(n) || 0)]).filter(([id, n]) => id && id !== 'undefined' && id !== 'null' && n > 0)
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      if (!list.length) return null;
+      const key = list.map((x) => x.join(':')).join(',');
+      let d = ix.decks.get(key);
+      if (d) return d;
+      if (ix.decks.size >= DF_MAX_DECKS) { ix.truncated = true; return null; }
+      const no = (id) => { let k = ix.idNo.get(id); if (k === undefined) { k = ix.ids.length; ix.ids.push(id); ix.idNo.set(id, k); } return k; };
+      const byName = new Map();
+      for (const [id, n] of list) {
+        const nm = normCardName(nameMap.get(id) || ''); if (!nm) continue;
+        let k = ix.nameId.get(nm); if (k === undefined) { k = ix.names.length; ix.names.push(nm); ix.nameId.set(nm, k); }
+        const cur = byName.get(k); if (cur) cur[0] += n; else byName.set(k, [n, no(id)]);
+      }
+      // 壓成一個整數陣列（一副約 0.6KB）：前半 [卡號, 張數]…，後半 [卡名, 同名張數, 代表卡號]…
+      const flat = []; for (const [id, n] of list) flat.push(no(id), n);
+      for (const [k, v] of byName) flat.push(k, v[0], v[1]);
+      const c = classifyDeck(deckToSets(list.map(([cardId]) => ({ cardId })), nameMap), rules);
+      d = { a: Int32Array.from(flat), at: list.length * 2, arch: c.rule ? String(c.rule.name) : '' };
+      ix.decks.set(key, d);
+      return d;
+    }
+    const _dfHas = (d, k) => { for (let i = d.at; i < d.a.length; i += 3) if (d.a[i] === k) return true; return false; };
+    /** 記一場：同一位玩家用同一份 60 張合併成一列（錦標賽另外依賽事分開，才留得住名次）。 */
+    function _dfRow(ix, deck, who, email, result, at, ev) {
+      const id = (email || '~' + who) + '|' + (ev ? ev.id : '');
+      let m = ix.rows.get(deck); if (!m) ix.rows.set(deck, m = new Map());
+      let r = m.get(id); if (!r) m.set(id, r = { deck, who, email: email || null, w: 0, l: 0, t: 0, at: 0, ev: ev || null });
+      if (result === 'win') r.w++; else if (result === 'loss') r.l++; else if (result === 'draw') r.t++;
+      if (at >= r.at) { r.at = at; if (who) r.who = who; }
+      return r;
+    }
+    const _dfText = (v, n) => String(v || '').slice(0, n);
+    async function _dfScanRecords(want, days, nameMap, rules, check) {
+      const out = {}; for (const s of want) out[s] = _dfNew(s, days);
+      const q = archRecordFilter(want.length > 1 ? 'all' : want[0], { excludeAI: true, since: days ? Date.now() - days * 86400000 : 0 });
+      const cur = db.collection('matchRecords').find(q, { projection: { 'p1.cardCounts': 1, 'p1.name': 1, 'p1.email': 1, 'p2.cardCounts': 1, 'p2.name': 1, 'p2.email': 1, winner: 1, ranked: 1, endedAt: 1 }, maxTimeMS: 600000 }).sort({ endedAt: -1 });
+      let n = 0;
+      for await (const m of cur) {
+        const y = adminScanYield(++n); if (y) { await y; if (check) check(); }
+        const ix = out[archRecordBucket(m)]; if (!ix || ix.truncated) { if (want.every((s) => out[s].truncated)) break; continue; }
+        ix.scanned++; const at = Number(m.endedAt) || 0;
+        for (const side of ['p1', 'p2']) {
+          const p = m[side]; if (!p || !p.cardCounts) continue;
+          const d = _dfDeck(ix, p.cardCounts, nameMap, rules); if (!d) continue;
+          _dfRow(ix, d, _dfText(p.name, 60), p.email ? String(p.email).toLowerCase() : null, casualSideResult(m.winner, side === 'p1'), at, null);
+        }
+        ix.oldest = at || ix.oldest;
+      }
+      return out;
+    }
+    async function _dfScanTourn(days, nameMap, rules, check) {
+      const ix = _dfNew('tourn', days), cutOf = (app.locals || {})._detectCutPlacements;
+      const cur = db.collection('tournamentArchives').find(days ? { finishedAt: { $gte: Date.now() - days * 86400000 } } : {}, { projection: { eventId: 1, eventName: 1, startedAt: 1, createdAt: 1, finishedAt: 1, playerCount: 1, communityEvent: 1, championUid: 1,
+        'players.uid': 1, 'players.name': 1, 'players.email': 1, 'players.deckEntries': 1, 'matches.round': 1, 'matches.idx': 1, 'matches.p1uid': 1, 'matches.p2uid': 1, 'matches.winnerUid': 1, 'matches.bye': 1, 'matches.noShow': 1 }, maxTimeMS: 600000 }).sort({ finishedAt: -1 });
+      let n = 0;
+      for await (const a of cur) {
+        ix.scanned++;
+        const cut = typeof cutOf === 'function' && !a.communityEvent /* 社群賽多半是瑞士制，亞軍與四強推不準（與排行榜同一個規則） */ ? cutOf(a.matches || []) : { finals: new Set(), top4: new Set() };
+        const at = Number(a.startedAt || a.createdAt || a.finishedAt) || 0, champ = a.championUid ? String(a.championUid) : '';
+        const has = (set, uid) => [...(set || [])].some((x) => String(x) === uid), rowOf = new Map();
+        for (const p of (a.players || [])) {
+          const y = adminScanYield(++n); if (y) { await y; if (check) check(); }
+          if (!p || !p.uid) continue;
+          const uid = String(p.uid), d = _dfDeck(ix, p.deckEntries || [], nameMap, rules); if (!d) continue;
+          const place = uid === champ ? 1 : has(cut.finals, uid) ? 2 : has(cut.top4, uid) ? 4 : 0;
+          rowOf.set(uid, _dfRow(ix, d, _dfText(p.name, 60), p.email ? String(p.email).toLowerCase() : null, '', at, { id: String(a.eventId || a._id), name: _dfText(a.eventName || '錦標賽', 80), n: Number(a.playerCount) || (a.players || []).length, comm: !!a.communityEvent, place }));
+        }
+        for (const m of (a.matches || [])) {
+          if (!archTournMatchCounts(m)) continue;
+          for (const uid of [m.p1uid, m.p2uid]) { const r = uid ? rowOf.get(String(uid)) : null; if (r) { if (tournSideResult(m.winnerUid, uid) === 'win') r.w++; else r.l++; } }
+        }
+        ix.oldest = at || ix.oldest;
+        if (ix.truncated) break;
+      }
+      return ix;
+    }
+    function _dfFresh(key, sig) { const ix = _dfCache.get(key); return ix && ix.sig === sig && Date.now() - ix.at < DF_TTL_MS ? ix : null; }
+    /** 取得勾選來源的索引；缺的才掃（一般對戰與積分賽同時缺時只掃一次）。忙碌回 null。 */
+    async function _dfIndexes(sources, days, res) {
+      const nameMap = await getCardNameMap();
+      if (!nameMap.size) { const e = new Error('伺服器卡名對照尚未載入，稍後再試'); e.status = 503; throw e; }
+      const rules = await getEnabledRulesCached(), sig = _dfSig(rules);
+      const get = () => sources.map((s) => _dfFresh(s + '|' + days, sig));
+      let have = get(); if (have.every(Boolean)) return have;
+      const heavy = await adminHeavyEnter(); if (!heavy) return null;
+      try {
+        if (res && res.destroyed === true) return null;
+        have = get();
+        const miss = sources.filter((s, i) => !have[i]), rec = miss.filter((s) => s !== 'tourn'), made = {};
+        if (rec.length) Object.assign(made, await _dfScanRecords(rec, days, nameMap, rules, heavy.check));
+        if (miss.includes('tourn')) made.tourn = await _dfScanTourn(days, nameMap, rules, heavy.check);
+        for (const s of miss) {
+          const ix = made[s]; ix.sig = sig; ix.at = Date.now();
+          const flat = []; for (const m of ix.rows.values()) for (const r of m.values()) flat.push(r);
+          ix.rows = flat; ix.decks = null; ix.idNo = null;   // 掃完只留攤平的列（牌表由列引用），去重用的字串鍵丟掉
+          _dfCache.delete(s + '|' + days); _dfCache.set(s + '|' + days, ix);
+        }
+        const purge = setTimeout(() => { for (const [k, x] of _dfCache) if (Date.now() - x.at >= DF_TTL_MS) _dfCache.delete(k); }, DF_TTL_MS + 1000); if (purge && purge.unref) purge.unref();   // 過期就放掉記憶體
+        while (_dfCache.size > DF_KEEP) _dfCache.delete(_dfCache.keys().next().value);
+        return sources.map((s, i) => have[i] || made[s]);
+      } finally { heavy(); }
+    }
+    /** 篩選：原型（'未分類'＝沒命中規則）、必含卡名（全部都要有）、玩家（暱稱或 Email 包含）。 */
+    async function _dfPick(ixs, f) {
+      const out = []; let n = 0;
+      for (const ix of ixs) {
+        const need = f.cards.map((c) => ix.nameId.get(c)); if (need.some((k) => k === undefined)) continue;
+        for (const r of ix.rows) {
+          { const y = adminScanYield(++n); if (y) await y; }
+          if (f.arch && (f.arch === '未分類' ? r.deck.arch !== '' : r.deck.arch !== f.arch)) continue;
+          if (need.length && !need.every((k) => _dfHas(r.deck, k))) continue;
+          if (f.player && !((r.who || '').toLowerCase().includes(f.player) || (r.email || '').includes(f.player))) continue;
+          out.push([r, ix]);
+        }
+      }
+      return out;
+    }
+    const _dfOut = (d, ix) => { const o = []; for (let i = 0; i < d.at; i += 2) o.push([ix.ids[d.a[i]], d.a[i + 1]]); return o; };
+    const _dfRate = (w, l) => (w + l ? w / (w + l) : null);
+    /** 同一位玩家＋同一個原型合成一列；牌表給「最近一次用的那一份」。 */
+    async function _dfPlayers(picked, min) {
+      const g = new Map(); let n = 0;
+      for (const [r, ix] of picked) {
+        { const y = adminScanYield(++n); if (y) await y; }
+        if (!r.email) continue;   // 沒登入的只有暱稱，同名的是不是同一個人無法分辨 ⇒ 不排個人戰績（原型與構築統計照算）
+        const k = r.email + '|' + r.deck.arch;
+        let e = g.get(k); if (!e) g.set(k, e = { deck: r.deck.arch, who: r.who, email: r.email, w: 0, l: 0, t: 0, at: 0, by: {}, last: null, ix: null });
+        e.w += r.w; e.l += r.l; e.t += r.t;
+        const b = e.by[ix.source] || (e.by[ix.source] = [0, 0]); b[0] += r.w; b[1] += r.l;
+        if (!e.last || r.at >= e.at) { e.at = r.at; e.last = r.deck; e.ix = ix; if (r.who) e.who = r.who; }
+      }
+      return [...g.values()].filter((e) => e.w + e.l >= min)
+        .sort((a, b) => wilsonLower(b.w, b.w + b.l, DF_Z) - wilsonLower(a.w, a.w + a.l, DF_Z) || (b.w + b.l) - (a.w + a.l) || String(a.who).localeCompare(String(b.who)));
+    }
+    const _dfPlayerOut = (e) => ({ deck: e.deck, who: e.who, email: e.email, w: e.w, l: e.l, t: e.t, by: e.by, at: e.at, cards: _dfOut(e.last, e.ix) });
+    /** 多份牌表 → 常見張數組成的 60 張（湊牌規則走中央 build60）。win＝只看獲勝場次；must＝一定要放的卡。 */
+    async function _dfConsensus(picked, win, must, attr) {
+      const C = new Map(); let decks = 0, n = 0;
+      for (const [r, ix] of picked) {
+        const wt = win ? r.w : (r.w + r.l + r.t) || 1; if (!wt) continue;
+        decks += wt;
+        for (let i = r.deck.at; i < r.deck.a.length; i += 3) {
+          { const y = adminScanYield(++n); if (y) await y; }
+          const nm = ix.names[r.deck.a[i]], copies = r.deck.a[i + 1], id = ix.ids[r.deck.a[i + 2]]; let e = C.get(nm); if (!e) C.set(nm, e = { n: 0, dist: new Map(), ids: new Map() });
+          e.n += wt; e.dist.set(copies, (e.dist.get(copies) || 0) + wt); e.ids.set(id, (e.ids.get(id) || 0) + wt);
+        }
+      }
+      if (!decks) return null;
+      const top = (m) => [...m].sort((a, b) => b[1] - a[1] || (b[0] > a[0] ? 1 : -1))[0][0];
+      const list = [...C].map(([name, e]) => ({ name, repCardId: top(e.ids), inclusion: e.n / decks, modalCount: top(e.dist) }))
+        .sort((a, b) => (must.includes(b.name) ? 1 : 0) - (must.includes(a.name) ? 1 : 0) || b.inclusion - a.inclusion || (a.name < b.name ? -1 : 1));
+      const b = build60(list, false, attr);
+      return { decks, total: b.total, cards: b.list.map((x) => [String(x.repCardId), x.copies]) };
+    }
+    function _dfArchRows(picked) {
+      const g = new Map();
+      for (const [r] of picked) {
+        let e = g.get(r.deck.arch); if (!e) g.set(r.deck.arch, e = { deck: r.deck.arch, w: 0, l: 0, t: 0, who: new Set() });
+        e.w += r.w; e.l += r.l; e.t += r.t; e.who.add(r.email || '~' + r.who);
+      }
+      return [...g.values()].map((e) => ({ deck: e.deck, w: e.w, l: e.l, t: e.t, players: e.who.size, trust: e.w + e.l >= 100 && e.who.size >= 10 ? 2 : e.w + e.l >= 30 && e.who.size >= 5 ? 1 : 0 }));
+    }
+    /** 標準常態的上尾分位（p＝尾端機率），再依「幾位玩家」換成 t 分位：人少時門檻自動變高。 */
+    function _dfCrit(p, df) {
+      const u = Math.sqrt(-2 * Math.log(p)), z = u - (2.30753 + 0.27061 * u) / (1 + 0.99229 * u + 0.04481 * u * u), d = Math.max(1, df);
+      return z + (z ** 3 + z) / (4 * d) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * d * d);
+    }
+    /**
+     * 搭配卡：已經放了指定卡的牌組裡，「再放這張」和「沒放這張」的勝率差。
+     *   ⚠ 一定要在**同一個原型內**比（分層後加權合併）：不分層的話，強勢原型的招牌卡全部都會排在前面，量到的是牌組強弱不是卡片搭配。
+     *   ⚠ 誤差以**玩家**為單位估（同一人的場次不是獨立資料）：不然高手固定放的卡都會被當成好卡。
+     *   ⚠ 一次比上百張卡 ⇒ 門檻依實際比較的張數調高（全部加起來看錯的機率約一成）。兩邊各要 30 場、5 位玩家。列不出來就是資料看不出差異。
+     */
+    async function _dfPartners(picked, must) {
+      const S = new Map(); let n = 0;
+      for (const [r, ix] of picked) {
+        const g = r.w + r.l; if (!g) continue;
+        const who = r.email || '~' + r.who;
+        let s = S.get(r.deck.arch); if (!s) S.set(r.deck.arch, s = { n: 0, w: 0, who: new Map(), c: new Map() });
+        const add = (m) => { const x = m.get(who); if (x) { x[0] += g; x[1] += r.w; } else m.set(who, [g, r.w]); };
+        s.n += g; s.w += r.w; add(s.who);
+        for (let i = r.deck.at; i < r.deck.a.length; i += 3) {
+          { const y = adminScanYield(++n); if (y) await y; }
+          const nm = ix.names[r.deck.a[i]], copies = r.deck.a[i + 1], id = ix.ids[r.deck.a[i + 2]]; if (must.includes(nm)) continue;
+          let c = s.c.get(nm); if (!c) s.c.set(nm, c = { n: 0, w: 0, who: new Map(), dist: new Map(), id });
+          c.n += g; c.w += r.w; add(c.who); c.dist.set(copies, (c.dist.get(copies) || 0) + g);
+        }
+      }
+      const T = new Map();
+      for (const s of S.values()) for (const [nm, c] of s.c) {
+        const n1 = c.n, n0 = s.n - n1; if (!n1 || !n0) continue;
+        const p1 = c.w / n1, p0 = (s.w - c.w) / n0, w = n1 * n0 / (n1 + n0); let v = 0, without = s.who.size;
+        // 每位玩家對勝率差的影響平方和。只走「有放這張卡的玩家」；其餘玩家用原型的三個總和（勝²、勝×場、場²）扣出來，結果相同、快很多
+        if (!s.q) { let a = 0, b = 0, d = 0; for (const [g, win] of s.who.values()) { a += win * win; b += win * g; d += g * g; } s.q = [a, b, d]; }
+        let [qa, qb, qd] = s.q;
+        for (const [who, x] of c.who) {
+          { const y = adminScanYield(++n); if (y) await y; }
+          const [g, win] = s.who.get(who); if (x[0] >= g) without--;
+          qa -= win * win; qb -= win * g; qd -= g * g;
+          const e = (x[1] - p1 * x[0]) / n1 - ((win - x[1]) - p0 * (g - x[0])) / n0; v += e * e;
+        }
+        v += Math.max(0, qa - 2 * p0 * qb + p0 * p0 * qd) / (n0 * n0);
+        const G = Math.min(c.who.size, without); v *= G > 1 ? G / (G - 1) : 4;
+        v = Math.max(v, p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0, 0.25 / (n1 + n0));   // 不小於「每場都獨立」的誤差
+        let e = T.get(nm); if (!e) T.set(nm, e = { name: nm, W: 0, D: 0, V: 0, n1: 0, n0: 0, p1: new Set(), p0: 0, dist: new Map(), id: c.id });
+        e.W += w; e.D += w * (p1 - p0); e.V += w * w * v; e.n1 += n1; e.n0 += n0; e.p0 += without;
+        for (const x of c.who.keys()) e.p1.add(x); for (const [k, x] of c.dist) e.dist.set(k, (e.dist.get(k) || 0) + x);
+      }
+      const list = [...T.values()].filter((e) => e.n1 >= 30 && e.n0 >= 30 && e.p1.size >= 5 && e.p0 >= 5);
+      return list.map((e) => ({ name: e.name, id: e.id, diff: e.D / e.W, low: e.D / e.W - _dfCrit(0.1 / list.length, Math.min(e.p1.size, e.p0) - 1) * Math.sqrt(e.V) / e.W, games: e.n1, without: e.n0, copies: [...e.dist].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0] }))
+        .filter((e) => e.low > 0).sort((a, b) => b.low - a.low).slice(0, 12);
+    }
+    let _dfTail = Promise.resolve();   // 索引建好之後的計算也一次一份：連按好幾次不會疊在一起
+    app.get('/api/admin/deck-finder', requireFirebaseAdmin, async (req, res) => {
+      if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
+      let done = () => {};
+      try {
+        const q = req.query || {}, str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+        const kind = ['wr', 'usage', 'champion', 'top4', 'build'].includes(q.kind) ? q.kind : 'wr';
+        const asked = str(q.src, 40).split(',').filter((s) => DF_SOURCES.includes(s));
+        const sources = kind === 'champion' || kind === 'top4' ? ['tourn'] : DF_SOURCES.filter((s) => asked.includes(s));
+        if (!sources.length) return res.status(400).json({ error: '至少要勾一種對戰' });
+        const days = DF_DAYS.includes(Number(q.days)) ? Number(q.days) : 30;
+        const min = Math.min(500, Math.max(1, Math.floor(Number(q.min)) || 1));
+        const cards = [...new Set(str(q.cards, 600).split('|').map((c) => normCardName(c.trim())).filter(Boolean))].slice(0, DF_CARDS);
+        const f = { arch: str(q.arch, 80), player: str(q.player, 120).toLowerCase(), cards };
+        if (kind === 'build' && !cards.length) return res.status(400).json({ error: '請先加入至少一張卡' });
+        const ixs = await _dfIndexes(sources, days, res);
+        if (!ixs) return res.status(503).json({ error: ADMIN_HEAVY_BUSY });
+        const prev = _dfTail; _dfTail = new Promise((ok) => { done = ok; }); await prev;
+        if (res.destroyed === true) return;   // 排隊時對方已離開 ⇒ 不算
+        const meta = { deckFinder: 1, kind, sources, days, at: Math.min(...ixs.map((x) => x.at)),
+          scanned: Object.fromEntries(ixs.map((x) => [x.source, x.scanned])), truncated: ixs.filter((x) => x.truncated).map((x) => ({ source: x.source, since: x.oldest })),
+          unknownCards: cards.filter((c) => ixs.every((x) => !x.nameId.has(c))) };
+        const picked = await _dfPick(ixs, f);
+        const attrMap = await getCardAttrMap();
+        const attr = { isBasicEnergy: (id) => !!(id != null && attrMap.get(String(id))?.basicEnergy), isAceSpec: (id) => !!(id != null && attrMap.get(String(id))?.aceSpec) };
+        if (kind === 'champion' || kind === 'top4') {
+          const rows = picked.map(([r, ix]) => ({ ...r, ix })).filter((r) => r.ev && (kind === 'champion' ? r.ev.place === 1 : r.ev.place > 0)).sort((a, b) => b.at - a.at || a.ev.place - b.ev.place);
+          return res.json({ ...meta, total: rows.length, rows: rows.slice(0, DF_ROWS).map((r) => ({ deck: r.deck.arch, who: r.who, email: r.email, w: r.w, l: r.l, t: 0, at: r.at, place: r.ev.place, event: r.ev.name, eventPlayers: r.ev.n, comm: r.ev.comm, cards: _dfOut(r.deck, r.ix) })) });
+        }
+        if (kind === 'usage') {
+          const rows = _dfArchRows(picked).filter((e) => e.w + e.l + e.t >= min).sort((a, b) => (b.w + b.l + b.t) - (a.w + a.l + a.t)), out = [];
+          for (const e of rows.slice(0, 40)) { const c = await _dfConsensus(picked.filter(([r]) => r.deck.arch === e.deck), false, cards, attr); out.push({ ...e, cards: c ? c.cards : [], total60: c ? c.total : 0 }); }
+          return res.json({ ...meta, total: rows.length, rows: out });
+        }
+        const players = await _dfPlayers(picked, min);
+        if (kind === 'wr') return res.json({ ...meta, total: players.length, rows: players.slice(0, DF_ROWS).map(_dfPlayerOut) });
+        const archs = _dfArchRows(picked).filter((e) => e.w + e.l > 0).sort((a, b) => wilsonLower(b.w, b.w + b.l, DF_Z) - wilsonLower(a.w, a.w + a.l, DF_Z));
+        const best = archs.find((e) => e.deck && e.trust > 0) || null;
+        const base = best ? picked.filter(([r]) => r.deck.arch === best.deck) : [];
+        const sug = best ? await _dfConsensus(base, true, cards, attr) : null;
+        res.json({ ...meta, archs: archs.slice(0, 15), partners: await _dfPartners(picked, cards), total: players.length, rows: players.slice(0, 20).map(_dfPlayerOut), suggest: sug && sug.total === 60 ? { deck: best.deck, wins: sug.decks, cards: sug.cards } : null });
+      } catch (e) {
+        if (!(e && e.status)) console.warn('[deck-finder] error:', e && e.message);
+        if (!res.headersSent) res.status((e && e.status) || 500).json({ error: (e && e.message) || '查詢失敗' });
+      } finally { done(); }
+    });
+    // <<< v229-deck-finder
 
     // ══ v0.89 牌組原型統計（admin 批次3）══════════════════════════════════════
     //   單位＝「每場對戰的每一側牌組」＝1 筆使用（一場貢獻 2 筆），勝負記到各側。

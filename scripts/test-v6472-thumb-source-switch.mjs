@@ -88,8 +88,8 @@ const CHECKS = [
     /import \{ setThumbSourcePref \} from '\.\/thumb';/.test(S.loader)
     && /if \(!snap\.exists\(\)\) \{ setThumbSourcePref\(undefined\); writeCache\(null\); return; \}/.test(S.loader)
     && /setThumbSourcePref\(data\?\.thumbSource\);/.test(S.loader)],
-  ['★★★[C1] 監控頁有「🖼️ 卡圖來源（全站）」與兩顆按鈕', true, (S) =>
-    S.admin.includes('🖼️ 卡圖來源（全站）') && S.admin.includes(`onclick="monSetThumbSrc(\\'thumb\\', this)"`) && S.admin.includes(`onclick="monSetThumbSrc(\\'official\\', this)"`)],
+  ['★★★[C1] 全站設定有「卡圖來源」與兩顆按鈕', true, (S) =>
+    /🖼️ 卡圖來源（全站）|卡圖來源　/.test(S.admin) && S.admin.includes(`onclick="monSetThumbSrc(\\'thumb\\', this)"`) && S.admin.includes(`onclick="monSetThumbSrc(\\'official\\', this)"`)],
   ['★★★[C2] 卡牌政策的「儲存」「清除」都改 merge:true（不會洗掉 thumbSource）；全檔寫 cardPolicy 的 setDoc 一律 merge', true, (S) => {
     const all = [...S.admin.matchAll(/setDoc\(doc\(dbF, 'config', 'cardPolicy'\), ([^\n]*)\);/g)].map((m) => m[1]);
     // v6.560（Rule 40，意圖不變）：多一支寫 replayRevealOpp 的 setDoc（線上復盤遮蔽開關），同樣必須 merge ⇒ 筆數 3→4

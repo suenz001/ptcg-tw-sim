@@ -468,11 +468,11 @@ await T('R13 禁賽歷史：禁賽 → 解除 → 再禁賽，前兩次的狀態
 
 console.log('【H】admin 面板');
 await T('H1 admin 頁有積分賽分頁（側欄、內容區、載入分支、工作區群組與搜尋別名）', async () => {
-  assert.match(adminHtml, /data-tab="ranked" onclick="switchTab\('ranked'\)"/);
+  // v6.759（Rule 40）選單改由 ADMIN_PAGES 產生：積分賽一頁四個子分頁，搜尋關鍵字也在同一份設定
+  assert.match(adminHtml, /\{ id:'ranked', group:'賽事', label:'積分賽'/); for (const x of ['season', 'rules', 'cases']) assert.ok(adminHtml.includes(`tab:'ranked', part:'${x}'`), x);
   assert.match(adminHtml, /<div id="tab-ranked" class="tab-content"/);
   assert.match(adminHtml, /else if \(currentTab === 'ranked'\) p = loadRankedAdmin\(\);/);
-  assert.match(adminHtml, /\['賽事與牌組', \['tournament','ranked',/);
-  assert.match(adminHtml, /ranked:'積分賽[^']*禁賽[^']*'/);
+  assert.match(adminHtml, /label:'處置與禁賽'/);
 });
 await T('H2 面板每個功能都接到伺服器端點（設定、賽季、結算、排名、衝突、查玩家、調分、作廢、禁賽、解除）', async () => {
   const a = adminHtml.indexOf('// >>> v199-ranked-admin-ui'), b = adminHtml.indexOf('// <<< v199-ranked-admin-ui');
@@ -523,12 +523,16 @@ await T('H4 真 admin 頁實跑（Playwright）：320／1280 寬打開積分賽�
       const p = await ctx.newPage();
       try {
         const f = await mountWorkspace(p, ROOT);
-        await openWorkspaceTab(p, 'ranked');
-        await p.locator('#rk-f-enabled').waitFor();
+        // v6.759（Rule 40）三個子分頁同一次載入：規則設定／賽季／處置；每一頁都要看得到自己的區塊、都不超出視窗
+        const fits = async () => { const z = await p.evaluate(() => ({ w: document.documentElement.clientWidth, s: document.documentElement.scrollWidth })); assert.ok(z.s <= z.w, width + ' 寬超出視窗 ' + JSON.stringify(z)); };
+        await openWorkspaceTab(p, 'ranked/rules');
+        await p.locator('#rk-f-enabled').waitFor(); await fits();
+        await openWorkspaceTab(p, 'ranked/season');
         await p.locator('#rk-seasons table').waitFor();
         assert.equal(await p.locator('#rk-seasons tbody tr').count(), 2);
         assert.equal(await p.locator('#rk-seasons button', { hasText: '最終排名' }).count(), 1, '已結算的賽季要有最終排名');
         assert.equal(await p.locator('#rk-seasons button', { hasText: '提早結束' }).count(), 1, '進行中的賽季要能提早結束');
+        await fits(); await openWorkspaceTab(p, 'ranked/cases');
         await p.locator('#rk-conflicts button', { hasText: '撤銷' }).waitFor();
         await p.locator('#rk-bans button', { hasText: '查看' }).click();
         await p.locator('#rk-player table').first().waitFor();

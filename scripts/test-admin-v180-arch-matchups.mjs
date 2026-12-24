@@ -14,6 +14,7 @@
 // 【U】admin 接線：區塊與控制項、inline handler 全掛 window、讀端點時沿用「統計範圍」、版本 v1.80
 // 【E】真瀏覽器：兩張圖畫得出來且尺寸正確、網頁表格列數／格數正確、沒有 JS 例外
 // 【H】HEAD-FAIL：同一批判準餵 BASE（e867d7c2）逐條紅
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -293,9 +294,7 @@ function judgeUi(HTML) {
   // 列名點擊：key 放 data-key（雙引號屬性），不拼進單引號的 JS 字串（escapeHtml 不跳脫單引號）
   r.U5 = HTML.includes('data-key="\' + escapeHtml(r.key) + \'" onclick="openArchFocus(this.dataset.key)"') && !/openArchFocus\(\\'' \+/.test(HTML);
   // 不釘死字面（下一版 bump 就會誤紅）：title 與 h1 相同且 ≥ v1.80
-  const t = /<title>PTCG Oracle Admin v(\d+)\.(\d+)<\/title>/.exec(HTML), h = /PTCG Oracle Admin <span class="small">v(\d+)\.(\d+)<\/span>/.exec(HTML);
-  const v = (m) => (m ? Number(m[1]) * 1000 + Number(m[2]) : -1);
-  r.U4 = v(t) >= 1080 && v(t) === v(h);
+  r.U4 = adminVersion(HTML) >= 1080;
   return r;
 }
 

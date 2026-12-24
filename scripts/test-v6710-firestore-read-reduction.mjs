@@ -8,6 +8,7 @@
 //   假 Firestore 依官方計費口徑計數：查詢回 N 份＝N 次（0 份也算 1 次）、單文件 get 1 次、
 //   count() 每 1,000 個索引項目 1 次（至少 1 次）、監聽建立時 1 次＋每次變更 1 次。
 //   --src-base：用 v6.709（a9b93965）的伺服器與 admin 頁跑同一批案例（HEAD-FAIL），逐條列出紅了哪幾條。
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -533,9 +534,7 @@ await T('C7 連點翻頁：較早送出、較晚回來的那一頁不可以蓋�
   assert.deepEqual(p.m.list.map((f) => f.id), truth.slice(0, 10), '晚到的第二頁蓋掉了第一頁');
 });
 await T('C5 admin 頁版本 ≥ v1.95，且標題與頁首一致（v6.712 起不釘死版本號，Rule 40）', () => {
-  const t = /<title>PTCG Oracle Admin v1\.(\d+)<\/title>/.exec(HTML), h = /PTCG Oracle Admin <span class="small">v1\.(\d+)<\/span>/.exec(HTML);
-  assert.ok(t && h, '找不到版本');
-  assert.ok(Number(t[1]) >= 95 && t[1] === h[1], '標題 v1.' + (t && t[1]) + '、頁首 v1.' + (h && h[1]));
+  assert.ok(adminVersion(HTML) >= 1095, String(adminVersion(HTML)));
 });
 
 console.log(`\n${pass} PASS / ${fail} FAIL` + (fail ? '（紅：' + failed.join('、') + '）' : ''));

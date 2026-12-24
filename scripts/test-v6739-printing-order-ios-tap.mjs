@@ -7,6 +7,7 @@
 //   D 新上架的預組排在目錄最上面
 //   E admin 可以調整預組順序（move）與「已下架的全部移到最後」（sinkDeleted）；小秘書的上架權限不能排序
 // HEAD-FAIL：v6.738 沒有 printing.ts、add 接在最後、沒有 move／sinkDeleted、遮罩在 pointerdown 收起。
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { readFileSync, mkdtempSync, rmSync, existsSync, statSync, createReadStream } from 'node:fs';
@@ -136,12 +137,12 @@ await t('E3 小秘書的預組上架權限不能排序（伺服器只放行預�
   const sap = R('oracle-admin/server_admin_patch.js');
   assert.ok(sap.includes("if (b.action !== 'preview' && b.action !== 'add') return '預組上架權限只能預覽與新增"));
 });
-await t('E4 admin 每一列有 ⤒ ↑ ↓ ⤓，送出 move 帶目標位置；有「把已下架的全部移到最後」鈕；版本 v1.99', () => {
+await t('E4 admin 每一列有 ⤒ ↑ ↓ ⤓，送出 move 帶目標位置；有「把已下架的全部移到最後」鈕；版本 ≥ v1.99', () => {
   const h = R('oracle-admin/admin.html');
   assert.ok(h.includes("[['⤒', 0, '移到最上面'], ['↑', i - 1, '上移一格'], ['↓', i + 1, '下移一格'], ['⤓', last, '移到最下面']]"));
   assert.ok(/body:JSON\.stringify\(\{ action:'move', id:deck\.id, to, revision:presetAdminData\.revision/.test(h));
   assert.ok(h.includes('onclick="presetSinkDeleted()"') && /action:'sinkDeleted'/.test(h));
-  assert.ok(h.includes('<title>PTCG Oracle Admin v1.99</title>') && h.includes('PTCG Oracle Admin <span class="small">v1.99</span>'));
+  assert.ok(adminVersion(h) >= 1099, String(adminVersion(h)));
 });
 
 await t('E5 admin 排序／下架／復原後重新載入，停在剛操作那副所在的分頁（通用分頁本來會回第 1 頁）', () => {

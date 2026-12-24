@@ -411,10 +411,11 @@ function handlerSrc(name) {
   return AH.slice(i, j + 3);
 }
 
-await T('★★★③-a 模板層：總覽頁有一顆按鈕呼叫 runDeckPostRecount', async () => {
+await T('★★★③-a 模板層：維護工具頁有一顆按鈕呼叫 runDeckPostRecount', async () => {
   ok(/onclick="runDeckPostRecount\(this\)"/.test(AH), 'admin.html 應有 onclick="runDeckPostRecount(this)" 的按鈕');
   ok(/id="dp-recount-result"/.test(AH), '應有顯示結果的容器 dp-recount-result（v6.154 教訓：分頁/按鈕沒有內容容器＝按了沒反應）');
-  ok(/class="btn btn-primary"[^>]*onclick="runDeckPostRecount/.test(AH), '應沿用既有的 btn btn-primary 樣式');
+  // v6.759（Rule 40）按鈕搬到「異常與維護 › 維護工具」，樣式改由全站統一 ⇒ 改驗它真的在那一頁的範本裡、而且頁面有掛進選單
+  ok(/function loadToolsPage\(\) \{[\s\S]{0,900}onclick="runDeckPostRecount\(this\)"/.test(AH) && /tab:'tools'/.test(AH), '按鈕不在維護工具頁');
 });
 
 await T('★★★③-b 行為層：按下去真的 POST 到 /api/admin/deck-posts/recount（不是「有出現這個字串」）', async () => {

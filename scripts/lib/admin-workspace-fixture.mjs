@@ -2,15 +2,25 @@
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 export function workspaceData() {
-  const now=Date.UTC(2026,10,5,4),entries=[{cardId:'fixture-pokemon',count:50},{cardId:'fixture-energy',count:10}];
+  const now=Date.UTC(2026,10,5,4),entries=[{cardId:'900001',count:50},{cardId:'900002',count:10}];
   const users=Array.from({length:120},(_,i)=>({uid:'fixture-user-'+i,email:'player'+i+'@example.test',displayName:'測試玩家 '+i,anonymous:false,emailVerified:true,createdAt:new Date(now-i*60000).toISOString(),lastSignIn:new Date(now-i*1000).toISOString()}));
   const seats=users.slice(0,2).map(u=>({uid:u.uid,email:u.email,name:u.displayName,deckEntries:entries,deckName:'測試牌組',archetype:'測試原型'}));
   const rooms=Array.from({length:50},(_,i)=>({_id:'ROOM'+String(i).padStart(3,'0'),roomName:'手機操作測試房 '+i,status:'playing',seats,createdAt:now-i*1000,updatedAt:now-i*1000,allowSpectate:true,messageCount:3,gameStateSummary:{turn:5,phase:'main',winner:null}}));
   const archives=users.map((u,i)=>({eventId:'event-'+i,eventName:'網站賽 '+i,playerCount:2,startedAt:now-i*86400000,finishedAt:now-i*86400000+60000,championUid:u.uid,championName:u.displayName,championEmail:u.email,players:[{...u,name:u.displayName,deckEntries:entries},{...users[(i+1)%users.length],name:'對手',deckEntries:entries}],matches:[{round:1,idx:0,p1uid:u.uid,p1name:u.displayName,p2uid:users[(i+1)%users.length].uid,p2name:'對手',status:'done',winnerUid:u.uid}]}));
   const event={_id:'live-event',name:'網站賽【進行中】',status:'running',format:'single-elim',roundLimitMin:25,noShowMin:5,roundCountdownMin:3};
-  const cards=[{id:'fixture-pokemon',name:'測試寶可夢',supertype:'Pokemon',subtype:'Basic',stage:'Basic',pokemonType:'Grass',regulationMark:'J',collectorNumber:'001/002',setCode:'FIXTURE',attacks:[],abilities:[]},{id:'fixture-energy',name:'基本【草】能量',supertype:'Energy',subtype:'Basic',regulationMark:'J',collectorNumber:'002/002',setCode:'FIXTURE'}];
+  const cards=[{id:'900001',name:'測試寶可夢',supertype:'Pokemon',subtype:'Basic',stage:'Basic',pokemonType:'Grass',regulationMark:'J',collectorNumber:'001/002',setCode:'FIXTURE',attacks:[],abilities:[]},{id:'900002',name:'基本【草】能量',supertype:'Energy',subtype:'Basic',regulationMark:'J',collectorNumber:'002/002',setCode:'FIXTURE'}];
   const overview={total:{all:1200,online:1100,local:100},new24h:120,new24hPrev:100,new7d:600,new30d:1200,firstMover:{all:{firstWin:500,secondWin:450,draws:10}},duration:{avgMs:650000,sampleCount:960,histogram:[{_id:300000,count:250},{_id:600000,count:350}]},turns:{avg:12,sampleCount:960,distribution:[{_id:8,count:300},{_id:12,count:400}]},winReasons:[{reason:'取得所有獎賞卡',count:600},{reason:'對手投降',count:350}]};
   return {now,entries,users,seats,rooms,archives,event,cards,overview};
+}
+/** v6.759 牌組查詢的假回應（形狀與 server v2.29 相同；真的計算由 test-v6759 用真 handler 驗）。 */
+function deckFinder(d,q) {
+  const kind=q.get('kind'),src=kind==='champion'||kind==='top4'?['tourn']:q.get('src').split(','),cards=d.entries.map(e=>[e.cardId,e.count]);
+  const base={deckFinder:1,kind,sources:src,days:Number(q.get('days')),at:d.now,scanned:Object.fromEntries(src.map(k=>[k,1234])),truncated:[],unknownCards:[]};
+  const row=i=>({deck:'測試原型',who:'很長的玩家暱稱測試寬度'+i,email:d.users[i].email,w:20-i,l:5,t:0,by:Object.fromEntries(src.map(k=>[k,[10,2]])),at:d.now-i*86400000,cards,...(src[0]==='tourn'&&src.length===1?{place:i%3===0?1:i%3===1?2:4,event:'網站賽-'+(200-i),eventPlayers:24,comm:false}:{})});
+  if(kind==='usage')return {...base,total:2,rows:[{deck:'測試原型',w:300,l:200,t:3,players:40,trust:2,cards,total60:60},{deck:'',w:30,l:40,t:0,players:9,trust:1,cards,total60:60}]};
+  const rows=Array.from({length:12},(_,i)=>row(i));
+  if(kind!=='build')return {...base,total:rows.length,rows};
+  return {...base,total:12,rows,archs:[{deck:'測試原型',w:300,l:200,t:0,players:40,trust:2}],partners:[{name:'基本【草】能量',id:'900002',diff:.08,low:.02,games:300,without:200,copies:10}],suggest:{deck:'測試原型',wins:300,cards}};
 }
 export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
   const html=readFileSync(join(root,'oracle-admin/admin.html'),'utf8'),d=workspaceData();
@@ -19,7 +29,7 @@ export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
   page.on('dialog',dialog=>dialog.dismiss());
   const sdk=`const user=${user?"{uid:'fixture-admin',email:'fixture-admin@example.test',providerData:[{providerId:'password'}],getIdToken:async()=> 'fixture-only'}":'null'};
     export const initializeApp=()=>({}),getAuth=()=>({currentUser:user}),getFirestore=()=>({}),doc=(db,...p)=>p.join('/');
-    export const getDoc=async path=>{window.__fixtureFsReads=(window.__fixtureFsReads||0)+1;return {exists:()=>false,data:()=>({})};};
+    export const getDoc=async path=>{window.__fixtureFsReads=(window.__fixtureFsReads||0)+1;if(window.__fsFail)throw Error('fixture 讀取失敗');return {exists:()=>false,data:()=>({})};};
     export const setDoc=async()=>{window.__fixtureFsWrites=(window.__fixtureFsWrites||0)+1;throw Error('禁止正式資料寫入');};
     export const onAuthStateChanged=(auth,cb)=>{setTimeout(()=>cb(user),0);return()=>{};},signOut=async()=>{},signInWithEmailAndPassword=async()=>{throw Error('fixture不登入真帳號');};`;
   const respond=(path,request)=>{
@@ -31,11 +41,17 @@ export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
     if(p==='/api/admin/deck-rules/classify-decks'){const body=JSON.parse(request.postData()||'{}');return {results:Object.fromEntries((body.decks||[]).map(r=>[r.key,'測試原型']))};}
     if(p==='/api/admin/cards/tags')return {tags:{}};
     if(p==='/api/tournament/admin/events')return {events:[d.event]};
-    if(p==='/api/tournament/admin/event/registrations')return {event:d.event,regs:d.users.slice(0,24).map(u=>({...u,name:u.displayName,deckCount:60,deckEntries:d.entries,deckText:'50 測試寶可夢 #fixture-pokemon\n10 基本【草】能量 #fixture-energy',registeredAt:d.now}))};
-    if(p==='/api/tournament/admin/tie-matches')return {ties:[]};
-    if(p==='/api/tournament/admin/pending-matches')return {pending:[]};
-    if(p==='/api/tournament/champions')return {champions:[]};
-    if(p==='/api/tournament/admin/daily-preset')return {dailyApi:1,twDateStr:'2026-11-05',slots:[]};
+    if(p==='/api/tournament/admin/event/registrations')return {event:d.event,regs:d.users.slice(0,24).map(u=>({...u,name:u.displayName,deckCount:60,deckEntries:d.entries,deckText:'50 測試寶可夢 #900001\n10 基本【草】能量 #900002',registeredAt:d.now}))};
+    if(p==='/api/tournament/admin/tie-matches')return {ties:[{matchId:'t1',round:2,p1name:'阿志',p2name:'小安'}]};
+    if(p.startsWith('/api/admin/stats/players/'))return {summary:{matches:207,wins:128,losses:79,draws:0,winRate:.618},recentMatches:Array.from({length:6},(_,i)=>({_id:'m'+i,roomCode:'E5D'+i,endedAt:d.now-i*3e6,winner:i%2,finalTurn:7,p1:{name:'阿志',email:d.users[0].email,cardCounts:{'900001':50,'900002':10}},p2:{name:'小安',email:d.users[1].email,cardCounts:{'900001':50,'900002':10}}})),topCards:[{cardId:'14129',totalCount:4,deckCount:1}]};
+    if(p==='/api/admin/player-profile')return {account:{uid:'u',createdAt:d.now,lastSignInAt:d.now,displayName:'阿志'},nicknames:[{name:'阿志',sources:['對戰']}],tournament:{events:14,wins:30,losses:12,winRate:.71,championships:2,list:[{eventId:'e1',eventName:'網站賽-213',startedAt:d.now,champion:true,deckName:'竹蘭',wins:5,losses:0,playerCount:24}]},feedbackCount:1,feedbacks:[{createdAt:d.now,content:'測試'}],savedDeckCount:3,regs:[]};
+    if(p==='/api/admin/player-profile/frame')return {ok:true,avatarFrame:null};
+    if(p.startsWith('/api/admin/users/by-email/'))return {decks:[{id:'x1',name:'我的牌組',entries:d.entries,updatedAt:'2026-12-20'}]};
+    if(p==='/api/admin/moderation/lookup')return {moderationApi:1,user:{uid:'u',email:'a@b.c',name:'x'},active:[],items:[],next:null,activeTruncated:false};
+    if(p==='/api/admin/deck-finder')return deckFinder(d,path.searchParams);
+    if(p==='/api/tournament/admin/pending-matches')return {pending:[{matchId:'m1',round:2,status:'playing',p1name:'小智',p2name:'小霞',hasP1:true,hasP2:true},{matchId:'m2',round:2,status:'ready',p1name:'阿金',p2name:'小銀',hasP1:true,hasP2:true}]};
+    if(p==='/api/tournament/champions')return {champions:d.archives.map((a,i)=>({id:'c'+i,championName:'冠軍 '+i,eventName:'網站賽-'+(200-i),deckName:'噴火龍ex',playerCount:24,startedAt:a.startedAt,finishedAt:a.finishedAt}))};
+    if(p==='/api/tournament/admin/daily-preset')return {dailyApi:1,twDateStr:'2026-11-05',maxNo:213,slots:[{hhmm:'15:00',willCreate:true,name:'網站賽-214【15:00】',closeAt:d.now,settings:{from:'網站賽-213'}},{hhmm:'21:00',willCreate:true,name:'網站賽-215【21:00】',closeAt:d.now,settings:{from:'網站賽-213'}}]};
     if(p==='/api/tourn-chat-pin')return {pinApi:1,pin:null};
     if(p==='/api/tourn-time-limit-verdict')return {tlvApi:1,config:{mode:'double-loss'}};
     if(p==='/api/tournament/admin/stats')return {archives:d.archives,champions:[],paged:true,total:120,totalPages:1};
@@ -61,7 +77,7 @@ export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
     if(p==='/api/admin/ranked/standings')return {rankedApi:1,ok:true,season:{id:'rs_fixture1',name:'第一季',settled:true,settledAt:d.now,tierNames:['青銅','白銀','黃金']},standings:[]};
     if(p==='/api/tourn-player-clock')return {playerClockApi:1,policy:{enabled:false,minutes:15}};
     if(p.startsWith('/api/tournament/admin/clientdiag'))return {hours:24,summary:{},rows:[],recent:[],fingerprints:[],groups:[],total:0};
-    if(p.startsWith('/api/tournament/admin/')||p==='/api/friends/admin/config'||p==='/api/friends/admin/dm-config')return {config:{enabled:false,maxWaitMs:25000},enabled:false,held:0,rooms:0};
+    if(p.startsWith('/api/tournament/admin/')||p==='/api/friends/admin/config'||p==='/api/friends/admin/dm-config')return {config:{enabled:true,maxWaitMs:25000,min:'6.752',minutes:3},enabled:true,held:12,rooms:6,floorMin:2};
     state.unknown.push(p);return {error:'fixture尚未提供 '+p};
   };
   await page.route('**/*',async route=>{
@@ -69,7 +85,7 @@ export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
     if(url.hostname==='www.gstatic.com'&&url.pathname.includes('/firebasejs/'))return route.fulfill({contentType:'text/javascript',body:sdk});
     if(url.hostname==='admin.fixture.test'&&url.pathname==='/admin')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
     if(url.hostname==='admin.fixture.test'&&url.pathname.startsWith('/api/')){
-      const read=request.method()==='GET'||url.pathname==='/api/admin/deck-rules/classify-decks';
+      const read=request.method()==='GET'||/* 以下兩支是 POST 的唯讀查詢 */url.pathname==='/api/admin/deck-rules/classify-decks'||url.pathname==='/api/admin/moderation/lookup';
       (read?state.reads:state.mutations).push({path:url.pathname,query:url.search,method:request.method()});
       if(!read)return route.fulfill({status:405,contentType:'application/json',body:JSON.stringify({error:'fixture禁止異動'})});
       if(state.hold)await state.hold(url);
@@ -85,7 +101,7 @@ export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
   });
   await page.goto('http://admin.fixture.test/admin');
   await page.locator(user?'#app-section':'#login-section').waitFor({state:'visible'});
-  if(user)await page.getByText('55001',{exact:true}).waitFor();
+  if(user)await page.locator('#tab-overview .home-list').waitFor();
   return {state,data:d};
 }
 export async function openWorkspaceTab(page,name) {

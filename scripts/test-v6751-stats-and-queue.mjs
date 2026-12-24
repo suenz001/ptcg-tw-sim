@@ -142,7 +142,7 @@ B.admin = async (b, adm) => {
   const { pg, errors } = await adminPage(b, adm, await adminData()); const txt = () => pg.locator('#tab-ranked-stats').innerText(); let x = await txt(); for (const w of ['第一季', em(1), '1620', '噴火龍', '禁賽中', '保留中', '同一對手當天已達上限 1', '沒有開打 1', '階級分布', '分數分布']) assert.ok(x.includes(w), '少了 ' + w);
   await pg.fill('#tv-search-rksPlayers', 'P2@x'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(80); assert.equal(await pg.locator('#tv-mount-rksPlayers tbody tr').count(), 1, 'Email 搜尋'); await pg.fill('#tv-search-rksPlayers', '沙奈朵'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(80); assert.equal(await pg.locator('#tv-mount-rksPlayers tbody tr').count(), 2, '牌組搜尋');
   await pg.evaluate((e) => rksPlayer(e), em(1)); x = await pg.locator('#rks-player').innerText(); for (const w of ['使用的牌組', '對上的牌組', '常遇對手', '1500 → 1513（+13）', '後攻', '作廢', '分數走勢']) assert.ok(x.includes(w), '明細少了 ' + w);
-  await pg.evaluate((e) => rksManage(e), em(1)); assert.deepEqual((await pg.evaluate(() => LOG)).slice(-2), [['tab', 'ranked'], ['lookup', em(1)]]);
+  await pg.evaluate((e) => rksManage(e), em(1)); assert.deepEqual((await pg.evaluate(() => LOG)).slice(-2), [['tab', 'ranked/cases'], ['lookup', em(1)]]);
   const csv = await pg.evaluate(() => RKS.rksCsvText(RKS.rks.st)); assert.ok(csv.startsWith('\uFEFF"名次') && csv.includes('"\'=cmd'), '暱稱不可以被試算表當公式'); assert.equal(csv.split('\r\n').length, 4);
   assert.equal(await pg.evaluate(() => window.XSS), undefined, '暱稱要跳脫'); assert.deepEqual(errors, []); await pg.close();
 };

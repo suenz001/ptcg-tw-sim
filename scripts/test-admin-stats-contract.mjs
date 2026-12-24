@@ -103,7 +103,7 @@ T('⭐全站不得殘留深色底／亮色字（admin 是白底頁面，深色�
     return 0.299 * parseInt(x.slice(0, 2), 16) + 0.587 * parseInt(x.slice(2, 4), 16) + 0.114 * parseInt(x.slice(4, 6), 16);
   };
   // 刻意保留的語意色（不是「深色底」，是有意義的彩色按鈕）
-  const INTENTIONAL = new Set(['#c62828', '#7a1fa2', '#7b1fa2', '#c00', '#fff', '#ffffff']);
+  const INTENTIONAL = new Set([/* v6.759 主按鈕藍底白字、刪除紅底白字 */ '#1f5bb8', '#b42a23', '#c62828', '#7a1fa2', '#7b1fa2', '#c00', '#fff', '#ffffff']);
   const bad = [];
   adm.split('\n').forEach((line, i) => {
     // ⚠只比對 `background:` 與 `color:`，不可用寬鬆比對 —— `border-color:` 也含 "color"，

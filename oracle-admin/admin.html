@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG Oracle Admin v1.99</title>
+<title>PTCG 後台 v2.00</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -38,11 +38,11 @@
   h2 { color: #5b8def; margin: 0 0 16px; font-size: 17px; }
   .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 20px; }
   .stat-card { background: #ffffff; border: 1px solid #e3e8ef; padding: 14px; border-radius: 6px; }
-  .stat-label { color: #9aa3b0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat-label { color: #5a6878; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
   .stat-value { font-size: 26px; font-weight: bold; color: #5b8def; margin-top: 2px; }
   .stat-card.firebase { border-color: #fb8c00; }
   .stat-card.firebase .stat-value { color: #fa6; }
-  .stat-section-label { color: #9aa3b0; font-size: 11px; text-transform: uppercase; margin: 8px 0 4px; letter-spacing: 1px; }
+  .stat-section-label { color: #5a6878; font-size: 11px; text-transform: uppercase; margin: 8px 0 4px; letter-spacing: 1px; }
   .sortable-th { cursor: pointer; user-select: none; }
 .sortable-th:hover { background: rgba(0, 0, 0, 0.05); }
 table { width: 100%; border-collapse: collapse; background: #ffffff; border-radius: 6px; overflow: hidden; }
@@ -65,7 +65,7 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
   .btn-deck:hover { background: #43a047; }
   .btn-msg { background: #7c4dff; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: 600; white-space: nowrap; }
   .btn-msg:hover { background: #9575cd; }
-  .btn-msg.empty { background: #c5cdd7; color: #9aa3b0; }
+  .btn-msg.empty { background: #c5cdd7; color: #5a6878; }
   .btn-msg.empty:hover { background: #a3acb8; color: #7a8898; }
   .btn-msg.has-msg { background: #7c4dff; }
   .num-cell { text-align: center; }
@@ -89,7 +89,7 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
   .sort-arrow.inactive { color: #7a8898; }
   .sort-arrow.active { color: #5b8def; font-weight: bold; }
   .actions { display: flex; gap: 5px; }
-  .small { font-size: 10px; color: #9aa3b0; }
+  .small { font-size: 10px; color: #5a6878; }
   .mono { font-family: 'Cascadia Code', Consolas, monospace; }
   /* v0.7：桌機版加寬後，各欄位 max-width 也放大讓內容少被截斷（房間名 / 玩家名 / email 等） */
   .truncate { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -100,12 +100,12 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
      關鍵技巧：`width: 1%` + `nowrap` = 瀏覽器把欄寬縮到剛好容納內容（1% 太小被內容撐開到 min），
      剩餘空間全部分給沒設 width 的欄位（房間名稱 / P1 / P2）。
      v0.74：字體再放大到 17px、padding 拉到 14px vertical，每列 ~85px → 一頁約 8 列。 */
-  .match-table th, .match-table td { padding: 14px 10px; font-size: 17px; white-space: nowrap; width: 1%; }
+  .match-table th, .match-table td { padding: 10px; font-size: 15px; white-space: nowrap; width: 1%; }
   .match-table th { font-size: 13px; padding: 12px 10px; }  /* 表頭略小但加粗，padding 略小於 td */
-  /* 房間名稱(2) / P1(3) / P2(4) — 取消 width:1% 改 auto，吃掉所有剩餘空間 */
+  /* 房號(1) / P1(2) / P2(3) — 取消 width:1% 改 auto，吃掉所有剩餘空間 */
+  .match-table th:nth-child(1), .match-table td:nth-child(1),
   .match-table th:nth-child(2), .match-table td:nth-child(2),
-  .match-table th:nth-child(3), .match-table td:nth-child(3),
-  .match-table th:nth-child(4), .match-table td:nth-child(4) { width: auto; white-space: normal; }
+  .match-table th:nth-child(3), .match-table td:nth-child(3) { width: auto; white-space: normal; }
   /* match-table 內的 .trunc-inner 改 240px / 340px — 字體放大後同步調整截斷上限 */
   .match-table .trunc-inner { max-width: 240px; }
   .match-table .trunc-inner.wide { max-width: 340px; }
@@ -137,7 +137,7 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
   .empty { padding: 32px; text-align: center; color: #5a6878; }
   .deck-card { background: #ffffff; padding: 12px; margin: 8px 0; border-radius: 6px; border: 1px solid #e3e8ef; }
   .feedback-item { background: #ffffff; padding: 14px; margin: 8px 0; border-radius: 6px; border-left: 3px solid #5b8def; }
-  .feedback-meta { color: #9aa3b0; font-size: 11px; margin-bottom: 6px; }
+  .feedback-meta { color: #5a6878; font-size: 11px; margin-bottom: 6px; }
   /* v1.13 意見回饋翻頁 */
   .fb-page-btn { background:#ffffff; color:#5a6878; border:1px solid #e3e8ef; border-radius:5px; padding:5px 11px; font-size:12px; cursor:pointer; }
   .fb-page-btn:hover:not(:disabled) { background:#eaf1fc; color:#4a7de0; border-color:#5b8def; }
@@ -160,7 +160,7 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
   .btn-delete-fb { background: #c62828; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
   .btn-delete-fb:hover { background: #e53935; }
   .ua-details { margin-top: 6px; }
-  .ua-details summary { cursor: pointer; color: #9aa3b0; }
+  .ua-details summary { cursor: pointer; color: #5a6878; }
 
   /* ──────────────────────────────────────────────────────────────────
      v0.4 RWD — 手機 / 平板版面（≤768px）
@@ -226,8 +226,8 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
     header h1 { font-size: 13px; }
     .tab { padding: 9px 10px; font-size: 12px; }
   }
-  .last-update { color: #9aa3b0; font-size: 11px; }
-  .my-email { color: #9aa3b0; font-size: 11px; }
+  .last-update { color: #5a6878; font-size: 11px; }
+  .my-email { color: #5a6878; font-size: 11px; }
   .winner-trophy { color: #fa0; font-weight: bold; }
   /* v1.62：.log-line/.log-p0/.log-p1/.log-system 隨對戰 log 檢視一起退役（已改用回放），移除死 CSS。 */
 
@@ -314,7 +314,7 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
   .topcard-list li { padding: 1px 0; }
   .topcard-stat { color: #7a8898; font-size: 12px; }
   /* support tag button */
-  .tag-btn { background: #ffffff; border: 1px solid #e3e8ef; color: #7a8898; border-radius: 4px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+  .tag-btn { background: #ffffff; border: 1px solid #e3e8ef; color: #5a6878; border-radius: 4px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
   .tag-btn:hover { border-color: #5b8def; }
   .tag-btn.tagged { background: #fff3e0; border-color: #ff9800; color: #e65100; font-weight: 600; }
   /* v0.83 多版本 badge — 同名同效合併時的提示 */
@@ -337,8 +337,8 @@ table { width: 100%; border-collapse: collapse; background: #ffffff; border-radi
   .trend-bar { height: 18px; background: #5b8def; border-radius: 3px; position: relative; min-width: 2px; }
   .trend-bar-online { height: 100%; background: #4a7de0; border-radius: 3px 0 0 3px; }
   .trend-cnt { font-size: 12px; color: #1a2332; }
-  .btn-msg.has-msg { background: #fff3e0; color: #ef6c00; border-color: #ffcc80; }
-  .btn-msg.empty { color: #9aa3b0; }
+  .btn-msg.has-msg { background: #fff3e0; color: #a34a00; border-color: #ffcc80; }
+  .btn-msg.empty { color: #5a6878; }
   .modal-bg { background: rgba(26, 35, 50, 0.5); }
   .modal { background: #ffffff !important; color: #1a2332; border: 1px solid #e3e8ef; box-shadow: 0 10px 40px rgba(50, 80, 130, 0.15); border-radius: 12px; }
   .modal h3 { color: #1a2332; }
@@ -426,7 +426,7 @@ body.admin-workspace-ready { line-height:1.5; }
   #app-section > .tabs.admin-sidebar { transform:translateX(-105%); visibility:hidden; transition:transform .16s ease, visibility .16s; top:0; bottom:0; width:min(86vw,340px); padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(18px + env(safe-area-inset-bottom,0px)); z-index:90; box-shadow:8px 0 35px #18283a38; }
   #app-section > .tabs.admin-sidebar.admin-drawer-open { transform:translateX(0); visibility:visible; }
   .admin-drawer-close { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; font-weight:700; font-size:16px; }
-  .admin-drawer-close button { min-height:44px; }
+  .admin-drawer-close button { min-height:44px; transition:none; /* 全站按鈕的 transition:all 會連 visibility 一起延遲，抽屜剛打開時焦點放不上來 */ }
   .admin-nav-shade:not([hidden]) { display:block; position:fixed; inset:0; background:rgba(23,37,54,0.5019607843137255); z-index:80; border:0; border-radius:0; }
   .admin-nav-shade:hover { background:rgba(23,37,54,0.5019607843137255); transform:none; }
   .admin-nav-caption { font-size:13px; }
@@ -504,58 +504,177 @@ body.admin-workspace-ready { line-height:1.5; }
 @media (prefers-reduced-motion:reduce) { #app-section > .tabs.admin-sidebar { transition:none; } }
 /* <<< v6630-admin-workspace */
 
+/* >>> v6759-admin-look */
+/* 子分頁：容器標了 data-part 時，只顯示 data-av 含這一格的區塊 */
+.tab-content[data-part="event"] [data-av]:not([data-av~="event"]),
+.tab-content[data-part="rules"] [data-av]:not([data-av~="rules"]),
+.tab-content[data-part="season"] [data-av]:not([data-av~="season"]),
+.tab-content[data-part="cases"] [data-av]:not([data-av~="cases"]),
+.tab-content[data-part="stats"] [data-av]:not([data-av~="stats"]),
+.tab-content[data-part="rank"] [data-av]:not([data-av~="rank"]),
+.tab-content[data-part="build"] [data-av]:not([data-av~="build"]),
+.tab-content[data-part="settings"] [data-av]:not([data-av~="settings"]),
+.tab-content[data-part="tourn"] [data-av]:not([data-av~="tourn"]),
+.tab-content[data-part="diag"] [data-av]:not([data-av~="diag"]),
+.tab-content[data-part="main"] [data-av]:not([data-av~="main"]),
+.tab-content[data-part="battle"] [data-av]:not([data-av~="battle"]),
+.tab-content[data-part="ranked"] [data-av]:not([data-av~="ranked"]),
+.tab-content[data-part="decks"] [data-av]:not([data-av~="decks"]),
+.tab-content[data-part="fb"] [data-av]:not([data-av~="fb"]) { display:none !important; }
+#app-section > main { display:flex; flex-direction:column; background:#f3f5f9; min-height:calc(100vh - var(--admin-header-height)); }
+body { background:#f3f5f9 !important; }
+#app-section > header { border-bottom:1px solid #d9e0ea; gap:10px 18px; }
+#app-section > header h1 { color:#1a2332 !important; width:176px; }
+.admin-find { position:relative; flex:1 1 320px; max-width:560px; }
+.admin-find input { width:100%; height:42px; padding:0 14px; border:1px solid #bcc7d6; border-radius:8px; background:#fff; color:#1a2332; font:inherit; font-size:15px; }
+.admin-find-list { position:absolute; top:46px; left:0; right:0; z-index:60; background:#fff; border:1px solid #bcc7d6; border-radius:8px; box-shadow:0 8px 24px rgba(26,35,50,.16); padding:6px; display:flex; flex-direction:column; }
+.admin-find-item, .admin-find-item:hover { background:transparent; color:#1a2332; box-shadow:none; transform:none; text-align:left; min-height:42px; font-size:15px; border-radius:6px; }
+.admin-find-item:hover, .admin-find-item:focus-visible { background:#e3edfb; }
+#app-section > .tabs.admin-sidebar { background:#e9eef6; }
+.admin-sidebar .tab { display:flex; align-items:center; justify-content:space-between; width:100%; background:transparent; box-shadow:none; color:#1a2332; font-size:15px; font-weight:400; text-align:left; }
+.admin-sidebar .tab:hover { background:#dbe4f1; color:#1a2332; transform:none; box-shadow:none; }
+.admin-sidebar .tab.active, .admin-sidebar .tab.active:hover { background:#1f5bb8; color:#fff; box-shadow:none; font-weight:700; }
+.admin-sidebar .badge, .admin-bottom-nav .badge { min-width:22px; padding:1px 7px; border-radius:11px; background:#b42a23; color:#fff; font-size:12px; font-weight:700; text-align:center; }
+.admin-context-bar { background:#f3f5f9; border-bottom:0; padding-bottom:0; }
+.admin-context-title { margin:0 auto 0 0; font-size:22px; line-height:1.4; color:#1a2332; }
+.admin-subtabs { flex:1 0 100%; display:flex; flex-wrap:wrap; gap:0 22px; border-bottom:1px solid #cdd6e3; }
+.admin-subtab, .admin-subtab:hover { background:transparent; color:#46536a; box-shadow:none; transform:none; border-radius:0; border-bottom:3px solid transparent; padding:0 2px; min-height:42px; font-size:15px; }
+.admin-subtab:hover { color:#1f5bb8; }
+.admin-subtab[aria-current] { color:#1f5bb8; border-bottom-color:#1f5bb8; font-weight:700; }
+#app-section .tab-content { background:transparent; }
+#app-section button:not(.ghost):not(.danger):not(.tab):not(.admin-subtab):not(.admin-find-item):not([style*=background]):not(.filter-btn):not(.fb-page-btn):not(.tag-btn):not(.btn-deck):not(.btn-msg):not(.df-row):not(.mon-info):not(.mon-switch):not(.admin-nav-shade):not(.admin-fold-toggle) { background-color:#1f5bb8; }
+.admin-bottom-nav button { background-color:transparent !important; }
+.admin-row-toggle-cell button, .admin-drawer-close button { background-color:#edf2f9 !important; }
+button.ghost { color:#1f5bb8; border-color:#8fa9cf; background:#fff; }
+button.danger { background:#b42a23 !important; color:#fff !important; }
+.filter-btn { min-height:38px; color:#1a2332; border-color:#bcc7d6; box-shadow:none; }
+.filter-btn.active, .filter-btn[aria-pressed=true] { background:#e3edfb; color:#174a99; border-color:#1f5bb8; font-weight:700; }
+.card { background:#fff; border:1px solid #d9e0ea; border-radius:12px; padding:16px 20px; margin:0 0 18px; }
+.small, .muted, .last-update, .my-email, .empty, .stat-label { color:#566274 !important; }
+.small { font-size:12px; }
+.empty { background:#fff; border:1px solid #e3e8ef; padding:24px; }
+.admin-wide { max-width:1040px; }
+.admin-more { display:inline-block; vertical-align:middle; margin:4px 0; }
+.admin-more > summary { cursor:pointer; padding:6px 10px; border-radius:6px; color:#46536a; font-size:13px; }
+.admin-more > summary:hover { background:#e9eef6; }
+.admin-more[open] > summary { margin-bottom:6px; }
+.row-acts { white-space:normal !important; }
+.match-table .row-acts { min-width:330px; }
+.filter-btn { display:inline-flex; align-items:center; }
+@media (min-width:901px) { .admin-nav-account { display:none; } }
+#champ-list > div.admin-list-hidden { display:none; }
+/* 首頁 */
+.home-list { padding:0 20px; }
+.home-todo { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; padding:12px 0; border-bottom:1px solid #e6ebf2; font-size:15px; }
+.home-todo:last-child { border-bottom:0; }
+.home-todo strong { width:84px; }
+.home-todo span { flex:1 1 240px; }
+.home-two { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; }
+.home-line { margin:0 0 10px; } .home-line:last-child { margin:0; }
+#app-section .stats-grid { gap:12px; }
+/* 積分賽參數 */
+.rk-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px; margin:14px 0; align-items:start; }
+.rk-group { border:1px solid #d9e0ea; border-radius:10px; padding:10px 14px; }
+.rk-group h4 { margin:0 0 6px; font-size:15px; }
+.rk-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 0; border-top:1px solid #edf1f6; font-size:14px; }
+.rk-row input[type=number] { width:86px; flex:none; text-align:right; padding:8px; border:1px solid #bcc7d6; border-radius:6px; }
+.rk-row input[type=checkbox] { width:20px; height:20px; flex:none; }
+/* 全站設定 */
+.mon-settings { padding:0 20px; }
+.mon-row { padding:10px 0; border-bottom:1px solid #e6ebf2; }
+.mon-row:last-child { border-bottom:0; }
+.mon-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:44px; font-size:16px; margin:0 !important; }
+.mon-head > span { margin-left:auto; font-size:14px; font-weight:400; }
+.mon-head > span + span { margin-left:0; }
+.mon-info, .mon-info:hover { background:transparent; color:#566274; box-shadow:none; transform:none; min-width:40px; min-height:40px; padding:0; font-size:18px; }
+.mon-switch { position:relative; width:48px; min-width:48px; height:28px; min-height:28px !important; padding:0; border-radius:14px; background:#7b879a !important; box-shadow:none; }
+.mon-switch::after { content:''; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:11px; background:#fff; }
+.mon-switch[aria-checked=true] { background:#1f5bb8 !important; } .mon-switch[aria-checked=true]::after { left:23px; }
+.mon-switch:hover { transform:none; }
+.mon-head > .mon-switch { margin-left:0; }
+/* 玩家頁 */
+.pl-tabs, .df-kinds { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 14px; }
+/* 牌組查詢 */
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.df-form { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin:0 0 14px; }
+.df-form > label { display:flex; align-items:center; gap:8px; font-size:14px; color:#46536a; }
+.df-form input:not([type=checkbox]), .df-form select { height:42px; padding:0 10px; border:1px solid #bcc7d6; border-radius:8px; background:#fff; color:#1a2332; font:inherit; font-size:14px; }
+.df-form input:not([type=checkbox]) { width:170px; }
+.df-src { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; border:0; margin:0; padding:0; font-size:14px; }
+.df-src legend { float:left; padding:0 10px 0 0; color:#46536a; }
+.df-src label { display:inline-flex; align-items:center; gap:5px; min-height:40px; }
+.df-src input { width:18px; height:18px; }
+.df-chips { display:flex; flex-wrap:wrap; gap:8px; } .df-chips:empty { display:none; }
+.df-chip { display:inline-flex; align-items:center; padding-left:12px; border-radius:8px; background:#e3edfb; color:#174a99; font-weight:700; }
+#app-section .df-chip button { background:transparent !important; color:#174a99; box-shadow:none; min-width:40px; }
+.df-many { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.df-two { display:flex; flex-wrap:wrap; align-items:flex-start; gap:18px; }
+.df-two > * { flex:1 1 460px; min-width:0; }
+.df-build > :first-child { flex-grow:1.3; }
+.df-build h3 { margin:0 0 8px; font-size:16px; } .df-build h3:not(:first-child) { margin-top:18px; }
+.df-scroll { overflow:auto; max-height:76vh; border:1px solid #d9e0ea; border-radius:12px; background:#fff; }
+.df-t { width:100%; }
+.df-t th { position:sticky; top:0; z-index:1; background:#eef2f8; color:#46536a; font-size:13px; text-transform:none; letter-spacing:0; }
+.df-t td { font-size:14px; padding:8px 12px; border-bottom:1px solid #e6ebf2; }
+.df-t td > b { display:block; font-size:15px; } .df-t td > span { font-size:13px; color:#46536a; }
+.df-t tr.on td { background:#e3edfb; }
+#app-section .df-row { display:flex; flex-direction:column; width:100%; padding:2px 0; background:transparent !important; color:#1f5bb8; box-shadow:none; text-align:left; transform:none; font-size:15px; } .df-row span { color:#46536a; font-size:13px; font-weight:400; }
+.df-t button:not(.df-row) { white-space:nowrap; } .df-acts { white-space:nowrap; } .df-acts button { margin-right:6px; }
+.df-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; } .df-head > div { flex:1 1 220px; } .df-head h3, .df-head h4 { margin:0; font-size:18px; } .df-head p { margin:2px 0 0; font-size:14px; color:#46536a; }
+.df-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px 24px; margin-top:14px; align-items:start; }
+.df-cards h4 { margin:0 0 4px; font-size:14px; color:#46536a; } .df-cards ul { list-style:none; margin:0; padding:0; font-size:14px; line-height:1.7; } .df-cards li b { display:inline-block; width:26px; text-align:right; margin-right:10px; }
+.df-trust { display:inline-block; padding:2px 10px; border-radius:11px; background:#e9edf3; color:#46536a; font-size:13px; font-weight:700; white-space:nowrap; } .df-trust.t1 { background:#e3edfb; color:#174a99; } .df-trust.t2 { background:#e2f3e7; color:#1b6a35; }
+.df-t .df-up { color:#174a99; }
+@media (max-width:900px) {
+  #app-section > header h1 { width:auto; } #app-section > header { flex-wrap:wrap; }
+  .admin-find { order:5; flex-basis:100%; max-width:none; }
+  .admin-subtabs { flex-wrap:nowrap; overflow-x:auto; gap:0 18px; } .admin-subtab { white-space:nowrap; flex:none; }
+  .admin-context-title { font-size:19px; }
+  .df-form > label { flex:1 1 100%; justify-content:space-between; } .df-form input:not([type=checkbox]), .df-form select { width:62% !important; }
+  .df-t td { padding:8px 6px; } .df-t td:first-child { padding-left:10px; }
+  .home-todo { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; } .home-todo strong { width:auto; grid-column:1; } .home-todo span { grid-column:1; font-size:14px; } .home-todo button { grid-column:2; grid-row:1 / span 2; }
+  #app-section .admin-bottom-nav button { flex-direction:row; font-size:14px; gap:4px; } #app-section .admin-bottom-nav .badge { font-size:12px; min-width:18px; padding:0 5px; }
+  .mon-head > .mon-switch { margin-left:auto; }
+  .match-table .row-acts { min-width:0; }
+  .rk-groups { grid-template-columns:minmax(0,1fr); }
+  .card { padding:12px 14px; } .home-list, .mon-settings { padding:0 14px; }
+}
+/* <<< v6759-admin-look */
 </style>
 </head>
 <body>
 
 <!-- Login page -->
 <div id="login-section" class="login-page" style="display:none;">
-  <h1>🛠️ PTCG Oracle Admin</h1>
+  <h1>PTCG 後台</h1>
   <p>用 Firebase 帳號登入。只有白名單 email 可進入。</p>
   <label>Email</label>
   <input type="email" id="login-email" autocomplete="username" placeholder="your@email.com" />
-  <label>Password</label>
+  <label>密碼</label>
   <input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••" />
-  <button onclick="doLogin()">Login</button>
+  <button onclick="doLogin()">登入</button>
   <div class="login-error" id="login-error"></div>
 </div>
 
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>🛠️ PTCG Oracle Admin <span class="small">v1.99</span></h1>
+    <h1>PTCG 後台 <span class="small">v2.00</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
-      <button class="ghost" onclick="manualRefresh(this)">🔄 Refresh</button>
-      <button class="ghost" onclick="hardReloadAdmin(this)" title="清掉瀏覽器快取並重新載入最新版的 admin 頁（改版後看不到新功能時用）">🔄 強制更新版本（清快取）</button>
-      <button class="ghost" onclick="doLogout()">Logout</button>
+      <button class="ghost" onclick="manualRefresh(this)">重新整理</button>
+      <button class="ghost" onclick="hardReloadAdmin(this)" title="清掉瀏覽器快取並重新載入最新版的 admin 頁（改版後看不到新功能時用）">更新後台版本</button>
+      <button class="ghost" onclick="doLogout()">登出</button>
     </div>
   </header>
 
-  <div class="tabs">
-    <div class="tab active" data-tab="overview" onclick="switchTab('overview')">📊 總覽</div>
-    <div class="tab" data-tab="oracle-rooms" onclick="switchTab('oracle-rooms')">🎮 Oracle 對戰</div>
-    <div class="tab" data-tab="firebase-rooms" onclick="switchTab('firebase-rooms')">🔥 Firebase 對戰</div>
-    <div class="tab" data-tab="users" onclick="switchTab('users')">👤 玩家帳號</div>
-    <div class="tab" data-tab="moderation" onclick="switchTab('moderation')">🛡️ 處分管理</div>
-    <div class="tab" data-tab="feedback" onclick="switchTab('feedback')">💬 意見回饋</div>
-    <div class="tab" data-tab="matches" onclick="switchTab('matches')">📜 對戰歷史</div>
-    <div class="tab" data-tab="stats" onclick="switchTab('stats')">📊 統計</div>
-    <div class="tab" data-tab="broadcast" onclick="switchTab('broadcast')">📢 廣播</div>
-    <div class="tab" data-tab="tournament" onclick="switchTab('tournament')">🏆 賽事</div>
-    <div class="tab" data-tab="tournament-stats" onclick="switchTab('tournament-stats')">📈 賽事統計</div>
-    <div class="tab" data-tab="ranked" onclick="switchTab('ranked')">🎖️ 積分賽</div>
-    <div class="tab" data-tab="ranked-stats" onclick="switchTab('ranked-stats')">📊 積分賽統計</div>
-    <div class="tab" data-tab="monitor" onclick="switchTab('monitor')">📡 監控</div>
-    <div class="tab" data-tab="preset-decks" onclick="switchTab('preset-decks')">📚 預設牌組</div>
-    <div class="tab" data-tab="deck-rules" onclick="switchTab('deck-rules')">🎴 牌組原型</div>
-    <div class="tab" data-tab="changelog" onclick="switchTab('changelog')">📋 更新記錄</div>
-      <div class="tab" data-tab="card-policy" onclick="switchTab('card-policy')">🗂️ 卡包與賽季</div>
-  </div>
-
+  <div class="tabs"></div>
   <main>
     <div id="tab-overview" class="tab-content"></div>
+    <div id="tab-decks" class="tab-content" style="display:none;"></div>
+    <div id="tab-player" class="tab-content" style="display:none;"></div>
+    <div id="tab-tools" class="tab-content" style="display:none;"></div>
     <div id="tab-oracle-rooms" class="tab-content" style="display:none;"></div>
     <div id="tab-firebase-rooms" class="tab-content" style="display:none;"></div>
     <div id="tab-users" class="tab-content" style="display:none;"></div>
@@ -854,7 +973,7 @@ window.doLogin = async function() {
   const password = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
   errEl.textContent = '';
-  if (!email || !password) { errEl.textContent = 'Email + password required'; return; }
+  if (!email || !password) { errEl.textContent = '請輸入 Email 和密碼'; return; }
   try {
     await signInWithEmailAndPassword(auth, email, password);
     // v0.76: signInWithEmailAndPassword 後立刻 force-refresh 一次 — Firebase 偶有
@@ -1064,12 +1183,12 @@ function rkSeasonState(s, now) {
 window.loadRankedAdmin = async function() {
   const panel = document.getElementById('tab-ranked');
   if (!rkEl('cfg-msg')) panel.innerHTML = `
-    <div class="card"><h2>🎖️ 積分賽設定</h2>
+    <div class="card" data-av="rules"><h2>規則設定</h2>
       <p class="small">總開關關閉時，只有測試名單上的 Email 看得到積分賽（隱藏網址 ?ranked=1）。設定存檔後立即生效。</p>
       <p id="rk-cfg-msg" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
       <div id="rk-cfg"></div>
     </div>
-    <div class="card"><h2>📅 賽季</h2>
+    <div class="card" data-av="season"><h2>賽季</h2>
       <p id="rk-season-msg" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
       <div id="rk-seasons" class="table-wrap"></div>
       <h3>建立賽季（台灣時間）</h3>
@@ -1087,18 +1206,18 @@ window.loadRankedAdmin = async function() {
       </div>
       <div id="rk-standings"></div>
     </div>
-    <div class="card"><h2>⚖️ 衝突待處置</h2>
+    <div class="card" data-av="cases"><h2>衝突待處置</h2>
       <p class="small">結算中途中斷、雙方分數只套用一半時會列在這裡；處置前雙方都不能排下一場。</p>
       <p id="rk-conf-msg" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
       <div id="rk-conflicts"></div>
     </div>
-    <div class="card"><h2>🔎 查玩家／調分／作廢／禁賽</h2>
+    <div class="card" data-av="cases"><h2>查玩家／調分／作廢／禁賽</h2>
       <label for="rk-q">玩家 Email</label>
       <div class="toolbar"><input id="rk-q" type="email" maxlength="254" placeholder="player@example.com" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')rkPlayerLookup()"><button onclick="rkPlayerLookup()">查詢</button></div>
       <p id="rk-player-msg" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
       <div id="rk-player" style="overflow-wrap:anywhere"></div>
     </div>
-    <div class="card"><h2>🚫 禁賽中的玩家</h2>
+    <div class="card" data-av="cases"><h2>禁賽中的玩家</h2>
       <p id="rk-bans-msg" role="status"></p>
       <div id="rk-bans" style="overflow-wrap:anywhere"></div>
     </div>`;
@@ -1128,11 +1247,23 @@ const RK_BOOL_FIELDS = [['blockSameIp','同 IP 不配對'],['showOppTier','雙�
   ['reportButton','「回報問題」按鈕'],['keepPrevSeasonFrames','新賽季保留上一季最高階級外框'],
   ['clockEnabled','啟用個人計時（額度用完後每半回合 30 秒，到時電腦自動收尾）'],
   ['tournRewardEnabled','啟用錦標賽名次獎勵積分（從開啟的那一刻起結束的賽事才發）']];
+const RK_GROUPS = [
+  ['計分', ['placementGames','dailyScoredCap','pairDailyScoredCap','dayResetHour','seasonResetRatio','leaderboardSize','keepPrevSeasonFrames']],
+  ['配對', ['matchRange','matchRangeStep','matchRangeMax','blockSameIp','showOppTier','showOppRating','fleeCooldownSec']],
+  ['時間', ['clockEnabled','clockMinutes','idleMinutes']],
+  ['錦標賽獎勵', ['tournRewardEnabled','rewardSiteChampion','rewardSiteRunnerUp','rewardSiteTop4','rewardCommChampion','rewardCommRunnerUp','rewardCommTop4','rewardMinPlayersSite','rewardMinPlayersComm','rewardSeasonCap']],
+];
 function rkWindowsText(ws) { return (ws || []).map(w => w.days.join('') + ' ' + w.start + '-' + w.end).join('\n'); }
 function rkRenderConfig() {
   const c = rkAdm.cfg; if (!c) return;
-  const num = RK_NUM_FIELDS.map(([k, label, lo, hi, step]) => `<label>${escapeHtml(label)} <input id="rk-f-${k}" type="number" min="${lo}" max="${hi}" step="${step}" value="${escapeHtml(String(c[k]))}" style="width:7em"></label>`).join('<br>');
-  const bool = RK_BOOL_FIELDS.map(([k, label]) => `<label><input id="rk-f-${k}" type="checkbox" ${c[k] ? 'checked' : ''}> ${escapeHtml(label)}</label>`).join('<br>');
+  // ⭐v6.759 參數分組顯示；沒列進 RK_GROUPS 的欄位一律落在「其他」（新增參數不會消失）
+  const numHtml = ([k, label, lo, hi, step]) => `<label class="rk-row"><span>${escapeHtml(label)}</span><input id="rk-f-${k}" type="number" min="${lo}" max="${hi}" step="${step}" value="${escapeHtml(String(c[k]))}"></label>`;
+  const boolHtml = ([k, label]) => `<label class="rk-row"><span>${escapeHtml(label)}</span><input id="rk-f-${k}" type="checkbox" ${c[k] ? 'checked' : ''}></label>`;
+  const grouped = new Set(RK_GROUPS.flatMap(g => g[1]));
+  const groups = [...RK_GROUPS, ['其他', [...RK_NUM_FIELDS, ...RK_BOOL_FIELDS].map(f => f[0]).filter(k => !grouped.has(k))]].map(([title, keys]) => {
+    const rows = RK_BOOL_FIELDS.filter(f => keys.includes(f[0])).map(boolHtml).join('') + RK_NUM_FIELDS.filter(f => keys.includes(f[0])).map(numHtml).join('');
+    return rows ? `<section class="rk-group"><h4>${title}</h4>${rows}</section>` : '';
+  }).join('');
   const frameOpts = sel => ['<option value="">（不給外框）</option>', ...rkAdm.frameIds.map(f => `<option value="${escapeHtml(f)}" ${f === sel ? 'selected' : ''}>${escapeHtml(f)}</option>`)].join('');
   const tiers = c.tiers.map((t, i) => `<div class="toolbar" style="gap:6px;flex-wrap:wrap"><input id="rk-t-name-${i}" type="text" maxlength="12" value="${escapeHtml(t.name)}" style="width:7em" aria-label="第 ${i + 1} 階名稱">
     <label>門檻 <input id="rk-t-min-${i}" type="number" min="0" max="5000" value="${t.min}" ${i === 0 ? 'disabled' : ''} style="width:6em"></label>
@@ -1143,7 +1274,7 @@ function rkRenderConfig() {
     <textarea id="rk-f-testers" rows="3" style="width:100%;box-sizing:border-box">${escapeHtml((c.testers || []).join('\n'))}</textarea>
     <label for="rk-f-windows">開放時段（一行一段：星期數字＋空格＋開始-結束；星期 0＝日…6＝六；結束早於開始表示跨午夜）</label>
     <textarea id="rk-f-windows" rows="2" style="width:100%;box-sizing:border-box" placeholder="0123456 10:00-03:00">${escapeHtml(rkWindowsText(c.windows))}</textarea>
-    <details><summary>參數</summary><div style="line-height:2">${num}<br>${bool}</div></details>
+    <div class="rk-groups">${groups}</div>
     <details><summary>階級與外框（門檻須由低到高遞增）</summary>${tiers}</details>
     <p><button onclick="rkSaveConfig()">儲存設定…</button></p>`;
 }
@@ -1209,7 +1340,7 @@ function rkRenderSeasons() {
     if (ended && !s.settled) btns.push(`<button data-id="${id}" onclick="rkSeasonSettle(this.dataset.id)">結算本季…</button>`);
     if (s.settled) btns.push(`<button data-id="${id}" onclick="rkSeasonStandings(this.dataset.id)">最終排名</button>`);
     // ⭐v1.96 刪除：進行中的不顯示（要先結束）；伺服器還會再檢查一次
-    if (ended || s.startAt > now) btns.push(`<button data-id="${id}" onclick="rkSeasonDelete(this.dataset.id)" style="color:#b91c1c">刪除…</button>`);
+    if (ended || s.startAt > now) btns.push(`<button data-id="${id}" onclick="rkSeasonDelete(this.dataset.id)" class="danger">刪除…</button>`);
     const endTxt = s.openEnded && !ended ? '手動結束' : rkTime(s.endAt);
     return `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(rkTime(s.startAt))}<br>～ ${escapeHtml(endTxt)}</td><td>${escapeHtml(st)}${s.settled ? '<br><span class="small">' + escapeHtml(rkTime(s.settledAt)) + '</span>' : ''}</td><td>${btns.join(' ')}</td></tr>`;
   }).join('');
@@ -1290,7 +1421,7 @@ window.rkLoadConflicts = async function() {
   rkMsg('conf-msg', '讀取中…');
   try {
     const d = rkCheck(await api('/api/admin/ranked/conflicts'));
-    const list = d.conflicts || [];
+    const list = d.conflicts || []; window.adminWorkspace?.setBadges({ ranked: list.length });
     rkEl('conflicts').innerHTML = list.length ? list.map(m => {
       const id = escapeHtml(m._id);
       return `<div style="border-top:1px solid var(--border,#555);padding:8px 0"><b>${escapeHtml(m.a)} vs ${escapeHtml(m.b)}</b>（勝方：${m.winner === 0 ? escapeHtml(m.a) : escapeHtml(m.b)}）<br>
@@ -1483,7 +1614,7 @@ function rksRender() {
   const reasons = (o, names) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => escapeHtml(names[k] || k) + ' ' + n).join('、');
   panel.innerHTML = '<div class="card"><h2>📊 積分賽統計</h2><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
     + '<label class="small" style="margin:0;">賽季：</label><select id="rks-season" onchange="rksSeason(this.value)">' + rks.seasons.map(x => '<option value="' + escapeHtml(x.id) + '"' + (x.id === s.season.id ? ' selected' : '') + '>' + escapeHtml(x.name) + '</option>').join('') + '</select>'
-    + '<button onclick="loadRankedStats(true)">🔄 重新整理</button><button onclick="rksCsv()">⬇️ 下載玩家清單（CSV）</button><button class="ghost" onclick="switchTab(\'ranked\')">🎖️ 到積分賽管理</button>'
+    + '<button onclick="loadRankedStats(true)">🔄 重新整理</button><button onclick="rksCsv()">⬇️ 下載玩家清單（CSV）</button>'
     + '<span class="small muted" id="rks-msg">資料時間 ' + escapeHtml(rkTime(s.at)) + '</span></div></div>'
     + '<div class="stats-grid" style="margin:12px 0;">'
     + card('參賽玩家', ps.length, '近 7 天有打 ' + active + ' 人') + card('對戰場數', u.matches, '計分 ' + u.scored + '／不計分 ' + u.unscored + '／作廢 ' + u.voided + (u.pending ? '／處理中 ' + u.pending : ''))
@@ -1536,7 +1667,7 @@ window.rksPlayer = async function(email) {
   } catch (e) { if (seq === rks.pseq) { const b = document.getElementById('rks-player'); if (b) b.innerHTML = '<div class="empty">讀取失敗：' + escapeHtml(e.message) + '</div>'; } }
 };
 window.rksPlayerClose = function() { rks.player = null; rks.pseq = (rks.pseq || 0) + 1; const b = document.getElementById('rks-player'); if (b) b.innerHTML = ''; };
-window.rksManage = async function(email) { await switchTab('ranked'); await window.rkPlayerLookup(email); };
+window.rksManage = async function(email) { await switchTab('ranked/cases'); await window.rkPlayerLookup(email); };
 function rksPlayerRender() {
   const box = document.getElementById('rks-player'), d = rks.player; if (!box || !d) return;
   const p = (rks.st.players || []).find(x => x.email === d.email), a = rksPlayerAgg(d.matches);
@@ -1830,7 +1961,7 @@ function tevPinPanelHtml(pd, btnS, btnD) {
   const cur = pd.pin && typeof pd.pin.text === 'string' ? pd.pin.text : '';
   return '<div id="tev-pin-panel" style="border:1px solid #e0c56a;background:#fffbea;border-radius:8px;padding:10px 12px;margin:0 0 12px;">'
     + '<div style="font-weight:700;margin-bottom:4px;">📌 聊天室置頂公告　'
-    + (cur ? '<span style="color:#8a6d00;">（置頂中）</span>' : '<span style="color:#888;">（目前沒有）</span>') + '</div>'
+    + (cur ? '<span style="color:#8a6d00;">（置頂中）</span>' : '<span style="color:#5a6878;">（目前沒有）</span>') + '</div>'
     + '<p style="color:#666;font-size:.82rem;margin:2px 0 6px;">顯示在錦標賽大廳聊天室最上方；玩家可以按 X 隱藏這一則，發布新的內容會重新出現。最多 500 字，可換行；玩家端約 30 秒內更新。</p>'
     + '<textarea id="tev-pin-text" maxlength="500" rows="3" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d6dbe3;border-radius:6px;font-size:.9rem;">' + escapeHtml(cur) + '</textarea>'
     + '<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">'
@@ -1870,7 +2001,7 @@ function tevTlvPanelHtml(td, btnS) {
     var on = cur === mode;
     return '<label style="display:block;margin:4px 0;cursor:pointer;">'
       + '<input type="radio" name="tev-tlv" value="' + mode + '"' + (on ? ' checked' : '') + ' onchange="tevTlvSet(this.value, this)"> '
-      + '<b>' + label + '</b>' + (mode === td.defaultMode ? ' <span style="color:#888;">（預設）</span>' : '')
+      + '<b>' + label + '</b>' + (mode === td.defaultMode ? ' <span style="color:#5a6878;">（預設）</span>' : '')
       + '<div style="color:#666;font-size:.82rem;margin-left:22px;">' + note + '</div></label>';
   };
   return '<div id="tev-tlv-panel" style="border:1px solid #cfe0f5;background:#f4f9ff;border-radius:8px;padding:10px 12px;margin:0 0 12px;">'
@@ -1926,7 +2057,7 @@ async function loadTournamentAdmin() {
   const el = document.getElementById('tab-tournament');
   if (!el) return;
   var L = {}; try { L = JSON.parse(localStorage.getItem('tevLastSettings') || '{}') || {}; } catch (e) { L = {}; }
-  el.innerHTML = '<div style="padding:16px;color:#aaa;">載入中…</div>';
+  el.innerHTML = '<div style="padding:16px;color:#5a6878;">載入中…</div>';
   // v1.44 多賽事：先抓所有開放中賽事清單，再選一場顯示詳細（建立新賽事永遠可用）
   let evList = [];
   try {
@@ -1934,7 +2065,7 @@ async function loadTournamentAdmin() {
     if (lr && lr.error) { el.innerHTML = '<div style="padding:16px;color:#c00;">' + escapeHtml(lr.error) + '</div>'; return; }
     if (lr && Array.isArray(lr.events)) evList = lr.events;
   } catch (e) {
-    el.innerHTML = '<div style="padding:16px;color:#c00;">載入失敗：' + escapeHtml(e.message) + '<br><span style="color:#888;font-size:.85rem;">（錦標賽 API 需正式站伺服器已部署最新版）</span></div>';
+    el.innerHTML = '<div style="padding:16px;color:#c00;">載入失敗：' + escapeHtml(e.message) + '<br><span style="color:#5a6878;font-size:.85rem;">（錦標賽 API 需正式站伺服器已部署最新版）</span></div>';
     return;
   }
   // 選中的賽事：沿用上次選擇，否則預設第一場
@@ -1949,6 +2080,7 @@ async function loadTournamentAdmin() {
   const ev = data.event;
   let tieData = { ties: [] };
   if (ev) { try { tieData = await api('/api/tournament/admin/tie-matches?eventId=' + encodeURIComponent(ev._id)); if (!tieData || !tieData.ties) tieData = { ties: [] }; } catch (e) { tieData = { ties: [] }; } }
+  if (ev && _homeTies.has(ev._id)) { _homeTies.set(ev._id, tieData.ties.length); window.adminWorkspace?.setBadges({ tournament: [..._homeTies.values()].reduce((a, b) => a + b, 0) }); }   // 裁定完選單上的數字跟著變
   let pendData = { pending: [] };
   if (ev && ev.status === 'running') { try { pendData = await api('/api/tournament/admin/pending-matches?eventId=' + encodeURIComponent(ev._id)); if (!pendData || !pendData.pending) pendData = { pending: [] }; } catch (e) { pendData = { pending: [] }; } }
   let champData = { champions: [] };
@@ -1969,17 +2101,18 @@ async function loadTournamentAdmin() {
   const btnS = 'padding:6px 14px;border:1px solid #a5d6a7;background:#eaf7ea;color:#2e7d32;border-radius:6px;cursor:pointer;font-weight:600;';
   const btnD = 'padding:6px 14px;border:1px solid #ef9a9a;background:#fdecec;color:#c62828;border-radius:6px;cursor:pointer;font-weight:600;';
   const btnW = 'padding:6px 14px;border:1px solid #e0c56a;background:#fff8e1;color:#8a6d00;border-radius:6px;cursor:pointer;font-weight:600;';
-  let html = '<div style="max-width:760px;padding:16px;"><h2 style="margin-top:0;">🏆 錦標賽管理</h2>'
-    + '<p style="color:#888;font-size:.85rem;">單敗淘汰 · Bo1 · 可同時公布多場（時間不重疊），玩家各自報名。建立後玩家於 /tournament 報名（牌組鎖定）。</p>'
-    + '<div style="margin:6px 0 12px;"><button style="' + btnD + '" onclick="tevClearChat(this)">🧹 清除所有聊天室訊息</button></div>'
-    + tevDailyPanelHtml(tevDailyPreset, btnS)   // ⭐v1.77 每日固定網站賽一鍵建立
+  // ⭐v6.759 分成三塊（data-av）：event＝賽事本身、rules＝規則與公告、season＝賽季與名人堂；子分頁只切換顯示，不重讀。
+  let html = '<div class="admin-wide">'
+    + '<div data-av="event">' + tevDailyPanelHtml(tevDailyPreset, btnS) + '</div>'   // ⭐v1.77 每日固定網站賽一鍵建立
+    + '<div data-av="rules">' + tevTlvPanelHtml(tlvData, btnS)   // ⭐v1.86 對局時限判法
     + tevPinPanelHtml(pinData, btnS, btnD)   // ⭐v1.85 聊天室置頂公告
-    + tevTlvPanelHtml(tlvData, btnS);   // ⭐v1.86 對局時限判法
+    + '<details class="admin-more"><summary>聊天室更多操作</summary><button style="' + btnD + '" onclick="tevClearChat(this)">清除所有聊天室訊息</button></details></div>'
+    + '<div data-av="event">';
   // v1.45：賽事下拉選單（多場切換顯示各自詳細）
   var _stLabels = TEV_ST_LABELS;   // ⭐v1.77：狀態中文對照表只留一份（面板與賽事下拉共用）
   html += '<div style="margin:4px 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">';
-  html += '<span style="color:#9ab;font-size:.9rem;font-weight:600;">選擇賽事（共 ' + evList.length + ' 場）：</span>';
-  if (!evList.length) html += '<span style="color:#888;">目前沒有開放中賽事</span>';
+  html += '<span style="color:#5a6878;font-size:.9rem;font-weight:600;">選擇賽事（共 ' + evList.length + ' 場）：</span>';
+  if (!evList.length) html += '<span style="color:#5a6878;">目前沒有開放中賽事</span>';
   else {
     html += '<select onchange="tevSelectEvent(this.value)" style="padding:7px 12px;border-radius:6px;background:#ffffff;color:#1a2332;border:1px solid #d6dbe3;font-size:.92rem;min-width:260px;cursor:pointer;">';
     evList.forEach(function (e) {
@@ -1995,7 +2128,7 @@ async function loadTournamentAdmin() {
   html += '<details style="border:1px solid #e3e8ef;border-radius:8px;padding:14px;margin-bottom:14px;"' + (evList.length ? '' : ' open') + '>'
       + '<summary style="cursor:pointer;color:#2a4a7a;font-weight:700;">➕ 建立新賽事</summary>'
       + '<div style="padding-top:10px;">'
-      + '<p style="color:#9ab;font-size:.8rem;margin:2px 0 8px;">（以下預設值＝你上次建立賽事的設定）</p>'
+      + '<p style="color:#5a6878;font-size:.8rem;margin:2px 0 8px;">（以下預設值＝你上次建立賽事的設定）</p>'
       + '<label style="display:block;margin:8px 0;">賽事名稱：<input id="tev-name" value="' + escapeHtml(L.name || '錦標賽') + '" style="width:60%;padding:5px;"></label>'
       + '<label style="display:block;margin:8px 0;">人數上限（空白=不限，≤64）：<input id="tev-max" value="' + escapeHtml(String(L.maxPlayers || '')) + '" placeholder="不限" style="width:120px;padding:5px;"></label>'
       + '<label style="display:block;margin:8px 0;">每場時限（分）：<input id="tev-round" value="' + escapeHtml(String(L.roundLimitMin || 25)) + '" style="width:80px;padding:5px;"></label>'
@@ -2013,15 +2146,17 @@ async function loadTournamentAdmin() {
     html += '<div style="border:1px solid #4a6a4a;border-radius:8px;padding:14px;margin-bottom:14px;">'
       + '<h3 style="margin:0 0 6px;">' + escapeHtml(ev.name) + '</h3>'
       + '<p style="color:#2e7d32;">狀態：<b>' + stLabel + '</b> ｜ 報名 ' + data.regs.length + (ev.maxPlayers ? (' / ' + ev.maxPlayers) : '（不限）') + ' 人 ｜ ' + (ev.format === 'swiss-then-cut' ? ('瑞士制+TopCut Bo1' + tevSwissLabel(ev)) : '單敗淘汰 Bo1') + ' ｜ 每場 ' + ev.roundLimitMin + ' 分 ｜ 未進場 ' + ev.noShowMin + ' 分判負</p>'
-      + (ev.registrationOpenAt ? '<p style="color:#9ab;margin:2px 0;">報名開始：' + new Date(ev.registrationOpenAt).toLocaleString('zh-TW') + '</p>' : '')
-      + (ev.registrationCloseAt ? '<p style="color:#9ab;margin:2px 0;">報名截止：' + new Date(ev.registrationCloseAt).toLocaleString('zh-TW') + '（到點自動公布賽程並開賽）</p>' : '')
-      + '<p style="color:#9ab;margin:2px 0;">輪間休息倒數：' + (ev.roundCountdownMin != null ? ev.roundCountdownMin : 3) + ' 分 ｜ 未進場判負：' + (ev.noShowMin || 5) + ' 分</p>'
+      + (ev.registrationOpenAt ? '<p style="color:#5a6878;margin:2px 0;">報名開始：' + new Date(ev.registrationOpenAt).toLocaleString('zh-TW') + '</p>' : '')
+      + (ev.registrationCloseAt ? '<p style="color:#5a6878;margin:2px 0;">報名截止：' + new Date(ev.registrationCloseAt).toLocaleString('zh-TW') + '（到點自動公布賽程並開賽）</p>' : '')
+      + '<p style="color:#5a6878;margin:2px 0;">輪間休息倒數：' + (ev.roundCountdownMin != null ? ev.roundCountdownMin : 3) + ' 分 ｜ 未進場判負：' + (ev.noShowMin || 5) + ' 分</p>'
       + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">'
-      + '<button style="' + btnS + '" onclick="tevStatus(\'registration\',this)">開放報名</button>'
-      + '<button style="' + btnS + '" onclick="tevSeed(this)">🎲 產生賽程並開賽</button>'
-      + '<button style="' + btnS + '" onclick="tevStatus(\'finished\',this)">結束</button>'
-      + '<button style="' + btnD + '" onclick="tevDelete(this)">刪除賽事</button>'
+      + (ev.status === 'running' || ev.status === 'finished' ? '' : '<button style="' + btnS + '" onclick="tevStatus(\'registration\',this)">開放報名</button>'
+      + '<button style="' + btnS + '" onclick="tevSeed(this)">🎲 產生賽程並開賽</button>')
       + '</div>'
+      + '<details class="admin-more"><summary>更多操作</summary>'
+      + (ev.status === 'running' ? '<button style="' + btnS + '" onclick="tevStatus(\'registration\',this)">開放報名</button> <button style="' + btnS + '" onclick="tevSeed(this)">🎲 產生賽程並開賽</button> ' : '')
+      + '<button style="' + btnS + '" onclick="tevStatus(\'finished\',this)">結束</button> '
+      + '<button style="' + btnD + '" onclick="tevDelete(this)">刪除賽事</button></details>'
       + '<details style="margin-top:10px;border-top:1px solid #e3e8ef;padding-top:8px;"><summary style="cursor:pointer;color:#2a4a7a;">✏️ 編輯賽事設定（名稱／參數，即時生效，不影響已報名者）</summary>'
       + '<div style="padding:8px 0 2px;">'
       + '<label style="display:block;margin:6px 0;">賽事名稱：<input id="tev-e-name" value="' + escapeHtml(ev.name || '') + '" style="width:60%;padding:5px;"></label>'
@@ -2050,21 +2185,21 @@ async function loadTournamentAdmin() {
       html += '<div style="border:1px solid #b9d0f5;border-radius:8px;padding:12px;margin:10px 0;background:#eaf1ff;color:#1a2332;"><b style="color:#2a4a7a;font-size:1rem;">🛠️ 賽程管理：強制裁定卡死場（' + pendData.pending.length + ' 場未結束）</b>'
         + '<p style="color:#5a6472;font-size:.85rem;margin:6px 0;">對手棄賽／異常卡住時用；判勝後該場直接晉級。兩格皆無玩家的場無法判勝（請用下方強制完賽）。</p>';
       pendData.pending.forEach(function (t) {
-        html += '<div style="margin:8px 0;color:#1a2332;">第 ' + t.round + ' 輪（' + (t.status === 'playing' ? '對戰中' : t.status) + '）：<b style="color:#fff;">' + escapeHtml(t.p1name || '（空）') + '</b> vs <b style="color:#fff;">' + escapeHtml(t.p2name || '（空）') + '</b> &nbsp;'
+        html += '<div style="margin:8px 0;color:#1a2332;">第 ' + t.round + ' 輪（' + (t.status === 'playing' ? '對戰中' : t.status === 'ready' || t.status === 'pending' ? '等待進場' : t.status) + '）：<b>' + escapeHtml(t.p1name || '（空）') + '</b> vs <b>' + escapeHtml(t.p2name || '（空）') + '</b> &nbsp;'
           + (t.hasP1 ? '<button style="' + btnS + '" onclick="tevResolveTie(\'' + t.matchId + '\',0,this)">判 ' + escapeHtml(t.p1name || 'P1') + ' 勝</button> ' : '')
           + (t.hasP2 ? '<button style="' + btnS + '" onclick="tevResolveTie(\'' + t.matchId + '\',1,this)">判 ' + escapeHtml(t.p2name || 'P2') + ' 勝</button> ' : '')
           + ((t.hasP1 && t.hasP2) ? '<button style="' + btnW + '" onclick="tevRestartMatch(\'' + t.matchId + '\',this)">🔄 重賽（從擲幣開始）</button>' : '')
           + '</div>';
       });
-      html += '<div style="margin-top:8px;"><button style="' + btnD + '" onclick="tevForceFinish(this)">⚠️ 強制結束賽事（無冠軍，最終安全閥）</button></div>';
+      html += '<details class="admin-more"><summary>賽程完全卡死時</summary><button style="' + btnD + '" onclick="tevForceFinish(this)">⚠️ 強制結束賽事（無冠軍，最終安全閥）</button></details>';
       html += '</div>';
     }
     html += '<h3>報名名單（' + data.regs.length + '）</h3>';
-    if (!data.regs.length) html += '<p style="color:#aaa;">尚無人報名。</p>';
+    if (!data.regs.length) html += '<p style="color:#5a6878;">尚無人報名。</p>';
     else {
-      html += '<table class="data-table" style="font-size:.9rem;"><thead><tr><th>#</th><th>暱稱</th><th>Email</th><th>牌組</th><th>報名時間</th></tr></thead><tbody>';
+      html += '<table class="data-table" style="font-size:.9rem;"><thead><tr><th>#</th><th>暱稱</th><th>Email</th><th>牌組</th><th>報名時間</th><th>操作</th></tr></thead><tbody>';
       data.regs.slice().sort((a, b) => (a.registeredAt || 0) - (b.registeredAt || 0)).forEach((r, i) => {
-        html += '<tr><td>' + (i + 1) + '</td><td>' + escapeHtml(r.name || '') + '</td><td>' + playerLink(r.email) + '</td><td>' + (r.deckCount || 0) + ' 張</td><td>' + (r.registeredAt ? new Date(r.registeredAt).toLocaleString('zh-TW') : '') + '</td></tr>';
+        html += '<tr><td>' + (i + 1) + '</td><td>' + escapeHtml(r.name || '') + '</td><td>' + playerLink(r.email) + '</td><td>' + (r.deckCount || 0) + ' 張</td><td>' + (r.registeredAt ? new Date(r.registeredAt).toLocaleString('zh-TW') : '') + '</td><td><button class="tiny ghost" onclick="tevCopyDeck(' + i + ',this)">複製牌組</button></td></tr>';
       });
       html += '</tbody></table>';
       html += '<h3 style="margin-top:16px;">📋 報名者牌組（可複製貼回「編輯我的牌組」匯入功能）</h3>';
@@ -2078,11 +2213,12 @@ async function loadTournamentAdmin() {
     }
   }
   // 名人堂管理（不限是否有進行中賽事）
-  html += '<div style="border:1px solid #e0c56a;border-radius:8px;padding:10px;margin:14px 0;background:#fff8e1;"><h3 style="margin:0 0 8px;color:#8a6d00;">🏛️ 名人堂管理（歷屆冠軍，' + champData.champions.length + '）</h3>';
+  html += '</div><div data-av="season"><div style="border:1px solid #e0c56a;border-radius:8px;padding:10px;margin:14px 0;background:#fff8e1;"><h3 style="margin:0 0 8px;color:#8a6d00;">🏛️ 名人堂管理（歷屆冠軍，' + champData.champions.length + '）</h3>';
   html += '<div style="margin:0 0 10px;"><button style="' + btnS + '" onclick="tevChampRestore(this)">♻️ 從歸檔還原名人堂（補回被誤刪的冠軍，不覆蓋現有）</button></div>';
-  if (!champData.champions.length) html += '<p style="color:#888;">尚無冠軍紀錄。賽事完賽（或強制完賽指定冠軍）後自動加入。</p>';
+  if (!champData.champions.length) html += '<p style="color:#5a6878;">尚無冠軍紀錄。賽事完賽（或強制完賽指定冠軍）後自動加入。</p>';
   else {
     var ipS = 'padding:4px 6px;background:#ffffff;color:#1a2332;border:1px solid #d6dbe3;border-radius:4px;';
+    html += '<div id="champ-list">';
     champData.champions.forEach(function (c, i) {
       // v6.244：這一欄是「賽事日期」＝開賽日，不是冠軍產生時間。
       var dateStr = tournDateTW(c);
@@ -2095,11 +2231,12 @@ async function loadTournamentAdmin() {
         + '<button style="' + btnD + '" onclick="tevChampDelete(\'' + c.id + '\',this)">刪除</button>'
         + '</div>';
     });
+    html += '</div>';
   }
-  html += '</div>';
+  html += '</div></div>';
   html += '</div>';
   // >>> v6603-season-admin-panel
-  el.innerHTML = '<section id="admin-season-panel"></section>' + html;
+  el.innerHTML = '<section id="admin-season-panel" data-av="season"></section>' + html;
   void loadSeasonPanel();
   // <<< v6603-season-admin-panel
 }
@@ -3178,7 +3315,7 @@ function renderTournamentStats(el, data) {
         const champCell = tsChampDeckCellHtml(a);   // ⭐v1.79 冠軍牌型＝牌組原型規則（判不出來才退回主力寶可夢）
         const dur = (a.finishedAt && (a.startedAt || a.createdAt)) ? (a.finishedAt - (a.startedAt || a.createdAt)) : 0;
         return '<tr><td>' + _tsFmtDateTime(a.finishedAt) + '</td><td>' + _tsFmtDuration(dur) + '</td>'
-          + '<td><button onclick="tevShowBracket(\'' + encodeURIComponent(a.eventId) + '\')" style="background:none;border:none;color:#7fd0ff;text-decoration:underline;cursor:pointer;padding:0;font-size:.9rem;" title="點看賽程與回放">' + escapeHtml(a.eventName || '錦標賽') + '</button></td>'
+          + '<td><button onclick="tevShowBracket(\'' + encodeURIComponent(a.eventId) + '\')" style="background:none;border:none;color:#1f5bb8;text-decoration:underline;cursor:pointer;padding:0;font-size:.9rem;" title="點看賽程與回放">' + escapeHtml(a.eventName || '錦標賽') + '</button></td>'
           + '<td>' + (a.playerCount || (a.players || []).length) + '</td>'
           + '<td>' + (a.championName ? escapeHtml(a.championName) + ' 🏆' : '—') + (a.championUid ? '<br>' + tsArchiveDeckButton(a, a.championUid, '🏆 冠軍牌組') : '') + '</td><td>' + champCell + '</td>'
           + '<td><button style="background:#c0392b;color:#fff;border:none;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:.8rem;" onclick="tevDeleteArchive(\'' + encodeURIComponent(a.eventId) + '\', this)">🗑️ 刪除</button></td></tr>';
@@ -3188,21 +3325,71 @@ function renderTournamentStats(el, data) {
   tvSetRows('tsArchives', archives);
 }
 
+// >>> v6759-admin-pages
+// ⭐v6.759（站長 2026-12-25）18 個分頁合併成 12 頁。一頁可以有幾個子分頁（views）；每個 view 對到一個內容容器 tab（#tab-<tab>），
+//   part＝只顯示容器裡標了 data-av="…" 的那幾塊（同一次載入，換子分頁不重讀）；extra＝同一頁下面再接的第二個容器。
+//   載入函式、資料端點都沿用原本的；這裡是選單與「誰顯示在哪裡」的唯一設定。
+const ADMIN_PAGES = [
+  { id:'home', group:'日常', label:'首頁', find:'總覽 待辦 帳號總數', views:[{ id:'home', tab:'overview' }] },
+  { id:'battles', group:'日常', label:'對戰', find:'房間 觀戰 診斷 oracle firebase 訊息 聊天', views:[
+    { id:'live', label:'正式站房間', tab:'oracle-rooms' }, { id:'history', label:'對戰紀錄', tab:'matches', find:'歷史 房號' }, { id:'beta', label:'測試站房間', tab:'firebase-rooms' }] },
+  { id:'players', group:'日常', label:'玩家', find:'帳號 email 查詢', views:[
+    { id:'accounts', label:'帳號', tab:'users', find:'外框' }, { id:'cases', label:'處分', tab:'moderation', find:'禁言 停權 ban 限制參賽' }, { id:'player', label:'玩家資料', tab:'player', when:'open' }] },
+  { id:'feedback', group:'日常', label:'意見回饋', find:'回饋 回覆', views:[{ id:'feedback', tab:'feedback' }] },
+  { id:'tournament', group:'賽事', label:'錦標賽', find:'比賽 報名 開賽 裁定', views:[
+    { id:'event', label:'賽事', tab:'tournament', part:'event' }, { id:'rules', label:'規則與公告', tab:'tournament', part:'rules', extra:{ tab:'monitor', part:'tourn' }, find:'限時 操作時間 未進場 時限 置頂 聊天室' },
+    { id:'season', label:'賽季與名人堂', tab:'tournament', part:'season', find:'冠軍 換季' }, { id:'stats', label:'賽事統計', tab:'tournament-stats', find:'歷屆 賽程 冠軍榜' }] },
+  { id:'ranked', group:'賽事', label:'積分賽', find:'天梯 階級', views:[
+    { id:'players', label:'玩家與數據', tab:'ranked-stats', find:'統計 勝率' }, { id:'season', label:'賽季', tab:'ranked', part:'season', find:'結算 排名' },
+    { id:'rules', label:'規則設定', tab:'ranked', part:'rules', find:'參數 開放時段 計時 配對 測試名單 外框' }, { id:'cases', label:'處置與禁賽', tab:'ranked', part:'cases', find:'衝突 調分 作廢' }] },
+  { id:'decks', group:'牌組與數據', label:'牌組查詢', find:'構築 牌表 冠軍牌組 複製', views:[
+    { id:'rank', label:'牌組排行', tab:'decks', part:'rank', find:'高勝率 常用' }, { id:'build', label:'用卡片找構築', tab:'decks', part:'build', find:'搭配' }] },
+  { id:'cards', group:'牌組與數據', label:'原型與卡片設定', views:[
+    { id:'rules', label:'原型規則', tab:'deck-rules', part:'rules', find:'牌組原型 序位' }, { id:'usage', label:'使用率與報告圖', tab:'deck-rules', part:'stats', find:'環境圖 奪冠報告 對戰勝率 矩陣 先後攻 影片' },
+    { id:'preset', label:'預設牌組', tab:'preset-decks', find:'預組 匯入 下架' }, { id:'policy', label:'卡包與賽季', tab:'card-policy', find:'允許標' }] },
+  { id:'stats', group:'牌組與數據', label:'對戰統計', find:'卡牌使用率 玩家排行 時段 趨勢 勝因', views:[{ id:'stats', tab:'stats' }] },
+  { id:'settings', group:'系統', label:'全站設定', find:'廣播 好友 私聊 版本 長輪詢 卡圖 回放 開關', views:[{ id:'settings', tab:'monitor', part:'settings', extra:{ tab:'broadcast' } }] },
+  { id:'health', group:'系統', label:'異常與維護', views:[{ id:'diag', label:'玩家回報的異常', tab:'monitor', part:'diag', find:'監控 lag 卡頓' }, { id:'tools', label:'維護工具', tab:'tools', find:'寫入 audit 對帳 重算 firestore' }] },
+  { id:'changelog', group:'系統', label:'更新紀錄', find:'版本 changelog', views:[{ id:'changelog', tab:'changelog' }] },
+];
+let currentView = { page:'home', view:'home' };
+/** 找 view：可以給 '頁/子分頁'，也可以給舊的分頁代號（別的功能跳轉、深連結都用舊代號）。 */
+function adminViewOf(name, part) {
+  const [pid, vid] = String(name).split('/');
+  for (const page of ADMIN_PAGES) for (const view of page.views) {
+    if (vid !== undefined ? (page.id === pid && view.id === vid) : (view.tab === name && (!part || view.part === part))) return { page, view };
+  }
+  return null;
+}
+/** 同一個容器換子分頁時不用重讀的（內容整頁一次載好）；monitor 不在內：設定與異常各讀各的，不一起打。 */
+const ADMIN_KEEP_TABS = new Set(['tournament', 'ranked', 'deck-rules', 'decks']);
 window.switchTab = function(name, opts) {
-  currentTab = name;
-  // v1.41 點「Oracle 對戰」分頁預設只載「進行中」(server 只查 playing 房→快很多)；要看全部再按「全部」
+  const hit = adminViewOf(name, opts && opts.part); if (!hit) return undefined;
+  const { page, view } = hit, same = currentTab === view.tab && ADMIN_KEEP_TABS.has(view.tab) && !!document.getElementById('tab-' + view.tab).firstChild && !(opts && opts.reload);
+  currentTab = view.tab; currentView = { page: page.id, view: view.id };
+  if (view.tab !== 'player' && String(location.hash || '').startsWith('#/player/')) history.replaceState(null, '', location.pathname + location.search);   // 離開玩家頁：清掉深連結，之後再點同一位玩家才會有反應
+  window.monPart = view.tab === 'monitor' ? view.part : (view.extra && view.extra.tab === 'monitor' ? view.extra.part : '');
+  // v1.41 點「正式站房間」預設只載「進行中」(server 只查 playing 房→快很多)；要看全部再按「全部」
   // v1.76：跨分頁跳轉（例：牌組原型統計 →「看房間」）可指定要停在哪個狀態分頁（opts.status）。
-  if (name === 'oracle-rooms') statusFilter = (opts && opts.status) || 'playing';
-
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  document.querySelectorAll('.tab-content').forEach(c => c.style.display = c.id === 'tab-' + name ? 'block' : 'none');
-  window.adminWorkspace?.viewChanged(name);
-  return loadActive();   // v1.76：回傳載入的 Promise，讓跨分頁跳轉可以等載完再填表單
+  if (view.tab === 'oracle-rooms') statusFilter = (opts && opts.status) || 'playing';
+  const shown = [view, view.extra].filter(Boolean);
+  document.querySelectorAll('.tab-content').forEach(c => {
+    const v = shown.find(x => 'tab-' + x.tab === c.id);
+    c.style.display = v ? 'block' : 'none'; c.style.order = v === view.extra ? '2' : '1';
+    if (v) { if (v.part) c.dataset.part = v.part; else delete c.dataset.part; }
+  });
+  window.adminWorkspace?.viewChanged(page.id, view.id);
+  if (view.extra) (view.extra.tab === 'monitor' ? loadMonitor : loadBroadcastAdmin)();
+  return same ? undefined : loadActive();   // v1.76：回傳載入的 Promise，讓跨分頁跳轉可以等載完再填表單
 };
+// <<< v6759-admin-pages
 
 window.loadActive = function(forceRefresh = false) {
   let p;
   if (currentTab === 'overview') p = loadOverview();
+  else if (currentTab === 'decks') p = loadDeckFinder(forceRefresh);  // v6.759 牌組查詢
+  else if (currentTab === 'player') p = loadPlayerPage();
+  else if (currentTab === 'tools') p = loadToolsPage();
   else if (currentTab === 'oracle-rooms') p = loadOracleRooms();
   else if (currentTab === 'firebase-rooms') p = loadFirebaseRooms();
   else if (currentTab === 'users') p = loadUsers(forceRefresh);  // v0.21: 切 tab 用 cache，按 Refresh 才 reset
@@ -3220,15 +3407,15 @@ window.loadActive = function(forceRefresh = false) {
   else if (currentTab === 'monitor') p = loadMonitor();  // v1.67 對戰連線監控
   else if (currentTab === 'ranked') p = loadRankedAdmin();  // ⭐v1.94 積分賽管理
   else if (currentTab === 'ranked-stats') p = loadRankedStats(forceRefresh);  // ⭐v2.02 積分賽統計
-  document.getElementById('last-update').textContent = 'Updated: ' + new Date().toLocaleTimeString('zh-TW');
+  document.getElementById('last-update').textContent = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' 更新';
   return p;
 };
 // v1.16：手動 Refresh — 按鈕顯示「更新中…」直到該頁載入完成，給明確回饋
 //   （解決部分頁如「Oracle 對戰」按 Refresh 像沒反應的問題）。
 window.manualRefresh = async function(btn) {
   const orig = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = '🔄 更新中…'; }
-  try { await loadActive(true); }
+  if (btn) { btn.disabled = true; btn.textContent = '更新中…'; }
+  try { if (currentView.page === 'settings') loadBroadcastAdmin(); else if (currentView.page === 'tournament' && currentView.view === 'rules') loadMonitor(); await loadActive(true); }
   finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }
 };
 
@@ -3274,7 +3461,7 @@ function clEntriesHtml(entries, q) {
   const needle = String(q || '').trim().toLowerCase();
   const strip = function (h) { return String(h).replace(/<[^>]+>/g, ''); };
   const list = needle ? entries.filter(function (e) { return (e.ver + strip(e.summaryHtml) + strip(e.bodyHtml)).toLowerCase().indexOf(needle) >= 0; }) : entries;
-  if (!list.length) return '<p style="color:#888;">沒有符合的更新紀錄。</p>';
+  if (!list.length) return '<p style="color:#5a6878;">沒有符合的更新紀錄。</p>';
   return list.map(function (e) {
     return '<details style="border:1px solid #e1e6ee;border-radius:6px;background:#fff;margin:0 0 6px;">'
       + '<summary style="padding:8px 12px;cursor:pointer;line-height:1.65;"><span style="display:inline-block;min-width:4.2em;margin-right:.5em;padding:.05em .45em;border-radius:4px;background:#e8f0fb;color:#2a5fa8;font-weight:600;font-size:.8rem;text-align:center;">' + escapeHtml(e.ver) + '</span>'
@@ -3293,7 +3480,7 @@ window.clAdminFilter = function (q) {
 async function loadChangelogAdmin() {
   const el = document.getElementById('tab-changelog');
   if (!el) return;
-  el.innerHTML = '<div style="padding:16px;color:#aaa;">載入中…</div>';
+  el.innerHTML = '<div style="padding:16px;color:#5a6878;">載入中…</div>';
   let fullHtml = '';
   try {
     const get = async function (f) { const r = await fetch(CL_SITE_BASE + '/' + f, { cache: 'no-cache' }); if (!r.ok) throw new Error(f + ' HTTP ' + r.status); return r.text(); };
@@ -3320,7 +3507,7 @@ async function loadChangelogAdmin() {
     '<details style="max-width:900px;margin:8px 16px 16px;border:1px solid #e1e6ee;border-radius:6px;"><summary style="padding:8px 12px;cursor:pointer;color:#666;">🛠️ 進階：首頁更新記錄覆蓋編輯（平常用不到）</summary>' +
     '<div style="max-width:900px;padding:16px;">' +
       '<h2 style="margin-top:0;">📋 首頁更新記錄編輯</h2>' +
-      '<p style="color:#aaa;font-size:.9rem;line-height:1.6;">直接編輯首頁「版本更新記錄」要顯示的內容(HTML)。儲存後首頁(beta 站與正式站共用此設定)會改顯示這份；清空後恢復程式內建版本。<br>每筆格式：&lt;details open&gt;&lt;summary&gt;&lt;span class=&quot;ver-badge&quot;&gt;vX.X&lt;/span&gt; &lt;b&gt;大標題&lt;/b&gt;&lt;br&gt;摘要&lt;/summary&gt;&lt;div class=&quot;log-body&quot;&gt;細節&lt;/div&gt;&lt;/details&gt;（玩家只看得到 &lt;b&gt; 大標題；可向 Claude 索取整段 HTML 再微調文字）。玩家重整首頁後生效。</p>' +
+      '<p style="color:#5a6878;font-size:.9rem;line-height:1.6;">直接編輯首頁「版本更新記錄」要顯示的內容(HTML)。儲存後首頁(beta 站與正式站共用此設定)會改顯示這份；清空後恢復程式內建版本。<br>每筆格式：&lt;details open&gt;&lt;summary&gt;&lt;span class=&quot;ver-badge&quot;&gt;vX.X&lt;/span&gt; &lt;b&gt;大標題&lt;/b&gt;&lt;br&gt;摘要&lt;/summary&gt;&lt;div class=&quot;log-body&quot;&gt;細節&lt;/div&gt;&lt;/details&gt;（玩家只看得到 &lt;b&gt; 大標題；可向 Claude 索取整段 HTML 再微調文字）。玩家重整首頁後生效。</p>' +
       '<p style="color:#e9b949;font-size:.88rem;line-height:1.6;">⚠ v6.306 起首頁有「靜態檔閘門」：只有 static/changelog.html 最後一行的 &lt;!-- ptcg-override-gen:N --&gt; 為非 0 時，首頁才會來讀這份設定（N=0 是現況，首頁完全不讀、省最大宗 Firestore 讀取）。要啟用或改內容：儲存後把 N 改成非 0（每改一次內容就 +1）並出一版；清空後把 N 改回 0。</p>' +
       '<textarea id="cl-html" rows="22" style="width:100%;box-sizing:border-box;margin-top:4px;font-family:monospace;font-size:13px;line-height:1.5;" placeholder="貼上首頁更新記錄 HTML…（留空 = 用程式內建版本）">' + escapeHtml(html) + '</textarea>' +
       '<div style="margin-top:12px;">' +
@@ -3360,7 +3547,7 @@ const CARD_POLICY_DEFAULT = { allowedMarks: ['H','I','J'], lockedSets: [] };
 async function loadCardPolicyAdmin() {
   const el = document.getElementById('tab-card-policy');
   if (!el) return;
-  el.innerHTML = '<div style="padding:16px;color:#aaa;">載入中…</div>';
+  el.innerHTML = '<div style="padding:16px;color:#5a6878;">載入中…</div>';
 
   let policy = null;
   try {
@@ -3405,7 +3592,7 @@ async function loadCardPolicyAdmin() {
   el.innerHTML =
     '<div style="max-width:1000px;padding:16px;">'
       + '<h2 style="margin-top:0;">🗂️ 卡包與賽季容許</h2>'
-      + '<p style="color:#aaa;font-size:.9rem;line-height:1.7;">'
+      + '<p style="color:#5a6878;font-size:.9rem;line-height:1.7;">'
         + '這裡設定的是<b>牌組編輯器與對戰的合法性</b>：沒有勾選的標、以及勾為「暫不開放」的卡包，'
         + '玩家組進牌組時會被判定為不合格卡牌，也不能拿去對戰。<br>'
         + '玩家端最慢 10 分鐘內生效（瀏覽器有 10 分鐘快取，<b>重新整理不會提前</b>；'
@@ -3420,15 +3607,15 @@ async function loadCardPolicyAdmin() {
         + (isOverride ? '● 目前套用的是這個後台設定。' : '● 目前<b>沒有</b>後台設定，全站使用程式內建值。按下儲存後才會改用後台設定。')
       + '</p>'
       + '<h3 style="margin-bottom:6px;">賽季（可用的標）</h3>'
-      + '<p style="color:#aaa;font-size:.86rem;margin-top:0;">明年賽季改成 I/J/K 時，把 H 的勾取消、把 K 勾起來即可。'
+      + '<p style="color:#5a6878;font-size:.86rem;margin-top:0;">明年賽季改成 I/J/K 時，把 H 的勾取消、把 K 勾起來即可。'
         + '⚠ 至少要勾一個，全部取消不會被接受。沒勾的標會在卡牌資料庫落進【已退標】。</p>'
       + '<div style="margin-bottom:18px;">' + markBoxes + '</div>'
       + '<h3 style="margin-bottom:6px;">暫不開放組牌／對戰的卡包</h3>'
-      + '<p style="color:#aaa;font-size:.86rem;margin-top:0;">勾起來的卡包：玩家在卡牌資料庫<b>查得到</b>，但不能組進牌組、不能對戰。'
+      + '<p style="color:#5a6878;font-size:.86rem;margin-top:0;">勾起來的卡包：玩家在卡牌資料庫<b>查得到</b>，但不能組進牌組、不能對戰。'
         + '新卡包的卡效果還沒實裝完成之前請保持勾選。</p>'
       + '<div style="margin-bottom:12px;max-height:260px;overflow:auto;border:1px solid #333;border-radius:5px;padding:10px;">' + setBoxes + '</div>'
       + '<div style="margin-bottom:18px;">'
-        + '<label style="color:#aaa;font-size:.86rem;">另外手動加上的卡包代號（逗號分隔，通常留空；⚠ 區分大小寫）：</label><br>'
+        + '<label style="color:#5a6878;font-size:.86rem;">另外手動加上的卡包代號（逗號分隔，通常留空；⚠ 區分大小寫）：</label><br>'
         + '<input id="cp-extra" type="text" value="' + escapeHtml(extraLocked.join(',')) + '" style="width:100%;box-sizing:border-box;margin-top:4px;padding:6px;font-family:monospace;" placeholder="例如 M7,M7a">'
       + '</div>'
       + '<div>'
@@ -3490,20 +3677,22 @@ async function loadCardPolicyAdmin() {
 async function loadBroadcastAdmin() {
   const el = document.getElementById('tab-broadcast');
   if (!el) return;
-  el.innerHTML = '<div style="padding:16px;color:#aaa;">載入中…</div>';
+  el.innerHTML = '<div style="padding:16px;color:#5a6878;">載入中…</div>';
   let cfg = { enabled:false, text:'', turns:[] };
   try {
     const snap = await getDoc(doc(dbF, 'config', 'broadcast'));
     if (snap.exists()) { const d = snap.data(); cfg = { enabled:!!d.enabled, text:(d.text||''), turns:Array.isArray(d.turns)?d.turns:[] }; }
-  } catch(e) { /* 沒設定過 → 用空值 */ }
+  } catch(e) {   // 讀不到就不給表單：空白表單按下儲存會把原本的廣播蓋掉
+    el.innerHTML = '<div class="card admin-wide"><h2 style="margin-top:0;">對戰中廣播</h2><p>讀不到目前的廣播設定。</p><button type="button" class="ghost" onclick="loadBroadcastAdmin()">再讀一次</button></div>'; return;
+  }
   el.innerHTML =
-    '<div style="max-width:680px;padding:16px;">' +
-      '<h2 style="margin-top:0;">📢 系統廣播設定</h2>' +
-      '<p style="color:#aaa;font-size:.9rem;line-height:1.6;">玩家在「指定回合」開始時，對戰畫面上方會跑一次廣播跑馬燈（回合 = 先攻+後攻各一輪 +1；例如第 4 回合 = 雙方各打過 3 輪）。<br>beta 站與正式站玩家共用這份設定；玩家每次重整頁面後會重新讀取最新設定。</p>' +
+    '<div class="card admin-wide">' +
+      '<h2 style="margin-top:0;">對戰中廣播</h2>' +
+      '<details class="admin-more"><summary>說明</summary><p style="color:#5a6878;font-size:.9rem;line-height:1.6;">玩家在「指定回合」開始時，對戰畫面上方會跑一次廣播跑馬燈（回合 = 先攻+後攻各一輪 +1；例如第 4 回合 = 雙方各打過 3 輪）。<br>beta 站與正式站玩家共用這份設定；玩家每次重整頁面後會重新讀取最新設定。</p></details>' +
       '<label style="display:block;margin:14px 0;font-weight:600;"><input type="checkbox" id="bc-enabled"' + (cfg.enabled?' checked':'') + '> 啟用廣播</label>' +
       '<label style="display:block;margin:14px 0;font-weight:600;">廣播文字：<br><textarea id="bc-text" rows="3" style="width:100%;box-sizing:border-box;margin-top:4px;" placeholder="例如：最新版本 v5.478，請大家重新整理頁面更新！">' + escapeHtml(cfg.text) + '</textarea></label>' +
       '<label style="display:block;margin:14px 0;font-weight:600;">顯示回合（用半形逗號分隔，例如 1,4,7）：<br><input type="text" id="bc-turns" style="width:100%;box-sizing:border-box;margin-top:4px;" value="' + escapeHtml(cfg.turns.join(',')) + '" placeholder="1,4,7"></label>' +
-      '<button id="bc-save" style="padding:9px 24px;background:#7a1fa2;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:1rem;">儲存設定</button>' +
+      '<button id="bc-save" style="padding:9px 24px;background:#1f5bb8;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:1rem;">儲存設定</button>' +
       '<span id="bc-status" style="margin-left:14px;"></span>' +
     '</div>';
   document.getElementById('bc-save').onclick = async () => {
@@ -3520,68 +3709,104 @@ async function loadBroadcastAdmin() {
     }
   };
 }
-window.loadBroadcastAdmin = loadBroadcastAdmin;
+window.loadBroadcastAdmin = loadBroadcastAdmin; window.loadTournamentAdmin = loadTournamentAdmin; window.loadStats = loadStats;   // 頁面上的「重新整理」要用
 
-// ── Tab: Overview (v0.4 三大類別) ────────────────────────────────
+// >>> v6759-admin-shared
+/** 複製文字；成功才把按鈕改成「已複製」，瀏覽器不給寫剪貼簿時退回舊方法，再不行就把文字攤開讓人自己選。 */
+window.adminCopy = async function (text, btn) {
+  if (!text) return false;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch (e) {
+    const a = document.createElement('textarea'); a.value = text; a.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(a); a.select();
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    a.remove();
+  }
+  if (!ok) { pushModal('<div class="modal-bg" onclick="if(event.target===this)popModal()"><div class="modal"><h3>選取下面的文字複製</h3><textarea readonly rows="18" style="width:100%;box-sizing:border-box;">' + escapeHtml(text) + '</textarea><div style="margin-top:12px;text-align:right;"><button onclick="popModal()">關閉</button></div></div></div>'); return false; }
+  if (btn) { const old = btn.dataset.label || btn.textContent; btn.dataset.label = old; btn.textContent = '已複製'; setTimeout(() => { if (btn.isConnected) btn.textContent = old; }, 1800); }
+  return true;
+};
+const _deckCopy = new Map();
+/** 一副牌的「複製牌組文字」按鈕；文字格式＝牌組編輯器「匯入文字」（與玩家牌組明細同一支 playerDeckImportText）。資料不完整就不給複製。 */
+function deckCopyButton(key, name, entries, label = '複製牌組文字', cls = '') {
+  const t = playerDeckImportText(name, sortDeckEntries(entries));
+  if (_deckCopy.size > 400) _deckCopy.clear();
+  _deckCopy.set(key, t.text);
+  return '<button type="button" class="' + cls + '" ' + (t.error ? 'disabled title="' + escapeHtml(t.error) + '" ' : '') + 'data-copy="' + escapeHtml(key) + '" onclick="copyDeckByKey(this)">' + escapeHtml(label) + '</button>';
+}
+window.copyDeckByKey = function (btn) { return window.adminCopy(_deckCopy.get(btn.dataset.copy) || '', btn); };
+// <<< v6759-admin-shared
+
+// >>> v6759-home
+// ── 首頁：先列要處理的事，再列現在的數字。只在打開或按「重新整理」時讀一次，沒有輪詢；不數測試站房間（?home=1）。
+const _homeTies = new Map();   // 進行中的賽事 → 還有幾場等待裁定
 async function loadOverview() {
   const el = document.getElementById('tab-overview');
-  el.innerHTML = '<h2>📊 系統總覽</h2><div class="empty">Loading…（用戶 / 對戰 / 意見回饋統計；首次需完整掃描帳號，帳號越多等待越久；之後使用五分鐘快取）</div>';
-  const stats = await api('/api/admin/stats');
-  if (!stats || stats.error) { el.innerHTML = '<div class="empty">Error: ' + (stats?.error || 'unknown') + '</div>'; return; }
-  const u = stats.users || {};
-  const fb = stats.firebase || {};
-  const fbk = stats.feedback || {};
-  const o = stats.oracle || {};
-  // 對戰統計：firebase 主站 + oracle 試營運 合計
-  const battleTotal = (fb.total ?? 0) + (o.total ?? 0);
-  const battlePlaying = (fb.playing ?? 0) + (o.playing ?? 0);
-  const battleLobby = (fb.lobby ?? 0) + (o.lobby ?? 0);
-  const battleEnded = (fb.ended ?? 0) + (o.ended ?? 0);
-  const battleNew24h = (fb.new24h ?? 0) + (o.new24h ?? 0);
-  el.innerHTML = `
-    <h2>📊 系統總覽</h2>
-
-    <div class="stat-section-label">👤 用戶統計${u.at ? '<span style="font-weight:400;font-size:.78rem;color:#9aa3b0;margin-left:8px;">資料時間 ' + new Date(u.at).toLocaleString('zh-TW') + '（五分鐘快取，過期後背景更新）</span>' : ''}</div>
-    ${u.enabled === false || u.error ? `<div class="empty">${u.error || 'Firebase auth 未初始化'}</div>` : `
-      ${u.complete === true ? '<p class="small">完整掃描 Firebase Auth 帳號 UID，包含會員與匿名帳號；不是同時在線人數，也不等於實際玩家人數。</p>' : '<p class="small" style="color:#b45309;">舊版伺服器統計可能受 50,000 筆上限截斷，請更新伺服器後查看完整總數。</p>'}
-      <div class="stats-grid">
-        <div class="stat-card"><div class="stat-label">${u.complete === true ? '帳號總數（含匿名）' : '已掃描帳號數（舊版）'}</div><div class="stat-value">${u.total ?? '?'}</div></div>
-        <div class="stat-card"><div class="stat-label">會員 (有 Email)</div><div class="stat-value">${u.members ?? '?'}</div></div>
-        <div class="stat-card"><div class="stat-label">匿名</div><div class="stat-value">${u.anonymous ?? '?'}</div></div>
-        <div class="stat-card"><div class="stat-label">過去 24h 登入</div><div class="stat-value">${u.active24h ?? '?'}</div></div>
-      </div>
-    `}
-
-    <div class="stat-section-label">⚔️ 對戰統計（Firebase 主站 + Oracle 試營運 合計）</div>
-    <div class="stats-grid">
-      <div class="stat-card"><div class="stat-label">線上對戰總次數</div><div class="stat-value">${battleTotal}</div></div>
-      <div class="stat-card"><div class="stat-label">⚔️ 進行中</div><div class="stat-value">${battlePlaying}</div></div>
-      <div class="stat-card"><div class="stat-label">🏠 等待中</div><div class="stat-value">${battleLobby}</div></div>
-      <div class="stat-card"><div class="stat-label">✅ 已結束</div><div class="stat-value">${battleEnded}</div></div>
-      <div class="stat-card"><div class="stat-label">過去 24h 新增</div><div class="stat-value">${battleNew24h}</div></div>
-    </div>
-    <div class="small" style="color:#9aa3b0; margin: -10px 0 16px;">
-      ※ 拆分：Firebase ${fb.total ?? 0} 場 / Oracle ${o.total ?? 0} 場 · Oracle 累計訊息：${o.messages ?? 0}
-    </div>
-
-    <div class="stat-section-label">💬 意見回饋</div>
-    ${fbk.enabled === false || fbk.error ? `<div class="empty">${fbk.error || 'Firebase feedbacks 未初始化'}</div>` : `
-      <div class="stats-grid">
-        <div class="stat-card"><div class="stat-label">意見總數</div><div class="stat-value">${fbk.total ?? '?'}</div></div>
-        <div class="stat-card ${fbk.unreplied > 0 ? 'firebase' : ''}"><div class="stat-label">未回覆數</div><div class="stat-value">${fbk.unreplied ?? '?'}</div></div>
-        <div class="stat-card"><div class="stat-label">過去 24h 新增</div><div class="stat-value">${fbk.new24h ?? '?'}</div></div>
-      </div>
-    `}
-
-    <div class="stat-section-label" style="margin-top:1.5rem">🔍 Firestore 寫入 Audit（定位寫入暴量元兇）</div>
-    <button class="btn btn-primary" onclick="runFirestoreAudit()" style="margin-bottom:0.5rem">執行 Audit（讀 ~30 個 aggregate query）</button>
-    <div id="write-audit-result" class="small" style="color:#888">點按鈕後列出各 collection 過去 1 小時 / 24 小時的寫入分佈。</div>
-
-    <div class="stat-section-label" style="margin-top:1.5rem">🧰 牌組公布欄・數字對帳</div>
-    <button class="btn btn-primary" onclick="runDeckPostRecount(this)" style="margin-bottom:0.5rem">🔢 重算按讚／下載／留言數</button>
-    <div id="dp-recount-result" class="small" style="color:#888">每篇投稿上的按讚數、下載數、留言數是快照（真正的依據是明細）。留言送出或刪除時如果剛好斷線，數字就會對不上。按這顆會用明細重算並修正，不會刪除任何資料。</div>
-  `;
+  el.innerHTML = '<div class="empty">載入中…</div>';
+  const _ok = (r) => (r && !r.error) ? r : null;
+  const [st, ev, cf, ss, dp] = (await Promise.all([api('/api/admin/stats?home=1'), api('/api/tournament/admin/events'), api('/api/admin/ranked/conflicts'), api('/api/admin/ranked/seasons'), api('/api/tournament/admin/daily-preset')])).map(_ok);
+  const events = (ev && Array.isArray(ev.events)) ? ev.events.filter(e => e.status !== 'finished') : [];
+  const running = events.filter(e => e.status === 'running').slice(0, 4);
+  const ties = await Promise.all(running.map(e => api('/api/tournament/admin/tie-matches?eventId=' + encodeURIComponent(e._id)).then(_ok)));
+  if (currentTab !== 'overview') return;
+  const u = (st && st.users) || {}, o = (st && st.oracle) || {}, fb = (st && st.feedback) || {};
+  const todo = [], num = (v) => (v === null || v === undefined) ? '—' : Number(v).toLocaleString();
+  const row = (name, text, view, label, main) => todo.push('<div class="home-todo"><strong>' + name + '</strong><span>' + text + '</span><button type="button" class="' + (main ? '' : 'ghost') + '" onclick="switchTab(\'' + view + '\')">' + label + '</button></div>');
+  let tieN = 0; _homeTies.clear();
+  running.forEach((e, i) => {
+    _homeTies.set(e._id, ties[i] ? (ties[i].ties || []).length : 0);
+    if (!ties[i]) return row('錦標賽', escapeHtml(e.name || '賽事') + '：讀不到有沒有平手待裁定', 'tournament/event', '去看看', false);
+    const n = (ties[i].ties || []).length; tieN += n;
+    if (n) row('錦標賽', escapeHtml(e.name || '賽事') + ' 有 ' + n + ' 場平手，等待裁定', 'tournament/event', '去裁定', true);
+  });
+  const conflicts = cf && Array.isArray(cf.conflicts) ? cf.conflicts.length : null;
+  if (conflicts) row('積分賽', conflicts + ' 場分數只套用一半，雙方暫時不能排隊', 'ranked/cases', '去處置', true);
+  if (fb.unreplied > 0) row('意見回饋', num(fb.unreplied) + ' 則還沒回覆' + (fb.new24h > 0 ? '，24 小時內新增 ' + num(fb.new24h) + ' 則' : ''), 'feedback', '去回覆', false);
+  const make = dp && dp.dailyApi === 1 && Array.isArray(dp.slots) ? dp.slots.filter(s => s && s.willCreate) : [];
+  if (make.length) row('今日賽事', make.map(s => escapeHtml(String(s.name || ''))).join('、') + ' 還沒建立', 'tournament/event', '去建立', false);
+  const miss = [[!st || fb.error || fb.enabled === false || fb.unreplied === null || fb.unreplied === undefined, '意見回饋數'], [!ev, '錦標賽'], [conflicts === null, '積分賽衝突'], [!dp, '今日賽事']].filter(x => x[0]).map(x => x[1]);
+  if (miss.length) todo.push('<div class="home-todo"><strong>讀不到</strong><span>' + miss.join('、') + '，請按右上角「重新整理」再試</span></div>');
+  const season = ss && Array.isArray(ss.seasons) ? ss.seasons.find(s => rkSeasonState(s, ss.now || Date.now()) === '進行中') : null;
+  const stat = (label, v) => '<div class="stat-card"><div class="stat-label">' + label + '</div><div class="stat-value">' + num(v) + '</div></div>';
+  el.innerHTML = '<h2>要處理的事</h2><div class="card home-list">' + (todo.join('') || '<div class="home-todo"><span>目前沒有要處理的事。</span></div>') + '</div>'
+    + '<h2>現在</h2><div class="stats-grid">' + stat('進行中的對戰', o.playing) + stat('等待中的房間', o.lobby) + stat('24 小時新對戰', o.new24h) + stat('24 小時登入', u.active24h) + stat('會員帳號', u.members) + '</div>'
+    + '<div class="home-two"><section><h2>錦標賽</h2><div class="card">' + (events.length ? events.map(e => '<p class="home-line"><b>' + escapeHtml(e.name || '賽事') + '</b><br><span class="small">' + escapeHtml(TEV_ST_LABELS[e.status] || e.status || '') + '，' + (e.regCount || 0) + ' 人報名</span></p>').join('') : '<p class="home-line">' + (ev ? '目前沒有開放中的賽事。' : '讀不到賽事。') + '</p>') + '</div></section>'
+    + '<section><h2>積分賽</h2><div class="card"><p class="home-line">' + (season ? '<b>' + escapeHtml(season.name) + '</b><br><span class="small">進行中，' + (season.openEnded ? '手動結束' : '到 ' + escapeHtml(rkTime(season.endAt))) + '</span>' : (ss ? '目前沒有進行中的賽季。' : '讀不到賽季。')) + '</p></div></section></div>';
+  // 讀不到的那一項不動，免得看起來像沒事要做
+  window.adminWorkspace?.setBadges({ ...(Number.isFinite(fb.unreplied) ? { feedback: fb.unreplied } : {}), ...(ev && ties.every(Boolean) ? { tournament: tieN } : {}), ...(conflicts !== null ? { ranked: conflicts } : {}) });
 }
+// <<< v6759-home
+
+// >>> v6759-tools
+// ── 維護工具：帳號與房間總數（含測試站，會讀 Firestore）、公布欄對帳、寫入檢查。都要按了才跑。
+function loadToolsPage() {
+  const el = document.getElementById('tab-tools');
+  if (el.firstChild) return;
+  el.innerHTML = `
+    <section class="card"><h3>牌組公布欄・數字對帳</h3>
+      <p class="small muted">按讚、下載、留言數對不上時，用明細重算並修正；不會刪除任何資料。</p>
+      <button onclick="runDeckPostRecount(this)">重算按讚／下載／留言數</button>
+      <div id="dp-recount-result" class="small" style="margin-top:8px;"></div></section>
+    <section class="card"><h3>帳號與房間總數</h3>
+      <button onclick="runAccountTotals(this)">讀取總數</button>
+      <div id="account-totals" style="margin-top:8px;"></div></section>
+    <section class="card"><h3>Firestore 寫入檢查</h3>
+      <p class="small muted">列出每一類資料過去 1 小時與 24 小時的寫入量，找出是哪一類突然暴增。會用掉約 30 次讀取。</p>
+      <button onclick="runFirestoreAudit()">開始檢查</button>
+      <div id="write-audit-result" class="small" style="margin-top:8px;"></div></section>`;
+}
+window.runAccountTotals = async function (btn) {
+  const box = document.getElementById('account-totals'); if (btn) btn.disabled = true;
+  box.textContent = '讀取中…（帳號要完整掃描一次，之後五分鐘內用同一份）';
+  const s = await api('/api/admin/stats'); if (btn) btn.disabled = false;
+  if (!s || s.error) { box.textContent = '讀取失敗：' + ((s && s.error) || '?'); return; }
+  const u = s.users || {}, f = s.firebase || {}, o = s.oracle || {}, b = s.feedback || {};
+  const c = (label, v) => '<div class="stat-card"><div class="stat-label">' + label + '</div><div class="stat-value">' + (v === null || v === undefined ? '—' : Number(v).toLocaleString()) + '</div></div>';
+  box.innerHTML = (u.error || u.enabled === false ? '<p>帳號數讀不到：' + escapeHtml(u.error || 'Firebase Auth 未初始化') + '</p>' : (u.complete === true ? '' : '<p>伺服器是舊版，帳號數可能被 50,000 筆上限截斷。</p>'))
+    + '<div class="stats-grid">' + c(u.complete === true ? '帳號總數（含匿名）' : '已掃描帳號數（舊版）', u.total) + c('會員（有 Email）', u.members) + c('匿名', u.anonymous) + c('正式站房間', o.total) + c('已結束的對戰', o.ended) + c('測試站房間', f.total) + c('正式站訊息', o.messages) + c('意見回饋', b.total) + c('24 小時新回饋', b.new24h) + '</div>'
+    + (u.at ? '<p class="small">帳號資料時間 ' + new Date(u.at).toLocaleString('zh-TW') + '。帳號總數不是同時在線人數。</p>' : '');
+};
+// <<< v6759-tools
 
 // ⭐v6.189：/api/admin/deck-posts/recount 從 v6.182 就存在，但一直沒有任何按鈕 ——
 //   站長不是工程師，沒有 UI 的端點等於不存在（唯一的修法是自己打 API）。
@@ -3638,7 +3863,7 @@ window.runFirestoreAudit = async function() {
       </thead>
       <tbody>${rows}</tbody>
     </table>
-    <p class="small" style="color:#888;margin-top:0.5rem">提示：1h 寫入 &gt; 100 的 collection 即元兇。createdAt 計新建、updatedAt 計更新；某 collection 缺對應 timestamp 欄位顯示「err」。</p>
+    <p class="small" style="color:#5a6878;margin-top:0.5rem">提示：1h 寫入 &gt; 100 的 collection 即元兇。createdAt 計新建、updatedAt 計更新；某 collection 缺對應 timestamp 欄位顯示「err」。</p>
   `;
 };
 
@@ -3664,7 +3889,7 @@ async function loadOracleRooms() {
   const request = ++oracleRoomsRequest;
   primeEmailMap();  // v0.5 不 await：背景預熱 email map
   const el = document.getElementById('tab-oracle-rooms');
-  if (!oracleRoomsCache.length) el.innerHTML = '<h2>🎮 Oracle 對戰</h2><div class="empty">Loading…</div>';
+  if (!oracleRoomsCache.length) el.innerHTML = '<h2>正式站房間</h2><div class="empty">Loading…</div>';
   // v1.18: 只抓「當前 status 分頁」的房間（如停在「進行中」按 Refresh 不再撈全部已結束房 → 快很多）。
   // v6.240: 再加上 page/pageSize/range/q —— 伺服器端分頁，一次只回 50 筆。
   const _p = new URLSearchParams();
@@ -3703,7 +3928,7 @@ function _restoreOracleSearchFocus() {
 async function loadFirebaseRooms() {
   primeEmailMap();  // v0.5 不 await：背景預熱 email map
   const el = document.getElementById('tab-firebase-rooms');
-  if (!firebaseRoomsCache.length) el.innerHTML = '<h2>🔥 Firebase 對戰</h2><div class="empty">Loading…</div>';
+  if (!firebaseRoomsCache.length) el.innerHTML = '<h2>測試站房間</h2><div class="empty">Loading…</div>';
   // v1.18: 只抓當前 status 分頁的房間（同 Oracle，加速）。
   // v6.272: 伺服器端已經有上限了；這裡把 msgCounts 開關送出去（預設不送＝不算訊息數）。
   const _fp = new URLSearchParams();
@@ -3735,7 +3960,7 @@ function renderRoomsTab(el, source, rooms) {
   if (_srvCounts) { counts = _srvCounts; }
   else { counts = { lobby: 0, playing: 0, ended: 0 }; for (const r of rooms) counts[r.status] = (counts[r.status] || 0) + 1; }
   const totalCount = (counts.lobby || 0) + (counts.playing || 0) + (counts.ended || 0);
-  const sourceLabel = source === 'oracle' ? '🎮 Oracle 對戰' : '🔥 Firebase 對戰';
+  const sourceLabel = source === 'oracle' ? '正式站房間' : '測試站房間';
   // v0.90: Firebase rooms 也可刪 — 解決 zombie ended 房無法清理問題
   const showDelete = true;
   // v6.240: Oracle 走伺服器端分頁（srv 非 null）——伺服器已經只回一頁，
@@ -3795,8 +4020,7 @@ function renderRoomsTab(el, source, rooms) {
     + '<span class="small muted" style="margin-right:2px;">🕒 時間範圍：</span>'
     + ['7d', '30d', '90d', 'all'].map(r => '<span class="filter-btn' + (oracleRoomsRange === r ? ' active' : '')
         + '" onclick="setOracleRoomsRange(\'' + r + '\')">' + _rangeLabels[r] + '</span>').join('')
-    + '<span class="small muted" style="margin-left:auto;">預設近 7 天；每頁 ' + (srv.pageSize || ROOMS_PAGE_SIZE)
-    + ' 筆由伺服器切好再送（不再整包撈回瀏覽器），選「全部資料」也不會當。</span></div>') : '';
+    + '</div>') : '';
   // v1.75：牌組原型搜尋的掃描範圍提示（原型是伺服器即時算的，只能掃最近 N 間 ⇒ 被截斷時一定要講明白）
   const _as = (source === 'oracle' && srv && oracleRoomsSearch) ? oracleRoomsArchScan : null;
   const archScanHtml = _as ? ('<div class="toolbar" style="margin:0 0 10px;"><span class="small" style="color:'
@@ -3835,8 +4059,7 @@ function renderRoomsTab(el, source, rooms) {
     </div>
     ${pagerHtml}
     <div class="table-wrap"><table class="match-table"><thead><tr>
-      <th>房號</th><th>房間名稱</th><th>P1</th><th>P2</th><th>狀態</th>
-      <th>回合</th><th>最後更新</th><th>牌組</th><th>訊息</th><th>觀戰</th>${showDelete ? '<th></th>' : ''}
+      <th>房號</th><th>P1</th><th>P2</th><th>狀態</th><th>最後更新</th><th>操作</th>
     </tr></thead><tbody id="${source}-rooms-tbody">
     ${pageRooms.map(r => renderRoomRow(r, source)).join('')}
     </tbody></table></div>
@@ -3979,12 +4202,12 @@ function renderRoomRow(r, source) {
     // (2) v0.79: session anon (client 自產 anon_xxx，非 firebase auth uid)
     if (seat.provider === 'session-anon') {
       const uidShort = escapeHtml(String(seat.uid).slice(0, 12));
-      return nm + '<div class="small" style="color:#9aa3b0;font-size:10px">🎲 訪客 ' + uidShort + '…</div>';
+      return nm + '<div class="small" style="color:#5a6878;font-size:10px">🎲 訪客 ' + uidShort + '…</div>';
     }
     // (3) server enrich 但這個 user 是真匿名 firebase auth user
     if (seat.isAnonymous === true) {
       const uidShort = escapeHtml(String(seat.uid).slice(0, 8));
-      return nm + '<div class="small" style="color:#9aa3b0;font-size:10px">🕶️ 匿名 ' + uidShort + '…</div>';
+      return nm + '<div class="small" style="color:#5a6878;font-size:10px">🕶️ 匿名 ' + uidShort + '…</div>';
     }
     // (4) server enrich provider='not-found' — Firebase Auth 真的刪過此 user
     if (seat.provider === 'not-found') {
@@ -3995,7 +4218,7 @@ function renderRoomRow(r, source) {
     const em = uidEmailMap.get(seat.uid);
     if (em) return nm + '<div class="small" style="color:#7aa3ef;font-size:10px">' + escapeHtml(em) + '</div>';
     const uidPrefix = escapeHtml(String(seat.uid).slice(0, 8));
-    return nm + '<div class="small" style="color:#9aa3b0;font-size:10px">' + uidPrefix + '… (查無)</div>';
+    return nm + '<div class="small" style="color:#5a6878;font-size:10px">' + uidPrefix + '… (查無)</div>';
   }
   const p1Name = seatLabel(p1);
   const p2Name = seatLabel(p2);
@@ -4028,11 +4251,11 @@ function renderRoomRow(r, source) {
   const msgCount = r.messageCount;
   let msgBtn;
   if (msgCount === undefined) {
-    msgBtn = `<button class="btn-msg" onclick="showMessagesModal('${r._id}', '${source}')">💬 訊息</button>`;
+    msgBtn = `<button class="btn-msg" onclick="showMessagesModal('${r._id}', '${source}')">訊息</button>`;
   } else if (msgCount === 0) {
-    msgBtn = `<button class="btn-msg empty" onclick="showMessagesModal('${r._id}', '${source}')">💬 0</button>`;
+    msgBtn = `<button class="btn-msg empty" onclick="showMessagesModal('${r._id}', '${source}')">訊息 0</button>`;
   } else {
-    msgBtn = `<button class="btn-msg has-msg" onclick="showMessagesModal('${r._id}', '${source}')">💬 ${msgCount}則</button>`;
+    msgBtn = `<button class="btn-msg has-msg" onclick="showMessagesModal('${r._id}', '${source}')">訊息 ${msgCount}</button>`;
   }
   // v0.31: 用 trunc-inner div 包住，避免長名字撐爆 row
   const p1FullName = p1?.uid ? (p1.name || '?') : '';
@@ -4040,17 +4263,14 @@ function renderRoomRow(r, source) {
   const roomNameFull = r.roomName || '';
   return `
     <tr>
-      <td class="mono"><b>${r._id}</b></td>
-      <td title="${escapeHtml(roomNameFull)}"><div class="trunc-inner">${escapeHtml(roomNameFull)}</div></td>
+      <td title="${escapeHtml(roomNameFull)}"><b class="mono">${r._id}</b><div class="small"><span class="trunc-inner">${escapeHtml(roomNameFull)}</span></div></td>
       <td class="${p1Class}" title="${escapeHtml(p1FullName)}"><div class="trunc-inner">${p1Name}</div>${p1MainBadge}</td>
       <td class="${p2Class}" title="${escapeHtml(p2FullName)}"><div class="trunc-inner">${p2Name}</div>${p2MainBadge}</td>
-      <td>${statusBadge}</td>
-      <td class="num-cell">${turn}</td>
-      <td>${updatedStr}${ageMin !== null ? `<div class="small">${ageMin}m ago</div>` : ''}</td>
-      <td><button class="btn-deck" onclick="showDeckModal('${r._id}', '${source}')">🃏 牌組</button> <button class="btn-deck" style="background:#7b1fa2;color:#fff" onclick="showRoomDiag('${r._id}', '${source}')" title="卡死診斷">🔍 診斷</button></td>
-      <td>${msgBtn}</td>
-      <td>${r.status === 'playing' ? `<button class="btn-deck" style="background:#1976d2;color:#ffffff" onclick="openSpyWindow('${r._id}', '${source}')" title="Admin 隱身觀戰">\ud83d\udd0d 偷看</button>` : '<span class="small">-</span>'}</td>
-      ${showDelete ? `<td><button class="tiny danger" onclick="deleteRoomBySource('${r._id}', '${source}')" title="${source === 'firebase' ? '刪除 Firebase 房間（含 messages 子集合）' : '刪除 Oracle 房間'}">刪除</button></td>` : ''}
+      <td>${statusBadge}<div class="small">第 ${turn} 回合</div></td>
+      <td title="${updatedStr}">${ageMin === null ? '-' : ageMin < 1 ? '剛剛' : ageMin < 60 ? ageMin + ' 分鐘前' : ageMin < 1440 ? Math.floor(ageMin / 60) + ' 小時前' : updatedStr}</td>
+      <td class="row-acts">${r.status === 'playing' ? `<button class="btn-deck" onclick="openSpyWindow('${r._id}', '${source}')" title="隱身觀戰（玩家看不到）">觀戰</button>` : ''}
+        <button class="btn-deck" onclick="showDeckModal('${r._id}', '${source}')">牌組</button> ${msgBtn}
+        <details class="admin-more"><summary>更多</summary><button class="btn-deck" onclick="showRoomDiag('${r._id}', '${source}')">卡死診斷</button>${showDelete ? ` <button class="tiny danger" onclick="deleteRoomBySource('${r._id}', '${source}')" title="${source === 'firebase' ? '刪除測試站房間（含聊天訊息）' : '刪除正式站房間'}">刪除房間</button>` : ''}</details></td>
     </tr>
   `;
 }
@@ -4149,13 +4369,14 @@ window.showDeckModal = async function(code, source) {
     const total = entries.reduce((sum, e) => sum + (e.count || 0), 0);
     return `
       <div class="small" style="margin-bottom:6px;">共 ${total} 張 / 種類 ${entries.length}</div>
+      <div style="margin-bottom:8px;">${deckCopyButton('room-' + code + '-' + (seat === s0 ? 0 : 1), (seat.archetype || seat.deckName || '牌組') + '（' + (seat.name || '玩家') + '）', entries)}</div>
       ${entries.map(e => `<div class="deck-entry"><span>${escapeHtml(cardLabel(e.cardId, e.count))}</span></div>`).join('')}
     `;
   };
   document.getElementById('modal-container').innerHTML = `
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
       <div class="modal">
-        <h3>🃏 房間 ${code} 的牌組</h3>
+        <h3>房間 ${code} 的牌組</h3>
         <div class="deck-grid">
           <div class="deck-col">
             <h4>P1 — ${escapeHtml(s0?.name || '空')}</h4>
@@ -4205,6 +4426,19 @@ function playerDeckImportText(name, entries) {
   const title = String(name || '(未命名)').replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
   return { text: [`// ${title}`, `// 共 ${total} 張 / 種類 ${entries.length}`, ...lines].join('\n'), error: '' };
 }
+/** 牌表顯示與複製的順序：寶可夢 → 物品 → 支援者 → 場地 → 能量；同類張數多的在前，同張數依卡名。回新陣列。 */
+function sortDeckEntries(entries) {
+  const typeRank = (info) => {
+    if (!info) return 9;
+    if (info.supertype === 'Pokemon') return 1;
+    if (info.supertype === 'Trainer') return info.subtype === 'Supporter' ? 3 : info.subtype === 'Stadium' ? 4 : 2;
+    return info.supertype === 'Energy' ? 5 : 9;
+  };
+  return (Array.isArray(entries) ? entries : []).slice().sort((a, b) => {
+    const ia = cardInfoMap[a.cardId], ib = cardInfoMap[b.cardId];
+    return typeRank(ia) - typeRank(ib) || b.count - a.count || (ia?.name || '').localeCompare(ib?.name || '', 'zh-Hant');
+  });
+}
 // <<< v6627-player-deck-import-text
 
 // v0.96: 牌組明細 modal — 從玩家儲存牌組 list 觸發
@@ -4220,26 +4454,8 @@ window.showDeckDetail = async function(deckId) {
       <div class="modal" style="min-width:520px;"><h3>🃏 牌組明細</h3><div class="empty">載入卡牌資料中…</div></div>
     </div>`;
   await ensureCardIndex();
-  // 排序: 寶可夢→物品→支援者→場地→能量, 同類內 count desc, 同 count 用 name
-  const typeRank = (info) => {
-    if (!info) return 9;
-    if (info.supertype === 'Pokemon') return 1;
-    if (info.supertype === 'Trainer') {
-      if (info.subtype === 'Supporter') return 3;
-      if (info.subtype === 'Stadium') return 4;
-      return 2;
-    }
-    if (info.supertype === 'Energy') return 5;
-    return 9;
-  };
   const validatedCopy = playerDeckImportText(deck.name, deck.entries);
-  const entries = (validatedCopy.error ? [] : deck.entries).slice().sort((a, b) => {
-    const ia = cardInfoMap[a.cardId], ib = cardInfoMap[b.cardId];
-    const ra = typeRank(ia), rb = typeRank(ib);
-    if (ra !== rb) return ra - rb;
-    if (b.count !== a.count) return b.count - a.count;
-    return (ia?.name || '').localeCompare(ib?.name || '', 'zh-Hant');
-  });
+  const entries = sortDeckEntries(validatedCopy.error ? [] : deck.entries);
   const totalCards = entries.reduce((s, e) => s + (e.count || 0), 0);
   const copyData = validatedCopy.error ? validatedCopy : playerDeckImportText(deck.name, entries);
   const copyText = copyData.text;
@@ -4280,7 +4496,7 @@ window.closeModal = function() {
   document.getElementById('modal-container').innerHTML = '';
   // v1.50 玩家總覽：關閉時清掉 #/player/ 深連結，避免重整又跳回 modal
   const _h = String(location.hash || '');
-  if (_h.startsWith('#/player/') || _h.startsWith('#/event/')) {
+  if (_h.startsWith('#/event/')) {
     history.replaceState(null, '', location.pathname + location.search);
   }
 };
@@ -4342,7 +4558,7 @@ function renderDeckRules(el) {
     const exc = (r.excludes || []).map((x) => '<span class="rule-chip exc">' + escapeHtml(x) + '</span>').join('');
     const ids = ((r.includeIds || []).length + (r.excludeIds || []).length)
       ? '<div class="small muted">鎖定版本：' + ((r.includeIds || []).concat(r.excludeIds || []).map(escapeHtml).join(', ')) + '</div>' : '';
-    const rid = String(r._id).replace(/'/g, '&apos;');
+    const rid = jsArgAttr(r._id);
     return '<tr>'
       + '<td>' + (r.enabled === false ? '⏸' : '✅') + '</td>'
       + '<td style="text-align:center;" title="序位：數字越大越先判定">' + ruleRankOf(r) + '</td>'   // ⭐v1.78 序位（v1.79 沒填＝50）
@@ -4352,8 +4568,8 @@ function renderDeckRules(el) {
       + '<td title="序位相同時：條件越多＝描述越特定，一副牌同時符合多條規則時由條件多的那條勝出">'
       + ((r.includes || []).length + (r.excludes || []).length
          + (r.includeIds || []).length + (r.excludeIds || []).length) + ' 項</td>'
-      + '<td><button class="tiny ghost" onclick="editDeckRule(\'' + rid + '\')">編輯</button> '
-      + '<button class="tiny ghost" onclick="deleteDeckRule(\'' + rid + '\')">刪除</button></td>'
+      + '<td><button class="tiny ghost" onclick="editDeckRule(' + rid + ')">編輯</button> '
+      + '<button class="tiny ghost" onclick="deleteDeckRule(' + rid + ')">刪除</button></td>'
       + '</tr>';
   };
 
@@ -4395,7 +4611,8 @@ function renderDeckRules(el) {
       .rule-form input,.rule-form textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d6dbe3;border-radius:6px;font-size:13px;}
       .rule-form textarea{min-height:56px;resize:vertical;font-family:inherit;}
     </style>
-    <h3>🎴 牌組原型規則</h3>
+    <div data-av="rules">
+    <h3>牌組原型規則</h3>
     <p class="small muted" style="margin:2px 0 12px;">
       定義「一副牌要含哪些卡、不能含哪些卡」就算是某個牌組。之後的使用率／勝率統計會依這些規則分類。
       一副牌同時符合多條規則時，先看<b>序位</b>（預設 50；數字越大越先判定：高序位只要符合就歸給它）；
@@ -4445,7 +4662,9 @@ function renderDeckRules(el) {
       <div id="tv-mount-deckRules"></div>
     </div>
 
+    </div>
     <!-- v1.52 批次3：使用率／勝率統計 -->
+    <div data-av="stats">
     <h3 style="margin:22px 0 6px;">📊 牌組使用率與勝率</h3>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
       <label class="small" style="margin:0;">統計範圍（選好後按套用）：</label>
@@ -4510,6 +4729,7 @@ function renderDeckRules(el) {
     <div id="mx-box"><div class="empty">按「⚔️ 計算對戰勝率」開始。</div></div>
     <h4 style="margin:18px 0 6px;">🎲 先攻／後攻勝率（另外計算）</h4>
     <div id="mx-turn-box"><div class="empty">按「⚔️ 計算對戰勝率」後一起算。</div></div>
+    </div>
     <datalist id="card-name-list">${dlOpts}</datalist>`;
   const sel = document.getElementById('arch-since'); if (sel) sel.value = _archSince;
 
@@ -4546,6 +4766,194 @@ function renderDeckRules(el) {
 
   if (_archStats) renderArchetypeStats();
 }
+
+// >>> v6759-deck-finder
+// ══ 牌組查詢（server v2.29 /api/admin/deck-finder）══
+//   站長 2026-12-25：查冠軍、錦標賽、積分賽常用、高勝率的構築並能直接複製匯入；輸入幾張卡找搭配勝率高的牌組；來源自己勾，可以三個都勾。
+//   只有按了才查；伺服器把同一個來源＋時間範圍的索引留 10 分鐘，換條件不用重掃。
+const DF_KINDS = [['wr', '依勝率'], ['champion', '冠軍牌組'], ['top4', '錦標賽前四'], ['usage', '常用牌組']];
+const DF_SRC = [['ranked', '積分賽'], ['tourn', '錦標賽'], ['casual', '一般對戰']];
+const DF_DAYS = [[7, '近 7 天'], [30, '近 30 天'], [90, '近 90 天'], [180, '近 180 天'], [365, '近一年'], [0, '全部時間']];
+const DF_MIN = [1, 5, 10, 20, 50];
+const DF_PLACE = { 1: '冠軍', 2: '亞軍', 4: '四強' };
+const _df = { kind: 'wr', days: 30, min: 10, arch: '', card: '', player: '', src: { ranked: true, tourn: true, casual: false }, rank: null, build: null, sel: 0, cards: [], bdays: 90, names: null };
+try { const s = JSON.parse(localStorage.getItem('ptcg_admin_df_src') || 'null'); if (s && typeof s === 'object') for (const [k] of DF_SRC) if (typeof s[k] === 'boolean') _df.src[k] = s[k]; } catch (e) { /* 記不住也能用 */ }
+const dfNorm = (n) => String(n || '').replace(/[（(][^）)]*[）)]/g, '').trim() || String(n || '');
+/** 卡名清單（同名不同插畫合併，與伺服器 normCardName 同規則）。 */
+function dfNames() { if (!_df.names || !_df.names.size) _df.names = new Set(Object.values(cardInfoMap).map(c => dfNorm(c && c.name)).filter(Boolean)); return _df.names; }
+/** 使用者打的字 → 唯一的卡名；完全相同優先，其次只有一張包含這串字。回 { name } 或 { many: [...] }。 */
+function dfResolveCard(text) {
+  const t = dfNorm(text); if (!t) return { many: [] };
+  if (dfNames().has(t)) return { name: t };
+  const low = t.toLowerCase(), many = [...dfNames()].filter(n => n.toLowerCase().includes(low));
+  return many.length === 1 ? { name: many[0] } : { many: many.sort((a, b) => a.length - b.length).slice(0, 12), total: many.length };
+}
+function dfResolveArch(text) {
+  const t = String(text || '').trim(); if (!t) return { name: '' };
+  const names = [...new Set((_deckRules || []).map(r => r.name).filter(Boolean)), '未分類'];
+  if (names.includes(t)) return { name: t };
+  const many = names.filter(n => n.toLowerCase().includes(t.toLowerCase()));
+  return many.length === 1 ? { name: many[0] } : { many };
+}
+/** 牌組原型規則：上次讀失敗的話再試一次（只在使用者打開或查詢時，不會自己重試）。 */
+function dfRules() { if (!(_deckRules && _deckRules.length)) _deckRulesLoadPromise = null; return ensureDeckRulesLoaded(); }
+const dfSources = () => DF_SRC.map(x => x[0]).filter(k => _df.src[k]);
+const dfPct = (w, l) => (w + l ? Math.round(w / (w + l) * 1000) / 10 + '%' : '—');
+const dfDate = (ms) => ms ? twDateStr(ms) : '—';
+const dfEntries = (cards) => (cards || []).map(([cardId, count]) => ({ cardId: String(cardId), count: Number(count) }));
+const dfArch = (n) => n || '未分類';
+const dfSrcHtml = (where) => '<fieldset class="df-src"><legend>來源</legend>' + DF_SRC.map(([k, t]) => '<label><input type="checkbox" ' + (_df.src[k] ? 'checked' : '') + ' onchange="dfSrc(\'' + k + '\',this.checked,\'' + where + '\')"> ' + t + '</label>').join('') + '</fieldset>';
+const dfSel = (id, list, cur) => '<select id="' + id + '">' + list.map(([v, t]) => '<option value="' + v + '"' + (Number(v) === Number(cur) ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
+
+async function loadDeckFinder(force) {
+  const el = document.getElementById('tab-decks');
+  if (el.firstChild && !force) return;
+  if (el.firstChild && force) { const v = el.dataset.part; if (v === 'build' ? _df.cards.length : _df.rank) return v === 'build' ? dfBuild() : dfRank(); return; }
+  el.innerHTML = '<div class="empty">載入卡片資料中…</div>';
+  await Promise.all([ensureCardIndex(), dfRules()]);
+  const opt = (a) => a.map(n => '<option value="' + escapeHtml(n) + '">').join('');
+  el.innerHTML = `
+    <datalist id="df-arch-list">${opt([...new Set((_deckRules || []).map(r => r.name).filter(Boolean)), '未分類'])}</datalist>
+    <datalist id="df-card-list">${opt([...dfNames()].sort((a, b) => a.localeCompare(b, 'zh-Hant')))}</datalist>
+    <div data-av="rank">
+      <div class="df-kinds" id="df-kinds"></div>
+      <form class="df-form" onsubmit="event.preventDefault();dfRank()">
+        ${dfSrcHtml('rank')}
+        <label>牌組原型<input id="df-arch" list="df-arch-list" placeholder="全部" autocomplete="off"></label>
+        <label>含有卡片<input id="df-card" list="df-card-list" placeholder="卡名" autocomplete="off"></label>
+        <label>玩家<input id="df-player" placeholder="暱稱或 Email" autocomplete="off"></label>
+        <label>時間${dfSel('df-days', DF_DAYS, _df.days)}</label>
+        <label>最少場數${dfSel('df-min', DF_MIN.map(n => [n, n + ' 場']), _df.min)}</label>
+        <button type="submit">查詢</button>
+      </form>
+      <div id="df-rank-out"><div class="empty">選一種排行，或填條件後按「查詢」。</div></div>
+    </div>
+    <div data-av="build">
+      <form class="df-form card" onsubmit="event.preventDefault();dfAddCard()">
+        <div id="df-chips" class="df-chips"></div>
+        <label>加一張卡<input id="df-add" list="df-card-list" placeholder="卡名" autocomplete="off"></label>
+        <button type="submit" class="ghost">加入</button>
+        ${dfSrcHtml('build')}
+        <label>時間${dfSel('df-bdays', DF_DAYS, _df.bdays)}</label>
+        <button type="button" onclick="dfBuild()">找構築</button>
+      </form>
+      <div id="df-pick"></div>
+      <div id="df-build-out"><div class="empty">加入一張或幾張卡（最多 6 張），再按「找構築」。</div></div>
+    </div>`;
+  dfKinds(); dfChips();
+}
+function dfKinds() { const b = document.getElementById('df-kinds'); if (b) b.innerHTML = DF_KINDS.map(([k, t]) => '<button type="button" class="filter-btn' + (_df.kind === k ? ' active' : '') + '" aria-pressed="' + (_df.kind === k) + '" onclick="dfKind(\'' + k + '\')">' + t + '</button>').join(''); }
+window.dfSrc = function (k, on, where) {
+  _df.src[k] = !!on;
+  try { localStorage.setItem('ptcg_admin_df_src', JSON.stringify(_df.src)); } catch (e) { /* 記不住也能用 */ }
+  document.querySelectorAll('#tab-decks .df-src').forEach((f, i) => { if ((i === 0) !== (where === 'rank')) f.outerHTML = dfSrcHtml(i === 0 ? 'rank' : 'build'); });   // 兩個子分頁共用同一組勾選
+};
+window.dfKind = function (k) { _df.kind = k; dfKinds(); return window.dfRank(); };
+const dfErr = (msg) => '<div class="empty" role="alert">' + escapeHtml(msg) + '</div>';
+/** 共用：發查詢、處理換條件時舊回應不蓋新的。回資料或 null。 */
+async function dfFetch(box, q) {
+  const seq = box._dfSeq = (box._dfSeq || 0) + 1;   // 排行與找構築各算各的，互不蓋掉
+  box.innerHTML = '<div class="empty">計算中…（第一次查這個範圍要掃一次對戰紀錄，之後 10 分鐘內很快）</div>';
+  const d = await api('/api/admin/deck-finder?' + new URLSearchParams(q).toString());
+  if (seq !== box._dfSeq) return null;
+  if (!d || d.error || d.deckFinder !== 1) { box.innerHTML = dfErr(d && d.error ? '查詢失敗：' + (/Cannot GET|404/.test(d.error) ? '伺服器還沒更新，請先跑 update-tournament.bat' : dfErrText(d.error)) : '伺服器還沒更新，請先跑 update-tournament.bat'); return null; }
+  return d;
+}
+const dfErrText = (e) => { try { return JSON.parse(e).error || e; } catch (x) { return String(e).slice(0, 200); } };
+const dfMeta = (d) => '<p class="small muted df-meta">' + DF_SRC.filter(([k]) => d.scanned[k] !== undefined).map(([k, t]) => t + ' ' + Number(d.scanned[k]).toLocaleString() + (k === 'tourn' ? ' 個賽事' : ' 場')).join('、')
+  + '，資料時間 ' + new Date(d.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+  + (d.truncated.length ? '。<b>' + d.truncated.map(x => (DF_SRC.find(s => s[0] === x.source) || [])[1] + '的牌表太多，只算到 ' + dfDate(x.since) + ' 為止').join('；') + '</b>' : '') + '</p>';
+
+window.dfRank = async function () {
+  const box = document.getElementById('df-rank-out'), val = (id) => (document.getElementById(id)?.value || '').trim();
+  const onlyTourn = _df.kind === 'champion' || _df.kind === 'top4';
+  if (!onlyTourn && !dfSources().length) { box.innerHTML = dfErr('請至少勾一種來源。'); return; }
+  if (val('df-arch') && !(_deckRules && _deckRules.length)) await dfRules();
+  const arch = dfResolveArch(val('df-arch'));
+  if (arch.name === undefined) { box.innerHTML = dfErr(arch.many.length ? '符合的牌組原型不只一個：' + arch.many.slice(0, 10).join('、') : (_deckRules && _deckRules.length) ? '找不到這個牌組原型。' : '牌組原型讀取失敗，請再按一次「查詢」。'); return; }
+  let card = '';
+  if (val('df-card')) { const c = dfResolveCard(val('df-card')); if (!c.name) { box.innerHTML = dfErr(c.many.length ? '符合的卡不只一張：' + c.many.join('、') : '找不到這張卡。'); return; } card = c.name; document.getElementById('df-card').value = card; }
+  document.getElementById('df-arch').value = arch.name;
+  _df.days = Number(val('df-days')); _df.min = Number(val('df-min'));
+  const d = await dfFetch(box, { kind: _df.kind, src: dfSources().join(','), days: _df.days, min: onlyTourn ? 1 : _df.min, arch: arch.name, cards: card, player: val('df-player') });
+  if (!d) return;
+  _df.rank = d; _df.sel = 0; dfRenderRank();
+};
+/** 一列的成績文字：[大字, 小字]。 */
+function dfResult(r, kind) {
+  const rec = r.w + ' 勝 ' + r.l + ' 敗';
+  if (r.place) return [DF_PLACE[r.place] || '', r.event + (r.comm ? '（社群賽）' : '') + '，' + r.eventPlayers + ' 人' + (r.w + r.l ? '，' + rec : '')];
+  if (kind === 'usage') return [(r.w + r.l + r.t).toLocaleString() + ' 場', '勝率 ' + dfPct(r.w, r.l) + '，' + r.players + ' 人用過'];
+  const by = r.by ? DF_SRC.filter(([k]) => r.by[k]).map(([k, t]) => t + ' ' + r.by[k][0] + '–' + r.by[k][1]) : [];
+  return ['勝率 ' + dfPct(r.w, r.l), by.length > 1 ? rec + '（' + by.join('、') + '）' : (by.length ? DF_SRC.find(([k]) => r.by[k])[1] + ' ' : '') + rec];
+}
+const dfWho = (r, kind) => kind === 'usage' ? '常見構築' : escapeHtml(r.who || '（沒有暱稱）');
+const dfDeckName = (r, kind) => dfArch(r.deck) + (kind === 'usage' ? '（常見構築）' : r.who ? '（' + r.who + '）' : '');
+function dfRenderRank() {
+  const box = document.getElementById('df-rank-out'), d = _df.rank; if (!box || !d) return;
+  if (!d.rows.length) { box.innerHTML = '<div class="empty">沒有符合的牌組。可以放寬時間或最少場數。</div>' + dfMeta(d); return; }
+  const sel = Math.min(_df.sel, d.rows.length - 1), cur = d.rows[sel];
+  box.innerHTML = '<div class="df-two"><div class="df-scroll"><table class="df-t"><thead><tr><th>牌組</th><th>成績</th>' + (d.kind === 'usage' ? '' : '<th>日期</th>') + '<th><span class="sr-only">操作</span></th></tr></thead><tbody>'
+    + d.rows.map((r, i) => { const [a, b] = dfResult(r, d.kind); return '<tr class="' + (i === sel ? 'on' : '') + '"><td><button type="button" class="df-row" aria-pressed="' + (i === sel) + '" onclick="dfShow(' + i + ')"><b>' + escapeHtml(dfArch(r.deck)) + '</b><span>' + dfWho(r, d.kind) + '</span></button></td><td><b>' + escapeHtml(a) + '</b><span>' + escapeHtml(b) + '</span></td>'
+      + (d.kind === 'usage' ? '' : '<td>' + dfDate(r.at) + '</td>') + '<td>' + deckCopyButton('rank' + i, dfDeckName(r, d.kind), dfEntries(r.cards), '複製', 'ghost') + '</td></tr>'; }).join('')
+    + '</tbody></table></div><section class="card df-detail" id="df-detail" aria-label="牌組內容">' + dfDetail(cur, d.kind, 'cur') + '</section></div>'
+    + (d.total > d.rows.length ? '<p class="small">共 ' + d.total.toLocaleString() + ' 筆，顯示前 ' + d.rows.length + ' 筆。</p>' : '') + dfMeta(d);
+}
+window.dfShow = function (i) {
+  _df.sel = i; const y = document.querySelector('#df-rank-out .df-scroll')?.scrollTop || 0;
+  dfRenderRank(); const s = document.querySelector('#df-rank-out .df-scroll'); if (s) s.scrollTop = y;
+  if (matchMedia('(max-width:900px)').matches) document.getElementById('df-detail')?.scrollIntoView({ block: 'start' });
+};
+/** 60 張內容：寶可夢／訓練家／能量三欄＋複製。 */
+function dfDetail(r, kind, key) {
+  const g = dfGroup(r.cards);
+  const [a, b] = dfResult(r, kind);
+  return '<div class="df-head"><div><h3>' + escapeHtml(dfArch(r.deck)) + '</h3><p>' + (r.email ? playerLink(r.email, r.who || r.email) : dfWho(r, kind)) + '，' + escapeHtml(a) + '，' + escapeHtml(b) + '</p></div>' + deckCopyButton(key, dfDeckName(r, kind), dfEntries(r.cards)) + '</div>'
+    + dfCards(g);
+}
+const dfCards = (g) => '<div class="df-cards">' + g.filter(x => x[1].length).map(([t, es]) => '<div><h4>' + t + ' ' + es.reduce((n, e) => n + e.count, 0) + '</h4><ul>' + es.map(e => '<li><b>' + e.count + '</b>' + escapeHtml(cardInfoMap[e.cardId]?.name || '#' + e.cardId) + '</li>').join('') + '</ul></div>').join('') + '</div>';
+
+function dfChips() {
+  const b = document.getElementById('df-chips'); if (!b) return;
+  b.innerHTML = _df.cards.map((c, i) => '<span class="df-chip">' + escapeHtml(c) + '<button type="button" aria-label="移除' + escapeHtml(c) + '" onclick="dfRemoveCard(' + i + ')">✕</button></span>').join('');
+}
+window.dfRemoveCard = function (i) { _df.cards.splice(i, 1); dfChips(); };
+window.dfUseCard = function (name) {
+  const pick = document.getElementById('df-pick'); if (pick) pick.innerHTML = '';
+  if (_df.cards.includes(name)) return false;
+  if (_df.cards.length >= 6) { if (pick) pick.innerHTML = dfErr('最多 6 張卡，請先移除一張。'); return false; }
+  _df.cards.push(name); dfChips(); const i = document.getElementById('df-add'); if (i) { i.value = ''; i.focus(); }
+  return true;
+};
+window.dfAddCard = function () {
+  const v = document.getElementById('df-add').value.trim(), pick = document.getElementById('df-pick'); if (!v) return false;
+  const c = dfResolveCard(v); if (c.name) return window.dfUseCard(c.name);
+  pick.innerHTML = c.many.length ? '<p class="df-many">是哪一張？ ' + c.many.map(n => '<button type="button" class="ghost" onclick="dfUseCard(' + jsArgAttr(n) + ')">' + escapeHtml(n) + '</button>').join(' ') + (c.total > c.many.length ? ' 還有 ' + (c.total - c.many.length) + ' 張，請打完整一點' : '') + '</p>' : dfErr('找不到「' + v + '」這張卡。');
+  return false;
+};
+window.dfPartner = function (name) { if (window.dfUseCard(name)) return window.dfBuild(); };
+window.dfBuild = async function () {
+  const box = document.getElementById('df-build-out');
+  if (document.getElementById('df-add').value.trim() && !window.dfAddCard()) return;
+  if (!_df.cards.length) { box.innerHTML = dfErr('請先加入至少一張卡。'); return; }
+  if (!dfSources().length) { box.innerHTML = dfErr('請至少勾一種來源。'); return; }
+  _df.bdays = Number(document.getElementById('df-bdays').value);
+  const d = await dfFetch(box, { kind: 'build', src: dfSources().join(','), days: _df.bdays, min: 5, cards: _df.cards.join('|') });
+  if (!d) return;
+  _df.build = d;
+  if (d.unknownCards.length || !d.archs.length) { box.innerHTML = '<div class="empty">' + (d.unknownCards.length ? '這段時間沒有人用過「' + escapeHtml(d.unknownCards.join('、')) + '」。' : '這段時間沒有同時放這幾張卡、而且有分出勝負的牌組。') + '</div>' + dfMeta(d); return; }
+  const T = ['場數太少', '中', '高'], head = (...h) => '<thead><tr>' + h.map(x => '<th>' + (x || '<span class="sr-only">操作</span>') + '</th>').join('') + '</tr></thead>';
+  const sg = d.suggest;
+  box.innerHTML = '<div class="df-two df-build"><div>'
+    + '<h3>適合的牌組原型</h3><div class="df-scroll"><table class="df-t">' + head('牌組原型', '勝率', '對戰', '參考程度') + '<tbody>' + d.archs.map(a => '<tr><td><b>' + escapeHtml(dfArch(a.deck)) + '</b></td><td><b>' + dfPct(a.w, a.l) + '</b></td><td>' + (a.w + a.l).toLocaleString() + ' 場，' + a.players + ' 人</td><td><span class="df-trust t' + a.trust + '">' + T[a.trust] + '</span></td></tr>').join('') + '</tbody></table></div>'
+    + '<h3>勝率最高的實際牌表</h3>' + (d.rows.length ? '<div class="df-scroll"><table class="df-t">' + head('玩家與牌組', '成績', '日期', '') + '<tbody>' + d.rows.map((r, i) => { const [a, b] = dfResult(r, 'wr'); return '<tr><td><b>' + dfWho(r, 'wr') + '</b><span>' + escapeHtml(dfArch(r.deck)) + '</span></td><td><b>' + escapeHtml(a) + '</b><span>' + escapeHtml(b) + '</span></td><td>' + dfDate(r.at) + '</td><td class="df-acts"><button type="button" class="ghost" onclick="dfPeek(' + i + ')">看牌組</button>' + deckCopyButton('b' + i, dfDeckName(r, 'wr'), dfEntries(r.cards), '複製', 'ghost') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">沒有人用同一種牌組打滿 5 場。</div>')
+    + '</div><div><h3>搭配後勝率較高的卡</h3>' + (d.partners.length ? '<div class="df-scroll"><table class="df-t">' + head('卡片', '勝率差', '常見張數', '') + '<tbody>' + d.partners.map(p => '<tr><td><b>' + escapeHtml(p.name) + '</b><span>' + p.games.toLocaleString() + ' 場</span></td><td><b class="df-up">+' + (Math.round(p.diff * 1000) / 10) + '%</b></td><td>' + p.copies + ' 張</td><td><button type="button" class="ghost" onclick="dfPartner(' + jsArgAttr(p.name) + ')">加入</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="empty">資料還看不出哪張卡搭配後勝率明顯比較高。</div>')
+    + '<h3>建議構築</h3>' + (sg ? '<div class="card df-detail"><div class="df-head"><div><h4>' + escapeHtml(sg.deck) + '，60 張</h4><p>由 ' + sg.wins.toLocaleString() + ' 場獲勝對局的常見張數組成，不是某位玩家實際用過的牌表</p></div>' + deckCopyButton('suggest', sg.deck + '（建議構築）', dfEntries(sg.cards)) + '</div>' + dfCards(dfGroup(sg.cards)) + '</div>' : '<div class="empty">場數不夠，先參考左邊的實際牌表。</div>')
+    + '</div></div>' + dfMeta(d);
+};
+const dfGroup = (cards) => { const g = [['寶可夢', []], ['訓練家', []], ['能量', []], ['其他', []]]; for (const e of sortDeckEntries(dfEntries(cards))) { const t = cardInfoMap[e.cardId]?.supertype; g[t === 'Pokemon' ? 0 : t === 'Trainer' ? 1 : t === 'Energy' ? 2 : 3][1].push(e); } return g; };
+window.dfPeek = function (i) { const r = _df.build && _df.build.rows[i]; if (r) pushModal('<div class="modal-bg" onclick="if(event.target===this)popModal()"><div class="modal df-detail" style="max-width:860px;">' + dfDetail(r, 'wr', 'peek') + '<div style="margin-top:14px;text-align:right;"><button class="ghost" onclick="popModal()">關閉</button></div></div></div>'); };
+// <<< v6759-deck-finder
 
 // ══ v1.67 📡 監控分頁 ═══════════════════════════════════════════════════
 //   兩塊：①對戰連線設定（伺服器端的兩個灰度旗標，改完立即生效、不必重新部署）
@@ -4872,7 +5280,7 @@ function monSampleBlock(dg) {
 function monCasualBlock(cg) {
   const box = 'border:1px solid #e3e8ef;border-radius:8px;padding:14px;margin-top:18px;';
   const head = '<div id="mon-casual" style="' + box + '">'
-    + '<h3 style="margin:0 0 6px;">🎮 休閒對戰批（v6.261 起才有）</h3>'
+    + '<h3 style="margin:0 0 6px;">一般對戰（休閒）回報的異常</h3>'
     + '<div style="background:#fff5f5;border:1px solid #f0c9c9;border-radius:6px;padding:9px 11px;margin:0 0 10px;" class="small">'
     + '<b>⚠⚠⚠ 這一塊的數字絕不可以跟上面錦標賽的任何數字相加或互相比較。</b><br>'
     + '母體完全不同：錦標賽走 <code>/action</code>（伺服器權威推進，<b>一次往返＝一個動作</b>）；'
@@ -4996,46 +5404,54 @@ window.monSavePlayerClock = async function (btn) {
 };
 async function loadMonitor() {
   const el = document.getElementById('tab-monitor');
-  if (el) el.innerHTML = '<div style="padding:24px;color:#888;">載入中…</div>';
+  if (el) el.innerHTML = '<div style="padding:24px;color:#5a6878;">載入中…</div>';
+  // ⭐v6.759 同一個容器給三個地方用（data-av）：settings＝全站設定、tourn＝錦標賽規則、diag＝異常；只讀目前這一塊要的端點。
+  //   沒指定（window.monPart 空）＝全部都讀，行為與以前相同。
+  const _part = window.monPart || '', _need = (...parts) => !_part || parts.includes(_part), _skip = { error: 'skipped' };
+  const _seq = window._monSeq = (window._monSeq || 0) + 1;
   // ⚠ api() **從不 reject** —— 非 2xx 會回 { error: text }（見該函式）。用 .catch 判斷是死碼，
   //   舊版伺服器（端點 404）會被當成「正常但沒資料」而顯示假綠（Fable 5 審查抓到）。
   const _ok = function (r) { return (r && !r.error) ? r : null; };
+  let _policyP = null; const _policy = () => (_policyP || (_policyP = getDoc(doc(dbF, 'config', 'cardPolicy'))));   // 卡圖來源與回放開關在同一份文件 ⇒ 只讀一次
   const _r = await Promise.all([
-    api('/api/tournament/admin/longpoll'),
-    api('/api/tournament/admin/redact'),
-    api('/api/tournament/admin/clientdiag?hours=' + window.monHours),
-    api('/api/tournament/admin/minclientver'),
-    api('/api/tournament/admin/noshow'),
+    _need('settings') ? api('/api/tournament/admin/longpoll') : _skip,
+    _need('settings') ? api('/api/tournament/admin/redact') : _skip,
+    _need('diag') ? api('/api/tournament/admin/clientdiag?hours=' + window.monHours) : _skip,
+    _need('settings') ? api('/api/tournament/admin/minclientver') : _skip,
+    _need('tourn') ? api('/api/tournament/admin/noshow') : _skip,
     // ⭐v6.269 休閒批（**第二發**，走同一支端點的 `?mode=casual`）。
     //   ⚠ 刻意分兩發而不是把休閒併進同一個回應：兩批母體不同，合在一起回會誘導人把數字相加，
     //     而且錦標賽那份的回應內容必須逐位元不變（守衛以 sha256 鎖住）。
-    api('/api/tournament/admin/clientdiag?mode=casual&hours=' + window.monHours),
+    _need('diag') ? api('/api/tournament/admin/clientdiag?mode=casual&hours=' + window.monHours) : _skip,
     // ⭐v6.286 好友功能開關（端點 v6.282 起就在，但 admin 一直沒有畫面 ⇒ 站長根本打不開；對抗性審查【1】）。
     //   ⚠ 掛在 /api/friends 字首、不是 /api/tournament（伺服器端的錦標賽區塊 sha256 鎖以第一支 /api/tournament 字面當錨點）。
-    api('/api/friends/admin/config'),
+    _need('settings') ? api('/api/friends/admin/config') : _skip,
     // ⭐v6.287 好友私聊子開關（伺服器 v1.38 起才有；舊伺服器 404 ⇒ 經 _ok() 變 null ⇒ 畫「讀不到」，不當成關閉）。
-    api('/api/friends/admin/dm-config'),
+    _need('settings') ? api('/api/friends/admin/dm-config') : _skip,
     // ⭐v6.472 卡圖來源（Firestore config/cardPolicy.thumbSource；讀不到回 null ⇒ 畫「讀不到」）
     (async function () {
-      try { const snap = await getDoc(doc(dbF, 'config', 'cardPolicy')); return (snap.exists() && snap.data().thumbSource === 'official') ? 'official' : 'thumb'; }
+      if (!_need('settings')) return null;
+      try { const snap = await _policy(); return (snap.exists() && snap.data().thumbSource === 'official') ? 'official' : 'thumb'; }
       catch (e) { return null; }
     })(),
     // ⭐v6.560 線上對戰復盤是否攤開對手手牌與獎賞卡（Firestore config/cardPolicy.replayRevealOpp；只有 true 才算開；讀不到回 null）
     (async function () {
-      try { const snap = await getDoc(doc(dbF, 'config', 'cardPolicy')); return (snap.exists() && snap.data().replayRevealOpp === true) ? 'on' : 'off'; }
+      if (!_need('settings')) return null;
+      try { const snap = await _policy(); return (snap.exists() && snap.data().replayRevealOpp === true) ? 'on' : 'off'; }
       catch (e) { return null; }
     })(),
   ]);
   const lp = _ok(_r[0]), rd = _ok(_r[1]), dg = _ok(_r[2]), mv = _ok(_r[3]), ns = _ok(_r[4]), cg = _ok(_r[5]), fc = _ok(_r[6]), fd = _ok(_r[7]);
   const thumbSrc = _r[8];
   const replayReveal = _r[9];
-  const pc = _ok(await api('/api/tourn-player-clock'));
+  const pc = _ok(_need('tourn') ? await api('/api/tourn-player-clock') : _skip);
+  if (_seq !== window._monSeq) return;   // 讀的時候又換了頁 ⇒ 不要用舊的那一塊蓋掉新的
   const btnS = 'padding:6px 14px;border:1px solid #a5d6a7;background:#eaf7ea;color:#2e7d32;border-radius:6px;cursor:pointer;font-weight:600;';
   const btnW = 'padding:6px 14px;border:1px solid #e0c56a;background:#fff8e1;color:#8a6d00;border-radius:6px;cursor:pointer;font-weight:600;';
-  let html = '<div style="max-width:900px;padding:16px;"><h2 style="margin-top:0;">📡 對戰連線監控</h2>';
+  let html = '<div class="admin-wide">';
 
-  html += '<section style="border:2px solid #55725d;border-radius:8px;padding:14px;margin-bottom:18px;">'
-    + '<h3>⏱ 錦標賽個人操作時間</h3>';
+  html += '<section class="card" data-av="tourn">'
+    + '<h3>個人操作時間</h3>';
   if (!pc || pc.playerClockApi !== 1) {
     html += '<p>無法取得設定，請確認伺服器已更新；目前狀態未知。</p>';
   } else {
@@ -5049,16 +5465,15 @@ async function loadMonitor() {
   html += '</section>';
 
   // ── ① 連線設定 ──────────────────────────────────────────────────────
-  html += '<div style="border:1px solid #e3e8ef;border-radius:8px;padding:14px;margin-bottom:18px;">'
-    + '<h3 style="margin:0 0 10px;">⚙️ 連線設定</h3>';
-  if (!lp) {
+  html += '<div class="card mon-settings" data-av="settings tourn">';
+  if (!_need('settings')) { /* 只看錦標賽那一塊 */ } else if (!lp) {
     html += '<p style="color:#c62828;margin:0;">讀不到設定 —— 伺服器還是舊版（需要 v6.152 以上，跑過 redeploy-oracle.bat）。</p>';
   } else {
     const c = lp.config || {};
     const on = c.enabled === true;
-    html += '<div style="margin-bottom:16px;">'
-      + '<div style="font-weight:700;margin-bottom:4px;">🚀 長輪詢　'
-      + (on ? '<span style="color:#2e7d32;">已啟用</span>' : '<span style="color:#888;">關閉</span>')
+    html += '<div data-av="settings" class="mon-row">'
+      + '<div style="font-weight:700;margin-bottom:4px;">長輪詢　'
+      + (on ? '<span style="color:#2e7d32;">已啟用</span>' : '<span style="color:#5a6878;">關閉</span>')
       + '　<span class="small muted">目前掛著 ' + (lp.held || 0) + ' 條連線 / ' + (lp.rooms || 0) + ' 個房間</span></div>'
       + '<p class="small muted" style="margin:2px 0 8px;">開啟後，等待端不再每 1.2 秒問一次，而是把請求掛在伺服器上、'
       + '對手一動作就立刻回 —— 延遲降到接近網路往返時間，請求數反而下降。關閉時完全回到原本的輪詢。</p>'
@@ -5070,9 +5485,9 @@ async function loadMonitor() {
   }
   if (rd) {
     const on2 = rd.enabled === true;
-    html += '<div style="border-top:1px dashed #e3e8ef;padding-top:12px;">'
-      + '<div style="font-weight:700;margin-bottom:4px;">🙈 玩家端盤面遮蔽　'
-      + (on2 ? '<span style="color:#2e7d32;">已啟用</span>' : '<span style="color:#888;">關閉</span>') + '</div>'
+    html += '<div data-av="settings" class="mon-row">'
+      + '<div style="font-weight:700;margin-bottom:4px;">隱藏對手的手牌內容　'
+      + (on2 ? '<span style="color:#2e7d32;">已啟用</span>' : '<span style="color:#5a6878;">關閉</span>') + '</div>'
       + '<p class="small muted" style="margin:2px 0 8px;">開啟後，送給玩家的盤面會蓋掉<b>對手的</b>手牌／牌庫／獎賞內容（張數照常顯示）。'
       + '本站是練習性質，預設關閉。⚠ 開啟會讓少數「要先看到對手隱藏區才畫得出選擇視窗」的卡片相依浮現，開了之後請實際打一場確認。</p>'
       + '<button style="' + btnS + '" onclick="monSetRedact(true, this)">啟用遮蔽</button> '
@@ -5090,9 +5505,9 @@ async function loadMonitor() {
     // 填得比它高就是「連最新版玩家都會被提示」，一定是填錯了。
     var mvCur = window.SITE_VERSION_HINT || '';
     var mvWarn = (mvOn && mvMin && mvCur && !verLE(mvMin, mvCur));
-    html += '<div style="border-top:1px dashed #e3e8ef;padding-top:12px;margin-top:12px;">'
-      + '<div style="font-weight:700;margin-bottom:4px;">🔄 版本閘（報到＋線上對戰）　'
-      + (mvOn && mvMin ? '<span style="color:#2e7d32;">已啟用（最低 v' + escapeHtml(mvMin) + '）</span>' : '<span style="color:#888;">關閉</span>')
+    html += '<div data-av="settings" class="mon-row">'
+      + '<div style="font-weight:700;margin-bottom:4px;">版本提醒　'
+      + (mvOn && mvMin ? '<span style="color:#2e7d32;">已啟用（最低 v' + escapeHtml(mvMin) + '）</span>' : '<span style="color:#5a6878;">關閉</span>')
       + '</div>'
       + '<p class="small muted" style="margin:2px 0 8px;">玩家按「✋ 我要報到」時，若他載入的版本低於門檻，會跳視窗引導他清快取更新。'
       + '<br>⭐⭐ <b>v6.384 起同一個門檻也管一般（休閒）對戰</b>：建立房間／加入／👁 觀戰之前也會跳同一個提示視窗，'
@@ -5116,9 +5531,9 @@ async function loadMonitor() {
     var nsOn = nc.enabled === true;
     var nsMin = Number(nc.minutes || 0);
     var nsFloor = Number(ns.floorMin || 2);
-    html += '<div style="border-top:1px dashed #e3e8ef;padding-top:12px;margin-top:12px;">'
-      + '<div style="font-weight:700;margin-bottom:4px;">⏰ 未進場容許窗　'
-      + (nsOn ? '<span style="color:#2e7d32;">已啟用（' + escapeHtml(String(nsMin)) + ' 分鐘）</span>' : '<span style="color:#888;">關閉（用賽事設定的值，預設 5 分鐘）</span>')
+    html += '<div data-av="tourn" class="mon-row">'
+      + '<div style="font-weight:700;margin-bottom:4px;">未進場容許時間　'
+      + (nsOn ? '<span style="color:#2e7d32;">已啟用（' + escapeHtml(String(nsMin)) + ' 分鐘）</span>' : '<span style="color:#5a6878;">關閉（用賽事設定的值，預設 5 分鐘）</span>')
       + '</div>'
       + '<p class="small muted" style="margin:2px 0 8px;">本輪休息倒數結束（可進場）之後，還沒進場的人再過這麼久就判負。'
       + '縮短它可以讓「最後一場沒人來」的那一輪早點結束，下一輪早點開打。'
@@ -5130,12 +5545,12 @@ async function loadMonitor() {
       + '<button style="' + btnS + '" onclick="monSetNoShow(true, this)">套用</button> '
       + '<button style="' + btnW + '" onclick="monSetNoShow(false, this)">關閉（回到賽事設定值）</button>'
       + '</div>';
-  }
+  } else if (_need('tourn')) html += '<div data-av="tourn" class="mon-row"><div style="font-weight:700;">未進場容許時間</div><p>讀不到目前的設定，請按「重新整理」再試。</p></div>';
   // ⭐⭐ v6.286 好友功能開關 —— 預設關閉；站長用遠端桌面、無法貼 curl ⇒ 一定要是畫面上的按鈕。
   //   ⚠ 這個區塊「讀不到」時也要畫出來（照 🎮 休閒子表的教訓：不可因為一發 404 就整塊消失，否則站長看不出是舊伺服器）。
-  html += '<div id="mon-friends" style="border-top:1px dashed #e3e8ef;padding-top:12px;margin-top:12px;">'
-    + '<div style="font-weight:700;margin-bottom:4px;">👥 好友功能　'
-    + (fc ? (fc.enabled === true ? '<span id="mon-friends-state" style="color:#2e7d32;">已啟用</span>' : '<span id="mon-friends-state" style="color:#888;">關閉</span>')
+  html += '<div id="mon-friends" data-av="settings" class="mon-row">'
+    + '<div style="font-weight:700;margin-bottom:4px;">好友功能　'
+    + (fc ? (fc.enabled === true ? '<span id="mon-friends-state" style="color:#2e7d32;">已啟用</span>' : '<span id="mon-friends-state" style="color:#5a6878;">關閉</span>')
           : '<span id="mon-friends-state" style="color:#c62828;">讀不到</span>')
     + '</div>';
   if (!fc) {
@@ -5152,9 +5567,9 @@ async function loadMonitor() {
   // ⭐⭐ v6.287 好友私聊：子開關（預設關閉）＋ admin 檢視（站長裁定「完全看得到」，比照休閒房聊天）。
   //   ⚠ 是 #mon-friends 的**兄弟**節點不是子節點（test-v6286 1a 斷言 #mon-friends 內恰有兩顆按鈕）。
   //   ⚠ 讀不到時區塊照畫、不畫按鈕、明講要跑 update-tournament.bat（與 👥 好友功能同一條紀律）。
-  html += '<div id="mon-friends-dm" style="border-top:1px dashed #e3e8ef;padding-top:12px;margin-top:12px;">'
-    + '<div style="font-weight:700;margin-bottom:4px;">💬 好友私聊　'
-    + (fd ? (fd.dm === true ? '<span id="mon-friends-dm-state" style="color:#2e7d32;">已啟用</span>' : '<span id="mon-friends-dm-state" style="color:#888;">關閉</span>')
+  html += '<div id="mon-friends-dm" data-av="settings" class="mon-row">'
+    + '<div style="font-weight:700;margin-bottom:4px;">好友私聊　'
+    + (fd ? (fd.dm === true ? '<span id="mon-friends-dm-state" style="color:#2e7d32;">已啟用</span>' : '<span id="mon-friends-dm-state" style="color:#5a6878;">關閉</span>')
           : '<span id="mon-friends-dm-state" style="color:#c62828;">讀不到</span>')
     + '</div>';
   if (!fd) {
@@ -5173,8 +5588,8 @@ async function loadMonitor() {
   }
   html += '</div>';
   // ⭐v6.472 全站卡圖來源（站長：體感縮圖站反而比較慢，要能一鍵切回官方原圖比較）
-  html += '<div id="mon-thumb-src" style="border-top:1px dashed #e3e8ef;padding-top:12px;margin-top:12px;">'
-    + '<div style="font-weight:700;margin-bottom:4px;">🖼️ 卡圖來源（全站）　'
+  html += '<div id="mon-thumb-src" data-av="settings" class="mon-row">'
+    + '<div style="font-weight:700;margin-bottom:4px;">卡圖來源　'
     + (thumbSrc === 'official' ? '<span id="mon-thumb-src-state" style="color:#8a6d00;">官方原圖</span>'
       : thumbSrc === 'thumb' ? '<span id="mon-thumb-src-state" style="color:#2e7d32;">縮圖站（GitHub WebP）</span>'
       : '<span id="mon-thumb-src-state" style="color:#c62828;">讀不到</span>')
@@ -5186,8 +5601,8 @@ async function loadMonitor() {
     + '<button style="' + btnW + '" onclick="monSetThumbSrc(\'official\', this)">用官方原圖</button>'
     + '</div>';
   // ⭐v6.560 線上對戰復盤：要不要攤開對手的手牌與獎賞卡（站長：先預設看不到，玩家反應想看再打開）
-  html += '<div id="mon-replay-reveal" style="border-top:1px dashed #e3e8ef;padding-top:12px;margin-top:12px;">'
-    + '<div style="font-weight:700;margin-bottom:4px;">🎞️ 線上對戰復盤：對手的手牌與獎賞卡　'
+  html += '<div id="mon-replay-reveal" data-av="settings" class="mon-row">'
+    + '<div style="font-weight:700;margin-bottom:4px;">回放看得到對手手牌　'
     + (replayReveal === 'on' ? '<span id="mon-replay-reveal-state" style="color:#8a6d00;">看得到（全部攤開）</span>'
       : replayReveal === 'off' ? '<span id="mon-replay-reveal-state" style="color:#2e7d32;">看不到（只留自己當時看得到的）</span>'
       : '<span id="mon-replay-reveal-state" style="color:#c62828;">讀不到</span>')
@@ -5200,8 +5615,8 @@ async function loadMonitor() {
   html += '</div>';
 
   // ── ② 玩家端異常指紋 ────────────────────────────────────────────────
-  html += '<div style="border:1px solid #e3e8ef;border-radius:8px;padding:14px;">'
-    + '<h3 style="margin:0 0 6px;">🩺 玩家端回報的異常</h3>'
+  html += '<div class="card" data-av="diag">'
+    + '<h3 style="margin:0 0 6px;">玩家端回報的異常</h3>'
     + '<p class="small muted" style="margin:0 0 10px;">玩家的畫面只有在<b>真的出問題</b>時才會回報一小包診斷（有節流，不是常態上報）。'
     + '下次再有人說「很卡」，先看這裡。</p>'
     + '<div style="margin-bottom:12px;">時間範圍：'
@@ -5343,9 +5758,12 @@ async function loadMonitor() {
   //   最容易再犯的同型錯誤就是把它塞進 `dg.byReason.length` 那個分支裡 ——
   //   錦標賽沒有異常的那幾天，休閒子表會整塊消失（而那正是最需要看休閒的時候）。
   //   ⚠ `dg` 讀不到（舊伺服器／403）時同樣要畫，休閒與錦標賽是兩支獨立的請求。
+  html += '<div data-av="diag">';
   html += monCasualBlock(cg);
   html += '</div>';
+  html += '</div>';
   if (el) el.innerHTML = html;
+  if (typeof decorateMonSettings === 'function') decorateMonSettings(el);
 }
 window.monSetHours = function (h) { window.monHours = h; loadMonitor(); };
 window.monSetLongPoll = async function (enabled, btn) {
@@ -5364,7 +5782,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.758';
+window.SITE_VERSION_HINT = '6.759';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
@@ -5459,7 +5877,7 @@ window.monLoadDms = async function (btn) {
   if (!box) return;
   const _t0 = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = '載入中…'; }
-  box.innerHTML = '<div style="color:#888;">載入中…</div>';
+  box.innerHTML = '<div style="color:#5a6878;">載入中…</div>';
   const r = await api('/api/friends/admin/dm');
   if (btn) { btn.disabled = false; btn.textContent = _t0; }
   if (!r || r.error) { box.innerHTML = '<p style="color:#c62828;margin:0;">讀不到私聊列表：' + escapeHtml(String((r && r.error) || '?')) + '</p>'; return; }
@@ -5467,7 +5885,7 @@ window.monLoadDms = async function (btn) {
   let h = '<div class="small muted" style="margin-bottom:6px;">共 ' + rows.length + ' 段對話'
     + (r.truncated ? '<b style="color:#c62828;">（已達伺服器上限 ' + escapeHtml(String(r.cap || '')) + ' 段，只顯示最近的；更舊的對話請用「展開」以 fid 查）</b>' : '')
     + '；訊息保留 ' + escapeHtml(String(r.retentionDays || 90)) + ' 天。</div>';
-  if (!rows.length) { box.innerHTML = h + '<div style="color:#888;">目前沒有任何私聊。</div>'; return; }
+  if (!rows.length) { box.innerHTML = h + '<div style="color:#5a6878;">目前沒有任何私聊。</div>'; return; }
   h += '<table style="width:100%;border-collapse:collapse;font-size:.85rem;"><thead><tr style="background:#f5f7fa;">'
     + '<th style="text-align:left;padding:4px 6px;">雙方</th><th style="text-align:left;padding:4px 6px;">好友狀態</th><th style="padding:4px 6px;">則數</th><th style="text-align:left;padding:4px 6px;">最後一則</th><th></th></tr></thead><tbody>';
   for (const c of rows) {
@@ -5485,7 +5903,7 @@ window.monLoadDmThread = async function (fid, before) {
   const box = document.getElementById('mon-dm-thread');
   if (!box) return;
   if (!/^[0-9a-f]{8,32}$/.test(String(fid || ''))) { box.innerHTML = '<p style="color:#c62828;margin:0;">fid 格式不對</p>'; return; }
-  box.innerHTML = '<div style="color:#888;">載入中…</div>';
+  box.innerHTML = '<div style="color:#5a6878;">載入中…</div>';
   const r = await api('/api/friends/admin/dm?fid=' + encodeURIComponent(fid) + (before > 0 ? '&before=' + encodeURIComponent(String(before)) : ''));
   if (!r || r.error) { box.innerHTML = '<p style="color:#c62828;margin:0;">讀不到私聊內容：' + escapeHtml(String((r && r.error) || '?')) + '</p>'; return; }
   const p = r.pair || null;
@@ -5494,7 +5912,7 @@ window.monLoadDmThread = async function (fid, before) {
     + '<div style="font-weight:700;margin-bottom:6px;">💬 ' + (p ? escapeHtml(p.a) + (p.nickA ? '（' + escapeHtml(p.nickA) + '）' : '') + ' ↔ ' + escapeHtml(p.b) + (p.nickB ? '（' + escapeHtml(p.nickB) + '）' : '') + '　<span class="small muted">狀態 ' + escapeHtml(String(p.status || '')) + '</span>' : '<i>（關係已不存在，只剩訊息）</i>')
     + '　<span class="small muted">fid ' + escapeHtml(String(fid)) + '</span></div>';
   if (r.hasMore && msgs.length) h += '<button style="padding:3px 10px;border:1px solid #d6dbe3;background:#fff;border-radius:6px;cursor:pointer;margin-bottom:6px;" onclick="monLoadDmThread(\'' + escapeHtml(String(fid)) + '\', ' + Number(msgs[0].ts) + ')">載入更早的訊息…</button>';
-  if (!msgs.length) h += '<div style="color:#888;">（沒有訊息）</div>';
+  if (!msgs.length) h += '<div style="color:#5a6878;">（沒有訊息）</div>';
   for (const m of msgs) {
     // ⚠⚠ 純文字渲染：玩家輸入的 text 一律 escapeHtml，絕不當 HTML 塞進去
     h += '<div style="padding:3px 0;border-top:1px solid #f1f3f6;"><span class="small muted">' + escapeHtml(_dmFmtTs(m.ts)) + '</span>　'
@@ -7879,7 +8297,7 @@ function renderArchetypeStats() {
     const rows = sorted.map((r, i) =>
       '<tr><td>' + (i + 1) + '</td>'
       + '<td><a href="#" class="player-name" title="看這個原型的代表牌組與推薦搭配"'
-      + ' onclick="showArchetypeDetail(\'' + String(r.ruleId).replace(/'/g, '&apos;') + '\',\'' + srcKey + '\'); return false;"><b>'
+      + ' onclick="showArchetypeDetail(' + jsArgAttr(r.ruleId) + ',\'' + srcKey + '\'); return false;"><b>'
       + escapeHtml(r.name) + '</b></a>'
       + (srcKey !== 'tourn' ? archRoomsLink(r.name) : '') + '</td>'
       + '<td>' + r.usage + '</td>'
@@ -8183,7 +8601,7 @@ window.pickOracleArchetype = function (v) {
 //   ⚠沒有 email 的玩家（本機對戰 P2／匿名）天生無法建檔：matchRecords 只存 email 不存 uid，
 //     此時退回純文字並標「匿名」，不要產生點了沒反應的假連結。
 window.openPlayer = function(email) {
-  if (!email || !String(email).includes('@')) return;
+  if (!email) return;   // 排行榜裡沒有 Email 的玩家用暱稱查，也走同一條路（上一頁才回得去）
   location.hash = '#/player/' + encodeURIComponent(email);
 };
 /** 全站唯一的玩家連結產生器。label 省略時顯示 email 本身。 */
@@ -8192,9 +8610,8 @@ window.playerLink = function(email, label, cls) {
   if (!email || !String(email).includes('@')) {
     return '<span class="small muted">' + (txt || '（匿名）') + '</span>';
   }
-  const safe = String(email).replace(/'/g, '&apos;');
   return '<a href="#/player/' + encodeURIComponent(email) + '" class="' + (cls || 'player-name')
-    + '" title="開啟玩家總覽" onclick="openPlayer(\'' + safe + '\'); return false;">' + txt + '</a>';
+    + '" title="開啟玩家總覽" onclick="openPlayer(' + jsArgAttr(email) + '); return false;">' + txt + '</a>';
 };
 // v1.54 批次4：賽事也做成可深連結的實體，玩家↔賽事↔對戰三者互通。
 window.openEvent = function(eventId) {
@@ -8205,9 +8622,8 @@ window.openEvent = function(eventId) {
 window.eventLink = function(eventId, label) {
   const txt = escapeHtml(label != null && label !== '' ? String(label) : String(eventId || ''));
   if (!eventId) return '<span class="small muted">' + txt + '</span>';
-  const safe = String(eventId).replace(/'/g, '&apos;');
   return '<a href="#/event/' + encodeURIComponent(eventId) + '" class="player-name" title="開啟賽事賽程"'
-    + ' onclick="openEvent(\'' + safe + '\'); return false;">' + txt + '</a>';
+    + ' onclick="openEvent(' + jsArgAttr(eventId) + '); return false;">' + txt + '</a>';
 };
 /** hash 路由：#/player/{email}、#/event/{eventId}。 */
 window.handleAdminRoute = async function() {
@@ -8215,6 +8631,8 @@ window.handleAdminRoute = async function() {
   if (h.startsWith('#/player/')) {
     const em = decodeURIComponent(h.slice('#/player/'.length));
     if (em) showPlayerDetail(em);
+  } else if (!h && currentTab === 'player' && playerBack) {   // 上一頁 ⇒ 回到點進來之前那一頁
+    const b = playerBack; playerBack = null; switchTab(b.page + '/' + b.view, { status: b.status, reload: false });
   } else if (h.startsWith('#/event/')) {
     const ev = decodeURIComponent(h.slice('#/event/'.length));
     if (!ev) return;
@@ -8522,7 +8940,7 @@ function renderUsers(el) {
     ${cappedWarn}
     <div class="toolbar">
       ${tvSearchBox('users', '🔎 搜尋 email / uid / displayName…')}
-      <span class="small" style="color:#9aa3b0;">點欄位標題可排序；每頁 50 筆${dataAt}</span>
+      <span class="small" style="color:#5a6878;">點欄位標題可排序；每頁 50 筆${dataAt}</span>
     </div>
     <div class="table-wrap"><div id="tv-mount-users"></div></div>
   `;
@@ -8570,7 +8988,7 @@ function renderUsersRows(users) {
         <td>${typeCell}</td>
         <td class="small">${u.lastSignIn ? new Date(u.lastSignIn).toLocaleString('zh-TW') : '-'}</td>
         <td class="small">${u.createdAt ? new Date(u.createdAt).toLocaleString('zh-TW') : '-'}</td>
-        <td><button class="tiny ghost" onclick="viewUserDecks('${u.uid}', '${escapeHtml((u.email || u.uid.slice(0, 8)).replace(/'/g, '&apos;'))}')">查看牌組</button></td>
+        <td><button class="tiny ghost" onclick="viewUserDecks(${jsArgAttr(u.uid)}, ${jsArgAttr(u.email || u.uid.slice(0, 8))})">查看牌組</button></td>
       </tr>
     `;
   }).join('');
@@ -8692,6 +9110,7 @@ function renderFeedback(el) {
   if (paged) {
     pageItems = feedbackList;
     const c = feedbackCounts;
+    if (c) window.adminWorkspace?.setBadges({ feedback: c.unreplied });
     title = '💬 意見回饋（' + (c ? c.total : '?') + '，未回覆 ' + (c ? c.unreplied : '?') + '）';
     const totalPages = c ? Math.max(1, Math.ceil(c.total / FEEDBACK_PAGE_SIZE)) : null;
     pager = renderFeedbackPagerCursor(feedbackPage, totalPages, c ? c.total : null, feedbackSrv.hasMore);
@@ -8707,14 +9126,14 @@ function renderFeedback(el) {
     pager = renderFeedbackPager(feedbackPage, totalPages, total);
   }
   const notice = feedbackNotice ? '<div id="feedback-page-notice" class="small" style="color:#b45309;margin-bottom:6px;">' + escapeHtml(feedbackNotice) + '</div>' : '';
-  const fbNote = notice + ((!paged && feedbackSrv) ? ('<div id="feedback-cache-note" class="small" style="color:#9aa3b0;margin-bottom:6px;">'
+  const fbNote = notice + ((!paged && feedbackSrv) ? ('<div id="feedback-cache-note" class="small" style="color:#5a6878;margin-bottom:6px;">'
     + (feedbackSrv.at ? ('🕒 資料時間 ' + new Date(feedbackSrv.at).toLocaleString('zh-TW')) : '')
     + (feedbackSrv.truncated ? ' <b style="color:#b45309">⚠ 已達上限，這不是全部。</b>' : '')
     + '</div>') : '');
   el.innerHTML = `
     <h2>${title}</h2>
     ${fbNote}
-    <div class="small" style="color:#9aa3b0; margin-bottom:12px;">
+    <div class="small" style="color:#5a6878; margin-bottom:12px;">
       💡 玩家在主站打開意見回饋視窗時，會看到自己提交過的歷史回饋與你在這裡寫的回覆。送出/編輯/刪除回覆會即時同步到玩家端。
     </div>
     ${pager}
@@ -8751,7 +9170,7 @@ function renderFeedbackPager(page, totalPages, total) {
     <div class="fb-pager" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:10px 0;">
       ${btn('« 第一頁', 1, page <= 1)}
       ${btn('‹ 上一頁', page - 1, page <= 1)}
-      <span class="small" style="color:#9aa3b0; padding:0 4px;">第 ${page} / ${totalPages} 頁（共 ${total} 則，每頁 ${FEEDBACK_PAGE_SIZE}）</span>
+      <span class="small" style="color:#5a6878; padding:0 4px;">第 ${page} / ${totalPages} 頁（共 ${total} 則，每頁 ${FEEDBACK_PAGE_SIZE}）</span>
       ${btn('下一頁 ›', page + 1, page >= totalPages)}
       ${btn('最後一頁 »', totalPages, page >= totalPages)}
     </div>`;
@@ -8765,7 +9184,7 @@ function renderFeedbackPagerCursor(page, totalPages, total, hasMore) {
     <div class="fb-pager" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:10px 0;">
       ${btn('« 第一頁', 1, page <= 1)}
       ${btn('‹ 上一頁', page - 1, page <= 1)}
-      <span class="small" style="color:#9aa3b0; padding:0 4px;">${info}</span>
+      <span class="small" style="color:#5a6878; padding:0 4px;">${info}</span>
       ${btn('下一頁 ›', page + 1, !hasMore)}
     </div>`;
 }
@@ -8798,7 +9217,7 @@ function renderFeedbackItem(f) {
       <div class="feedback-meta">
         📅 <b>${created}</b>
         · <span class="mono small">UID: ${uidShort}…</span>
-        ${f.uid ? (fbLooked ? (fbEmail ? ' · <span class="mono small" style="font-weight:600;">✉ ' + playerLink(fbEmail) + '</span>' : ' · <span class="mono small" style="color:#b0b6c0;">✉ 無 email（匿名）</span>') : ' · <span class="mono small" style="color:#9aa3b0;">✉ 查詢中…</span>') : ''}
+        ${f.uid ? (fbLooked ? (fbEmail ? ' · <span class="mono small" style="font-weight:600;">✉ ' + playerLink(fbEmail) + '</span>' : ' · <span class="mono small" style="color:#b0b6c0;">✉ 無 email（匿名）</span>') : ' · <span class="mono small" style="color:#5a6878;">✉ 查詢中…</span>') : ''}
         ${deviceShort ? ' · <span class="mono small">device: ' + deviceShort + '</span>' : ''}
         ${hasReply ? '<span class="reply-badge">✓ 已回覆</span>' : '<span class="unreply-badge">⏳ 待回覆</span>'}
       </div>
@@ -8890,7 +9309,7 @@ async function loadMatchRecords(reset = false) {
       matchRecordsTotal = 0;
     }
     if (matchRecordsCache.length === 0) {
-      el.innerHTML = '<h2>📜 對戰歷史</h2><div class="empty">Loading…</div>';
+      el.innerHTML = '<h2>對戰紀錄</h2><div class="empty">Loading…</div>';
     }
     // v0.91: 真正翻頁 — skip = page × 50 (取代 cache.length append)
     const params = new URLSearchParams({
@@ -8909,7 +9328,7 @@ async function loadMatchRecords(reset = false) {
     }
     const data = await api('/api/admin/match-records?' + params.toString());
     if (!data || data.error) {
-      el.innerHTML = '<h2>📜 對戰歷史</h2><div class="empty">Error: ' + (data?.error || 'unknown') + '</div>';
+      el.innerHTML = '<h2>對戰紀錄</h2><div class="empty">Error: ' + (data?.error || 'unknown') + '</div>';
       return;
     }
     // v0.91: 直接 replace cache (不 concat) — 一頁 50 筆顯示
@@ -9096,7 +9515,7 @@ function renderMatchRow(r) {
     <td>${escapeHtml(r.winReason || '-')}</td>
     <td>${r.finalTurn ?? '-'}</td>
     <td>${fmtMatchDuration(r.durationMs)}</td>
-    <td><button class="tiny danger" onclick="deleteMatchRecord('${mid}')" title="刪除此筆紀錄（測試資料清理用）">🗑</button></td>
+    <td class="row-acts"><button class="btn-deck" onclick="showMatchDeck('${mid}')">看牌組</button> <details class="admin-more"><summary>更多</summary><button class="tiny danger" onclick="deleteMatchRecord('${mid}')" title="刪除此筆紀錄（測試資料清理用）">刪除紀錄</button></details></td>
   </tr>`;
 }
 // v1.23：把搜尋字串裡的寶可夢名解析成 cardId 清單（牌組搜尋用，送給 server 比對 cardCounts）。
@@ -9125,7 +9544,7 @@ function renderMatchRecords(el) {
   const records = matchRecordsCache;
   const rows = records.map(renderMatchRow).join('');
   el.innerHTML = `
-    <h2>📜 對戰歷史 <span class="small">(共 ${matchRecordsTotal} 場${matchRecordsSearch ? ' · 搜尋: ' + escapeHtml(matchRecordsSearch) : ''}${matchRecordsModeFilter !== 'all' ? ' · ' + (matchRecordsModeFilter === 'online' ? '🌐 線上' : '🏠 本機') : ''})</span></h2>
+    <h2>對戰紀錄 <span class="small">(共 ${matchRecordsTotal} 場${matchRecordsSearch ? ' · 搜尋: ' + escapeHtml(matchRecordsSearch) : ''}${matchRecordsModeFilter !== 'all' ? ' · ' + (matchRecordsModeFilter === 'online' ? '🌐 線上' : '🏠 本機') : ''})</span></h2>
     <div class="toolbar">
       <span class="filter-btn ${matchRecordsModeFilter === 'all' ? 'active' : ''}" onclick="setMatchRecordsModeFilter('all')">全部</span>
       <span class="filter-btn ${matchRecordsModeFilter === 'online' ? 'active' : ''}" onclick="setMatchRecordsModeFilter('online')">🌐 線上對戰</span>
@@ -9139,7 +9558,6 @@ function renderMatchRecords(el) {
     ${matchRecordsArchScan ? ('<div class="small" style="margin:4px 0;color:' + (matchRecordsArchScan.capped ? '#b45309' : '#5b6472') + '">🎴 牌組原型搜尋：'
       + (matchRecordsArchScan.capped ? ('只掃了<b>最近 ' + Number(matchRecordsArchScan.cap).toLocaleString() + ' 場</b>（沒有全部掃完）') : ('掃了全部 ' + Number(matchRecordsArchScan.scanned).toLocaleString() + ' 場'))
       + '，其中 ' + Number(matchRecordsArchScan.matched).toLocaleString() + ' 場有一方的原型名稱符合。</div>') : ''}
-    <div class="small" style="margin: 4px 0 12px; color: #7a8898;">點玩家名字 → 看這場用的牌組（勝者綠底）· 🗑 刪除測試紀錄</div>
     ${records.length === 0 ? '<div class="empty">尚無對戰紀錄（符合目前 filter 條件）</div>' : `
       <div class="table-wrap"><table>
         <thead><tr>
@@ -9207,17 +9625,6 @@ window.showMatchDeck = async function(matchId) {
   const e1 = buildEntries(record.p1);
   const e2 = buildEntries(record.p2);
 
-  // 文字格式（給 copy 用）— 仿 Oracle 對戰 modal 看到的列表格式
-  const formatSide = (label, player, entries) => {
-    const total = entries.reduce((s, e) => s + e.count, 0);
-    const lines = [`${label} — ${player?.name || '?'}`, `共 ${total} 張 / 種類 ${entries.length}`];
-    for (const e of entries) lines.push(cardLabel(e.cardId, e.count));
-    return lines.join('\n');
-  };
-  const copyText = formatSide(mrSeatLabel(record, 0), record.p1, e1) + '\n\n' + formatSide(mrSeatLabel(record, 1), record.p2, e2);   // v1.82
-  // 存在 dataset 給複製按鈕用（avoid escape hell）
-  window._lastMatchCopyText = copyText;
-
   // 渲染單側 HTML
   const renderSide = (label, player, entries, win) => {
     const total = entries.reduce((s, e) => s + e.count, 0);
@@ -9232,6 +9639,7 @@ window.showMatchDeck = async function(matchId) {
       <div class="deck-col${win ? ' winner-side' : ''}">
         <h4>${label} — ${escapeHtml(player.name)} ${emailLine}${winBadge}</h4>
         <div class="small" style="margin-bottom:6px;">共 ${total} 張 / 種類 ${entries.length}</div>
+        <div style="margin-bottom:8px;">${deckCopyButton('match-' + (record._id || '') + '-' + (player === record.p1 ? 0 : 1), ((player.archetype || '牌組') + '（' + (player.name || '玩家') + '）'), entries)}</div>
         ${entries.map(e => `<div class="deck-entry">${escapeHtml(cardLabel(e.cardId, e.count))}</div>`).join('')}
       </div>`;
   };
@@ -9247,46 +9655,11 @@ window.showMatchDeck = async function(matchId) {
           ${renderSide(mrSeatLabel(record, 0), record.p1, e1, p1Win)}
           ${renderSide(mrSeatLabel(record, 1), record.p2, e2, p2Win)}
         </div>
-        <div style="margin-top:16px; display:flex; justify-content:space-between; align-items:center;">
-          <button onclick="copyMatchDeck()">📋 複製全部牌組（文字）</button>
-          <button onclick="popModal()">關閉</button>
+        <div style="margin-top:16px; text-align:right;">
+          <button class="ghost" onclick="popModal()">關閉</button>
         </div>
       </div>
     </div>`;
-};
-
-// 複製對戰牌組到 clipboard
-window.copyMatchDeck = async function() {
-  const text = window._lastMatchCopyText || '';
-  if (!text) { alert('沒有可複製的內容'); return; }
-  try {
-    await navigator.clipboard.writeText(text);
-    // 簡單的視覺回饋：找到剛按的按鈕暫時改文字
-    const btns = document.querySelectorAll('.modal button');
-    for (const b of btns) {
-      if (b.textContent.includes('複製')) {
-        const original = b.textContent;
-        b.textContent = '✓ 已複製到剪貼簿';
-        setTimeout(() => { b.textContent = original; }, 1500);
-        break;
-      }
-    }
-  } catch (err) {
-    // fallback: 用舊版 execCommand
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      alert('已複製到剪貼簿（fallback 模式）');
-    } catch (e2) {
-      alert('複製失敗：' + (err.message || e2.message));
-    }
-  }
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -9926,7 +10299,7 @@ function playerRankRowHtml(row, i) {
   const idDisplay = row.email ? playerLink(row.email) : `<span class="small muted">（匿名）</span>`;
   return `<tr>
     <td>${i + 1}</td>
-    <td><a href="#" class="player-name" onclick="showPlayerDetail('${escapeHtml(idForDetail).replace(/'/g, '&apos;')}'); return false;">${escapeHtml(row.name || '-')}</a></td>
+    <td><a href="#" class="player-name" onclick="openPlayer(${jsArgAttr(idForDetail)}); return false;">${escapeHtml(row.name || '-')}</a></td>
     <td>${idDisplay}</td>
     <td>${row.matches}</td>
     <td>${row.wins}</td>
@@ -9990,16 +10363,50 @@ function renderPlayerRanking(p) {
   `;
 }
 
-// 2.2 個人戰績 — modal popup（click 玩家 email 觸發）
+// 2.2 玩家資料（⭐v6.759 由彈窗改成「玩家」底下的一頁；點任何玩家連結都會到這裡，瀏覽器的上一頁回原本那一頁）
+let playerPageEmail = '', playerBack = null;
+function loadPlayerPage() {
+  if (playerPageEmail) return window.showPlayerDetail(playerPageEmail);
+  document.getElementById('tab-player').innerHTML = '<div class="empty">請從帳號、對戰或賽事裡點一位玩家。</div>';
+}
+window.playerPart = function (part) {
+  const el = document.getElementById('tab-player'); el.dataset.part = part;
+  el.querySelectorAll('.pl-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.part === part)));
+  if (part === 'decks') loadPlayerDecks(playerPageEmail); else if (part === 'ranked') loadPlayerRanked(playerPageEmail); else if (part === 'cases') loadPlayerCases(playerPageEmail);
+};
+const playerBox = (id, email) => { const b = document.getElementById(id); if (!b || b.dataset.email === email) return null; b.dataset.email = email; b.innerHTML = '<div class="empty">載入中…</div>'; return b; };
+/** 積分賽、處分：點到那一格才讀。 */
+async function loadPlayerRanked(email) {
+  const b = playerBox('player-ranked', email); if (!b) return;
+  const d = email.includes('@') ? await api('/api/admin/ranked/player?email=' + encodeURIComponent(email)) : { error: '沒有 Email 的玩家不能打積分賽' };
+  if (!b.isConnected) return;
+  if (!d || d.error) { delete b.dataset.email; b.innerHTML = '<div class="empty">讀取失敗：' + escapeHtml((d && d.error) || '?') + '</div>'; return; }
+  const name = (id) => (d.seasons.find(x => x._id === id) || {}).name || id;
+  b.innerHTML = (d.ban && d.ban.active ? '<p><b style="color:#b42a23;">積分賽禁賽中</b>，原因：' + escapeHtml(d.ban.reason || '') + '</p>' : '')
+    + (d.players.length ? '<table><thead><tr><th>賽季</th><th>分數</th><th>階級</th><th>勝敗</th><th>最近對戰</th></tr></thead><tbody>' + d.players.map(p => '<tr><td>' + escapeHtml(name(p.seasonId)) + '</td><td>' + Math.round(p.rating) + '</td><td>' + (p.placement ? '定級中' : escapeHtml(d.tiers[p.tier] || '—')) + '</td><td>' + p.wins + ' 勝 ' + p.losses + ' 敗</td><td>' + (p.lastPlayedAt ? escapeHtml(rkTime(p.lastPlayedAt)) : '—') + '</td></tr>').join('') + '</tbody></table>' : '<div class="empty">還沒有積分賽紀錄。</div>')
+    + '<p><button class="ghost" onclick="rksManage(' + jsArgAttr(email) + ')">調分／作廢／禁賽</button></p>';
+}
+async function loadPlayerCases(email) {
+  const b = playerBox('player-cases', email); if (!b) return;
+  const d = email.includes('@') ? await api('/api/admin/moderation/lookup', { method:'POST', body: JSON.stringify({ query: email }) }) : { error: '沒有 Email 的玩家查不到處分' };
+  if (!b.isConnected) return;
+  if (!d || d.error || d.moderationApi !== 1) { delete b.dataset.email; b.innerHTML = '<div class="empty">讀取失敗：' + escapeHtml((d && d.error) || '伺服器尚未提供處分功能') + '</div>'; return; }
+  const line = (c) => '<li><b>' + escapeHtml(modLabel(c.scope)) + '</b>，到 ' + escapeHtml(modTime(c.expiresAt)) + '<br><span class="small">' + escapeHtml(c.reason || '') + '</span></li>';
+  b.innerHTML = (d.active.length ? '<h4>有效處分</h4><ul>' + d.active.map(line).join('') + '</ul>' : '<p>目前沒有有效處分。</p>') + '<p class="small">歷史紀錄 ' + d.items.length + (d.next ? ' 筆以上' : ' 筆') + '</p>'
+    + '<p><button class="danger" onclick="playerToCases(' + jsArgAttr(email) + ')">新增或解除處分</button></p>';
+}
+window.playerToCases = async function (email) { await switchTab('players/cases'); modEl('query').value = email; window.modQueryChanged(); return window.modLookup(); };
 window.showPlayerDetail = async function(email) {
   if (!email) return;
-  document.getElementById('modal-container').innerHTML = `
-    <div class="modal-bg" onclick="if(event.target===this)closeModal()">
-      <div class="modal" style="min-width:720px;"><h3>🧑 玩家戰績</h3><div class="empty">Loading…</div></div>
-    </div>`;
+  if (currentTab !== 'player') { playerPageEmail = email; playerBack = { ...currentView, status: statusFilter }; closeModal(); window._modalStack = []; if (typeof _tsCloseModal === 'function') _tsCloseModal(); return switchTab('players/player'); }
+  playerPageEmail = email;
+  const panel = document.getElementById('tab-player');
+  panel.innerHTML = '<h2>' + escapeHtml(email) + '</h2><div class="empty">載入中…</div>';
   const data = await api('/api/admin/stats/players/' + encodeURIComponent(email) + '?recent=30');
-  if (!data || data.error) { document.getElementById('modal-container').innerHTML = ''; alert('讀取失敗：' + (data?.error || '?')); return; }
+  if (playerPageEmail !== email) return;
+  if (!data || data.error) { panel.innerHTML = '<h2>' + escapeHtml(email) + '</h2><div class="empty">讀取失敗：' + escapeHtml(data?.error || '?') + '</div>'; return; }
   await ensureCardIndex();
+  if (playerPageEmail !== email) return;
   // v0.95: cache recentMatches by _id, 給 showMatchDeck() 跨 modal 查
   window._playerMatchesById = window._playerMatchesById || {};
   for (const m of (data.recentMatches || [])) {
@@ -10023,10 +10430,10 @@ window.showPlayerDetail = async function(email) {
     const resultTag = win ? '<span class="result-win">勝</span>' : (loss ? '<span class="result-loss">負</span>' : '<span class="result-draw">平</span>');
     const sideTag = mrSeatTag(m, isP1 ? 0 : 1) || '<span class="muted" title="v6.524 以前的對戰沒有記錄誰先攻">—</span>';   // v1.82
     // v0.95: 房號 cell 改 clickable → 開該場 match detail modal (雙方牌組)
-    const matchIdSafe = String(m._id || '').replace(/'/g, '&apos;');
+    const matchIdSafe = m._id ? jsArgAttr(m._id) : '';
     const roomLabel = escapeHtml(m.roomCode || '本機');
     const roomCell = matchIdSafe
-      ? `<a href="#" class="player-name" onclick="showMatchDeck('${matchIdSafe}'); return false;" title="查看此場雙方牌組"><code>${roomLabel}</code></a>`
+      ? `<a href="#" class="player-name" onclick="showMatchDeck(${matchIdSafe}); return false;" title="查看此場雙方牌組"><code>${roomLabel}</code></a>`
       : `<code>${roomLabel}</code>`;
     return `<tr>
       <td>${fmtTime(m.endedAt)}</td>
@@ -10035,6 +10442,7 @@ window.showPlayerDetail = async function(email) {
       <td>${escapeHtml(opp?.name || '-')} <span class="small muted">${opp?.email ? '(' + playerLink(opp.email) + ')' : '(匿名/AI)'}</span></td>
       <td>${roomCell}</td>
       <td>${m.finalTurn ?? '-'}</td>
+      <td>${matchIdSafe ? `<button class="btn-deck" onclick="showMatchDeck(${matchIdSafe})">看牌組</button>` : ''}</td>
     </tr>`;
   }).join('');
   // Top cards
@@ -10044,42 +10452,42 @@ window.showPlayerDetail = async function(email) {
     const name = info ? `${escapeHtml(info.displayName || info.name)} <span class="small muted">${info.setCode}·${info.collectorNumber}</span>` : `<code>#${card.cardId}</code>`;
     return `<tr><td>${i + 1}</td><td>${name}</td><td>${card.totalCount}</td><td>${card.deckCount}</td></tr>`;
   }).join('');
-  document.getElementById('modal-container').innerHTML = `
-    <div class="modal-bg" onclick="if(event.target===this)closeModal()">
-      <div class="modal" style="min-width:720px; max-width:900px; max-height:88vh; overflow-y:auto;">
-        <h3>🧑 玩家總覽：${escapeHtml(email)}</h3>
-        <!-- v1.50：跨【帳號／錦標賽／意見回饋】聚合，由 /api/admin/player-profile 懶載入 -->
-        <div id="player-profile-section"><div class="empty">玩家總覽載入中…</div></div>
-        <h4 style="margin:16px 0 8px;">🎮 一般對戰（休閒／本機）</h4>
-        <div class="stats-grid" style="margin-bottom:16px;">
-          <div class="stat-card"><div class="stat-label">總場次</div><div class="stat-value">${s.matches || 0}</div></div>
-          <div class="stat-card"><div class="stat-label">勝</div><div class="stat-value" style="color:#2e7d32;">${s.wins || 0}</div></div>
-          <div class="stat-card"><div class="stat-label">負</div><div class="stat-value" style="color:#c62828;">${s.losses || 0}</div></div>
-          <div class="stat-card"><div class="stat-label">平局</div><div class="stat-value">${s.draws || 0}</div></div>
-          <div class="stat-card"><div class="stat-label">勝率</div><div class="stat-value">${wrText}</div></div>
-        </div>
-        <h4 style="margin:12px 0 8px;">最近 30 場對戰</h4>
-        <div class="stats-box" style="overflow-x:auto; padding:8px;">
-          ${recentRows ? `<table><thead><tr><th>時間</th><th>位置</th><th>結果</th><th>對手</th><th>房號</th><th>回合</th></tr></thead><tbody>${recentRows}</tbody></table>` : '<div class="empty">無資料</div>'}
-        </div>
-        <h4 style="margin:16px 0 8px;">常用卡 Top 20</h4>
-        <div class="stats-box" style="padding:8px;">
-          ${cardRows ? `<table><thead><tr><th>#</th><th>卡牌</th><th>累計使用張數</th><th>出現牌組</th></tr></thead><tbody>${cardRows}</tbody></table>` : '<div class="empty">無資料</div>'}
-        </div>
-        <!-- v0.94: 玩家儲存的牌組 list (從 Firestore users/{uid}/decks) -->
-        <h4 style="margin:16px 0 8px;">💾 玩家儲存的牌組</h4>
-        <div id="player-decks-section" class="stats-box" style="padding:8px;"><div class="empty">Loading…</div></div>
-        <div style="margin-top:16px; text-align:right;">
-          <button onclick="closeModal()">關閉</button>
-        </div>
+  panel.dataset.part = 'main';
+  panel.innerHTML = `
+    <h2>${escapeHtml(email)}</h2>
+    <div class="pl-tabs" role="group" aria-label="玩家資料">${[['main','總覽'],['battle','一般對戰'],['ranked','積分賽'],['tourn','錦標賽'],['decks','牌組'],['cases','處分'],['fb','意見回饋']].map(([k, t]) => `<button type="button" class="filter-btn" data-part="${k}" aria-pressed="${k === 'main'}" onclick="playerPart('${k}')">${t}</button>`).join('')}</div>
+    <!-- v1.50：跨【帳號／錦標賽／意見回饋】聚合，由 /api/admin/player-profile 懶載入 -->
+    <div id="player-profile-section" data-av="main tourn fb"><div class="empty">玩家總覽載入中…</div></div>
+    <div data-av="main battle">
+      <h3>一般對戰（線上與本機）</h3>
+      <div class="stats-grid" style="margin-bottom:16px;">
+        <div class="stat-card"><div class="stat-label">總場次</div><div class="stat-value">${s.matches || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">勝</div><div class="stat-value">${s.wins || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">負</div><div class="stat-value">${s.losses || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">平局</div><div class="stat-value">${s.draws || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">勝率</div><div class="stat-value">${wrText}</div></div>
       </div>
-    </div>`;
+    </div>
+    <div data-av="battle">
+      <h3>最近 30 場對戰</h3>
+      <div class="stats-box" style="overflow-x:auto; padding:8px;">
+        ${recentRows ? `<table><thead><tr><th>時間</th><th>位置</th><th>結果</th><th>對手</th><th>房號</th><th>回合</th><th>操作</th></tr></thead><tbody>${recentRows}</tbody></table>` : '<div class="empty">無資料</div>'}
+      </div>
+      <h3>常用卡 Top 20</h3>
+      <div class="stats-box" style="padding:8px;">
+        ${cardRows ? `<table><thead><tr><th>#</th><th>卡牌</th><th>累計使用張數</th><th>出現牌組</th></tr></thead><tbody>${cardRows}</tbody></table>` : '<div class="empty">無資料</div>'}
+      </div>
+    </div>
+    <div data-av="ranked"><div id="player-ranked"></div></div>
+    <!-- v0.94: 玩家儲存的牌組 list (從 Firestore users/{uid}/decks)；v6.759 點「牌組」才讀 -->
+    <div data-av="decks"><div id="player-decks-section" class="stats-box" style="padding:8px;"></div></div>
+    <div data-av="cases"><div id="player-cases"></div></div>`;
   // ── v1.50 玩家總覽聚合區（與下面的儲存牌組並行載入）──
   (async () => {
     const box = document.getElementById('player-profile-section');
     if (!box) return;
     const pf = await api('/api/admin/player-profile?email=' + encodeURIComponent(email));
-    if (!box.isConnected) return;                       // modal 已被關掉
+    if (!box.isConnected || playerPageEmail !== email) return;                       // 已經換到別的玩家
     if (!pf || pf.error) { box.innerHTML = '<div class="empty">玩家總覽讀取失敗：' + escapeHtml(pf?.error || '?') + '</div>'; return; }
     const pct = (v) => (v === null || v === undefined) ? '-' : (v * 100).toFixed(1) + '%';
     const fmtD = (ms) => ms ? new Date(ms).toLocaleDateString('zh-TW') : '-';
@@ -10113,7 +10521,7 @@ window.showPlayerDetail = async function(email) {
         + '</div>'
       : '';
     box.innerHTML =
-      nickHtml
+      '<div data-av="main">' + nickHtml
       + '<div class="small muted" style="margin:2px 0 10px;">' + accHtml + '</div>'
       + '<div class="stats-grid" style="margin-bottom:10px;">'
       + '<div class="stat-card"><div class="stat-label">錦標賽參賽</div><div class="stat-value">' + (t.events || 0) + '</div></div>'
@@ -10131,23 +10539,23 @@ window.showPlayerDetail = async function(email) {
             + '<button id="modal-prof-frame-save" class="btn" type="button" disabled style="padding:4px 10px;">套用外框</button>'
             + '<span id="modal-prof-frame-msg" class="small muted">讀取中…</span>'
             + '</div>'
-          : '')
+          : '') + '</div><div data-av="tourn">'
       + (tournRows
           ? '<details open><summary style="cursor:pointer;font-weight:600;margin-bottom:6px;">🏆 錦標賽成績（最近 ' + Math.min(20, (t.list || []).length) + ' 場賽事）</summary>'
             + '<div class="stats-box" style="padding:8px;overflow-x:auto;"><table><thead><tr><th>日期</th><th>賽事</th><th>使用牌組</th><th>勝-負</th><th>規模</th></tr></thead><tbody>'
             + tournRows + '</tbody></table></div></details>'
           : '<div class="small muted">尚無錦標賽參賽紀錄</div>')
-      + (fbRows
-          ? '<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">💬 最近意見回饋（共 ' + (pf.feedbackCount || 0) + ' 則）</summary>'
-            + '<div class="stats-box" style="padding:8px;">' + fbRows + '</div></details>'
-          : '')
       + ((pf.regs || []).length
           ? '<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">📝 報名紀錄（含未結束賽事，最近 ' + Math.min(20, pf.regs.length) + ' 筆）</summary>'
             + '<div class="stats-box" style="padding:8px;overflow-x:auto;"><table><thead><tr><th>報名時間</th><th>報名暱稱</th><th>牌組名</th><th>報到</th></tr></thead><tbody>'
             + pf.regs.slice(0, 20).map((r) => '<tr><td>' + (r.registeredAt ? new Date(r.registeredAt).toLocaleString('zh-TW') : '-') + '</td><td>'
               + escapeHtml(r.name || '') + '</td><td>' + escapeHtml(r.deckName || '-') + '</td><td>' + (r.checkedIn ? '✅' : '—') + '</td></tr>').join('')
             + '</tbody></table></div></details>'
-          : '');
+          : '') + '</div><div data-av="fb">'
+      + (fbRows
+          ? '<details open style="margin-top:8px;"><summary style="cursor:pointer;font-weight:600;">💬 最近意見回饋（共 ' + (pf.feedbackCount || 0) + ' 則）</summary>'
+            + '<div class="stats-box" style="padding:8px;">' + fbRows + '</div></details>'
+          : '<div class="empty">沒有意見回饋。</div>') + '</div>';
     if (email && email.includes('@')) {
       const fSel = box.querySelector('#modal-prof-frame-select');
       const fSave = box.querySelector('#modal-prof-frame-save');
@@ -10193,12 +10601,16 @@ window.showPlayerDetail = async function(email) {
     }
   })();
 
-  // v0.94: 載入儲存牌組 list
+};
+// v0.94: 載入儲存牌組 list（⭐v6.759 點「牌組」那一格才讀，少讀 Firestore）
+async function loadPlayerDecks(email) {
+  if (!playerBox('player-decks-section', email)) return;
   if (email && email.includes('@')) {
     const decksDiv = document.getElementById('player-decks-section');
     try {
       const dRes = await api('/api/admin/users/by-email/' + encodeURIComponent(email) + '/decks');
       if (dRes?.error) {
+        delete decksDiv.dataset.email;   // 再點一次會重讀
         decksDiv.innerHTML = `<div class="empty">讀取失敗：${escapeHtml(dRes.error)}</div>`;
       } else if (!dRes?.decks || dRes.decks.length === 0) {
         decksDiv.innerHTML = '<div class="empty">此玩家無儲存的牌組</div>';
@@ -10207,26 +10619,28 @@ window.showPlayerDetail = async function(email) {
         window._lastPlayerDecks = window._lastPlayerDecks || {};
         const rows = dRes.decks.map((d, i) => {
           const totalCards = (d.entries || []).reduce((sum, e) => sum + (e.count || 0), 0);
-          const deckIdSafe = String(d.id || ('idx' + i)).replace(/'/g, '&apos;');
-          window._lastPlayerDecks[deckIdSafe] = d;
+          const deckId = String(d.id || ('idx' + i));
+          window._lastPlayerDecks[deckId] = d;
           return `<tr>
             <td>${i+1}</td>
-            <td><a href="#" class="player-name" onclick="showDeckDetail('${deckIdSafe}'); return false;" title="查看牌組明細"><b>${escapeHtml(d.name || '(未命名)')}</b></a></td>
+            <td><a href="#" class="player-name" onclick="showDeckDetail(${jsArgAttr(deckId)}); return false;" title="查看牌組明細"><b>${escapeHtml(d.name || '(未命名)')}</b></a></td>
             <td>${totalCards} 張</td>
             <td class="small muted">${escapeHtml(String(d.updatedAt || '-')).slice(0, 19)}</td>
+            <td>${deckCopyButton('saved-' + deckId, d.name || '(未命名)', d.entries || [], '複製', 'btn-deck')}</td>
           </tr>`;
         }).join('');
-        decksDiv.innerHTML = `<table><thead><tr><th>#</th><th>牌組名稱（點看明細）</th><th>卡張數</th><th>更新時間</th></tr></thead><tbody>${rows}</tbody></table>
+        decksDiv.innerHTML = `<table><thead><tr><th>#</th><th>牌組名稱（點看明細）</th><th>卡張數</th><th>更新時間</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>
           <div class="small muted" style="margin-top:6px;">共 ${dRes.decks.length} 副牌組</div>`;
       }
     } catch (e) {
+      delete decksDiv.dataset.email;
       decksDiv.innerHTML = `<div class="empty">讀取失敗：${escapeHtml(String(e))}</div>`;
     }
   } else {
     const decksDiv = document.getElementById('player-decks-section');
     if (decksDiv) decksDiv.innerHTML = '<div class="empty">匿名玩家無 email, 無法查 Firestore 牌組</div>';
   }
-};
+}
 
 // v1.01：2.3 即時搜尋 + 點卡看代表牌組
 let winrateSearch = '';
@@ -10617,24 +11031,42 @@ window.toggleSupportTag = async function(cardId) {
   }
 };
 // >>> v6630-admin-workspace
+// >>> v6759-find-and-settings
+window.adminFindRoom = async function (code) { oracleRoomsRange = 'all'; oracleRoomsSearch = code; oracleRoomsPage = 1; return switchTab('battles/live', { status: 'all' }); };
+window.adminFindMatch = async function (q) { await switchTab('battles/history'); return filterMatchRecordsBySearch(q); };
+window.adminFindAccount = async function (q) { await switchTab('players/accounts'); const i = document.querySelector('#tab-users .search-box, #tab-users input[type=search]'); if (i) { i.value = q; const go = i.closest('.admin-search-control')?.querySelector('button') || i.parentElement.querySelector('button'); go?.click(); } };
+/** 全站設定的每一列：說明收進 ⓘ；「啟用／關閉」兩顆按鈕改成一個開關（按下去走的還是原本那一顆，確認視窗與寫入都沒變）。 */
+function decorateMonSettings(panel) {
+  for (const row of panel.querySelectorAll('.mon-row')) {
+    const head = row.firstElementChild, state = head.querySelector('span'), help = row.querySelector(':scope > p.small.muted');
+    const btns = Array.from(row.querySelectorAll(':scope > button')).slice(0, 2), field = row.querySelector(':scope > label input');
+    head.classList.add('mon-head');
+    if (help) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'mon-info'; b.textContent = 'ⓘ'; b.setAttribute('aria-label', '說明'); b.setAttribute('aria-expanded', 'false');
+      help.hidden = true; b.onclick = () => { help.hidden = !help.hidden; b.setAttribute('aria-expanded', String(!help.hidden)); };
+      head.insertBefore(b, state);
+    }
+    if (btns.length < 2 || !state) continue;
+    // 兩顆按鈕都是「(true…／(false…」或二選一；哪一顆是「開」由按鈕自己的 onclick 決定，不看文字
+    const isOn = (b) => /\((true|'thumb')/.test(b.getAttribute('onclick') || ''), on = btns.find(isOn), off = btns.find(b => b !== on); if (!on || !off) continue;
+    const cur = state.style.color && !/讀不到/.test(state.textContent) ? /已啟用|縮圖站|看得到（/.test(state.textContent) : null; if (cur === null) continue;
+    const sw = document.createElement('button'); sw.type = 'button'; sw.className = 'mon-switch'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(cur)); sw.setAttribute('aria-label', (head.childNodes[0].textContent || '').trim());
+    sw.onclick = () => (cur ? off : on).click(); head.append(sw);
+    off.hidden = true; if (cur && field) on.textContent = '套用新數值'; else on.hidden = true;
+  }
+}
+// <<< v6759-find-and-settings
+
 // 後台專用的導覽與閱讀層；只移動既有 DOM，不查詢資料、不儲存業務設定。
 (function initAdminWorkspace() {
   const app = document.getElementById('app-section');
   const sidebar = app?.querySelector('.tabs'), main = app?.querySelector('main'), header = app?.querySelector('header');
   if (!app || !sidebar || !main || !header) return;
   const mobile = matchMedia('(max-width:900px)');
-  const groups = [
-    ['日常管理', ['overview','oracle-rooms','firebase-rooms','users','moderation','feedback']],
-    ['賽事與牌組', ['tournament','ranked','preset-decks','deck-rules','card-policy']],
-    ['統計與紀錄', ['ranked-stats','tournament-stats','stats','matches','changelog']],
-    ['系統設定', ['monitor','broadcast']],
-  ];
-  const aliases = { overview:'首頁 帳號總數', 'oracle-rooms':'房間 玩家 搜尋 觀戰 診斷', 'firebase-rooms':'房間 訊息', users:'帳號 email 查詢', moderation:'禁言 停權 ban 限制參賽', feedback:'回饋 回覆', tournament:'報名 賽季 開賽 裁定', 'preset-decks':'預組 匯入 下架', 'deck-rules':'原型 規則 環境圖', 'card-policy':'卡包 允許標', ranked:'積分賽 天梯 賽季 結算 禁賽 調分 作廢 測試名單 總開關', 'ranked-stats':'積分賽 天梯 玩家 戰績 email 分數 常用牌組 勝率 查詢', 'tournament-stats':'冠軍 排名 歷屆賽事', stats:'對戰 勝率 報表', matches:'對戰 歷史 回放', changelog:'版本 更新紀錄', monitor:'時間限制 限時 計時 開關 設定 連線', broadcast:'公告 廣播' };
-  const tabs = Array.from(sidebar.querySelectorAll('.tab[data-tab]'));
-  const tabMap = new Map(tabs.map(el => [el.dataset.tab, el]));
+  // ⭐v6.759 選單由 ADMIN_PAGES 產生；頁裡的子分頁排在標題下面
   const labelOf = el => (el?.textContent || '').trim().replace(/\s+/g,' ');
-  const titles = new Map(tabs.map(el => [el.dataset.tab,labelOf(el)]));
-  let active = tabs.find(el=>el.classList.contains('active'))?.dataset.tab || 'overview';
+  const pageOf = new Map(ADMIN_PAGES.map(p => [p.id, p])), navOf = new Map();
+  let active = 'home', activeView = 'home';
   let drawerOpen = false, drawerReturn = null, frame = 0, sequence = 0;
   let sections = [], locked = false, lockedAt = 0, overlayFocus = null, topModal = null;
   const foldState = new Map(), tableStates = new WeakMap(), listStates = new WeakMap();
@@ -10654,36 +11086,58 @@ window.toggleSupportTag = async function(cardId) {
   sidebar.id='admin-sidebar'; sidebar.classList.add('admin-sidebar');sidebar.setAttribute('aria-label','後台全部功能');
   const drawerHead=create('div','admin-drawer-close','全部功能');
   drawerHead.append(button('✕ 關閉',()=>setDrawer(false)));
-  const navForm=create('form','admin-nav-search');
-  const navInput=create('input');navInput.type='search';navInput.placeholder='找功能：冠軍、限時、玩家…';navInput.setAttribute('aria-label','尋找後台功能');
-  const navSubmit=create('button','','搜尋');navSubmit.type='submit';navForm.append(navInput,navSubmit);
-  const empty=create('p','admin-nav-empty','沒有符合的功能，清空後再搜尋即可。');empty.hidden=true;
-  sidebar.prepend(drawerHead,navForm,create('div','admin-nav-caption','選擇工作項目；不會同時載入所有分頁。'));
-  for(const [label,ids]of groups){
+  sidebar.prepend(drawerHead);
+  for(const label of new Set(ADMIN_PAGES.map(p=>p.group))){
     const group=create('section','admin-nav-group');group.append(create('h2','',label));
-    for(const id of ids){const tab=tabMap.get(id);if(!tab)continue;tab.setAttribute('role','button');tab.tabIndex=0;group.append(tab);}
+    for(const page of ADMIN_PAGES.filter(p=>p.group===label)){
+      const item=button(page.label,()=>window.switchTab(page.id+'/'+page.views[0].id),'tab');item.dataset.page=page.id;
+      const badge=create('span','badge');badge.hidden=true;item.append(badge);navOf.set(page.id,item);group.append(item);
+    }
     sidebar.append(group);
   }
-  sidebar.append(empty);
   const navAccount=create('div','admin-nav-account');
-  navAccount.append(button('🔄 強制更新版本',()=>window.hardReloadAdmin(navAccount.firstElementChild)),button('登出',()=>window.doLogout()));sidebar.append(navAccount);
-  navForm.addEventListener('submit',event=>{
-    event.preventDefault();const needle=navInput.value.trim().toLowerCase();let found=0;
-    for(const tab of tabs){tab.hidden=!!needle&&!(titles.get(tab.dataset.tab)+' '+(aliases[tab.dataset.tab]||'')).toLowerCase().includes(needle);if(!tab.hidden)found++;}
-    sidebar.querySelectorAll('.admin-nav-group').forEach(group=>{group.hidden=!Array.from(group.querySelectorAll('.tab')).some(tab=>!tab.hidden);});empty.hidden=found>0;
+  navAccount.append(button('更新後台版本',()=>window.hardReloadAdmin(navAccount.firstElementChild)),button('登出',()=>window.doLogout()));sidebar.append(navAccount);
+  // 最上面的搜尋：輸入時只在本機比對功能名稱；玩家、房號、牌組要按了才查。
+  const find=create('form','admin-find');find.setAttribute('role','search');
+  const findInput=create('input');findInput.type='search';findInput.placeholder='找玩家、房號、牌組或功能';findInput.setAttribute('aria-label','找玩家、房號、牌組或功能');findInput.autocomplete='off';
+  const findList=create('div','admin-find-list');findList.hidden=true;find.append(findInput,findList);header.querySelector('h1').after(find);
+  const views=ADMIN_PAGES.flatMap(page=>page.views.filter(v=>!v.when).map(v=>({go:page.id+'/'+v.id,label:page.views.length>1&&v.label?page.label+' › '+v.label:page.label,text:[page.label,page.find,v.label,v.find].filter(Boolean).join(' ').toLowerCase()})));
+  function findOptions(q){
+    const low=q.toLowerCase(),out=[];
+    if(/^[^\s@]+@[^\s@]+$/.test(q))out.push(['玩家「'+q+'」',()=>window.openPlayer(low)]);
+    const hit=views.filter(v=>v.text.includes(low)).slice(0,6).map(v=>[v.label,()=>window.switchTab(v.go)]);
+    const room=['房間「'+q.toUpperCase()+'」',()=>window.adminFindRoom(q.toUpperCase())];
+    if(/^[A-Za-z0-9]{4,8}$/.test(q)&&/[0-9]/.test(q))out.push(room);
+    out.push(...hit);
+    if(!q.includes('@'))out.push(['在帳號裡找「'+q+'」',()=>window.adminFindAccount(q)],['在對戰紀錄裡找「'+q+'」',()=>window.adminFindMatch(q)]);
+    if(/^[A-Za-z0-9]{4,8}$/.test(q)&&!out.includes(room))out.push(room);
+    return out;
+  }
+  function drawFind(){
+    const q=findInput.value.trim();findList.replaceChildren();findList.hidden=!q;if(!q)return;
+    for(const [label,run]of findOptions(q)){const b=button(label,()=>{findInput.value='';findList.hidden=true;run();},'admin-find-item');findList.append(b);}
+  }
+  findInput.addEventListener('input',drawFind);findInput.addEventListener('focus',drawFind);
+  find.addEventListener('submit',event=>{event.preventDefault();findList.querySelector('button')?.click();});
+  find.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){findList.hidden=true;findInput.focus();event.stopPropagation();return;}
+    if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+    const items=[findInput,...findList.querySelectorAll('button')],k=items.indexOf(document.activeElement);if(k<0||items.length<2)return;
+    event.preventDefault();items[(k+(event.key==='ArrowDown'?1:items.length-1))%items.length].focus();
   });
-  sidebar.addEventListener('keydown',event=>{if(event.target.classList.contains('tab')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.target.click();}});
+  document.addEventListener('pointerdown',event=>{if(!find.contains(event.target))findList.hidden=true;});
   const menuButton=button('☰',()=>setDrawer(!drawerOpen),'admin-mobile-menu');menuButton.setAttribute('aria-label','開啟全部功能');menuButton.setAttribute('aria-controls',sidebar.id);menuButton.setAttribute('aria-expanded','false');header.prepend(menuButton);
   const shade=button('',()=>setDrawer(false),'admin-nav-shade');shade.setAttribute('aria-label','關閉功能選單');shade.tabIndex=-1;shade.hidden=true;app.append(shade);
   const bottom=create('nav','admin-bottom-nav');bottom.setAttribute('aria-label','常用後台功能');
-  for(const [id,icon,title]of [['oracle-rooms','🎮','對戰'],['tournament','🏆','賽事'],['users','👤','玩家'],['monitor','📡','監控'],['all','☰','全部']]){
-    const item=button('',()=>id==='all'?setDrawer(true):window.switchTab(id),'');item.dataset.target=id;item.append(create('span','',icon),create('span','',title));bottom.append(item);
+  for(const [id,title]of [['home','首頁'],['battles','對戰'],['tournament','賽事'],['players','玩家'],['all','全部']]){
+    const item=button(title,()=>id==='all'?setDrawer(true):window.switchTab(id+'/'+pageOf.get(id).views[0].id),'');item.dataset.target=id;const badge=create('span','badge');badge.hidden=true;item.append(badge);bottom.append(item);
   }
   app.append(bottom);
-  const context=create('div','admin-context-bar'), contextTitle=create('span','admin-context-title');
+  const context=create('div','admin-context-bar'), contextTitle=create('h1','admin-context-title'), subtabs=create('div','admin-subtabs');subtabs.setAttribute('role','group');subtabs.setAttribute('aria-label','這一頁的分類');
   const topButton=button('↑ 頁首',()=>window.scrollTo({top:0,behavior:'instant'}),'ghost admin-back-top');
   const jumpLabel=create('label','','跳至'), jump=create('select');jump.id='admin-section-jump';jump.setAttribute('aria-label','跳至本頁區段');jumpLabel.append(jump);
-  context.append(contextTitle,topButton,jumpLabel);main.prepend(context);
+  context.append(contextTitle,topButton,jumpLabel,subtabs);main.prepend(context);
+  const onScroll=()=>{topButton.hidden=window.scrollY<500;};window.addEventListener('scroll',onScroll,{passive:true});onScroll();
   jump.addEventListener('change',()=>{
     const entry=sections.find(s=>s.id===jump.value);if(!entry)return;
     for(let p=entry.node.parentElement;p&&p!==main;p=p.parentElement){if(p.classList.contains('admin-section'))setFold(p,false);if(p.tagName==='DETAILS')p.open=true;}
@@ -10697,13 +11151,16 @@ window.toggleSupportTag = async function(cardId) {
     if(drawerOpen){drawerReturn=document.activeElement;sidebar.setAttribute('role','dialog');sidebar.setAttribute('aria-modal','true');}
     else {sidebar.removeAttribute('role');sidebar.removeAttribute('aria-modal');drawerReturn=null;}
     syncOverlays();
-    if(drawerOpen)requestAnimationFrame(()=>requestAnimationFrame(()=>{if(drawerOpen&&!sidebar.inert)navInput.focus({preventScroll:true});}));
+    if(drawerOpen)requestAnimationFrame(()=>requestAnimationFrame(()=>{if(drawerOpen&&!sidebar.inert)drawerHead.querySelector('button').focus({preventScroll:true});}));
     if(!drawerOpen&&returnTarget?.isConnected&&returnTarget.checkVisibility())returnTarget.focus({preventScroll:true});
   }
   function updateContext(){
-    setText(contextTitle,titles.get(active)||'後台');
-    for(const tab of tabs){if(tab.dataset.tab===active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');}
-    for(const item of bottom.querySelectorAll('button')){if(item.dataset.target===active)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');}
+    const page=pageOf.get(active);setText(contextTitle,page?.label||'後台');
+    for(const [id,item]of navOf){item.classList.toggle('active',id===active);if(id===active)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');}
+    for(const item of bottom.querySelectorAll('button')){const on=item.dataset.target===active||(item.dataset.target==='tournament'&&active==='ranked');if(on)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');}
+    const list=page?page.views.filter(v=>v.label&&(!v.when||v.id===activeView)):[],signature=active+'|'+activeView;
+    subtabs.hidden=list.length<2;
+    if(subtabs.dataset.signature!==signature){subtabs.dataset.signature=signature;subtabs.replaceChildren(...(list.length<2?[]:list.map(v=>{const b=button(v.label,()=>window.switchTab(active+'/'+v.id),'admin-subtab');if(v.id===activeView)b.setAttribute('aria-current','true');return b;})));}
   }
   function setFold(section,collapsed){
     const value=!!collapsed;foldState.set(section.dataset.adminSectionKey,value);section.classList.toggle('admin-section-collapsed',value);
@@ -10712,7 +11169,8 @@ window.toggleSupportTag = async function(cardId) {
   }
   function sectionize(panel){
     // 只將同一個普通容器中的相鄰大區段分組；不跨表單、表格或既有 details。
-    const containers=[panel,...Array.from(panel.children).filter(el=>el.tagName==='DIV'&&el.querySelector(':scope > h2'))];
+    const roots=[panel,...panel.querySelectorAll('div[data-av]')];   // v6.759：子分頁外面多包一層
+    const containers=[...roots,...roots.flatMap(root=>Array.from(root.children).filter(el=>el.tagName==='DIV'&&!el.dataset.av&&el.querySelector(':scope > h2')))];
     for(const parent of containers){
       const headings=Array.from(parent.children).filter(el=>el.tagName==='H3'||el.classList.contains('stat-section-label'));
       if(headings.length<2)continue;
@@ -10723,27 +11181,26 @@ window.toggleSupportTag = async function(cardId) {
       }
     }
     panel.querySelectorAll(':scope > div[style*="max-width"]').forEach(el=>el.classList.add('admin-inner-page'));
-    const extra=active==='tournament'?Array.from(panel.querySelectorAll('div[style*="font-weight:700"]')).filter(el=>el.parentElement.firstElementChild===el&&!el.querySelector('input,select,textarea')&&headingLabel(el).length<110):[];
+    const extra=panel.id==='tab-tournament'?Array.from(panel.querySelectorAll('div[style*="font-weight:700"]')).filter(el=>el.parentElement.firstElementChild===el&&!el.querySelector('input,select,textarea')&&headingLabel(el).length<110):[];
     const headings=[...Array.from(panel.querySelectorAll('h3,.stat-section-label')), ...extra].filter(el=>!el.closest('details,table,.modal'));
-    let position=0;
+    const position={};   // 每個子分頁各自展開第一段
     for(const heading of headings){
       const parent=heading.parentElement;
       if(parent===panel||parent.matches('.toolbar,.stats-grid,.stat-card,.stats-row,.admin-section-body'))continue;
       if(parent.classList.contains('admin-section')){setFold(parent,parent.classList.contains('admin-section-collapsed'));continue;}
       if(parent.firstElementChild!==heading||parent.querySelectorAll(':scope > h3,:scope > .stat-section-label').length>1)continue;
-      const title=headingLabel(heading),key=active+'|'+title;
+      const title=headingLabel(heading),key=panel.id+'|'+title,av=heading.closest('[data-av]')?.dataset.av||'';
       parent.classList.add('admin-section');parent.dataset.adminSectionKey=key;parent.dataset.adminSectionTitle=title;
       heading.classList.add('admin-section-heading');
       if(!heading.matches('h3,.stat-section-label'))heading.setAttribute('data-admin-landmark','');
       const body=create('div','admin-section-body');body.id='admin-section-body-'+(++sequence);
       while(heading.nextSibling)body.append(heading.nextSibling);parent.append(body);
       const toggle=button('▾',()=>setFold(parent,!parent.classList.contains('admin-section-collapsed')),'admin-fold-toggle');toggle.setAttribute('aria-controls',body.id);heading.prepend(toggle);
-      setFold(parent,foldState.has(key)?foldState.get(key):position++>0);
+      setFold(parent,foldState.has(key)?foldState.get(key):(position[av]=(position[av]||0)+1)>1);
     }
   }
-  function landmarks(panel){
-    const nodes=Array.from(panel.querySelectorAll('h2,h3,h4,.stat-section-label,[data-admin-landmark]'));
-    if(active==='monitor')nodes.push(...Array.from(panel.querySelectorAll('div[style*="font-weight:700"]')).filter(el=>el.children.length<5&&labelOf(el).length<110));
+  function landmarks(panels){
+    const nodes=panels.flatMap(panel=>Array.from(panel.querySelectorAll('h2,h3,h4,.stat-section-label,[data-admin-landmark]')).filter(node=>{if(node.closest('#tab-decks,.rk-group'))return false;for(let p=node.parentElement;p&&p!==panel.parentElement;p=p.parentElement)if(p.dataset.av&&panel.dataset.part&&!p.dataset.av.split(' ').includes(panel.dataset.part))return false;return true;}));
     sections=[];const seen=new Set();
     for(const node of nodes){
       if(node.closest('table,.admin-table-tools,.admin-modal-bar'))continue;
@@ -10752,11 +11209,11 @@ window.toggleSupportTag = async function(cardId) {
     }
     const signature=sections.map(s=>s.id+'|'+s.title).join('\n');
     if(jump.dataset.signature!==signature){const previous=jump.value;jump.replaceChildren(new Option('選擇區段（'+sections.length+'）',''),...sections.map(s=>new Option(s.title,s.id)));jump.dataset.signature=signature;jump.value=sections.some(s=>s.id===previous)?previous:'';}
-    jumpLabel.hidden=sections.length<2;
+    jumpLabel.hidden=sections.length<5;
   }
   function listPager(list,pageSize){
     if(!list)return;
-    const rows=Array.from(list.children).filter(el=>list.id==='cl-full-list'?el.tagName==='DETAILS':el.tagName==='P');
+    const rows=Array.from(list.children).filter(el=>list.id==='cl-full-list'?el.tagName==='DETAILS':list.id==='champ-list'?el.tagName==='DIV':el.tagName==='P');
     let state=listStates.get(list);
     if(!state){
       const before=create('div','admin-list-pager'),after=create('div','admin-list-pager');
@@ -10774,7 +11231,7 @@ window.toggleSupportTag = async function(cardId) {
     }
   }
   function enhanceTable(table,index,panel){
-    if(table.closest('.modal'))return;
+    if(table.closest('.modal')||table.matches('.df-t'))return;   // 牌組查詢的表自己就適合窄螢幕
     const headerRows=table.tHead?.rows, body=table.tBodies[0], heads=headerRows?.length===1?Array.from(headerRows[0].cells).filter(c=>!c.classList.contains('admin-row-toggle-heading')):[];
     const rows=body?Array.from(body.rows):[];
     const eligible=heads.length>=3&&!table.matches('.mx-t,.mx-f,.heatmap-table')&&rows.length>0&&rows.every(row=>{const cells=Array.from(row.cells).filter(c=>!c.classList.contains('admin-row-toggle-cell'));return cells.length===heads.length&&cells.every(c=>c.tagName==='TD'&&c.colSpan===1&&c.rowSpan===1);});
@@ -10789,7 +11246,7 @@ window.toggleSupportTag = async function(cardId) {
       const tools=create('div','admin-table-tools'),label=create('label','','顯示'),mode=create('select');mode.setAttribute('aria-label','清單顯示方式');mode.append(new Option('摘要卡片','cards'),new Option('完整表格','table'));label.append(mode);tools.append(label);
       const count=create('span');tools.append(count);state.host.prepend(tools);
       const footer=create('div','admin-reveal-rows'),more=button('再顯示 10 筆',()=>{state.limit+=10;enhanceTable(table,index,panel);}),all=button('本頁全部',()=>{state.limit=Infinity;enhanceTable(table,index,panel);});footer.append(create('span'),more,all);state.host.append(footer);
-      Object.assign(state,{tools,mode,count,footer,more,all});const viewKey='table_'+active;mode.value=preference(viewKey)==='table'?'table':'cards';
+      Object.assign(state,{tools,mode,count,footer,more,all});const viewKey='table_'+(panel.id||active);mode.value=preference(viewKey)==='table'?'table':'cards';
       mode.addEventListener('change',()=>{preference(viewKey,mode.value);enhanceTable(table,index,panel);});
       const sortable=heads.map((h,i)=>({h,i})).filter(({h})=>h.hasAttribute('onclick'));
       if(sortable.length){const form=create('div','admin-table-sort'),select=create('select');select.setAttribute('aria-label','選擇排序欄位');sortable.forEach(({i})=>select.append(new Option(labels[i],String(i))));form.append(select,button('套用排序',()=>heads[Number(select.value)]?.click()));tools.append(form);}
@@ -10848,14 +11305,18 @@ window.toggleSupportTag = async function(cardId) {
   function refresh(){
     frame=0;observer.disconnect();
     try{
-      const panel=document.getElementById('tab-'+active);
-      updateContext();if(panel){sectionize(panel);landmarks(panel);Array.from(panel.querySelectorAll('table')).forEach((table,i)=>enhanceTable(table,i,panel));listPager(panel.querySelector('#cl-full-list'),20);listPager(panel.querySelector('#preset-list'),10);}
+      const panels=Array.from(main.querySelectorAll(':scope > .tab-content')).filter(p=>p.style.display!=='none');
+      updateContext();landmarks(panels.map(panel=>{if(!['tab-decks','tab-overview','tab-tools'].includes(panel.id))sectionize(panel);return panel;}));
+      for(const panel of panels){Array.from(panel.querySelectorAll('table')).forEach((table,i)=>enhanceTable(table,i,panel));listPager(panel.querySelector('#cl-full-list'),20);listPager(panel.querySelector('#preset-list'),10);listPager(panel.querySelector('#champ-list'),10);}
       syncOverlays();
     }finally{observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['style']});}
   }
   function schedule(){if(!frame)frame=requestAnimationFrame(refresh);}
   const observer=new MutationObserver(schedule);
-  window.adminWorkspace={refresh:schedule,viewChanged(name){const changed=active!==name;active=name;setDrawer(false);if(changed)window.scrollTo({top:0,behavior:'instant'});updateContext();schedule();}};
+  const badges={};
+  window.adminWorkspace={refresh:schedule,viewChanged(page,view){const changed=active!==page||activeView!==view;active=page;activeView=view;setDrawer(false);if(changed)window.scrollTo({top:0,behavior:'instant'});updateContext();schedule();},
+    /** 選單上的待辦數字（首頁讀到什麼就顯示什麼，不另外查）。 */
+    setBadges(part){Object.assign(badges,part);const map=badges;for(const [id,n]of Object.entries(map)){for(const el of [navOf.get(id)?.querySelector('.badge'),...(id==='tournament'||id==='ranked'?[bottom.querySelector('[data-target=tournament] .badge')]:[])]){if(!el)continue;const v=el.closest('.admin-bottom-nav')?(map.tournament||0)+(map.ranked||0):n;el.hidden=!v;setText(el,String(v||''));}}}};
   document.addEventListener('keydown',event=>{
     if(topModal){
       const items=Array.from(topModal.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')).filter(el=>!el.disabled&&el.checkVisibility());
@@ -10865,7 +11326,7 @@ window.toggleSupportTag = async function(cardId) {
     }
     if(drawerOpen){
       if(event.key==='Escape'){event.preventDefault();setDrawer(false);return;}
-      if(event.key==='Tab'){const items=Array.from(sidebar.querySelectorAll('button,input,[tabindex="0"]')).filter(el=>!el.disabled&&el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
+      if(event.key==='Tab'){const items=Array.from(sidebar.querySelectorAll('button,[tabindex="0"]')).filter(el=>!el.disabled&&el.getClientRects().length);const first=items[0],last=items.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
     }
   });
   mobile.addEventListener('change',()=>{if(!mobile.matches)setDrawer(false);schedule();});

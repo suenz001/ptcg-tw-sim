@@ -334,7 +334,8 @@ const stubs = {
 };
 
 // v6.751 Rule 40：端點改用中央 v222-arch-sources（一般對戰／積分賽／錦標賽）⇒ 把出貨碼那一段一起帶進來跑
-const ARCH_SRC = (pat.split('// >>> v222-arch-sources')[1] || '').split('// <<< v222-arch-sources')[0];
+const ARCH_SRC = (pat.split('// >>> v222-arch-sources')[1] || '').split('// <<< v222-arch-sources')[0]
+  + (pat.split('// >>> v229-build60')[1] || '').split('// <<< v229-build60')[0];   // v6.759 Rule 40：湊 60 張移到外層共用，一起帶進來
 function buildHandler(arrowSrc, extra) {
   const spy = { materialised: 0, toArrayOf: {}, iterOf: {} };
   const arc = makeColl(archives, spy, 'finishedAt', 'tournamentArchives');

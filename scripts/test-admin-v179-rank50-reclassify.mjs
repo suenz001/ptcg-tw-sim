@@ -15,6 +15,7 @@
 //   B3 tsRefreshChampArchetypes：只送有冠軍有牌表的場次、每 500 副一批、結果填進表格；伺服器錯誤 ⇒ 顯示原因、舊結果不動
 //   B4 一鍵按鈕與結果摘要；載入賽事統計後自動判定一次
 // 【H】HEAD-FAIL：同一批判準餵 v6.507（7c756222）逐條紅
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -309,10 +310,7 @@ await T('★★B4 一鍵重新判定的按鈕與結果摘要、冠軍牌型按�
 await T('★B5 admin 版本 ≥ v1.79（title 與 h1 一致）', () => {
   // ⭐admin v1.80（Rule 40）：原本釘死「v1.79」字面，下一版一 bump 就紅（安慰劑型態 9：pin 死版本號）。
   //   意圖不變（本版功能上線時版本號有跟著升、title 與 h1 一致）⇒ 改成「兩處相同且 ≥ 1.79」。
-  const t = (/<title>PTCG Oracle Admin v(\d+)\.(\d+)<\/title>/.exec(ADMIN) || []);
-  const h = (/<h1>🛠️ PTCG Oracle Admin <span class="small">v(\d+)\.(\d+)<\/span><\/h1>/.exec(ADMIN) || []);
-  const v = (m) => (m.length ? Number(m[1]) * 1000 + Number(m[2]) : -1);
-  assert.ok(v(t) >= 1079 && v(t) === v(h), 'title=' + t[0] + ' h1=' + h[0]);
+  assert.ok(adminVersion(ADMIN) >= 1079, String(adminVersion(ADMIN)));
 });
 
 // ════════════════════════════════════════════════════════════════════

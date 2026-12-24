@@ -12,6 +12,7 @@
  *      E3 對戰表圖：有先後攻資料 ⇒ 多一行先攻／後攻勝率；沒傳 ⇒ 不畫（與 v1.82 相同，高度不變）
  * 【H】BASE（admin v1.82）：U、E1、E2、E3 逐條紅
  */
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,8 +139,7 @@ console.log('【U】接線');
 const U = judgeUi(HTML);
 ok('★★[U1] 「🖼️ 匯出先後攻圖」鈕在、計算完跟矩陣圖鈕一起啟用、export 函式掛在 window', U.U1);
 // ⚠ 不釘死某一版（安慰劑型態 9）：≥ v1.83 且 title 與 h1 一致
-const _tv = /<title>PTCG Oracle Admin v1\.(\d+)<\/title>/.exec(HTML), _hv = /PTCG Oracle Admin <span class="small">v1\.(\d+)<\/span>/.exec(HTML);
-ok('★[U2] admin 版本號 ≥ v1.83（title 與 h1 一致）', !!_tv && !!_hv && _tv[1] === _hv[1] && Number(_tv[1]) >= 83);
+ok('★[U2] admin 版本號 ≥ v1.83（title 與 h1 一致）', adminVersion(HTML) >= 1083);
 
 console.log('\n【E】真瀏覽器');
 const chromium = pwChromium('admin v1.83');

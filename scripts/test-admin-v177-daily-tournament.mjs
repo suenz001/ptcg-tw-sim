@@ -8,6 +8,7 @@
 // 驗法：伺服器端把 v150 哨兵區塊 ＋ /event/create 端點抽出來，注入假 Mongo **實跑真 handler**（不是比對字串）；
 //   前端把純函式 tevDailyPanelHtml 抽出來注入最小替身實跑。
 // 【HEAD-FAIL】BASE（admin v1.76／server v1.49）：A1～A12、B1～B6、C1～C5 全紅（那一版沒有這些東西）。
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -430,9 +431,7 @@ await T('C4 ⭐⭐ 行內改動有 revert 宣告，而且 test-v6303 真的接�
 });
 await T('C5 ⭐ 本守衛進了 package.json 的 test chain；admin 版本標示前後一致（不比對字面版本號）', () => {
   ok(PKG.includes('scripts/test-admin-v177-daily-tournament.mjs'), '沒有進 npm test chain');
-  const t = /<title>PTCG Oracle Admin v([\d.]+)<\/title>/.exec(HTML);
-  const h = /PTCG Oracle Admin <span class="small">v([\d.]+)<\/span>/.exec(HTML);
-  ok(t && h && t[1] === h[1], 'title 與 h1 的 admin 版本不一致：' + (t && t[1]) + ' vs ' + (h && h[1]));
+  ok(adminVersion(HTML) > 0, 'title 與 h1 的 admin 版本不一致');
 });
 
 await T('C2c ⭐⭐ 只有一場要建時：expectedNames 只帶那一場（不可以把 null 或整份 slots 送出去）', async () => {

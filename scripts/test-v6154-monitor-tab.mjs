@@ -51,7 +51,8 @@ const ok = (name, cond, extra = '') => {
 
 // ── 2. admin 分頁接線 ──────────────────────────────────────────────────────
 {
-  ok('分頁按鈕存在', ADMIN.includes('data-tab="monitor"') && ADMIN.includes("switchTab('monitor')"));
+  // v6.759（Rule 40）選單改由 ADMIN_PAGES 產生 ⇒ 看設定裡有沒有掛 monitor（全站設定、錦標賽規則、異常三處）
+  ok('分頁按鈕存在', (ADMIN.match(/tab:'monitor', part:'(?:settings|tourn|diag)'/g) || []).length === 3);
   ok('★分派有接上（有按鈕沒分派 = 點了空白頁）', ADMIN.includes("else if (currentTab === 'monitor') p = loadMonitor();"));
   ok('loadMonitor 有定義', /async function loadMonitor\(\)/.test(ADMIN));
   // ⚠⚠ Fable 5 審查抓到：這一版第一次寫的時候**只加了按鈕與分派、沒加內容容器**，
@@ -107,11 +108,12 @@ const ok = (name, cond, extra = '') => {
 
 // ── 3b. ★★通用：每個分頁按鈕都要有「容器 ＋ 分派」（缺一就是靜默空白頁）──────
 {
-  const tabs = [...ADMIN.matchAll(/data-tab="([\w-]+)"/g)].map((m) => m[1]);
-  ok('掃到分頁按鈕（掃不到就是這條守衛失效）', tabs.length >= 13, String(tabs.length));
+  const pages = ADMIN.split('const ADMIN_PAGES = [')[1]?.split('\n];')[0] || '';
+  const tabs = [...new Set([...pages.matchAll(/tab:'([\w-]+)'/g)].map((m) => m[1]))];
+  ok('掃到分頁按鈕（掃不到就是這條守衛失效）', tabs.length >= 20, String(tabs.length));
   const noContainer = tabs.filter((t) => !ADMIN.includes('id="tab-' + t + '"'));
   ok('★★每個分頁按鈕都有對應的內容容器', noContainer.length === 0, noContainer.join(','));
-  const noDispatch = tabs.filter((t) => !new RegExp("currentTab === '" + t + "'").test(ADMIN));
+  const noDispatch = tabs.filter((t) => !new RegExp("else if \\(currentTab === '" + t + "'\\) p = |  if \\(currentTab === '" + t + "'\\) p = ").test(ADMIN));
   ok('★★每個分頁都有 switchTab 分派', noDispatch.length === 0, noDispatch.join(','));
   ok('★掃描器自我驗證：少了容器的分頁會被抓到',
     !'<div id="tab-overview"></div>'.includes('id="tab-__probe__"'));

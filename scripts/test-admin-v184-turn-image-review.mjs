@@ -18,6 +18,7 @@
  *   G9 舊伺服器（沒有 turnOrder）時「匯出先後攻圖」鈕不啟用
  * 【H】BASE（admin v1.83）：G1、G3、G4、G7～G9 逐條紅（G2、G6 是 v1.83 本來就對、但舊守衛測不到的回歸鎖，由突變證明）
  */
+import { adminVersion } from './lib/admin-version.mjs';   // v6.759（Rule 40）後台改名，版本標示改走中央讀法；意圖（兩處一致、版本夠新）不變
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -171,8 +172,7 @@ async function judge(browser, HTML) {
 }
 
 const HTML = readFileSync(join(ROOT, 'oracle-admin/admin.html'), 'utf8').replace(/\r\n/g, '\n');
-const _tv = /<title>PTCG Oracle Admin v1\.(\d+)<\/title>/.exec(HTML), _hv = /PTCG Oracle Admin <span class="small">v1\.(\d+)<\/span>/.exec(HTML);
-ok('★[V] admin 版本號 ≥ v1.84（title 與 h1 一致）', !!_tv && !!_hv && _tv[1] === _hv[1] && Number(_tv[1]) >= 84);
+ok('★[V] admin 版本號 ≥ v1.84（title 與 h1 一致）', adminVersion(HTML) >= 1084);
 const chromium = pwChromium('admin v1.84');
 const browser = chromium ? await pwLaunchWith(chromium, 'admin v1.84') : null;
 if (browser) {

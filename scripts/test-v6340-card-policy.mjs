@@ -275,7 +275,7 @@ const CRITERIA = {
   cardsCentral(src) { return /regMarkFilterKeys\(\)/.test(src) && /regMarkFilterLabel\(/.test(src) && !/'G 標'/.test(src); },
   decksDynamic(src) { return /getCardPolicy\(\)\.allowedMarks/.test(src); },
   gameAwait(src) { return /await loadCardPolicyOnce\(\);/.test(src); },
-  adminTab(src) { return /data-tab="card-policy"/.test(src) && /'config', 'cardPolicy'/.test(src) && /loadCardPolicyAdmin/.test(src); },
+  adminTab(src) { return /data-tab="card-policy"|label:'卡包與賽季', tab:'card-policy'/.test(src) && /'config', 'cardPolicy'/.test(src) && /loadCardPolicyAdmin/.test(src); },
   serverSync(src) { return /_syncCardPolicy/.test(src) && /config'\)\.doc\('cardPolicy'\)/.test(src); },
   engineExport(src) { return /export \{ setCardPolicy, getCardPolicy, resetCardPolicy, DEFAULT_CARD_POLICY \}/.test(src); },
   // ⭐⭐ v6.340 r2：/cards 的 ?set=ALL 虛擬卡包原本把 H/I/J 三個字串寫死在 load 裡，

@@ -101,18 +101,19 @@ const browser=await pwLaunch('v6.589 admin完整帳號統計');
 if(browser)try{
  const page=await browser.newPage(),pageErrors=[];page.on('pageerror',e=>pageErrors.push(e.message));
  const css=/<style>([\s\S]*?)<\/style>/.exec(productAdmin)[1];
+ // v6.759（Rule 40）帳號總數由總覽搬到「異常與維護 › 維護工具」，按了才讀；意圖不變：完整總數、非在線說明、舊伺服器與錯誤都不冒稱
  async function show(users,width=390,text=productAdmin){
-  await page.setViewportSize({width,height:900});await page.setContent('<style>'+css+'</style><main><div id="tab-overview"></div></main>');
-  await page.evaluate(({fn,users})=>{window.api=async()=>({users,oracle:{total:10},firebase:{total:5},feedback:{total:2}});return(new Function(fn+';return loadOverview();'))();},{fn:functionSource(text,'loadOverview'),users});
+  await page.setViewportSize({width,height:900});await page.setContent('<style>'+css+'</style><main><div id="account-totals"></div></main>');
+  await page.evaluate(({fn,users})=>{window.api=async()=>({users,oracle:{total:10},firebase:{total:5},feedback:{total:2}});return(new Function(fn+';return window.runAccountTotals(null);'))();},{fn:text.split('// >>> v6759-tools')[1].split('// <<< v6759-tools')[0]+functionSource(text,'escapeHtml'),users});
  }
  for(const width of [320,390,1280]){
   await show({enabled:true,total:55001,members:13751,anonymous:41250,active24h:27501,at:now,complete:true},width);
-  ok('U '+width+' 完整總數與非在線說明',await page.locator('.stat-value').first().textContent()==='55001'&&(await page.locator('main').textContent()).includes('不是同時在線人數')&&(await page.locator('.stat-label').first().textContent()).includes('帳號總數'));
+  ok('U '+width+' 完整總數與非在線說明',await page.locator('.stat-value').first().textContent()==='55,001'&&(await page.locator('main').textContent()).includes('不是同時在線人數')&&(await page.locator('.stat-label').first().textContent()).includes('帳號總數'));
   ok('U '+width+' 數字與說明無橫向溢出',await page.evaluate(()=>[...document.querySelectorAll('.stat-card,.stat-label,.stat-value,main p')].every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;})&&document.documentElement.scrollWidth<=innerWidth));
   if(process.env.V6589_ARTIFACT_DIR)await page.screenshot({path:join(process.env.V6589_ARTIFACT_DIR,'admin-'+width+'.png')});
  }
  await show({enabled:true,total:50000});
- ok('U 舊server不冒稱完整總數', (await page.locator('main').textContent()).includes('舊版伺服器統計可能受 50,000 筆上限截斷')&&(await page.locator('.stat-label').first().textContent()).includes('舊版'));
+ ok('U 舊server不冒稱完整總數', (await page.locator('main').textContent()).includes('帳號數可能被 50,000 筆上限截斷')&&(await page.locator('.stat-label').first().textContent()).includes('舊版'));
  await show({enabled:true,error:'fixture failure'});ok('U API錯誤不顯示假人數',(await page.locator('main').textContent()).includes('fixture failure')&&!await page.locator('.stat-label').filter({hasText:'帳號總數'}).count());
  if(!productRoot){
   const begin=productAdmin.indexOf('const CL_ADMIN_ONLY_ENTRIES =');
@@ -136,7 +137,7 @@ if(browser)try{
  if(!productRoot){
   const bad=productAdmin.replace('不是同時在線人數','目前在線人數');await show({enabled:true,total:55001,complete:true},390,bad);ok('M 在線語意突變會紅',!(await page.locator('main').textContent()).includes('不是同時在線人數'));
  }
- await show({enabled:true,total:55001,complete:true});ok('最後HEAD首頁回綠',await page.locator('.stat-value').first().textContent()==='55001');
+ await show({enabled:true,total:55001,complete:true});ok('最後HEAD首頁回綠',await page.locator('.stat-value').first().textContent()==='55,001');
  ok('U 無頁面執行錯誤',pageErrors.length===0);
 }finally{await browser.close();}
 ok('原始產品bytes不變',[SAP,ADM].every((p,i)=>readFileSync(join(ROOT,p)).equals(original[i])));
