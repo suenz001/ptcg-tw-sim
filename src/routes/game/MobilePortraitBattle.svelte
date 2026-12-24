@@ -70,7 +70,8 @@
   //   這裡只負責手機直式自己那一套 UI（顯示在招式右方）。
   import { estimateShortText, hasEstimateToShow, type DamageEstimate } from '$lib/game/damage-estimate';
   // v3.02：log 著色 + 卡名可點連結
-  import { tokenizeLogMessage, lineClass as logLineClass } from '$lib/game/log_format';
+  import { buildLogView, buildLogNames, mergeLogRows } from '$lib/game/log_view';   // ⭐v6.758
+  import LogRow from '$lib/game/LogRow.svelte';
   import { statusIcon, statusLabel, statusSlots } from '$lib/game/status-display';   // ⭐v6.556 特殊狀態圖示與官方用詞的唯一出口
   import { resolveLogCard } from '$lib/game/log_zoom';
   // v4.49：能量屬性顯示（彩色 chip + 文字摘要）
@@ -364,6 +365,13 @@
     arr.sort((a, b) => b.length - a.length);
     return arr;
   });
+  // ⭐v6.758 對戰紀錄：時間軸排版＋官方用詞（和桌機同一份 log_view；同一個動作併成一行）
+  const _logCards = $derived(buildLogNames(pool.values()));
+  const _logP0 = $derived(game?.players?.[0]?.name ?? ''), _logP1 = $derived(game?.players?.[1]?.name ?? '');
+  const logNames = $derived({ ..._logCards, players: [_logP0, _logP1] });
+  const _logCache = $derived.by(() => { void logNames; return new Map<string, string>(); });
+  const logShown = $derived(logView ?? game?.log ?? []);
+  const logRows = $derived(mergeLogRows(buildLogView(logShown, myIdx, logNames, _logCache)));
   function openZoomByName(cardName: string, hintSourceIid?: string, hintPlayerIdx?: 0 | 1 | null) {
     // v5.955：改用共用 resolveLogCard(與桌機同源;修正手機版原本漂移—缺 evolvedFromStack、
     //   也沒搜 deck/prizes/場地/巢狀能量道具)。找不到才 fallback 全域 pool。
@@ -982,16 +990,11 @@
   <!-- v5.194：log 改為正序顯示（最舊在上、最新在下）+ 顯示 timestamp [mm:ss]，鏡射桌面版 -->
   <section class="mp-log" use:followBattleLog>
     <!-- ⭐v6.716 logView：擲硬幣動畫播完前先不顯示結果那一行（父層 battleLogView；沒傳就是整份 game.log） -->
-    {#each (logView ?? game.log ?? []) as entry, i (i + (entry.message ?? ''))}
-      {@const _isPrivate = !!(entry.privateMessage && entry.playerIndex === myIdx)}
-      {@const _msgText = _isPrivate ? entry.privateMessage : entry.message}
-      {@const _lineCls = logLineClass(_msgText ?? '')}
-      {@const _tokens = tokenizeLogMessage(_msgText ?? '', cardNamesSorted, [game?.players?.[0]?.name, game?.players?.[1]?.name])}
-      {@const _ts = formatLogTimeShort(entry, game?.gameStartTime)}
-      <div class="mp-log-line {_lineCls}" class:latest={i === ((logView ?? game.log ?? []).length - 1)} class:sys={entry.playerIndex === null} class:private={_isPrivate}>
-        {#if _ts}<span class="log-time">{_ts}</span>{/if}
-        {#if _isPrivate}<span class="log-private-icon" title="只有你看得到">🔒</span>{/if}
-        {#each _tokens as tok}{#if tok.cls === 'log-card-link'}<button type="button" class="log-card-link" title="點擊查看 {tok.text} 卡片詳情" onclick={() => openZoomByName(tok.text, tok.iid ?? entry.sourceIid, entry.playerIndex)}>{tok.text}</button>{:else}<span class={tok.cls}>{tok.text}</span>{/if}{/each}
+    {#each logRows as r, i (r.key)}
+      {@const entry = logShown[r.key]}
+      <div class="mp-log-line" class:latest={i === logRows.length - 1}>
+        <LogRow row={r.row} me={myIdx} compact cards={cardNamesSorted} players={[_logP0, _logP1]} time={formatLogTimeShort(entry, game?.gameStartTime).replace(/[[\]]/g, '')}
+          onCard={(n, iid) => openZoomByName(n, iid ?? entry.sourceIid, entry.playerIndex)} />
       </div>
     {/each}
   </section>
@@ -1720,50 +1723,16 @@
   .mp-log {
     flex: 1; min-height: max(28px, calc(50px - var(--mp-shortfall) * 0.1)); max-height: 120px;
     overflow-y: auto;
-    padding: 3px 8px;
-    font-size: 0.65rem;
-    line-height: 1.3;
+    padding: 0;
+    font-size: 0.75rem;
+    line-height: 1.4;
     background: rgba(0,0,0,0.4);
     border-top: 1px solid rgba(255,255,255,0.05);
     border-bottom: 1px solid rgba(255,255,255,0.05);
     display: flex; flex-direction: column;
   }
-  /* v5.194：log timestamp 樣式（鏡射桌面版 .log-line .log-time） */
-  .mp-log-line .log-time { color:#6a8a6a; font-size:.68rem; margin-right:.3rem; font-variant-numeric:tabular-nums; opacity:.75; }
-  .mp-log-line {
-    padding: 1px 0;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
-    color: #bbb;
-  }
-  .mp-log-line.latest { color: #ffd44a; font-weight: 600; }
-  .mp-log-line.sys { color: #8cf; font-style: italic; }
-  /* v3.02：log 內 token 著色（mobile 端對應 +page.svelte 主版色票，但縮小） */
-  .mp-log-line .log-bracket   { color:#ffd166; font-weight:700; }
-  .mp-log-line .log-ko        { color:#ff6b6b; font-weight:700; }
-  .mp-log-line .log-prize     { color:#ffc93c; font-weight:700; }
-  .mp-log-line .log-damage    { color:#ff8a65; font-weight:600; }
-  .mp-log-line .log-heal      { color:#7fdc7f; font-weight:600; }
-  .mp-log-line .log-status    { color:#ce93d8; font-weight:600; }
-  .mp-log-line .log-evolve    { color:#7fdc7f; font-weight:600; }
-  .mp-log-line .log-coin      { color:#fff59d; font-weight:600; }
-  .mp-log-line .log-secondary { color:#7a8a7a; }
-  /* v3.02 卡名可點連結 — button 形式 */
-  .mp-log-line .log-card-link {
-    display: inline;
-    background: transparent; border: none; padding: 0; margin: 0;
-    font: inherit;
-    color: #80c0ff;
-    text-decoration: underline;
-    cursor: pointer;
-    line-height: inherit;
-  }
-  .mp-log-line .log-card-link:hover { color: #a0d0ff; background: rgba(128,192,255,0.1); }
-  .mp-log-line .log-card-link:focus { outline: 1px dotted #a0d0ff; outline-offset: 1px; }
-  .mp-log-line.log-turn-marker { background: rgba(170,200,255,.08); color:#bcd4ff; font-weight:700; padding: 2px 4px; }
-  .mp-log-line.log-ko-line { background: rgba(255,90,90,.10); border-left: 3px solid #ff6b6b; padding-left: 4px; color:#ffb4b4; }   /* ⭐v6.571 昏厥那一行整行標紅 */
-  .mp-log-line.log-victory { background: rgba(255,200,80,.12); color:#ffe082; font-weight:700; padding: 2px 4px; }
-  .mp-log-line.private { color: #d0c0ff; }
-  .log-private-icon { margin-right:.2rem; opacity:.8; font-size:.85em; }
+  /* ⭐v6.758 每一列的樣式都在 $lib/game/LogRow.svelte（時間軸版，手機用 compact） */
+  .mp-log-line { flex: 0 0 auto; }
 
   /* ── 手牌底部橫向 scroll ─────────────────────────────────────── */
   .mp-hand {

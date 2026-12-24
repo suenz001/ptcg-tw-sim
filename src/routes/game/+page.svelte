@@ -18,7 +18,8 @@
   }
 
   import "$lib/game/card-back.css";
-  import { tokenizeLogMessage, lineClass as logLineClass } from '$lib/game/log_format';
+  import { buildLogView, buildLogNames, logLineText, type LogViewEntry } from '$lib/game/log_view';   // ⭐v6.758 對戰紀錄：時間軸排版＋官方用詞
+  import LogRow from '$lib/game/LogRow.svelte';
   import { statusIcon, statusLabel, statusSlots } from '$lib/game/status-display';   // ⭐v6.556 特殊狀態圖示與官方用詞的唯一出口
   import { retryImg } from '$lib/img-retry';
   import { cardThumb } from '$lib/cards/thumb'; // v6.464 小尺寸顯示改用縮圖（失敗由 retryImg 立刻退回官方原圖）
@@ -3806,6 +3807,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
   });
   // ⭐v6.569 對戰紀錄裡的玩家暱稱不拆成卡片連結（站長回報：暱稱取成寶可夢的名字，玩家名稱也能點、會開卡片）
   let logPlayerNames = $derived([game?.players?.[0]?.name, game?.players?.[1]?.name]);
+  // ⭐v6.758 對戰紀錄的顯示資料：卡名與招式名只在卡池載好時整理一次；同一句的用詞轉換有快取（換對手才清）
+  const _logCards = $derived(poolReady ? buildLogNames(pool.values()) : null);
+  const _logP0 = $derived(game?.players?.[0]?.name ?? ''), _logP1 = $derived(game?.players?.[1]?.name ?? '');
+  const logNames = $derived({ ...(_logCards ?? buildLogNames([])), players: [_logP0, _logP1] });
+  const _logCache = $derived.by(() => { void logNames; return new Map<string, string>(); });
+  const logShown = $derived(((isTReplay && replayLogFull && tReplay?.finalLog ? tReplay.finalLog : battleLogView) ?? []) as LogViewEntry[]);
+  const logRows = $derived(game ? buildLogView(logShown, myIdx, logNames, _logCache) : []);
+  const tMatchLogView = $derived({ ...(_logCards ?? buildLogNames([])), players: tMatchLogNames });
   // v5.034：beta 站還原 — 移除 v4.935 加的 github.io → .com 強制 redirect。
   //   現況：github.io 當 beta 測試站（Firebase backend），.com 當正式站（Oracle backend）。
   //   build-time ORACLE_MODE 已自動切後端，按鈕只需切 mode='online' 即可。
@@ -6848,7 +6857,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** 只捲紀錄欄本身（不用 scrollIntoView ⇒ 不會連整頁一起捲） */
   function replayScrollLogLine(k: number) {
     try {
-      const el = document.querySelector(`.log-col [data-log-idx="${k}"]`) as HTMLElement | null;
+      // ⭐v6.758 操作提示那種列不畫 ⇒ 往後（沒有就往前）找最近有畫出來的一列
+      let at = k; while (at < logRows.length && logRows[at]?.kind === 'skip') at++; if (at >= logRows.length) { at = k; while (at > 0 && logRows[at]?.kind === 'skip') at--; }
+      const el = document.querySelector(`.log-col [data-log-idx="${at}"]`) as HTMLElement | null;
       const box = el?.closest('.log-col') as HTMLElement | null;
       if (!el || !box) return;
       const eb = el.getBoundingClientRect(), bb = box.getBoundingClientRect();
@@ -13494,12 +13505,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
             {:else}
               {#if tMatchLog.winnerName}<p class="muted small" style="text-align:center;margin:2px 0 8px;">🏆 勝者：{tMatchLog.winnerName}{#if tMatchLog.turn} ｜ 共 {tMatchLog.turn} 回合{/if}</p>{/if}
               <div class="mlog-list">
-                {#each tMatchLog.log as entry}
-                  {@const _mlc = logLineClass(entry.message ?? '')}
-                  {@const _mtk = tokenizeLogMessage(entry.message ?? '', cardNamesSorted, tMatchLogNames)}
-                  <div class="log-line {_mlc}" class:log-sys={entry.playerIndex === null}>
-                    {#each _mtk as tok}{#if tok.cls === 'log-card-link'}<button type="button" class="log-card-link" onclick={() => openZoomByName(tok.text, tok.iid ?? entry.sourceIid, entry.playerIndex)}>{tok.text}</button>{:else}<span class={tok.cls}>{tok.text}</span>{/if}{/each}
-                  </div>
+                {#each buildLogView(tMatchLog.log, null, tMatchLogView) as row, i}
+                  {@const entry = tMatchLog.log[i]}
+                  <LogRow {row} cards={cardNamesSorted} players={tMatchLogNames} onCard={(n, iid) => openZoomByName(n, iid ?? entry.sourceIid, entry.playerIndex)} />
                 {/each}
               </div>
             {/if}
@@ -14506,7 +14514,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             {@const _who = _sum.actor !== null ? String(game?.players?.[_sum.actor]?.name ?? '') : ''}
             <div class="treplay-mob-sum">
               {#if _ri.turnOnly}<span class="log-replay-note">此回放僅提供回合級定位</span>{/if}
-              {#if _sum.count === 0}盤面更新{:else}{#if _who && !_sum.text.startsWith(_who)}<b class="log-replay-who">{_who}</b>：{/if}{_sum.text}{#if _sum.count > 1}<span class="log-replay-n">（共 {_sum.count} 行）</span>{/if}{/if}
+              {#if _sum.count === 0}盤面更新{:else}{#if _who && !_sum.text.startsWith(_who)}<b class="log-replay-who">{_who}</b>：{/if}{logLineText(_sum.text, logNames)}{#if _sum.count > 1}<span class="log-replay-n">（共 {_sum.count} 行）</span>{/if}{/if}
             </div>
             <div class="treplay-mob-track">{@render replayMarks('mob')}</div>
             {@render replayLegend('mob')}
@@ -15124,7 +15132,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
               <div class="log-replay-sum" title={_sum.text || '這一步沒有新的對戰紀錄'}>
                 {#if _ri.turnOnly}<span class="log-replay-note">此回放僅提供回合級定位</span>{/if}
                 {#if _sum.count === 0}<span class="log-replay-text">盤面更新</span>
-                {:else}{#if _who && !_sum.text.startsWith(_who)}<b class="log-replay-who">{_who}</b>：{/if}<span class="log-replay-text">{_sum.text}</span>{#if _sum.count > 1}<span class="log-replay-n">（共 {_sum.count} 行）</span>{/if}{/if}
+                {:else}{#if _who && !_sum.text.startsWith(_who)}<b class="log-replay-who">{_who}</b>：{/if}<span class="log-replay-text">{logLineText(_sum.text, logNames)}</span>{#if _sum.count > 1}<span class="log-replay-n">（共 {_sum.count} 行）</span>{/if}{/if}
               </div>
               <button type="button" class="log-replay-full" class:active={replayLogFull} aria-pressed={replayLogFull} onclick={() => replayLogFull = !replayLogFull}
                 title={replayLogFull ? '只看到這一步為止的紀錄' : '列出整局紀錄（之後的紀錄會變淡；點紀錄旁的 ↗ 可跳到那一步）'}>📜 整局</button>
@@ -15135,22 +15143,19 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <!-- <<< v6649-replay-loghead -->
         <!-- v5.724：用原始 log index 當 each key，避免新動作時整個列表 DOM 重建→捲動位置被重置(玩家回顧被跳掉) -->
         <!-- ⭐v6.649 回放：📜 整局紀錄打開時改列整份紀錄（之後的行變淡）；其他時候照舊只列到這一步 -->
-        {#each [...((isTReplay && replayLogFull && tReplay?.finalLog ? tReplay.finalLog : battleLogView)??[]).entries()].reverse() as [origIdx, entry], i (origIdx)}
-          <!-- v2.130：privateMessage 只給 entry.playerIndex 本人看（對手 / 系統 fallback 到 message） -->
-          <!-- v2.88：tokenize 後依類別套色 + 整行類別（turn-marker / victory）-->
-          {@const _isPrivate = !!(entry.privateMessage && entry.playerIndex === myIdx)}
-          {@const _msgText = _isPrivate ? entry.privateMessage : entry.message}
-          {@const _lineCls = logLineClass(_msgText ?? '')}
-          {@const _tokens = tokenizeLogMessage(_msgText ?? '', cardNamesSorted, logPlayerNames)}
+        <!-- ⭐v6.758 時間軸：每筆 log 一列（索引不變，回放定位照舊）；只是操作提示的列不畫。卡片連結、私有訊息、用詞都在 LogRow／log_view -->
+        {#each [...logShown.entries()].reverse() as [origIdx, entry], i (origIdx)}
+          {@const _row = logRows[origIdx]}
           {@const _rIdxL = isTReplay ? replayIndex() : null}
           {@const _rStepL = _rIdxL && origIdx < _rIdxL.lineStep.length ? _rIdxL.lineStep[origIdx] : -1}
-          <div class="log-line {_lineCls}" class:log-sys={entry.playerIndex===null} class:log-latest={isTReplay && replayLogFull ? origIdx === (game.log?.length ?? 0) - 1 : i===0} class:log-private={_isPrivate}
+          {#if _row && _row.kind !== 'skip'}
+          <div class="log-line lv" class:log-latest={isTReplay && replayLogFull ? origIdx === (game.log?.length ?? 0) - 1 : i===0}
             class:log-step-new={_rIdxL !== null && _rStepL === tReplayStep} class:log-future={_rIdxL !== null && _rStepL > tReplayStep} data-log-idx={origIdx}>
-            {#if _rIdxL !== null && _rStepL >= 0}<button type="button" class="log-locate" title="跳到這一行發生的那一步" aria-label="跳到這一行發生的那一步" onclick={() => replayLocateLine(origIdx)}>↗</button>{/if}
-            {#if formatLogTime(entry, game?.gameStartTime)}<span class="log-time">{formatLogTime(entry, game?.gameStartTime)}</span>{/if}
-            {#if _isPrivate}<span class="log-private-icon" title="只有你看得到">🔒</span>{/if}
-            {#each _tokens as tok}{#if tok.cls === 'log-card-link'}<button type="button" class="log-card-link" title="點擊查看 {tok.text} 卡片詳情" onclick={() => openZoomByName(tok.text, tok.iid ?? entry.sourceIid, entry.playerIndex)}>{tok.text}</button>{:else}<span class={tok.cls}>{tok.text}</span>{/if}{/each}
+            {#snippet locate()}<button type="button" class="log-locate" title="跳到這一行發生的那一步" aria-label="跳到這一行發生的那一步" onclick={() => replayLocateLine(origIdx)}>↗</button>{/snippet}
+            <LogRow row={_row} me={myIdx} cards={cardNamesSorted} players={logPlayerNames} time={formatLogTime(entry, game?.gameStartTime).replace(/[[\]]/g, '')}
+              lead={_rIdxL !== null && _rStepL >= 0 ? locate : undefined} onCard={(n, iid) => openZoomByName(n, iid ?? entry.sourceIid, entry.playerIndex)} />
           </div>
+          {/if}
         {/each}
       </div>
     </div>
@@ -18264,8 +18269,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .tourn-match-log:hover { background: #1c3320; box-shadow: 0 0 0 1px #5aa86a inset; }
   .mlog-modal { max-width: 680px; }
   .mlog-list { --scroll-list-max: 62vh; background: #0d140d; border: 1px solid #2a3a2a; border-radius: 8px; padding: 8px 10px; font-size: .82rem; line-height: 1.5; }
-  .mlog-list .log-line { padding: 2px 0; border-bottom: 1px solid #161f16; word-break: break-word; }
-  .mlog-list .log-line:last-child { border-bottom: none; }
   /* 排行榜 */
   .tourn-lb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
   .tourn-lb-card { border: 1px solid #4a6a4a; border-radius: 12px; padding: 12px 14px; background: #142414; }
@@ -21073,54 +21076,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .log-col::-webkit-scrollbar-thumb:hover{ background:#5a7a5a; }
   .log-line{ color:#9ab89a; padding:.2rem 0; border-bottom:1px solid rgba(42,74,42,.4); white-space:normal; word-break:break-all; }
   /* v5.068：log 時間戳 [mm:ss] 樣式 — 灰色淡化、固定寬度，不擾干主訊息 */
-  .log-line .log-time { color:#6a8a6a; font-size:.72rem; margin-right:.3rem; font-variant-numeric:tabular-nums; opacity:.75; }
   .log-line:last-child{ border-bottom:none; }
-  .log-sys{ color:#aaffcc; font-weight:600; }
-  .log-latest{ background:rgba(170,255,204,.06); padding-left:.3rem; border-left:2px solid #aaffcc; }
-  /* v2.88 戰鬥 log 著色 — 各類別 token 樣式 ─────────────────────────── */
-  .log-line .log-bracket   { color:#ffd166; font-weight:700; }       /* 招式/特性名【XX】*/
-  .log-line .log-ko        { color:#ff6b6b; font-weight:700; }       /* 被擊倒 / KO */
-  .log-line .log-prize     { color:#ffc93c; font-weight:700; }       /* +N 張獎賞卡 */
-  .log-line .log-damage    { color:#ff8a65; font-weight:600; }       /* N 點傷害 */
-  .log-line .log-heal      { color:#7fdc7f; font-weight:600; }       /* 回 N HP */
-  .log-line .log-status    { color:#ce93d8; font-weight:600; }       /* 中毒/灼傷/麻痺/睡眠/混亂 */
-  .log-line .log-evolve    { color:#7fdc7f; font-weight:600; }       /* 進化成 */
-  .log-line .log-coin      { color:#fff59d; font-weight:600; }       /* 擲硬幣/正面/反面 */
-  .log-line .log-secondary { color:#7a8a7a; }                        /* 抽牌/重洗/搜尋牌庫（淡化）*/
-  /* v3.02 卡名可點連結 — 用 button 保留可鍵盤聚焦 / a11y */
-  .log-line .log-card-link {
-    display: inline;
-    background: transparent;
-    border: none;
-    padding: 0;
-    margin: 0;
-    font: inherit;
-    color: #80c0ff;
-    text-decoration: underline;
-    cursor: pointer;
-    line-height: inherit;
-  }
-  .log-line .log-card-link:hover { color: #a0d0ff; background: rgba(128,192,255,0.1); }
-  .log-line .log-card-link:focus { outline: 1px dotted #a0d0ff; outline-offset: 2px; }
-  /* 整行類別 ──────────────────────────────────────────────────────── */
-  .log-line.log-turn-marker {
-    background:rgba(170,200,255,.08); border-top:1px solid rgba(170,200,255,.3);
-    border-bottom:1px solid rgba(170,200,255,.3); margin:.3rem 0;
-    padding:.35rem .3rem; color:#bcd4ff; font-weight:700;
-  }
-  .log-line.log-victory {
-    background:rgba(255,200,80,.12); border:1px solid rgba(255,200,80,.5);
-    border-radius:4px; padding:.4rem; margin:.3rem 0;
-    color:#ffe082; font-weight:700;
-  }
-  /* ⭐v6.571（站長：「讓『昏厥』那行變紅」）：有寶可夢真的昏厥的那一行（判準在 log_format.ts lineClass） */
-  .log-line.log-ko-line {
-    background:rgba(255,90,90,.10); border-left:3px solid #ff6b6b; padding-left:.3rem; color:#ffb4b4;
-  }
-  .log-line.log-private {
-    background:rgba(170,140,255,.05); border-left:2px solid rgba(170,140,255,.4); padding-left:.3rem;
-  }
-  .log-private-icon { margin-right:.2rem; opacity:.8; font-size:.85em; }
+  /* ⭐v6.758 時間軸版：外框、顏色都在 LogRow.svelte */
+  .log-line.lv{ padding:0; border:0; color:#c9d5ee; word-break:normal; flex:0 0 auto; }
   /* >>> v6649-replay-log-css */
   /* ⭐v6.649 紀錄欄頂端的回放列（捲動時固定在上方） */
   /* 紀錄欄是 column-reverse：這一列是第一個子元素＝畫面最下方；sticky bottom:0 ⇒ 捲動時固定在下方。
@@ -23297,7 +23255,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-match-log { border-color: #94c6a2; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-match-log:hover { background: #f1f5f2; }
     :global(html[data-theme='light']:not([data-battle-view])) .mlog-list { background: #fafbfa; border: 1px solid #b5cab5; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .mlog-list .log-line { border-bottom: 1px solid #b4cbb4; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-lb-card { border: 1px solid #94b694; background: #f5f8f5; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-lb-title { color: #775700; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-lb-sub { color: #061831; }
@@ -23491,10 +23448,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .idle-timeout-head strong { color: #6b5a00; }
     :global(html[data-theme='light']:not([data-battle-view])) .small { border: 1px solid #a5a5a5; background: #f2f2f2; color: #222222; }
     :global(html[data-theme='light']:not([data-battle-view])) .small.primary { background: #e8efe8; color: #004455; border-color: #73b773; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-line { color: #446344; border-bottom: 1px solid rgba(173,210,173,0.40); }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-sys { color: #005522; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-line .log-card-link { color: #00407f; }
-    :global(html[data-theme='light']:not([data-battle-view])) .lobby .log-line .log-card-link:hover { color: #00305f; background: rgba(201,219,237,0.10); }
     :global(html[data-theme='light']:not([data-battle-view])) .deck-count-info.ok { color: #006600; background: rgba(219,231,219,0.15); border: 1px solid rgba(161,217,161,0.30); }
     :global(html[data-theme='light']:not([data-battle-view])) .deck-count-info.bad { color: #774400; background: rgba(226,213,213,0.18); border: 1px solid rgba(212,106,106,0.40); }
     :global(html[data-theme='light']:not([data-battle-view])) .deck-issue-list { color: #774400; }

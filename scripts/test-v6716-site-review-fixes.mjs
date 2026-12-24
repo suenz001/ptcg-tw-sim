@@ -53,7 +53,7 @@ function staticChecks(s) {
   out.push(['[A2a] 版面換頁時用中央 routeTitleFor 設定 document.title', /afterNavigate\(\(nav\) => \{ try \{ const t = routeTitleFor\(/.test(s.L) && /document\.title = t/.test(s.L)]);
   // B：桌機紀錄欄與手機直式都讀 battleLogView
   out.push(['[B1] 桌機對戰紀錄欄讀 battleLogView（不是直接 game.log）', /tReplay\.finalLog : battleLogView\)/.test(s.G)]);
-  out.push(['[B2] 手機直式紀錄讀父層傳入的 logView', /logView=\{battleLogView\}/.test(s.G) && /\{#each \(logView \?\? game\.log \?\? \[\]\) as entry/.test(s.M)]);
+  out.push(['[B2] 手機直式紀錄讀父層傳入的 logView', /logView=\{battleLogView\}/.test(s.G) && (/\{#each \(logView \?\? game\.log \?\? \[\]\) as entry/.test(s.M) || (s.M.includes('const logShown = $derived(logView ?? game?.log ?? []);') && s.M.includes('buildLogView(logShown, ')))   /* v6.758（Rule 40） */]);
   out.push(['[B3] battleLogView 由正在播／排隊的那一枚擲幣決定，判準走中央 coinLogHoldIndex',
     /const coinLogHold = \$derived\(coinFlip\?\.hold \?\? coinFlipQueue\[0\]\?\.hold \?\? null\);/.test(s.G) && /coinLogHoldIndex\(game\?\.log \?\? \[\], coinLogHold\)/.test(s.G)
     && /enqueueCoinFlip\(event\.result, event\.label, coinLogHoldKeyFor\(logs, entry\)\)/.test(s.G)]);

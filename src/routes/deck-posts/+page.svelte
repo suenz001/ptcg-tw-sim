@@ -2071,7 +2071,7 @@
   :global(html:not([data-ui-wide])) .hint { color: var(--ui-text-muted); }
   :global(html:not([data-ui-wide])) .toolbar { background: var(--ui-bg-elev); border-color: var(--ui-border); box-shadow: var(--ui-shadow); }
   :global(html:not([data-ui-wide])) .sorts button,
-  :global(html:not([data-ui-wide])) .pager button,
+  :global(html:not([data-ui-wide])) .pager button { color: var(--ui-text); border-color: var(--ui-border); }   /* ⭐v6.758 這一行在 v6.755 被誤刪 ⇒ 沒選到的也變深綠 */
   :global(html:not([data-ui-wide])) .sorts button.active { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); border-color: var(--ui-chip-active-bg); }
   :global(html:not([data-ui-wide])) .search input { background: var(--ui-input-bg); border-color: var(--ui-border); }
   :global(html:not([data-ui-wide])) .post-card { background: var(--ui-bg-elev); border-color: var(--ui-border); box-shadow: var(--ui-shadow); }

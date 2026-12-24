@@ -52,9 +52,9 @@ const RULES: PatternRule[] = [
   { re: LOG_FAINT_NEGATED, cls: '' },
   { re: /昏厥[了]?[!！]?|被擊倒[!！]?|擊倒[!！]|KO/g, cls: 'log-ko' },
   // 獎賞卡：+N 張獎賞卡 / 取得 N 張獎賞卡
-  { re: /\+\d+\s*張獎賞卡|取得\s*\d+\s*張獎賞卡|取走\s*\d+\s*張獎賞卡/g, cls: 'log-prize' },
+  { re: /\+\d+\s*張獎賞卡|(?:多)?獲得\s*\d+\s*張獎賞卡|取得\s*\d+\s*張獎賞卡|取走\s*\d+\s*張獎賞卡/g, cls: 'log-prize' },
   // 傷害數字：N 點傷害 / +N 傷害 / 造成 N 點 / -N 傷害
-  { re: /[+\-]?\d+\s*點傷害|造成\s*\d+\s*點|[+\-]\d+\s*傷害/g, cls: 'log-damage' },
+  { re: /[+\-]?\d+\s*點傷害|造成\s*\d+\s*點(?:傷害)?|[+\-]\d+\s*傷害/g, cls: 'log-damage' },
   // 回血：回 N HP / 恢復 N HP
   { re: /回\s*\d+\s*HP|恢復\s*\d+\s*HP|回復\s*\d+\s*HP/g, cls: 'log-heal' },
   // 狀態異常

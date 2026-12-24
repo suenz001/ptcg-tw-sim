@@ -39,7 +39,7 @@ const TMP = mkdtempSync(join(tmpdir(), 'v6264-'));
 //   （BASE 裡沒有 v6.271~v6.273 的條目）。自 v6.275 起：**不動 changelog 的版本**（admin-only）
 //   由下方的 F0 短路涵蓋（三檔與 BASE 逐位元相同即無損成立），pin 只需在**動了 changelog**
 //   的版本前移到上一版。
-const BASE_SHA = 'c25d8bcb8e33bfe696032fa80221680821ed3da0'; // v6.756（上一版；v6.757 動了首頁 changelog（輪替把舊條目搬進封存頁）⇒ pin 必須前移，【F】才驗得到本版的改動）
+const BASE_SHA = 'a66d5ed5d2d2de34047e6945b46d11773570613e'; // v6.757（上一版；v6.758 動了首頁 changelog（輪替把舊條目搬進封存頁）⇒ pin 必須前移，【F】才驗得到本版的改動）
 // ⚠⚠ BASE_SHA 必須是**留在 main 上的那一顆**（git branch -a --contains <sha> 要印得出 main）——
 //    amend／rebase 前的中途 sha 是懸空的，本機 git gc 後就消失，整個【F】會靜默退化成 SKIP。IRON_RULES Rule 45。
 //   所以 v6.383 動 changelog 時**刻意不把 pin 往前挪**：留在 v6.381 才能讓【F】真的跑一次逐字還原比對，挪到 v6.382 結果一樣但沒有多守到東西）
@@ -524,6 +524,13 @@ if (!hasBaseCommit(ROOT, BASE_SHA)) {
   shallowSkip('【F】對 BASE(' + BASE_SHA.slice(0, 8) + ') 的逐字還原比對', '【A】【B】的結構不變量與【E】突變測試不需要歷史，仍在守');
 } else {
   const baseHome = readBaseBlob(ROOT, BASE_SHA, 'static/changelog.html');
+  // v6.758：舊條目的說法不準確時的刻意更正（逐字列出；BASE 是 v6.757 那一版時恰好套用一次，之後的 BASE 已是新字 ⇒ 不動）。
+  const _wrong = '修正積分賽獲勝，對戰演練頁的回放卻標成「敗」。打開一次積分賽頁，已經標錯的也會更正。';
+  const _right = '修正少數情況下回放的勝負沒有跟著更新。';
+  if (BASE_SHA === 'a66d5ed5d2d2de34047e6945b46d11773570613e') {
+    assert.ok(baseHome.out.split(_wrong).length === 2, 'v6.758 更正的原句應恰好一處');
+    baseHome.out = baseHome.out.replace(_wrong, _right);
+  }
   const baseArc = readBaseBlob(ROOT, BASE_SHA, 'static/changelog-archive.html');
   const baseHomeSplit = splitEntries(baseHome.out);
   const baseArcSplit = splitEntries(baseArc.out);

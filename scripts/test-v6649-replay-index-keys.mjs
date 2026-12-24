@@ -221,12 +221,13 @@ async function checkF(pageRaw, M, tag) {
       && JSON.stringify(R.repeat) === JSON.stringify([1, true]) && JSON.stringify(R.esc) === JSON.stringify([false, false]), f3x);
   // F4 紀錄
   const iLog = page.indexOf('<div class="log-col"'); const logBlk = iLog > 0 ? page.slice(iLog, page.indexOf('{/each}', iLog) + 7) : '';
-  const lineTag = (logBlk.match(/<div class="log-line \{_lineCls\}"[\s\S]*?>\n/) || [''])[0];
+  const lineTag = (logBlk.match(/<div class="log-line (?:\{_lineCls\}|lv)"[\s\S]*?>\n/) || [''])[0];
   const locBtn = (logBlk.match(/<button type="button" class="log-locate"(?:=>|[^>])*>↗<\/button>/) || [''])[0];
   ok(`★★★ F4${tag} 紀錄：整局紀錄改列 finalLog；每行 data-log-idx、log-step-new（＝這一步）、log-future（＝之後的步）；定位鈕呼叫 replayLocateLine(origIdx)，且在卡名連結的迴圈之外`,
-    /\{#each \[\.\.\.\(\(isTReplay && replayLogFull && tReplay\?\.finalLog \? tReplay\.finalLog : (?:game\.log|battleLogView)\)\?\?\[\]\)\.entries\(\)\]\.reverse\(\) as \[origIdx, entry\], i \(origIdx\)\}/.test(logBlk)
+    ((/const logShown = \$derived\(\(\(isTReplay && replayLogFull && tReplay\?\.finalLog \? tReplay\.finalLog : battleLogView\) \?\? \[\]\)/.test(page) && logBlk.includes('{#each [...logShown.entries()].reverse() as [origIdx, entry], i (origIdx)}'))   // ⭐v6.758（Rule 40）
+      || /\{#each \[\.\.\.\(\(isTReplay && replayLogFull && tReplay\?\.finalLog \? tReplay\.finalLog : (?:game\.log|battleLogView)\)\?\?\[\]\)\.entries\(\)\]\.reverse\(\) as \[origIdx, entry\], i \(origIdx\)\}/.test(logBlk))
       && /class:log-step-new=\{_rIdxL !== null && _rStepL === tReplayStep\}/.test(lineTag) && /class:log-future=\{_rIdxL !== null && _rStepL > tReplayStep\}/.test(lineTag) && /data-log-idx=\{origIdx\}/.test(lineTag)
-      && /onclick=\{\(\) => replayLocateLine\(origIdx\)\}/.test(locBtn) && logBlk.indexOf(locBtn) < logBlk.indexOf('{#each _tokens as tok}') && logBlk.indexOf(locBtn) > logBlk.indexOf(lineTag),
+      && /onclick=\{\(\) => replayLocateLine\(origIdx\)\}/.test(locBtn) && logBlk.indexOf(locBtn) < Math.max(logBlk.indexOf('{#each _tokens as tok}'), logBlk.indexOf('<LogRow row={_row}')) && logBlk.indexOf(locBtn) > logBlk.indexOf(lineTag),
     JSON.stringify({ lineTag: lineTag.slice(0, 200), locBtn }));
   // F5 遮罩清單
   const raw = normEol(pageRaw);
@@ -246,7 +247,7 @@ async function checkF(pageRaw, M, tag) {
   // F6 紀錄欄頂端
   // 紀錄欄是 column-reverse（最新在下）⇒ 回放列放在清單迴圈之前（畫面最下方，避開預設在上方的浮動控制列）
   const iLc = page.indexOf('<div class="log-col"'); const iHd = iLc > 0 ? page.indexOf('<div class="log-replay-head">', iLc) : -1;
-  const iEach = iLc > 0 ? page.indexOf('{#each [...((isTReplay && replayLogFull', iLc) : -1;
+  const iEach = iLc > 0 ? Math.max(page.indexOf('{#each [...((isTReplay && replayLogFull', iLc), page.indexOf('{#each [...logShown.entries()]', iLc)) : -1;
   const head = iHd > iLc && iHd < iEach ? page.slice(page.lastIndexOf('{#if isTReplay && tReplay && replayIndex()}', iHd), iHd + 2000) : '';
   const iBar2 = page.indexOf('<div class="treplay-bar"'); const bar2 = iBar2 > 0 ? page.slice(iBar2, page.indexOf('{#snippet blueDeco', iBar2)) : '';
   const fp = fnBody(page, '$effect(() => { if (!isTReplay) return; try { replayFinePointer');

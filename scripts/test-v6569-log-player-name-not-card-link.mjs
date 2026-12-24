@@ -72,16 +72,17 @@ function scenT(L) {
   return r;
 }
 
+const ROW = /tokenizeLogMessage\(t, cards, players\)/.test(readFileSync(join(ROOT, 'src/lib/game/LogRow.svelte'), 'utf8'));
 function scenW(pg, mp) {
   return {
     W1: /let logPlayerNames = \$derived\(\[game\?\.players\?\.\[0\]\?\.name, game\?\.players\?\.\[1\]\?\.name\]\);/.test(pg)
-      && pg.includes("{@const _tokens = tokenizeLogMessage(_msgText ?? '', cardNamesSorted, logPlayerNames)}"),
-    W2: mp.includes("{@const _tokens = tokenizeLogMessage(_msgText ?? '', cardNamesSorted, [game?.players?.[0]?.name, game?.players?.[1]?.name])}"),
-    W3: pg.includes("{@const _mtk = tokenizeLogMessage(entry.message ?? '', cardNamesSorted, tMatchLogNames)}")
+      // ⭐v6.758（Rule 40）紀錄改由 LogRow 逐列畫 ⇒ 看有沒有把暱稱傳進去；LogRow 自己要拿去用（ROW）
+      && ROW && /<LogRow row=\{_row\}[^\n]* cards=\{cardNamesSorted\} players=\{logPlayerNames\}/.test(pg),
+    W2: ROW && /<LogRow row=\{r\.row\}[^\n]* cards=\{cardNamesSorted\} players=\{\[_logP0, _logP1\]\}/.test(mp),
+    W3: ROW && /<LogRow \{row\} cards=\{cardNamesSorted\} players=\{tMatchLogNames\}/.test(pg)
       && /tMatchLogTitle = \(p1 \?\? '\?'\) \+ ' vs ' \+ \(p2 \?\? '\?'\);\n    tMatchLogNames = \[p1, p2\]\.filter\(\(x\) => typeof x === 'string'\);/.test(pg),
     // 所有呼叫點都有傳暱稱（不會漏掉一個新的顯示處）
-    W4: [...pg.matchAll(/tokenizeLogMessage\(([^)]*)\)/g), ...mp.matchAll(/tokenizeLogMessage\(([^)]*)\)/g)].filter((m) => !/^msg/.test(m[1])).every((m) => m[1].split(',').length >= 3)
-      && [...pg.matchAll(/tokenizeLogMessage\(/g), ...mp.matchAll(/tokenizeLogMessage\(/g)].length >= 3,
+    W4: !/tokenizeLogMessage\(/.test(pg + mp) && [...(pg + mp).matchAll(/<LogRow [\s\S]*?\/>/g)].length === 3 && [...(pg + mp).matchAll(/<LogRow [\s\S]*?\/>/g)].every((m) => / players=\{/.test(m[0])),
   };
 }
 
