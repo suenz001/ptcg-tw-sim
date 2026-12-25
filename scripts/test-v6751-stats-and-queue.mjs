@@ -192,7 +192,7 @@ await t('Y2 突變都要翻紅', async () => {
   await mut('不附房號', SRC, ", { roomCode: _busyCode });", ');', W1);
   await mut('舊伺服器讀不到房號', MCH, "(/房號 ([A-Za-z0-9]+)/.exec(r.message) ?? [])[1]", "''", W2);
   await mut('進不去也停在原地', PAGE, "saveRankedNotice('回不到那一場對戰", "return; saveRankedNotice('回不到那一場對戰", W3);
-  await mut('不當成積分賽房', PAGE, "rkRoomCode = code; rkResultText = ''; rkResultGameId = '';\n    const still", 'const still', W3);
+  await mut('不當成積分賽房', PAGE, "rkRoomCode = code; rkResultText = ''; rkResultGameId = '';\n    let backErr", 'let backErr', W3);
   if (browser && panelCode) { await mut('CSV 公式', ADM, "t = \"'\" + t;", '', (s) => B.admin(browser, s)); await mut('暱稱不跳脫', ADM, "escapeHtml(m.oppNick || '（沒有暱稱）')", "(m.oppNick || '')", (s) => B.admin(browser, s)); }
   assert.deepEqual(alive, []);
 });

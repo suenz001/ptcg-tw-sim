@@ -327,7 +327,7 @@ await t('D2 每個突變都要翻紅', async () => {
     ['結算從現在往回看', 'at: to - back, ids', 'at: now - back, ids', 'settle'],
     ['季末不收單', "skip: 'season-ended', ", '', 'settle'],
     ['開啟前的也補發', 'const from = Math.max(Number(cfg.rewardSince) || now, season.startAt)', 'const from = season.startAt', 'gate'],
-    ['收表單的開啟時刻', '...patch, rewardSince: cur.rewardSince }', '...patch }', 'cfg'],
+    ['收表單的開啟時刻', '...patch, rewardSince: cur.rewardSince, decaySince', '...patch, decaySince', 'cfg'],
     ['社群賽當網站賽', "const kind = a.communityEvent === true ? 'comm' : 'site';", "const kind = 'site';", 'comm'],
     ['結算前不入帳', 'await _rkRewardSweep(cfg, s); }', '}', 'settle'],
     ['沒開也掃', 'const on = cfg.tournRewardEnabled && !_rkDisabled(cfg);', 'const on = true;', 'off'],

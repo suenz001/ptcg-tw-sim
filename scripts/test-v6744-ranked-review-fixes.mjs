@@ -337,7 +337,7 @@ CHK.standSettleAll = async (S) => {
   const ms = performance.now() - t0, batches = count(L, 'rankedPlayers.find');
   assert.equal(rows.length, 10, '季末結算（不設批數上限）要補足：' + rows.length);
   assert.ok(batches > 10 && ms >= (batches - 1) * 45, '季末結算每批之間要停 pauseMs：' + batches + ' 批、' + Math.round(ms) + 'ms');
-  assert.ok(S.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50))'), '季末結算要用不設上限的那一種');
+  assert.ok(S.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50, Math.min(nowMs, Number(s.endAt) || nowMs)))'), '季末結算要用不設上限的那一種');
 };
 CHK.standDedupe = async (S) => {
   const players = [];
@@ -424,7 +424,7 @@ CHK.statusSeasonError = async (S) => {
 };
 CHK.standSettle = async (S) => {
   // 季末結算與排行榜走同一支（補足的邏輯一起生效）
-  assert.ok(S.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);'));
+  assert.ok(S.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50, Math.min(nowMs, Number(s.endAt) || nowMs))).map(({ nick, ...row }) => row);'));
   assert.equal(S.split('async function _rkStandingsRows(').length - 1, 1);
 };
 CHK.histVoids = async (S) => {
@@ -504,9 +504,9 @@ const MUTS = [
   ['卸不下就整輪重掃', '            : failedIds.length ? { framesRvCursor: cursor,', '            : failedIds.length ? { framesRvCursor: null,', 'frvCasFail'],
   ['不補做上一輪卸不下的', '      if (retry.length && !(await checkDocs(', '      if (false && !(await checkDocs(', 'frvCasFail'],
   ['批間不停', 'await new Promise((r) => setTimeout(r, RK_FRV_PAUSE_MS));', 'await new Promise((r) => setImmediate(r));', 'frvPause'],
-  ['定級門檻移出查詢', 'const q = { seasonId, games: { $gte: minGames } };', 'const q = { seasonId };', 'standPlacement'],
+  ['定級門檻移出查詢', 'const q = { seasonId, games: { $gte: minGames }, ...', 'const q = { seasonId, ...', 'standPlacement'],
   ['結算批間不停', 'pauseMs > 0 ? setTimeout(r, pauseMs) : setImmediate(r)', 'setImmediate(r)', 'standSettleAll'],
-  ['結算也設上限', 'await _rkStandingsRows(cfg, s._id, size, Infinity, 50)', 'await _rkStandingsRows(cfg, s._id, size)', 'standSettleAll'],
+  ['結算也設上限', 'await _rkStandingsRows(cfg, s._id, size, Infinity, 50, Math.min(nowMs, Number(s.endAt) || nowMs))', 'await _rkStandingsRows(cfg, s._id, size)', 'standSettleAll'],
   ['不依 email 去重', 'if (!p.email || got.has(p.email) || banned.has(p.email)', 'if (!p.email || banned.has(p.email)', 'standDedupe'],
   ['同分只排除最後一批', 'seen = floor === last ? seen.concat(tied) : tied;', 'seen = tied;', 'standTies3'],
   ['賽季讀不到說成沒有賽季', "        if (season === undefined) return res.status(503).json({ rankedApi: 1, error: '排行榜暫時讀不到，請稍後再試' });\n", '', 'seasonFail'],

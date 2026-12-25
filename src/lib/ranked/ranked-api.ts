@@ -28,7 +28,11 @@ export interface RankedStatus {
   /** 開放時段（台北時間；伺服器 v1.90 起就有回） */
   windows?: { days: number[]; start: string; end: string }[];
   /** hold：有一場結果等管理員確認（⭐v6.695），確認前不能排隊 */
-  me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null; hold?: boolean; todayScored?: number } | null;
+  me?: { rating: number; games: number; wins: number; losses: number; placement: boolean; tier: number | null; peakTier: number | null; hold?: boolean; todayScored?: number;
+    /** ⭐v6.765 太久沒打會扣分（管理員有開、而且分數高於門檻或這一輪已經扣過才有）：nextAt＝下一次扣分的時刻、pts＝這一輪已扣幾分 */
+    decay?: { floor: number; days: number; perDay: number; pts: number; nextAt: number | null };
+    /** ⭐v6.765 太久沒打，暫時不列入排行榜 */
+    offBoard?: boolean } | null;
   /** ⭐v6.743 每人每日計分上限 */
   dailyScoredCap?: number;
   frames?: string[];
@@ -55,6 +59,8 @@ export interface RankedBoard {
   size?: number;
   /** 上榜門檻（打滿定級場數，而且至少 1 場） */
   minGames?: number;
+  /** ⭐v6.765 幾天沒打就暫時不列入（0＝沒有這條規則） */
+  idleDays?: number;
   updatedAt?: number;
   myRank?: number | null;
   /** ⭐v6.755 自己的 PR（1～99；null＝還沒統計到或人數不足；舊伺服器沒有這個欄位） */

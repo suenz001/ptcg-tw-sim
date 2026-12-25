@@ -24,7 +24,7 @@
   import { rankedReplayMap, takeRankedReturn, RANKED_RETURN_REFRESH_MS } from '$lib/ranked/ranked-match-client';
   import { casualMatchAvailable } from '$lib/casual-match/match-api';
   import { listReplays, correctReplayResults } from '$lib/game/replay-store';
-  import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText, rankedRewardRule, rankedRewardNote } from '$lib/ranked/ranked-view';
+  import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText, rankedRewardRule, rankedRewardNote, rankedIdleText } from '$lib/ranked/ranked-view';
 
   let wide = $state(false);
   let tab = $state<'me' | 'board'>('me');
@@ -214,6 +214,7 @@
               </div>
               <p class="note">
                 {#if winRate != null}勝率 {winRate}%。{/if}{#if status?.dailyScoredCap}今天已計分 {me.todayScored ?? 0} ／ {status.dailyScoredCap} 場。{/if}
+                {#if rankedIdleText(me.decay, Date.now())}<br /><span class:idle={(me.decay?.pts ?? 0) > 0}>{rankedIdleText(me.decay, Date.now())}</span>{/if}
                 {#if me.hold}<br />有一場結果正在等管理員確認，確認前不能排積分賽。{/if}
               </p>
             {/if}
@@ -280,7 +281,7 @@
               <div class="mine-bar">
                 <AvatarCircle avatar={myAvatar} frame={myFrame} name={myNick} size={26} />
                 <span>我的名次</span>
-                <b>{board?.myRank ? '#' + board.myRank : me.placement ? '定級中' : toBoard > 0 ? '再打 ' + toBoard + ' 場上榜' : '未進前 ' + (board?.size ?? 100) + ' 名'}</b>
+                <b>{board?.myRank ? '#' + board.myRank : me.placement ? '定級中' : toBoard > 0 ? '再打 ' + toBoard + ' 場上榜' : me.offBoard ? '太久沒打，暫不列入' : '未進前 ' + (board?.size ?? 100) + ' 名'}</b>
                 {#if !me.placement}<span class="mine-rt">{me.rating} 分</span>{/if}
               </div>
             {/if}
@@ -309,7 +310,7 @@
                   {/each}
                 </tbody>
               </table>
-              <p class="lb-foot">打滿 {board.minGames} 場才會上榜（禁賽、保留中不列入）</p>
+              <p class="lb-foot">打滿 {board.minGames} 場才會上榜（禁賽、保留中{#if board.idleDays}、{board.idleDays} 天沒打的{/if}不列入）</p>
             {/if}
           </section>
           {#if wide && tiers.length}
@@ -372,6 +373,7 @@
   .stat b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
   .stat span { font-size: 12px; color: var(--ui-text-muted); }
   .note { font-size: 12px; color: var(--ui-text-muted); margin: 10px 0 0; }
+  .note .idle { color: var(--ui-danger); font-weight: 600; }
   /* 階級顏色（依階級序號；兩個主題各自挑過對比） */
   .tier-pill { display: inline-block; font-weight: 700; padding: 1px 10px; border-radius: 999px; font-size: 13px; border: 1px solid currentColor; color: var(--ui-text-muted); white-space: nowrap; }
   .tier-pill.t0 { color: #8a5a2b; } .tier-pill.t1 { color: #4b6a86; } .tier-pill.t2 { color: #8a6100; }

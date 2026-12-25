@@ -11961,6 +11961,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
       seasonResetRatio: 0.5,          // 季末往 1500 拉回的比例（0＝不拉回，1＝全部回到 1500）
       leaderboardSize: 100,
       boardMinGames: 10,              // ⭐v2.30 打滿幾場才上排行榜（與季末排名）；定級場數比它多時以定級場數為準
+      decayEnabled: false,            // ⭐v2.33（站長 2026-12-26：前兩名打到高分就不打了）太久沒打會扣分（見 v233-ranked-decay；預設關）
+      decayFloor: 1950, decayGraceDays: 3, decayPerDay: 30,   // 高於這個分數的人、連續幾天沒打計分的對局、之後每天扣幾分（最多扣到這個分數）
+      boardIdleDays: 0,               // ⭐v2.33 幾天沒打就暫時不列入排行榜與季末排名（0＝不隱藏）
       stableGain: 20,                 // ⭐v2.30 打很多場之後，和同分的對手打一場至少加減幾分（0＝不設下限，會一路縮到約 10 分）
       showOppTier: true,              // 對戰中顯示對手階級
       showOppRating: false,           // 對戰中顯示對手分數
@@ -12013,6 +12016,13 @@ import('firebase-admin').then(async ({ default: admin }) => {
       out.seasonResetRatio = Number.isFinite(rr) ? Math.min(1, Math.max(0, rr)) : D.seasonResetRatio;
       out.leaderboardSize = _rkClampInt(r.leaderboardSize, 10, 500, D.leaderboardSize);
       out.boardMinGames = _rkClampInt(r.boardMinGames, 1, 100, D.boardMinGames);
+      out.decayEnabled = r.decayEnabled === true;
+      out.decayFloor = _rkClampInt(r.decayFloor, 1500, 5000, D.decayFloor);
+      out.decayGraceDays = _rkClampInt(r.decayGraceDays, 1, 60, D.decayGraceDays);
+      out.decayPerDay = _rkClampInt(r.decayPerDay, 1, 500, D.decayPerDay);
+      out.decaySince = Number.isFinite(r.decaySince) ? r.decaySince : 0;   // 從哪一刻起算（伺服器寫；開啟之前沒打的日子不算）
+      out.openSince = Number.isFinite(r.openSince) ? r.openSince : 0;   // 總開關上一次打開的時刻（伺服器寫；關著的日子不算太久沒打）
+      out.boardIdleDays = _rkClampInt(r.boardIdleDays, 0, 365, D.boardIdleDays);
       out.stableGain = _rkClampInt(r.stableGain, 0, 60, D.stableGain);
       out.showOppTier = r.showOppTier === undefined ? D.showOppTier : r.showOppTier === true;
       out.showOppRating = r.showOppRating === true;
@@ -12339,6 +12349,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       // 雙方的「完整新值」（絕對值，不用 $inc ⇒ 重放也不會多加）
       const plan = players.map((p, i) => {
         const set = { lastPlayedAt: nowMs, lastMatch: pairing._id, ver: (p._fromVer || 0) + 1 };
+        // ⭐v2.33 太久沒打只看「計分的」對局；舊資料沒有這個欄位 ⇒ 打了不計分的一場時，把上一次的時間留下來
+        if (scored) set.lastScoredAt = nowMs; else if (!p.lastScoredAt && p.lastPlayedAt) set.lastScoredAt = p.lastPlayedAt;
         const nk = _rkPairNick(i === 0 ? pairing.a : pairing.b);   // ⭐v2.15 排行榜的備用暱稱（只顯示用）
         if (nk) set.nick = nk;
         if (scored) {
@@ -12407,7 +12419,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           : { status: 'done', doneAt: nowMs };
         await db.collection(RK_PAIR_COLL).updateOne({ _id: m._id, status: { $in: [...RK_PAIR_LIVE, 'conflict'] } }, { $set: fin });
         // 曾經衝突過（處置過）的比賽 ⇒ 確保雙方的保留已解除（處置中途中斷、或與回報補標交錯時）
-        if (m.resolveAction || m.conflictAt) for (const pid of _rkMatchPids(m)) await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid }, { $pull: { holds: m._id } });
+        if (m.resolveAction || m.conflictAt) for (const pid of _rkMatchPids(m)) await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid }, { $pull: { holds: m._id }, $set: { idleFrom: Number(m.resolvedAt) || nowMs } });   // ⭐v2.33 保留中不能打 ⇒ 太久沒打從解除那一刻起算
       }
       if (m.gameId && m.recMarked !== true && (await _rkMarkRecord(m.gameId))) {
         await db.collection(RK_MATCH_COLL).updateOne({ _id: m._id }, { $set: { recMarked: true } });
@@ -12496,7 +12508,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const sg = want ? 1 : -1;
       const prev = pl.prev || null;
       const ver = Number.isInteger(cur.ver) ? cur.ver : 0;
-      const set = { ver: ver + 1, ..._rkMarkSet(cur, mark) };
+      const set = { ver: ver + 1, ..._rkMarkSet(cur, mark), ...(want ? {} : _rkDecayMark(cfg, cur, nowMs)) };   // ⭐v2.33 作廢退分可能把分數加回門檻以上 ⇒ 不追溯天數
       let inexact = null;
       if (m.scored && pl.set && Number.isFinite(pl.set.rating)) {
         const before = m.before && m.before[i] ? m.before[i] : (prev || {});
@@ -12524,7 +12536,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           set.peakRating = cur.peakRating == null || set.rating > cur.peakRating ? set.rating : cur.peakRating;
         }
       }
-      if (want) { set.lastMatch = m._id; set.lastPlayedAt = nowMs; }
+      if (want) { set.lastMatch = m._id; set.lastPlayedAt = nowMs; if (m.scored) set.lastScoredAt = nowMs; }   // ⭐v2.33 處置完才能再排 ⇒ 從處置完起算
       return { set, inexact };
     }
     /**
@@ -13083,7 +13095,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const visible = _rkVisibleFor(cfg, email);
         if (!visible) return res.json({ rankedApi: 1, visible: false });
         const win = _rkWindowState(cfg, now);
-        _rkRewardKick(cfg);   // ⭐v2.18
+        _rkRewardKick(cfg);   // ⭐v2.18 ⭐v2.33 太久沒打的扣分也在這裡
         // ⭐v1.95 依賴查詢（賽季排序、玩家資料）在索引建好之後才執行；索引只在看得到積分賽的人第一次進來時建一次
         if (!(await _rqEnsureIndexes(RK_IDX_RETRY_MS))) return res.status(503).json({ rankedApi: 1, error: '積分賽尚未就緒，請稍後再試' });
         const season = await _rkSeasonForPages(now);   // ⭐v1.93 走快取（30 秒＋合併），不再每次讀 DB
@@ -13093,7 +13105,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const p = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, email) });
           if (p) me = { rating: Math.round(p.rating), games: p.games || 0, wins: p.wins || 0, losses: p.losses || 0,
             placement: _rkIsPlacement(cfg, p.games), tier: _rkIsPlacement(cfg, p.games) ? null : _rkTierIndex(cfg, p.rating),
-            peakTier: Number.isInteger(p.peakTier) && p.peakTier >= 0 ? p.peakTier : null, hold: _rkOnHold(p),
+            peakTier: Number.isInteger(p.peakTier) && p.peakTier >= 0 ? p.peakTier : null, hold: _rkOnHold(p), ..._rkIdleView(cfg, p, now),
             todayScored: p.daily && p.daily.day === _rkDayKey(now, cfg.dayResetHour) ? (p.daily.n || 0) : 0 };   // ⭐v2.15 積分賽頁「今天已計分幾場」（同一筆資料，不多查）
           let prev = null;
           if (cfg.keepPrevSeasonFrames) {
@@ -13241,7 +13253,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const total = Number(cur.rewardTotal) || 0, pts = Math.min(rw.points, cfg.rewardSeasonCap - total);
       if (pts <= 0) { await mark({ status: 'skipped', skip: 'cap', appliedAt: now }); return 'skipped'; }
       const curVer = Number.isInteger(cur.ver) ? cur.ver : null, to = Math.round((cur.rating + pts) * 100) / 100, t = _rkTierIndex(cfg, to);
-      const set = { rating: to, ver: (curVer || 0) + 1, rewardTotal: total + pts, rewardIds: [...ids, { id: rw._id, pts }].slice(-200),
+      const set = { ..._rkDecayMark(cfg, cur, now), rating: to, ver: (curVer || 0) + 1, rewardTotal: total + pts, rewardIds: [...ids, { id: rw._id, pts }].slice(-200),
         adjustments: [...(Array.isArray(cur.adjustments) ? cur.adjustments : []), { at: now, by: '系統', from: cur.rating, to, reason: '錦標賽獎勵：' + rw.eventName + ' ' + RK_RW_PLACES[rw.place] }].slice(-50) };
       if (!Number.isInteger(cur.peakTier) || t > cur.peakTier) set.peakTier = t;
       if (cur.peakRating == null || to > cur.peakRating) set.peakRating = to;
@@ -13317,7 +13329,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     /** 掃描＋入帳（同時只跑一個）。給 season ＝季末結算：已開出的獎勵單不看開關一律入帳，任何一步失敗都丟錯。 */
     function _rkRewardSweep(cfg, season) {
       if (_rkRwRun) return season ? _rkRwRun.catch(() => {}).then(() => _rkRewardSweep(cfg, season)) : _rkRwRun;
-      _rkRwRun = (async () => {
+      const _rewards = async () => {
         const on = cfg.tournRewardEnabled && !_rkDisabled(cfg);
         if (!on && !season) return 0;
         const now = Date.now(), se = season || await _rkSeasonCached(now);
@@ -13331,6 +13343,14 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const n = await _rkRewardApply(cfg, se, now, !!season);
         if (n) console.log('[ranked] 錦標賽獎勵入帳', n);
         return n;
+      };
+      // ⭐v2.33 先做太久沒打的扣分、再入帳獎勵（同一個執行位子 ⇒ 兩者不會同時改分數；反過來的話，剛入帳的小額獎勵會把該扣的天數免掉）。平常扣分失敗也照樣入帳，季末結算（給 season）任何一步失敗都丟錯
+      _rkRwRun = (async () => {
+        let err = null;
+        try { await _rkDecaySweep(cfg, season); } catch (e) { if (season) throw e; err = e; }
+        const n = await _rewards();
+        if (err) throw err;
+        return n;
       })().finally(() => { _rkRwRun = null; });
       return _rkRwRun;
     }
@@ -13341,7 +13361,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     let _rkRwAt = 0;
     function _rkRewardKick(cfg) {
       const now = Date.now();
-      if (!cfg.tournRewardEnabled || now - _rkRwAt < 5 * 60 * 1000) return;
+      if (!(cfg.tournRewardEnabled || _rkDecayOn(cfg)) || now - _rkRwAt < 5 * 60 * 1000) return;
       _rkRwAt = now;
       _rkRewardSweep(cfg).catch((e) => console.warn('[ranked] reward sweep failed:', e && e.message));
     }
@@ -13354,6 +13374,94 @@ import('firebase-admin').then(async ({ default: admin }) => {
         points: r.status === 'applied' && Number.isFinite(r.applied) ? r.applied : r.points, status: r.status, skip: r.skip || null }));
     }
     // <<< v218-tourn-reward
+    // >>> v233-ranked-decay
+    // ⭐v2.33（v6.765，站長 2026-12-26：「積分賽前2名，打到高分以後就不打了」）太久沒打會扣分：分數高於門檻、連續 N 天沒打計分的對局 ⇒ 之後每天扣幾分，最多扣到門檻。全部 admin 可調，預設關。
+    //   ・真的寫進分數（不是各個畫面各自換算）⇒ 階級、配對、PR、季末結算、下一季起始分都是同一個數字，後台調分紀錄也看得到。
+    //   ・不另開計時器：跟著錦標賽獎勵的背景工作（有人看積分賽頁時，最多每 5 分鐘一次；沒人看就下次一起補算，季末結算前也會做）。沒開 ⇒ 零 DB。
+    //     一次讀取：高於門檻、而且太久沒打的人（{seasonId, rating} 索引）；一個人一天最多寫一次。
+    //   ・已經扣掉的不會因為之後改設定而退回或重算。最高階級（外框）不動。
+    //   ・decay：{ from 從哪一刻起算, n 已經處理到第幾天, pts 這一輪共扣幾分 }；from 換了（打了計分的一場、重新開啟）⇒ 從頭算。
+    const RK_DAY_MS = 86400000;
+    const _rkDecayOn = (cfg) => !!cfg && cfg.decayEnabled === true && cfg.enabled === true;   // 只開測試名單 ⇒ 一般玩家不能打 ⇒ 不扣
+    /** 從哪一刻起算「沒打」：最後一場計分的對局（舊資料沒有 lastScoredAt ⇒ 最後一場）、解除保留、總開關上一次打開，取最晚的。 */
+    const _rkScoredAt = (cfg, p) => Math.max(Number(p && (p.lastScoredAt || p.lastPlayedAt)) || 0, Number(p && p.idleFrom) || 0, Number(cfg.openSince) || 0);
+    /** 現在該扣到第幾天（n）、已處理到第幾天（done）、這一輪扣了幾分（pts）、下一次扣分的時刻（nextAt）。 */
+    function _rkDecayDue(cfg, p, now) {
+      const from = Math.max(_rkScoredAt(cfg, p), Number(cfg.decaySince) || now), first = from + cfg.decayGraceDays * RK_DAY_MS;
+      const n = now < first ? 0 : Math.floor((now - first) / RK_DAY_MS) + 1, d = p.decay && p.decay.from === from ? p.decay : null;
+      return { from, n, done: (d && d.n) || 0, pts: (d && d.pts) || 0, nextAt: first + n * RK_DAY_MS };
+    }
+    /** 分數被往上加（錦標賽獎勵、管理員調分）⇒ 之前累積的天數不追溯，從這一刻的天數接著算（否則剛加的分會馬上被一次扣光）。 */
+    function _rkDecayMark(cfg, p, now) {
+      if (!_rkDecayOn(cfg)) return {};
+      const d = _rkDecayDue(cfg, p, now);
+      return d.n > d.done ? { decay: { from: d.from, n: d.n, pts: d.pts } } : {};
+    }
+    /** 狀態頁「我的積分」：太久沒打的提醒（門檻以下、沒開 ⇒ 沒有）與是否暫時不在排行榜上。只看已經讀到的資料。 */
+    function _rkIdleView(cfg, p, now) {
+      const out = {};
+      if (_rkIsPlacement(cfg, p.games)) return out;
+      if (_rkDecayOn(cfg)) { const d = _rkDecayDue(cfg, p, now); if (p.rating > cfg.decayFloor || d.pts > 0) out.decay = { floor: cfg.decayFloor, days: cfg.decayGraceDays, perDay: cfg.decayPerDay, pts: Math.round(d.pts), nextAt: p.rating > cfg.decayFloor ? d.nextAt : null }; }
+      if (cfg.boardIdleDays > 0 && _rkScoredAt(cfg, p) <= now - cfg.boardIdleDays * RK_DAY_MS) out.offBoard = true;
+      return out;
+    }
+    /** 查詢條件：太久沒打（最後一場計分對局在 cut 之前；解除保留、總開關由呼叫端再看）。 */
+    const _rkIdleCond = (cut) => ({ $or: [{ lastScoredAt: { $lte: cut } }, { lastScoredAt: { $exists: false }, lastPlayedAt: { $lte: cut } }] });
+    /** 查詢條件：排行榜上看得到的人（與 _rkScoredAt 同一套）。沒有這條規則、或總開關打開還沒滿那麼多天 ⇒ 不加條件。 */
+    const _rkBoardCond = (cfg, at) => { const cut = at - cfg.boardIdleDays * RK_DAY_MS; return cfg.boardIdleDays > 0 && !(cfg.openSince > cut) ? { $or: [{ lastScoredAt: { $gt: cut } }, { lastScoredAt: { $exists: false }, lastPlayedAt: { $gt: cut } }, { idleFrom: { $gt: cut } }] } : {}; };
+    /** 扣一個人。回傳 'done'（寫了或不用寫）｜'wait'（資料剛變動，下次再試）。 */
+    async function _rkDecayOne(pid, cfg, now, skip) {
+      const cur = await db.collection(RK_PLAYER_COLL).findOne({ _id: pid });
+      if (!cur || _rkOnHold(cur) || _rkIsPlacement(cfg, cur.games) || !Number.isFinite(cur.rating) || cur.rating <= cfg.decayFloor) return 'done';   // 保留中：完全不寫（ver 變了，管理員補算就只能用近似值）
+      const d = _rkDecayDue(cfg, cur, now);
+      if (d.n <= d.done) return 'done';
+      const curVer = Number.isInteger(cur.ver) ? cur.ver : null, set = { ver: (curVer || 0) + 1 };
+      let to = cur.rating;
+      // 禁賽的人本來就不能打 ⇒ 那幾天不扣，只記到第幾天
+      if (!skip) {
+        to = Math.max(cfg.decayFloor, Math.round((cur.rating - (d.n - d.done) * cfg.decayPerDay) * 100) / 100);
+        const adj = Array.isArray(cur.adjustments) ? cur.adjustments : [], last = adj[adj.length - 1], same = !!last && last.decayFrom === d.from;   // 連續幾天併成一筆，不會把別的調分紀錄擠掉
+        set.rating = to;
+        set.adjustments = [...(same ? adj.slice(0, -1) : adj), { at: now, by: '系統', from: same ? last.from : cur.rating, to, decayFrom: d.from, reason: '太久沒打積分賽（' + (cfg.decayGraceDays + d.n - 1) + ' 天）' }].slice(-50);
+      }
+      set.decay = { from: d.from, n: d.n, pts: Math.round((d.pts + cur.rating - to) * 100) / 100 };
+      const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pid, ver: curVer }, { $set: set });
+      if (!r || !r.matchedCount) return 'wait';
+      if (to !== cur.rating) for (const e of _rqQueue.values()) if (e.email === cur.email && e.seasonId === cur.seasonId) e.rating = to;
+      return 'done';
+    }
+    /** 掃一次。給 season＝季末結算：算到賽季結束那一刻，沒做完就丟錯（名次會永久保存）。只由 _rkRewardSweep 叫（同時只有一個）。 */
+    async function _rkDecaySweep(cfg, season) {
+      if (!_rkDecayOn(cfg)) return 0;
+      const real = Date.now(), se = season || await _rkSeasonCached(real);
+      if (!se) return 0;
+      const now = Math.min(real, Number(se.endAt) || real), cut = now - cfg.decayGraceDays * RK_DAY_MS;
+      if (!(cfg.decaySince > 0) || cfg.decaySince > cut || cfg.openSince > cut) return 0;   // 開啟（或總開關重新打開）還沒滿寬限天數 ⇒ 不可能有人要扣
+      const rows = (await db.collection(RK_PLAYER_COLL).find({ seasonId: se._id, rating: { $gt: cfg.decayFloor }, games: { $gte: _rkPlacedMin(cfg) }, ..._rkIdleCond(cut) },
+        { projection: { email: 1, rating: 1, lastScoredAt: 1, lastPlayedAt: 1, idleFrom: 1, holds: 1, decay: 1 } }).sort({ rating: -1 }).limit(50000).toArray())
+        .filter((p) => { const d = _rkDecayDue(cfg, p, now); return p.email && !_rkOnHold(p) && d.n > d.done; });
+      if (!rows.length) return 0;
+      // 還沒續完的結算、正在打的人先不動（同錦標賽獎勵的入帳；打完就重新起算）
+      _rkRwHold.clear();   // 先清再讀：讀的期間才出錯的會重新進名單
+      const mid = await db.collection(RK_MATCH_COLL).find({ status: 'pending', seasonId: se._id }, { projection: { a: 1, b: 1 } }).limit(5000).toArray();
+      const hold = new Set(mid.flatMap((m) => [m.a, m.b]));
+      if (!season) for (const v of _rkRooms.values()) for (let e = v; e; e = e.prev) if (!e.doneAt && _rkEntryLive(e, real)) { hold.add(e.a); hold.add(e.b); }
+      const banned = new Set((await db.collection(RK_BAN_COLL).find({ _id: { $in: rows.map((p) => p.email) }, active: true }, { projection: { _id: 1 } }).toArray()).map((b) => b._id));
+      let n = 0;
+      for (const p of rows) {
+        let r = 'wait';
+        if (mid.length < 5000 && !hold.has(p.email) && !_rkRwHold.has(p.email) && !_rkBusyN.has(p.email)) {
+          const job = _rkDecayOne(p._id, cfg, now, banned.has(p.email));
+          _rkRwNow = { email: p.email, p: job.then(() => {}, () => {}) };
+          try { r = await job; } finally { _rkRwNow = null; }
+        }
+        if (r === 'done') n++;
+        else if (season) throw Object.assign(new Error('ranked decay left pending'), { rkMsg: '還有太久沒打的扣分沒有做完' });
+      }
+      if (n) console.log('[ranked] 太久沒打扣分', n);
+      return n;
+    }
+    // <<< v233-ranked-decay
     // >>> v215-ranked-player-pages
     // ⭐v2.15（v6.743）積分賽玩家端：排行榜、我的最近 20 場、自己選戴階級外框（站長 2026-12-21 確認版面）。
     //   ⚠ Rule 92（不可加重伺服器負擔）：
@@ -13386,7 +13494,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
      *   ・pauseMs：每批之間停幾毫秒（0 ⇒ 只讓出事件迴圈）；季末結算明確傳 50（複審 P3-5／P3-b）。
      */
     const RK_STAND_MAX_BATCH = 10;
-    async function _rkStandingsRows(cfg, seasonId, size, maxBatch = RK_STAND_MAX_BATCH, pauseMs = 0) {
+    async function _rkStandingsRows(cfg, seasonId, size, maxBatch = RK_STAND_MAX_BATCH, pauseMs = 0, at = Date.now()) {
       const bans = await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 } }).limit(5000).toArray();
       const banned = new Set(bans.map((b) => b._id));
       const minGames = _rkBoardMinGames(cfg);
@@ -13396,7 +13504,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       let floor = null, seen = [];   // 上一批讀到的最低分、以及分數剛好等於它的 _id（下一批要排除）
       for (let k = 0; k < maxBatch; k++) {
         if (k) await new Promise((r) => (pauseMs > 0 ? setTimeout(r, pauseMs) : setImmediate(r)));
-        const q = { seasonId, games: { $gte: minGames } };
+        const q = { seasonId, games: { $gte: minGames }, ..._rkBoardCond(cfg, at) };   // ⭐v2.33 太久沒打的暫時不列（at：結算用賽季結束的時刻）
         if (floor !== null) { q.rating = { $lte: floor }; if (seen.length) q._id = { $nin: seen }; }
         const rows = await db.collection(RK_PLAYER_COLL).find(q, { projection: proj }).sort({ rating: -1 }).limit(batch).toArray();
         for (const p of rows) {
@@ -13548,7 +13656,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (email) { const mine = lb.rows.find((r) => r.email === email); myRank = mine ? mine.rank : null; }
         res.json({
           rankedApi: 1, visible: true, season: { id: season._id, name: season.name },
-          size: cfg.leaderboardSize, minGames: _rkBoardMinGames(cfg), updatedAt: lb.at, myRank,
+          size: cfg.leaderboardSize, minGames: _rkBoardMinGames(cfg), idleDays: cfg.boardIdleDays, updatedAt: lb.at, myRank,
           myPct: email ? await _rkPercentileOf(cfg, season._id, email) : null,   // ⭐v2.26
           // ⚠ 白名單：不含 email
           rows: lb.rows.map((r) => ({ rank: r.rank, nick: r.nick, profileKey: r.profileKey, avatar: r.avatar, avatarFrame: r.avatarFrame,
@@ -14131,8 +14239,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
         catch (e) { return res.status(500).json({ rankedApi: 1, error: '讀取現有積分賽設定失敗，未儲存' }); }
         const cur = _rkSanitizeConfig(curDoc && curDoc.config);
         const patch = req.body && req.body.config && typeof req.body.config === 'object' ? req.body.config : {};
-        const cfg = _rkSanitizeConfig({ ...cur, ...patch, rewardSince: cur.rewardSince });
+        const cfg = _rkSanitizeConfig({ ...cur, ...patch, rewardSince: cur.rewardSince, decaySince: cur.decaySince, openSince: cur.openSince });
+        if (cfg.enabled && !cur.enabled) cfg.openSince = Date.now();   // ⭐v2.33 總開關關→開：關著的日子不算太久沒打
         if (cfg.tournRewardEnabled && !cur.tournRewardEnabled) cfg.rewardSince = Date.now();   // ⭐v2.18 關→開：從這一刻起結束的賽事才發
+        // ⭐v2.33 剛開啟、或改了門檻／寬限天數 ⇒ 從這一刻重新起算（以前沒打的日子不追溯，不會一存檔就有人被扣好幾天）
+        if (cfg.decayEnabled && (!cur.decayEnabled || cfg.decayFloor !== cur.decayFloor || cfg.decayGraceDays !== cur.decayGraceDays)) cfg.decaySince = Date.now();
         await _rkRuleChange(async () => {   // ⭐v2.23 與外框卸下互斥
           await db.collection(RK_CFG_COLL).updateOne({ _id: 'main' },
             { $set: { config: cfg, updatedAt: Date.now(), updatedBy: adm.email } }, { upsert: true });
@@ -14402,11 +14513,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
       // ⭐v2.18 結算前先把本季的錦標賽獎勵入帳（失敗就擋下：名次會永久保存）
       try { await _rkRewardSweep(cfg, s); } catch (e) {
         console.warn('[ranked] 結算前獎勵入帳失敗:', e && e.message);
-        return { ok: false, code: 503, error: '錦標賽獎勵入帳失敗，請稍後再結算：' + ((e && e.rkMsg) || '資料庫錯誤') };   // 資料庫的原始訊息可能帶 email（單子的 _id）⇒ 只進 log
+        return { ok: false, code: 503, error: '結算前的加減分沒有做完，請稍後再結算：' + ((e && e.rkMsg) || '資料庫錯誤') };   // 資料庫的原始訊息可能帶 email（單子的 _id）⇒ 只進 log
       }
       const size = cfg.leaderboardSize;
       // ⭐v2.15 排名名單改由共用函式產生（玩家端排行榜也用同一份；判準只有一份，Rule 38）
-      const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);   // ⭐v2.16 結算不設批數上限、每批之間停 50ms（複審 P2-A／P3-5）
+      const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50, Math.min(nowMs, Number(s.endAt) || nowMs))).map(({ nick, ...row }) => row);   // ⭐v2.16 結算不設批數上限、每批之間停 50ms（複審 P2-A／P3-5）
       const r = await db.collection(RK_SEASON_COLL).updateOne({ _id: s._id, settled: { $ne: true } },
         { $set: { settled: true, settledAt: nowMs, settledBy: by || null, standings, standingsSize: size, tierNames: cfg.tiers.map((t) => t.name) } });
       if (!r || !r.matchedCount) return { ok: false, code: 409, error: '這個賽季已經結算過了' };
@@ -14692,7 +14803,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if ((Number.isInteger(b.ver) ? b.ver : null) !== curVer) return res.status(409).json({ rankedApi: 1, error: '玩家資料剛有變動（可能剛打完一場），請重新查詢後再調分' });
           const to = Math.round(rating * 100) / 100;
           const entry = { at: now, by: adm.email, from: Number.isFinite(cur.rating) ? cur.rating : null, to, reason: rs.v };
-          const set = { rating: to, ver: (curVer || 0) + 1, adjustments: [...(Array.isArray(cur.adjustments) ? cur.adjustments : []), entry].slice(-50) };
+          const set = { ..._rkDecayMark(cfg, cur, now), rating: to, ver: (curVer || 0) + 1, adjustments: [...(Array.isArray(cur.adjustments) ? cur.adjustments : []), entry].slice(-50) };
           // 已完成定級 ⇒ 調高可以刷新本季最高階級（調低不收回已達到的最高階級）
           if (!_rkIsPlacement(cfg, cur.games)) {
             const t = _rkTierIndex(cfg, to);

@@ -56,6 +56,14 @@ export async function rankedSaveFrameChoice<R extends { ok: boolean }>(
   return { sent: true, saved: res.ok ? frame : saved, res };
 }
 
+/** ⭐v6.765 「我的積分」太久沒打的提醒：已經在扣 ⇒ 扣了幾分；一天內要開始扣 ⇒ 期限；其餘 ⇒ 規則。沒有這條規則、或分數還沒到門檻 ⇒ 空字串。 */
+export function rankedIdleText(d: { floor: number; days: number; perDay: number; pts: number; nextAt: number | null } | null | undefined, now: number): string {
+  if (!d) return '';
+  if (d.pts > 0) return '太久沒打，已扣 ' + d.pts + ' 分' + (d.nextAt ? '；打完一場計分的對局就不再扣' : '');
+  if (!d.nextAt) return '';
+  if (d.nextAt - now < 86400000) return rankedTimeText(Math.max(now, d.nextAt)) + ' 前沒打，會開始每天扣 ' + d.perDay + ' 分';
+  return d.floor + ' 分以上，連續 ' + d.days + ' 天沒打會每天扣 ' + d.perDay + ' 分';
+}
 /** ⭐v6.746 錦標賽獎勵說明：一種賽事一行（全部是 0 ⇒ 空字串，不顯示）。 */
 export function rankedRewardRule(points: readonly number[] | null | undefined, minPlayers: number): string {
   const names = ['冠軍', '亞軍', '四強'];

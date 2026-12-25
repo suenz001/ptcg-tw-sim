@@ -108,7 +108,7 @@ await t('A5 季末結算與排行榜同一份判準：定級場數 0 時，沒�
   const r = await L.call(ME, 'GET', '/api/ranked/leaderboard');
   assert.ok(!r.body.rows.some((x) => x.rating === 1900), '0 場的人不應上榜');
   assert.equal(r.body.minGames, 1);
-  assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
+  assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50, Math.min(nowMs, Number(s.endAt) || nowMs))).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
   // ⭐v6.744 起過濾改在讀回來之後做（每批讀取量固定）；判準仍只有一份 _rkBoardMinGames
   assert.equal((SRC.match(/games: \{ \$gte: (?!_rkBoardMinGames\(cfg\)|_rkPlacedMin\(cfg\))/g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
 });
@@ -443,7 +443,7 @@ await t('C1 每個突變都要被抓到', async () => {
   const MUTS = [
     ['不濾禁賽', "|| banned.has(p.email) || _rkOnHold(p) ||", "|| _rkOnHold(p) ||", A1],
     ['不濾保留中', "|| banned.has(p.email) || _rkOnHold(p) ||", "|| banned.has(p.email) ||", A1],
-    ['不濾定級中', "const q = { seasonId, games: { $gte: minGames } };", "const q = { seasonId };", A1],
+    ['不濾定級中', "const q = { seasonId, games: { $gte: minGames }, ...", "const q = { seasonId, ...", A1],
     ['回應帶出 email', 'rows: lb.rows.map((r) => ({ rank: r.rank,', 'rows: lb.rows.map((r) => ({ email: r.email, rank: r.rank,', A1],
     ['沒有快取', 'if (stale && now - stale.at < RK_LB_TTL_MS) return stale;', '', A3],
     ['沒有合併', 'if (_rkLbInFlight && _rkLbInFlight.key === key) return _rkLbInFlight.p;', '', A3],

@@ -10845,16 +10845,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
     mode = 'online';
     if (!myName.trim()) myName = '玩家';
     rkRoomCode = code; rkResultText = ''; rkResultGameId = '';
+    let backErr = '';
     const still = () => !rkBackDead && mode === 'online' && !game && (!roomCode || roomCode === code);
     try {
       for (let i = 0; ; i++) {   // 重新整理時網路常常正好不穩 ⇒ 不是「確定回不去」就再試兩次
         await handleReturnToOldRoom({ roomId: code, roomName: code, status: 'playing', seatIdx: null, via: 'email', lastSeenAt: null }, still);
+        backErr = onlineError;
         if (roomCode === code || casualVerModalKey || oldRoomGone || i >= 2 || !still()) break;
         await new Promise((res) => setTimeout(res, 1500));
         if (!still()) break;
       }
     } finally { rkReturning = false; clearTimeout(rkReturnTimer); }
-    if (roomCode !== code && !still()) return;   // 玩家已經去做別的（遮罩 12 秒後會收起來）⇒ 不動他的畫面；房號還記著
+    if (roomCode !== code && !still()) { if (onlineError === backErr) onlineError = ''; return; }   // 玩家已經去做別的（遮罩 12 秒後會收起來）⇒ 不動他的畫面；房號還記著；⭐v6.765 接回失敗的訊息不留在大廳
     if (casualVerModalKey) return;   // 版本提示開著 ⇒ 等玩家選：先不更新 ⇒ 接著進房；更新並重新載入 ⇒ 網址還留著房號，載入後再進一次
     rkClearBackUrl();
     // ⭐v6.762（v6.761 複審 P3-1）對戰畫面還沒出來 ⇒ 用同一個遮罩與 60 秒檢查，不露出有「離開房間」的房間畫面
