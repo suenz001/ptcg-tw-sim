@@ -279,7 +279,8 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { autoStepCount } from '$lib/game/auto-step';
   import { actionTurnKey } from '$lib/game/action-responsibility';
   import { rankedIdleMinutes, rankedIdleLeftSec, rankedIdleSeat, RANKED_IDLE_WARN_SEC } from '$lib/ranked/ranked-idle';   // ⭐v6.756 積分賽不動判負
-  import { rankedEntryRequested, rankedStatus, rankedReport, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';   // ⭐v6.693 積分賽（⭐v6.742 起：線上大廳／積分賽房才發狀態請求）
+  import { rankedEntryRequested, rankedStatus, rankedReport, rankedReplayWant, rankedReplaySend, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';
+  import { rankedReplayKind, packRankedReplay, uploadRankedReplay } from '$lib/ranked/ranked-replay-upload';   // ⭐v6.762   // ⭐v6.693 積分賽（⭐v6.742 起：線上大廳／積分賽房才發狀態請求）
   import { createPollSlot } from '$lib/casual-match/poll-slot';
   import { cmOverlayStageText, CM_OVERLAY_LEAVE_HINT_MS } from '$lib/casual-match/overlay-stage';   // ⭐v6.675 遮罩顯示進度
   // ⭐v6.525 回到我之前的房間（中央模組）
@@ -6976,7 +6977,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   ・每換一個半回合把進度存一份（重新整理頁面後同一局接著記）。
   //   ・錦標賽、觀戰、回放、admin 隱身都不記。
   let _replayRec: ReplayRecorder | null = null;
-  let _replayFinalizedId = '';
+  let _replayFinalizedId = '', _replayResumedId = '';
   let _replayLastHalf = '';
   let lastSavedReplay = $state.raw<ReplayData | null>(null);   // ⭐v6.757 raw：下面用 === 比對是不是同一份（一般 $state 會包一層，永遠不相等 ⇒ 一直停在「正在存」）
   // ⭐v6.600 復盤要標的雙方牌組（站長：我方＝自己取的牌組名稱、對手＝牌組原型）。
@@ -7035,6 +7036,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // 重新整理後的同一局：把之前存的進度接在前面（只取比目前更早的步驟）
       if (_store) loadInProgress(g.id).then((prev) => {
         if (!prev || !prev.length || _replayRec !== rec) return;
+        _replayResumedId = g.id;   // ⭐v6.762 前半場是存檔時已遮住對手手牌的版本
         const firstLen = rec.steps.length ? rec.steps[0].logLen : Infinity;
         rec.steps = [...prev.filter((x) => x.logLen < firstLen), ...rec.steps];
       });
@@ -10456,15 +10458,22 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const code = rkRoomCode;
     rkResultGameId = String(g.id ?? '');
     rkResultText = '🏆 積分賽：結算中…';
+    const _rpRec = _replayRec?.gameId === String(g.id ?? '') ? _replayRec : null;   // ⭐v6.762 先記住這一局的（等結果時可能已經換局）
     void (async () => {
       for (let i = 0; i < 5; i++) {
-        const r = await rankedReport(code, String(g.id ?? ''));   // ⭐v6.700 附上這一局的對局 id（同房號新舊兩場時伺服器找得回原配對）
+        const _rpKind = rankedReplayKind(_rpRec, String(g.id ?? ''), _replayResumedId === g.id);   // ⭐v6.762 這台裝置有沒有整場紀錄
+        const r = await rankedReport(code, String(g.id ?? ''), _rpKind);   // ⭐v6.700 附上這一局的對局 id（同房號新舊兩場時伺服器找得回原配對）
         if (rkRoomCode !== code) return;
         if (r.ok) {
           if (r.result?.gameId) rkResultGameId = r.result.gameId;   // 伺服器計的是哪一局就顯示在哪一局
           if (r.result?.scored && r.result.gameId) {   // ⭐v6.757 回放的勝敗以計分結果為準（已存的、結算視窗正要下載的都改）
             if (lastSavedReplay?.meta?.gameId === r.result.gameId) applyReplayResult(lastSavedReplay.meta, r.result.won);
             void correctReplayResults([{ gameId: r.result.gameId, won: r.result.won }]);
+          }
+          if (r.replay && _rpRec) {   // ⭐v6.762 伺服器說需要 ⇒ 結算後傳一次整場紀錄；離開頁面也照樣傳完，失敗不提示
+            const rec = { ..._rpRec, steps: _rpRec.steps.slice() };
+            void uploadRankedReplay({ wait: (ms) => new Promise((res) => setTimeout(res, ms)), want: rankedReplayWant, send: rankedReplaySend }, r.replay, code, String(g.id), _rpKind === 'part',
+              () => packRankedReplay(rec, g, { appVersion: VERSION, now: gameClockNow() }));
           }
           rkResultText = rankedResultText(r.result, rkStatus?.tiers) || '🏆 積分賽：已結算';
           rkStatusLoaded = false; rkStatusNonce++;   // ⭐v6.742：分數變了 ⇒ 重讀一次狀態（一場只多一個請求）
@@ -10816,7 +10825,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     await handleReturnToOldRoom({ roomId: code, roomName: code, status: 'playing', seatIdx: null, via: 'email', lastSeenAt: null });
     if (casualVerModalKey) return;   // 版本提示開著 ⇒ 等玩家選：先不更新 ⇒ 接著進房；更新並重新載入 ⇒ 網址還留著房號，載入後再進一次
     rkClearBackUrl();
-    if (roomCode === code) return;
+    // ⭐v6.762（v6.761 複審 P3-1）對戰畫面還沒出來 ⇒ 用同一個遮罩與 60 秒檢查，不露出有「離開房間」的房間畫面
+    if (roomCode === code) { cmKind = 'ranked'; if (!game) cmShowRoomOverlay(''); return; }
     rkRoomCode = '';
     saveRankedNotice('回不到那一場對戰：' + (onlineError || '房間可能已經結束') + '。請再按一次「開始配對」。');
     void goto(base + '/ranked', { replaceState: true });
@@ -13821,7 +13831,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <div class="cm-found-backdrop cm-enter-backdrop" role="status" aria-live="polite">
         <!-- ⭐v6.675（審查 P2-1）不可折疊：折疊後「離開」會被藏起來，而不透明背景仍擋住整頁 ⇒ 看起來就是按不了離開 -->
         <div class="cm-found" use:modalDrag={{ collapsible: false }}>
-          <h3 class="modal-drag-handle">⚡ 配對成功！</h3>
+          <h3 class="modal-drag-handle">{cmView ? '⚡ 配對成功！' : '正在回到對戰…'}</h3>
           <p class="cm-opp">{cmRoomOverlay.opp}</p>
           {#if cmKind === 'ranked' && rkOppTierText()}<p class="cm-text">對手階級：{rkOppTierText()}</p>{/if}
           <!-- >>> v6675-automatch-overlay-stage：目前在等什麼＋秒數；等太久提示可離開；程式出錯時顯示錯誤（截圖就看得到原因） -->

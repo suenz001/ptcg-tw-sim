@@ -614,10 +614,13 @@ await T('Z2 註冊零 DB 呼叫、零計時器、積分賽路由與 v6.697 相�
   // Rule 40（v6.743）：v6.743 新增 3 條玩家端路由（排行榜／最近 20 場／選戴外框）⇒ 恰好剔除這 3 條（不放寬成 /api/ranked/ 全部），
   //   其餘仍須與 v6.697 逐條相同；這 3 條另由 test-v6743 實跑驗證。
   const V6743_PLAYER = ['GET /api/ranked/history', 'GET /api/ranked/leaderboard', 'POST /api/ranked/frame'];
+  // Rule 40（v6.762）：整場紀錄 4 條（上傳、還缺不缺、管理員存量與刪除）⇒ 恰好剔除這 4 條；由 test-v6762 實跑驗證。
+  const V6762 = ['GET /api/ranked/replay-want', 'POST /api/ranked/replay', 'GET /api/admin/ranked/replays', 'POST /api/admin/ranked/replays'];
   const all = Object.keys(x.routes).filter((k) => /ranked/.test(k));
+  for (const k of V6762) assert.ok(all.includes(k), '缺 v6.762 路由 ' + k);
   for (const k of V6709_ADMIN) assert.ok(all.includes(k), '缺 v6.709 路由 ' + k);
   for (const k of V6743_PLAYER) assert.ok(all.includes(k), '缺 v6.743 路由 ' + k);
-  const keys = all.filter((k) => !V6709_ADMIN.includes(k) && !V6743_PLAYER.includes(k)).sort();
+  const keys = all.filter((k) => !V6709_ADMIN.includes(k) && !V6743_PLAYER.includes(k) && !V6762.includes(k)).sort();
   if (hasBaseCommit(ROOT, BASE_SHA)) {
     const b = readBaseBlob(ROOT, BASE_SHA, SRV);
     const y = loadRanked(normEol(b.out), {});

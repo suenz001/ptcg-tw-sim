@@ -3228,6 +3228,60 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return res.json({ roBattle: 2, matchId: mid, batches, available: batches.length > 0 });
     }));
     // <<< v211-muse-tournament-pages
+    // >>> v231-muse-ranked-pages
+    // ⭐v2.31（站長 2026-12-25）小秘書讀積分賽整場紀錄：同一把本機唯讀權杖、同一個節流與尖峰時段限制。只讀目前標準賽制的，走主鍵範圍，不需要索引。
+    const RO_RANKED_LIST = '/api/ro/ranked-matches', RO_RANKED_ONE = '/api/ro/ranked-replay';
+    RO_TOURN_PATHS.add(RO_RANKED_LIST); RO_TOURN_PATHS.add(RO_RANKED_ONE);
+    const RO_RANKED_ID = /^[A-Z]_\d{13}_[A-Za-z0-9_-]{1,60}$/;
+    const roRankedFormat = () => { const f = app.locals && app.locals._rankedReplayFormat; return typeof f === 'function' ? f() : null; };
+    const roRankedRow = (d, arch) => {
+      const s = Array.isArray(d.seats) ? d.seats : [], side = (i) => s[i] || {};
+      return { matchId: d._id, endedAt: d.at, format: d.fmt, turns: d.turns ?? null, winner: d.winner === 0 ? 'p1' : d.winner === 1 ? 'p2' : null, reason: roTournPublicText(d.reason, 80), scored: !!d.scored, partial: !!d.part,
+        p1name: roTournPublicText(side(0).nick, 40), p2name: roTournPublicText(side(1).nick, 40), p1Rating: side(0).rating ?? null, p2Rating: side(1).rating ?? null, p1Tier: side(0).tier ?? null, p2Tier: side(1).tier ?? null,
+        p1Archetype: arch(side(0).deck), p2Archetype: arch(side(1).deck) };
+    };
+    async function roRankedArch() {
+      const nameMap = await getCardNameMap(), rules = nameMap.size ? await getEnabledRulesCached() : [], memo = new Map();
+      const arch = (sig) => {
+        if (typeof sig !== 'string' || !sig || !nameMap.size) return null;
+        if (!memo.has(sig)) memo.set(sig, roTournArchetype(sig.split(',').map((x) => { const i = x.lastIndexOf(':'); return { cardId: x.slice(0, i), count: Number(x.slice(i + 1)) || 0 }; }).filter((x) => x.cardId && x.count > 0), nameMap, rules));
+        return memo.get(sig);
+      };
+      return { arch, rules };
+    }
+    app.get(RO_RANKED_LIST, roTournGate(async (req, res, now) => {
+      const { minRating, cursor, ...rest } = req.query || {};
+      const p = rest.offset === undefined && rest.source === undefined ? roTournParsePage(rest, now) : null;
+      const min = minRating === undefined ? 0 : /^\d{1,4}$/.test(minRating) ? Number(minRating) : NaN;
+      if (!p || !Number.isFinite(min) || (cursor !== undefined && !RO_RANKED_ID.test(cursor))) return roTournError(res, 400, '參數格式、範圍或分頁游標不正確');
+      const f = roRankedFormat();
+      if (!f) return roTournError(res, 503, '賽制資料尚未就緒');
+      const { arch, rules } = await roRankedArch();
+      if (p.archetype && !rules.some((r) => String(r._id) === p.archetype)) return roTournError(res, 404, '找不到啟用中的原型規則');
+      const key = (t) => f.era + '_' + String(t).padStart(13, '0'), hi = key(p.until);
+      const docs = await db.collection('rankedReplays').find({ _id: { $gte: key(p.since), $lt: cursor !== undefined && cursor < hi ? cursor : hi } }, { projection: { gameId: 0 } })
+        .sort({ _id: -1 }).hint('_id_').limit(RO_TOURN_MATCH_CAP + 1).maxTimeMS(2000).toArray();
+      const rows = []; let last = null, i = 0;
+      for (; i < docs.length && i < RO_TOURN_MATCH_CAP && rows.length < p.limit; i++) {
+        const x = roRankedRow(docs[i], arch); last = x.matchId;
+        const hit = [['p1', x.p1Archetype, x.p1Rating], ['p2', x.p2Archetype, x.p2Rating]].some(([k, a, rating]) => (!p.archetype || (a && a.ruleId === p.archetype)) && (!p.onlyWins || x.winner === k) && (!min || rating >= min));
+        if (hit) rows.push(x);
+        if (i % 50 === 49) await new Promise((r) => setImmediate(r));
+      }
+      const hasMore = i < docs.length;
+      res.json({ roBattle: 2, source: 'ranked', format: f.fmt, since: p.since, until: p.until, limit: p.limit, archetype: p.archetype || null, onlyWins: p.onlyWins, minRating: min || null, scannedMatches: i, matches: rows, hasMore, nextCursor: hasMore ? last : null });
+    }));
+    app.get(RO_RANKED_ONE, roTournGate(async (req, res) => {
+      const q = req.query || {}, id = typeof q.matchId === 'string' ? q.matchId : '', f = roRankedFormat();
+      if (Object.keys(q).length !== 1 || !RO_RANKED_ID.test(id)) return roTournError(res, 400, 'matchId 不正確');
+      const opt = { hint: '_id_', maxTimeMS: 1000 };
+      const d = f && id[0] === f.era ? await db.collection('rankedReplays').findOne({ _id: id }, { projection: { gameId: 0 }, ...opt }) : null;
+      const x = d ? await db.collection('rankedReplayData').findOne({ _id: id }, opt) : null, gz = x && x.gz;
+      const buf = Buffer.isBuffer(gz) ? gz : gz && typeof gz.value === 'function' ? gz.value(true) : null;
+      if (!buf) return roTournError(res, 404, '找不到這場積分賽紀錄');
+      res.json({ roBattle: 2, ...roRankedRow(d, (await roRankedArch()).arch), gz: Buffer.from(buf).toString('base64') });
+    }));
+    // <<< v231-muse-ranked-pages
 
     function sanitizeRule(b) {
       const arr = (v) => (Array.isArray(v) ? v : String(v || '').split(/[\n,，]/))
@@ -11916,6 +11970,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       blockSameIp: true,              // 同 IP 不配對
       reportButton: false,            // 「回報問題」按鈕（預設關）
       fleeCooldownSec: 0,             // ⭐v2.23 雙方都接受後（看得到對手名稱、階級了）沒開打就離開 ⇒ 幾秒後才能再排（站長 2026-12-23；0＝不罰）
+      saveReplays: true,              // ⭐v2.31 對局結束後保存整場紀錄給小秘書研究電腦打法（只存目前標準賽制；不給玩家讀）
       keepPrevSeasonFrames: false,    // 新賽季時保留上一季最高階級外框（預設：否，取本賽季最高）
       clockEnabled: false,            // ⭐v2.17 個人總時數計時（預設關）：額度用完後每半回合 30 秒，到時自動收尾
       // ⭐v2.18 錦標賽名次獎勵積分（見 v218-tourn-reward；預設關）
@@ -11967,6 +12022,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       out.blockSameIp = r.blockSameIp === undefined ? D.blockSameIp : r.blockSameIp === true;
       out.reportButton = r.reportButton === true;
       out.fleeCooldownSec = _rkClampInt(r.fleeCooldownSec, 0, 3600, D.fleeCooldownSec);
+      out.saveReplays = r.saveReplays !== false;
       out.keepPrevSeasonFrames = r.keepPrevSeasonFrames === true;
       out.clockEnabled = r.clockEnabled === true;
       out.tournRewardEnabled = r.tournRewardEnabled === true;
@@ -13823,12 +13879,153 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const m = st.match;
         // 雙方尚未都套用完成（不該發生：失敗會丟出）⇒ 不顯示已計分，請稍後重試。⭐v1.95 admin 撤銷／解除保留的終態也照常回結果（不計分）
         if (!m || !RK_MATCH_FINAL.includes(m.status)) return res.status(503).json({ rankedApi: 1, error: '結算中，請稍後再試' });
-        res.json({ rankedApi: 1, ok: true, already: pairing.status !== 'playing', result: _rkResultView(m, email) });
+        let _rp = 0; try { _rp = _rpAsk(m, cfg, req.body.rp, Date.now()); } catch (_e) { /* 不影響結算 */ }   // ⭐v2.31 1＝請現在上傳整場紀錄、2＝晚一點再問還缺不缺（只看記憶體）
+        res.json({ rankedApi: 1, ok: true, already: pairing.status !== 'playing', result: _rkResultView(m, email), ...(_rp ? { replay: _rp } : {}) });
       } catch (e) {
         console.warn('[ranked] report failed:', e && e.message);
         res.status(500).json({ rankedApi: 1, error: '積分賽結果回報失敗' });
       }
     });
+    // >>> v231-ranked-replays
+    // ⭐v2.31（v6.762，站長 2026-12-25）保存積分賽整場紀錄，給小秘書研究電腦打法。
+    //   ・對局在玩家瀏覽器裡跑 ⇒ 結算後由其中一位上傳一次（gzip 原始位元組，一般 30～60KB）；對戰中不多任何請求。伺服器不解壓、直接存。
+    //   ・內容看得到雙方手牌 ⇒ 沒有任何玩家可用的讀取端點；只有本機唯讀權杖的 /api/ro/ranked-*（v231-muse-ranked-pages）讀得到。
+    //   ・只保存目前的標準賽制（站長裁定）：_id 開頭是最舊的可用標（HIJ ⇒ H、IJK ⇒ I），賽制一換，舊的就讀不到，由管理員按一次刪除（不自動刪，免得設定按錯就全沒了）。
+    //   ・_id＝標_結束時間_配對 id ⇒ 雙方算出來一樣（只會有一份）、依時間列表走主鍵，不必另建索引。大檔另放一個集合，列表不會讀到它。
+    //   ・資料來自玩家端，理論上可以造假 ⇒ 只供研究，不影響任何計分。
+    const RP_META = 'rankedReplays', RP_DATA = 'rankedReplayData';
+    const RP_MAX = 512 * 1024, RP_CAP = 30 * 1024 ** 3, RP_FREE = 15 * 1024 ** 3, RP_ASK_MS = 30000, RP_KEEP_MS = 30 * 60 * 1000;
+    const _rpSeen = new Map();   // 配對 id → { done, askAt }：問過誰、存好了沒。只用記憶體；重啟後頂多多傳一次（主鍵相同 ⇒ 不會重複存）
+    let _rpBusy = 0, _rpRoom = { at: 0, ok: true }, _rpPurging = false;
+    /** 目前的標準賽制：{ era: 'H', fmt: 'HIJ' }；舊的引擎檔沒有卡牌政策 ⇒ null（不存）。 */
+    function _rpFormat() {
+      const p = typeof TENG !== 'undefined' && TENG && typeof TENG.getCardPolicy === 'function' ? TENG.getCardPolicy() : null;
+      const m = p && Array.isArray(p.allowedMarks) ? p.allowedMarks.filter((x) => /^[A-Z]$/.test(x)).sort() : [];
+      return m.length ? { era: m[0], fmt: m.join('') } : null;
+    }
+    if (app.locals) app.locals._rankedReplayFormat = _rpFormat;
+    const _rpOn = (cfg) => !!cfg && cfg.saveReplays && !_rkDisabled(cfg);
+    const _rpStored = (m) => !!m && ['scored', 'unscored'].includes(m.status) && m.voided !== true && typeof m.gameId === 'string' && !!m.gameId;
+    /** 回報結果時順便決定要不要請這位玩家上傳：0＝不用、1＝現在傳、2＝晚一點再問。rp：'full'＝他有整場、'part'＝中途重新整理過（前半場對手手牌已遮住）。 */
+    function _rpAsk(m, cfg, rp, now) {
+      if ((rp !== 'full' && rp !== 'part') || !_rpOn(cfg) || !_rpStored(m) || now - (Number(m.createdAt) || 0) > RP_KEEP_MS || !_rpFormat()) return 0;
+      const h = _rpSeen.get(m._id);
+      if (h && h.done) return 0;
+      if (rp !== 'full' || (h && now - h.askAt < RP_ASK_MS)) return 2;
+      _rpMark(m._id, { done: false, askAt: now });
+      return 1;
+    }
+    function _rpMark(pid, v) { _rpSeen.delete(pid); _rpSeen.set(pid, v); if (_rpSeen.size > 3000) _rpSeen.delete(_rpSeen.keys().next().value); }
+    /** 這一局在記憶體名單上的配對（本人參加、局號相同）；不在 ⇒ null，不讀資料庫。 */
+    function _rpEntry(q, email) {
+      const code = String((q && q.room) || '').trim().toUpperCase().slice(0, 12), gid = String((q && q.game) || '').slice(0, 80);
+      if (!code || !gid || !_rkRoomsReady || !_rkRooms.has(code)) return null;
+      const e = _rkRoomFor(code, email, gid);
+      return e && (e.gameId === gid || e.endGameId === gid) ? { pid: e.pid, gid } : null;
+    }
+    async function _rpSize() {
+      try { const [x] = await db.collection(RP_DATA).aggregate([{ $collStats: { storageStats: {} } }]).toArray(); const t = (x && x.storageStats) || {}; const free = Number(t.freeStorageSize) || 0; return { bytes: Math.max(0, (t.storageSize || 0) - free), free }; }
+      catch (e) { if (e && e.code === 26) return { bytes: 0, free: 0 }; throw e; }   // 26＝集合還不存在。刪掉的空間資料庫會留著重用（free），不還給系統 ⇒ 兩個條件都要把它算成可用
+    }
+    /** 還有沒有空間（30GB 上限、硬碟至少留 15GB）：有人上傳時才看，一小時最多一次。 */
+    async function _rpHasRoom(now) {
+      if (now - _rpRoom.at < 3600000) return _rpRoom.ok;
+      _rpRoom.at = now;
+      try {
+        const z = await _rpSize(); let ok = z.bytes < RP_CAP;
+        try { const f = await import('node:fs/promises'); if (typeof f.statfs === 'function') { const d = await f.statfs('/'); if (d.bavail * d.bsize + z.free < RP_FREE) ok = false; } } catch (_e) { /* 看不到硬碟 ⇒ 只看上限 */ }
+        _rpRoom.ok = ok;
+      } catch (_e) { /* 讀不到 ⇒ 沿用上一次 */ }
+      return _rpRoom.ok;
+    }
+    async function _rpWho(req, res) {
+      const id = await tournIdentity(req);
+      if (!id || id.error || !id.verified || !id.email) { res.status(401).json({ rankedApi: 1, error: '請先登入帳號' }); return null; }
+      return _rkEmail(id.email);
+    }
+    // 第二位玩家：對方可能已經傳了 ⇒ 先問還缺不缺（只看記憶體）
+    app.get('/api/ranked/replay-want', async (req, res) => {
+      try {
+        const email = await _rpWho(req, res); if (!email) return;
+        const e = _rkRate('rpw:' + email, 6, 60000) ? _rpEntry(req.query, email) : null, h = e && _rpSeen.get(e.pid);
+        res.json({ rankedApi: 1, want: !!e && !(h && h.done) });
+      } catch (e) { res.status(500).json({ rankedApi: 1, want: false }); }
+    });
+    app.post('/api/ranked/replay', async (req, res) => {
+      const no = (c, error) => res.status(c).json({ rankedApi: 1, error });
+      let mine = false;
+      try {
+        const email = await _rpWho(req, res); if (!email) return;
+        if (!_rkRate('rp:' + email, 4, 60000)) return no(429, '太頻繁');
+        const e = _rpEntry(req.query, email);
+        if (!e) return no(404, '找不到這一局');
+        if ((_rpSeen.get(e.pid) || {}).done) return res.json({ rankedApi: 1, ok: true, have: true });
+        if (Number(req.headers && req.headers['content-length']) > RP_MAX) return no(413, '檔案太大');
+        const f = _rpFormat(), now = Date.now();
+        if (!f || !_rpOn(await _rkGetConfig())) return no(403, '沒有開放');
+        if (_rpBusy >= 3) return no(503, '忙碌中');
+        _rpBusy++; mine = true;
+        if (!(await _rpHasRoom(now))) return no(507, '空間不足');
+        const buf = await dprReadBody(req, RP_MAX).catch(() => null);
+        if (!buf || buf.length < 100 || buf[0] !== 0x1f || buf[1] !== 0x8b) return no(400, '格式不正確');
+        const m = await db.collection(RK_MATCH_COLL).findOne({ _id: e.pid });
+        if (!_rpStored(m) || m.gameId !== e.gid || (m.a !== email && m.b !== email)) return no(409, '這一局還沒有結果');
+        const p = await db.collection(RK_PAIR_COLL).findOne({ _id: e.pid }, { projection: { seatEmails: 1, 'a.email': 1, 'a.nick': 1, 'a.deck': 1, 'b.nick': 1, 'b.deck': 1 } });
+        const se = p && Array.isArray(p.seatEmails) ? p.seatEmails : [], sa = se.indexOf(m.a);
+        if (se.length !== 2 || sa < 0 || !se.includes(m.b)) return no(409, '座位資料不足');
+        const at = Number(m.createdAt) || now, _id = f.era + '_' + String(at).padStart(13, '0') + '_' + e.pid;
+        const side = (x, i) => ({ nick: _rkPairNick(x) || '', deck: (x && x.deck) || null, rating: m.before && m.before[i] ? Math.round(m.before[i].rating) : null, tier: m.before && m.before[i] && Number.isInteger(m.before[i].tier) ? m.before[i].tier : null });
+        const ab = [side(p.a, 0), side(p.b, 1)], seats = sa === 0 ? ab : [ab[1], ab[0]];
+        const put = async (coll, doc) => { try { await db.collection(coll).insertOne(doc); return true; } catch (x) { if (!(x && x.code === 11000)) throw x; return false; } };
+        let src = { by: se.indexOf(email), part: String(req.query.part || '') === '1', bytes: buf.length };
+        // 雙方同時傳、或上次只存到檔案就中斷 ⇒ 檔案以先到的為準，清單資料寫那一份的來源
+        if (!(await put(RP_DATA, { _id, ...src, gz: buf }))) { const d = await db.collection(RP_DATA).findOne({ _id }, { projection: { gz: 0 } }); if (d) src = { by: d.by, part: d.part, bytes: d.bytes }; }
+        await put(RP_META, { _id, at, fmt: f.fmt, seasonId: m.seasonId, gameId: m.gameId, turns: Number.isInteger(m.finalTurn) ? m.finalTurn : null, winner: m.winner === 0 ? sa : 1 - sa,
+          reason: String(m.winReason || '').slice(0, 80), scored: m.scored === true, ...src, seats });
+        _rpMark(e.pid, { done: true, askAt: now });
+        res.json({ rankedApi: 1, ok: true });
+      } catch (e) {
+        console.warn('[ranked] replay failed:', e && e.message);
+        if (!res.headersSent) no(500, '沒有存成');
+      } finally { if (mine) _rpBusy--; }
+    });
+    const _rpRange = (era) => ({ $gte: era + '_', $lt: era + '`' });   // '`' 是 '_' 的下一個字元
+    // 後台：目前存了多少；換賽制之後刪掉舊的（分批刪、每批讓路，一次最多 15 秒，沒刪完再按）
+    app.get('/api/admin/ranked/replays', async (req, res) => {
+      if (!(await _rkAdmin(req, res))) return;
+      try {
+        const f = _rpFormat(), size = await _rpSize(), eras = [], c = db.collection(RP_META);
+        for (let cur = '', i = 0; i < 26; i++) {
+          const [d] = await c.find({ _id: { $gt: cur } }, { projection: { fmt: 1 } }).sort({ _id: 1 }).limit(1).toArray();
+          if (!d) break;
+          const era = String(d._id)[0]; cur = era + '`';
+          eras.push({ era, fmt: d.fmt || era, n: await c.countDocuments({ _id: _rpRange(era) }), now: !!f && era === f.era, old: !!f && era < f.era });
+        }
+        res.json({ rankedApi: 1, ok: true, fmt: f ? f.fmt : null, bytes: size.bytes, cap: RP_CAP, full: _rpRoom.at > 0 && !_rpRoom.ok, eras });
+      } catch (e) { res.status(500).json({ rankedApi: 1, error: '讀取失敗' }); }
+    });
+    app.post('/api/admin/ranked/replays', async (req, res) => {
+      if (!(await _rkAdmin(req, res))) return;
+      const era = String((req.body && req.body.purge) || ''), f = _rpFormat();
+      if (!/^[A-Z]$/.test(era) || !f || era >= f.era) return res.status(400).json({ rankedApi: 1, error: '只能刪除比目前賽制舊的紀錄' });
+      if (_rpPurging) return res.status(409).json({ rankedApi: 1, error: '正在刪除，請稍候' });
+      _rpPurging = true;
+      try {
+        const until = Date.now() + 15000; let n = 0, left = false;
+        for (const coll of [RP_DATA, RP_META]) for (;;) {
+          if (Date.now() > until) { left = true; break; }
+          const ids = (await db.collection(coll).find({ _id: _rpRange(era) }, { projection: { _id: 1 } }).limit(200).toArray()).map((d) => d._id);
+          if (!ids.length) break;
+          await db.collection(coll).deleteMany({ _id: { $in: ids } });
+          if (coll === RP_META) n += ids.length;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        _rpRoom.at = 0;
+        res.json({ rankedApi: 1, ok: true, deleted: n, left });
+      } catch (e) { res.status(500).json({ rankedApi: 1, error: '刪除失敗，可以再按一次' }); }
+      finally { _rpPurging = false; }
+    });
+    // <<< v231-ranked-replays
     // ⭐v1.92 POST /api/ranked/bind：積分賽對局「雙方完成開局」時，雙方 client 各送一次。
     //   伺服器讀房間確認：同一間房（建立時間）、座位是配對雙方、雙方都完成開局且已進入對戰 ⇒ 鎖定第一次正式開局的對局 id 與座位 email（依座位順序）。
     //   之後換局（重新開局、再來一局、返回房間後重開）的結果一律不計。每場最多 2 次請求。

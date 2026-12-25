@@ -160,10 +160,25 @@ export async function rankedBind(roomCode: string): Promise<{ ok: boolean; clock
 }
 
 /** 積分賽對局結束時回報（同一場伺服器只計一次）。409「對局還沒結束」時由呼叫端稍後重試。 */
-export async function rankedReport(roomCode: string, gameId = ''): Promise<{ ok: boolean; status: number; result: RankedResultView | null; error: string }> {
+export async function rankedReport(roomCode: string, gameId = '', rp = ''): Promise<{ ok: boolean; status: number; result: RankedResultView | null; error: string; replay: number }> {
   // ⭐v6.700 附上這一局的對局 id：同一個玩家連續配到同一個房號、舊局的回報晚到時，伺服器用它找回原配對（舊伺服器會忽略這個欄位）
-  const r = await call('POST', '/api/ranked/report', gameId ? { roomCode, gameId } : { roomCode });
-  return { ok: r.ok, status: r.status, result: (r.data && r.data.result) || null, error: (r.data && r.data.error) || '' };
+  const r = await call('POST', '/api/ranked/report', { ...(gameId ? { roomCode, gameId } : { roomCode }), ...(rp ? { rp } : {}) });
+  return { ok: r.ok, status: r.status, result: (r.data && r.data.result) || null, error: (r.data && r.data.error) || '', replay: Number(r.data && r.data.replay) || 0 };
+}
+
+/** ⭐v6.762 整場紀錄（見 ranked-replay-upload.ts）：第二位玩家先問還缺不缺。 */
+export async function rankedReplayWant(room: string, game: string): Promise<boolean> {
+  const r = await call('GET', '/api/ranked/replay-want?room=' + encodeURIComponent(room) + '&game=' + encodeURIComponent(game));
+  return r.ok && r.data.want === true;
+}
+export async function rankedReplaySend(room: string, game: string, partial: boolean, bytes: Uint8Array): Promise<void> {
+  const base = apiBase(), tk = base ? await token() : '';
+  if (!tk) return;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 60000);
+  try {
+    await fetch(base + '/api/ranked/replay?room=' + encodeURIComponent(room) + '&game=' + encodeURIComponent(game) + (partial ? '&part=1' : ''),
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Authorization: 'Bearer ' + tk }, body: bytes as BodyInit, signal: ctl.signal });
+  } finally { clearTimeout(timer); }
 }
 
 const BLOCK_TEXT: Record<string, string> = {

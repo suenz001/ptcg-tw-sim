@@ -16,6 +16,7 @@ const RO_GAP_MS = 1500;
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const TOKEN_FILE = '/opt/ptcg/api/.readonly-stats-token';
 const MATCH_QUERY_KEYS = new Set(['source','days','limit','since','until','offset','cursor','archetype','onlyWins']);
+const RANKED_QUERY_KEYS = new Set(['days','limit','since','until','cursor','archetype','onlyWins','minRating']);
 const CACHE_DIR = path.join(os.tmpdir(), 'ptcg-ro-muse');
 const STAMP = path.join(CACHE_DIR, 'last-heavy');
 const CHAMP_CACHE = path.join(CACHE_DIR, 'champions.json');
@@ -222,6 +223,30 @@ async function main() {
       for (const step of arr) steps.push(step);
     }
     return out(scrub({ roBattle: 1, matchId: mid, steps, available: steps.length > 0 }));
+  }
+  // 積分賽整場紀錄（站長 2026-12-25 同意；server v2.31）。資料由玩家瀏覽器上傳，理論上可以造假 ⇒ 只供研究。
+  if (cmd === 'ranked') {
+    const m = /^\/api\/ro\/ranked-matches(?:\?([A-Za-z0-9_=&.-]+))?$/.exec(String(a1 || ''));
+    const q = new URLSearchParams((m && m[1]) || ''), seen = new Set();
+    if (!m) fail('清單參數不正確');
+    for (const [k, v] of q) { if (!RANKED_QUERY_KEYS.has(k) || seen.has(k) || !v) fail('清單參數不正確或重複'); seen.add(k); }
+    await gap();
+    offPeakOrDie(Date.now());
+    const result = await get('/api/ro/ranked-matches' + (q.size ? '?' + q.toString() : ''), 30000, true);
+    if (result.source !== 'ranked' || !Array.isArray(result.matches)) fail('唯讀端點回應不正確');
+    return out(scrub({ ...result, roBattle: 1 }));
+  }
+  if (cmd === 'ranked-replay') {
+    const mid = String(a1 || '');
+    if (!/^[A-Z]_\d{13}_[A-Za-z0-9_-]{1,60}$/.test(mid)) fail('matchId 格式不對');
+    await gap();
+    offPeakOrDie(Date.now());
+    const { gz, ...info } = await get('/api/ro/ranked-replay?matchId=' + mid, 30000, true);
+    if (info.matchId !== mid || typeof gz !== 'string') fail('唯讀對局回應不正確');
+    let j;
+    try { j = JSON.parse(zlib.gunzipSync(Buffer.from(gz, 'base64'), { maxOutputLength: MAX_RESPONSE_BYTES }).toString('utf8')); } catch { fail('這場紀錄無法解壓縮或超過 64MB'); }
+    if (!j || !Array.isArray(j.snapshots)) fail('這場紀錄格式不正確');
+    return out(scrub({ ...info, roBattle: 1, finalLog: j.finalLog, finalState: j.finalState, snapshots: j.snapshots }));
   }
   fail('不支援的指令');
 }

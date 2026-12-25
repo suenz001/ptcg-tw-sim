@@ -9,9 +9,10 @@
 #     /api/ro/battle-matches：錦標賽分頁，days／limit／since／until／offset／cursor／archetype／onlyWins（僅正式歸檔）
 #     /api/ro/battle-replay?matchId=ID：一場對局的半回合回放（終局盤面＋完整 log）
 #     /api/ro/battle-steps?matchId=ID：一場對局的逐動作盤面
+#     積分賽（站長 2026-12-25 同意）：/api/ro/ranked-matches（days／limit／since／until／cursor／archetype／onlyWins／minRating）、/api/ro/ranked-replay?matchId=ID
 #     限制：台北 18:30～24:00 拒絕；已歸檔賽事不限日期；同時只跑一個、兩次至少隔 1.5 秒；輸出刪掉 email／ip／uid／裝置類欄位
 p="$SSH_ORIGINAL_COMMAND"
-deny() { echo '{"error":"not allowed","allowed":["/api/tournament/champions","/api/tournament/champion-bracket?eventId=ID","/api/tournament/leaderboard[?limit=N][&seasonId=ID]","/api/admin/deck-archetype-stats[?source=casual|tourn|all][&since=MS][&excludeAI=true|false]","/api/admin/deck-archetype-matchups[?同上]","/api/admin/deck-archetype-detail?ruleId=ID[&source=casual|tourn][&since=MS][&excludeAI=true|false]","/api/ro/battle-matches[?days=N|all][&limit=1-200][&since=MS][&until=MS][&offset=N][&cursor=CURSOR][&archetype=ID][&onlyWins=1]","/api/ro/battle-replay?matchId=ID","/api/ro/battle-steps?matchId=ID"]}'; exit 2; }
+deny() { echo '{"error":"not allowed","allowed":["/api/tournament/champions","/api/tournament/champion-bracket?eventId=ID","/api/tournament/leaderboard[?limit=N][&seasonId=ID]","/api/admin/deck-archetype-stats[?source=casual|tourn|all][&since=MS][&excludeAI=true|false]","/api/admin/deck-archetype-matchups[?同上]","/api/admin/deck-archetype-detail?ruleId=ID[&source=casual|tourn][&since=MS][&excludeAI=true|false]","/api/ro/battle-matches[?days=N|all][&limit=1-200][&since=MS][&until=MS][&offset=N][&cursor=CURSOR][&archetype=ID][&onlyWins=1]","/api/ro/battle-replay?matchId=ID","/api/ro/battle-steps?matchId=ID","/api/ro/ranked-matches[?days=N|all][&limit=1-200][&since=MS][&until=MS][&cursor=CURSOR][&archetype=ID][&onlyWins=1][&minRating=N]","/api/ro/ranked-replay?matchId=ID"]}'; exit 2; }
 [ "${#p}" -le 512 ] || deny
 case "$p" in
   ""|*[!A-Za-z0-9_/?=\&.-]*) deny ;;
@@ -29,6 +30,15 @@ if printf '%s' "$p" | grep -Eq '^/api/ro/battle-(replay|steps)\?matchId=[A-Za-z0
   mid="${p#*matchId=}"
   case "$p" in /api/ro/battle-replay*) mode=replay ;; *) mode=steps ;; esac
   exec /usr/bin/flock -w 90 /tmp/ptcg-ro-muse.lock /usr/bin/node /usr/local/bin/ptcg-ro-battle.mjs "$mode" "$mid"
+fi
+# 積分賽整場紀錄（v2026-12-25，server v2.31）：同一把鎖、同一套限制
+case "$p" in
+  /api/ro/ranked-matches|/api/ro/ranked-matches\?*)
+    exec /usr/bin/flock -w 90 /tmp/ptcg-ro-muse.lock /usr/bin/node /usr/local/bin/ptcg-ro-battle.mjs ranked "$p"
+    ;;
+esac
+if printf '%s' "$p" | grep -Eq '^/api/ro/ranked-replay\?matchId=[A-Z]_[0-9]{13}_[A-Za-z0-9_-]{1,60}$'; then
+  exec /usr/bin/flock -w 90 /tmp/ptcg-ro-muse.lock /usr/bin/node /usr/local/bin/ptcg-ro-battle.mjs ranked-replay "${p#*matchId=}"
 fi
 # 統計：每個參數各自白名單（順序不拘、不可重複）
 path="${p%%\?*}"; q=""; case "$p" in *\?*) q="${p#*\?}" ;; esac

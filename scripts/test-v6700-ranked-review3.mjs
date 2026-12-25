@@ -538,7 +538,7 @@ await T('R6 （審查 M11b）舊配對已鎖定首局 g1、但因房間不見而
   assert.equal(r.body.result.scored, false);
 });
 await T('R4 前端回報附上自己這一局的對局 id（舊伺服器忽略）', async () => {
-  assert.ok(/rankedReport\(code, String\(g\.id \?\? ''\)\)/.test(PAGE_SRC), '前端回報沒有附對局 id');
+  assert.ok(/rankedReport\(code, String\(g\.id \?\? ''\)(?:, _rpKind)?\)/.test(PAGE_SRC), '前端回報沒有附對局 id');
   const i = RAPI_SRC.indexOf('export async function rankedReport(');
   assert.ok(i > 0 && /gameId \? \{ roomCode, gameId \} : \{ roomCode \}/.test(RAPI_SRC.slice(i, i + 600)), 'ranked-api 沒有送出 gameId');
 });
