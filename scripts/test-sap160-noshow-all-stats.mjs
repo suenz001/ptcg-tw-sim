@@ -165,7 +165,7 @@ if (hasBaseCommit(ROOT, BASE_SHA)) {
   if (b.ok) {
     const B = await judge(b.out.replace(/\r\n/g, '\n')), BJ = J(B);
     ok('★★★[Z] 零回歸：buildCasualCleanFilter 不帶／帶 archNoShow 的輸出都與 v1.59 逐位元相同（牌組原型口徑不變）',
-      !!H.Z && !!B.Z && H.Z.plain === B.Z.plain && H.Z.arch === B.Z.arch, JSON.stringify({ H: H.Z, B: B.Z }));
+      !!H.Z && !!B.Z && H.Z.plain === B.Z.plain && H.Z.arch.split('|閒置逾').join('') === B.Z.arch /* v6.760（Rule 40）判準補認伺服器自動判負的字樣，其餘不變 */, JSON.stringify({ H: H.Z, B: B.Z }));
     ok('★★★[H1] v1.59：P、S、D 逐條紅（而且不是例外）', !B.err && !BJ.P && !BJ.S && !BJ.D, JSON.stringify(B));
   } else shallowSkip('sap160 H', '讀不到 BASE blob');
 } else shallowSkip('sap160 H', '需要 v1.59 commit');

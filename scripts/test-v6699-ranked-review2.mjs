@@ -194,10 +194,14 @@ await T('F11 晚到的開局證據是別局（g2）⇒ 不改寫依據', async (
   assert.equal(x.data.rankedPairings[0].gameId, null);
   assert.equal(x.data.rankedPairings[0].verdict.meta.blockReason, 'unbound');
 });
-await T('F12 改寫依據時照同一判準：第 2 回合以前的無回應判負 ⇒ early-idle（不計分）；正常結束 ⇒ 空白（計分）', async () => {
+await T('F12 改寫依據時照同一判準：無回應判負而連回合數都沒有 ⇒ early-idle（不計分）；第 1 回合無回應、正常結束 ⇒ 空白（計分）', async () => {
   // Rule 40（v6.701）：補齊本來就符合開局的終局座位；仍驗證提前無回應與正常結束的差異。
   const seatEmails = EV().seatEmails;
-  const x = setup({ rankedPairings: [SETTLING({ seatEmails, winReason: '對手無回應', finalTurn: 1 })] });
+  // Rule 40（v6.760，站長 2026-12-25 授權調整）：第 1 回合就離開也算輸；仍驗證「改寫依據」與終局判定同一份判準
+  const z = setup({ rankedPairings: [SETTLING({ seatEmails, winReason: '對手無回應', finalTurn: 1 })] });
+  await lockFn(z)('pr1', 111, EV(), NOW, 'server');
+  assert.equal(z.data.rankedPairings[0].verdict.meta.blockReason, '');
+  const x = setup({ rankedPairings: [SETTLING({ seatEmails, winReason: '對手無回應', finalTurn: null })] });
   await lockFn(x)('pr1', 111, EV(), NOW, 'server');
   assert.equal(x.data.rankedPairings[0].gameId, 'g1');
   assert.equal(x.data.rankedPairings[0].verdict.meta.blockReason, 'early-idle');

@@ -59,7 +59,7 @@ function staticChecks(s) {
     'async function handleConcedeRestartButton(': [R("await uiConfirm\\('確定要認輸並提議重新開局", String.raw`if \(!game \|\| roomCode !== rc \|\| !concedeRestartAvailable \|\| !canProposeRestart\) `), /await uiConfirm\('確定要認輸並重新開局嗎[\s\S]*?\n\s*if \(!game \|\| game\.id !== gid[^\n]*\n\s*const conceded = buildConcededGame\(/],
     'async function handleProposeReturnRoomButton(': [R("await uiConfirm\\('向對手提議返回房間", String.raw`if \(!game \|\| mode !== 'online' \|\| roomCode !== rc \|\| !canProposeReturnRoom\) `), R("await uiConfirm\\('確定要返回對戰模式", String.raw`if \(!game \|\| game\.id !== gid \|\| mode === 'online'\) `)],
     'async function dismissZombieRoom(': [/await uiConfirm\('確定要解散此房間[\s\S]*?\n(?:\s*\/\/[^\n]*\n)*\s*if \(!roomCode \|\| !roomData \|\| roomCode !== rc \|\| !oppStale\) \{ notifyStaleConfirm\(\); return; \}/],
-    'async function surrenderLeave(': [/await uiConfirm\('中離是不好的行為[\s\S]*?\n\s*if \(!game \|\| game\.id !== gid\) return;\n\s*if \(!canAct\)/],
+    'async function surrenderLeave(': [/await uiConfirm\((?:rkGame \? '[^']*' : )?'中離是不好的行為[\s\S]*?\n\s*if \(!game \|\| game\.id !== gid\) return;\n\s*if \(!canAct\)/],
     'async function handleSignOut(': [/await uiConfirm\('確定登出[\s\S]*?\n\s*if \(\$googleAuthBusy\) return;/],
     'async function tournamentReset(': [/const room = tActiveRoom;\n\s*if \(!\(await uiConfirm\('重置測試房[\s\S]*?\n\s*if \(tActiveRoom !== room\) \{ notifyStaleConfirm\(\); return; \}[\s\S]*?tApi\('\/reset', \{ room, /],
   };

@@ -102,7 +102,7 @@ await t('A4 總開關關閉且測試名單空 ⇒ 排行榜回不可見、不碰
   assert.equal((await L2.call({ uid: 'u2', email: 'p2@x.com' }, 'GET', '/api/ranked/leaderboard')).body.visible, true);
 });
 await t('A5 季末結算與排行榜同一份判準：定級場數 0 時，沒打過的人（0 場）也不上榜', async () => {
-  const seed = seedBoard({ rankedConfig: [{ _id: 'main', config: { ...CFG_OPEN.config, leaderboardSize: 50, placementGames: 0 } }] });
+  const seed = seedBoard({ rankedConfig: [{ _id: 'main', config: { ...CFG_OPEN.config, leaderboardSize: 50, placementGames: 0, boardMinGames: 1 /* v6.760 上榜門檻另外設（Rule 40） */ } }] });
   seed.rankedPlayers.push(P(20, 1900, { games: 0, wins: 0, losses: 0 }));
   const L = load(SRC, seed);
   const r = await L.call(ME, 'GET', '/api/ranked/leaderboard');
@@ -110,7 +110,7 @@ await t('A5 季末結算與排行榜同一份判準：定級場數 0 時，沒�
   assert.equal(r.body.minGames, 1);
   assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50)).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
   // ⭐v6.744 起過濾改在讀回來之後做（每批讀取量固定）；判準仍只有一份 _rkBoardMinGames
-  assert.equal((SRC.match(/games: \{ \$gte: (?!_rkBoardMinGames\(cfg\))/g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
+  assert.equal((SRC.match(/games: \{ \$gte: (?!_rkBoardMinGames\(cfg\)|_rkPlacedMin\(cfg\))/g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
 });
 // 最近 20 場的種子：p1 打了 25 場配對（一半在 a、一半在 b），外加一場沒有比賽紀錄（沒開打就作廢）與一場別季
 function seedHist() {
@@ -282,7 +282,7 @@ await t('A15 排行榜快取：admin 改設定或換季 ⇒ 60 秒內也要重�
   const finds = () => L.calls.filter((c) => c === 'rankedPlayers.find').length;
   await L.call(ME, 'GET', '/api/ranked/leaderboard');
   // 改「定級場數」（不改榜長）：p3（2 場）變成可以上榜
-  const cfgPost = await L.call(ADMIN, 'POST', '/api/admin/ranked/config', { body: { config: { placementGames: 2 } } });
+  const cfgPost = await L.call(ADMIN, 'POST', '/api/admin/ranked/config', { body: { config: { placementGames: 2, boardMinGames: 1 } } });
   assert.equal(cfgPost.code, 200, JSON.stringify(cfgPost.body));
   now += 1000;
   const r2 = await L.call(ME, 'GET', '/api/ranked/leaderboard');

@@ -1258,7 +1258,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
   //        故先攻與後攻的第 1 回合 finalTurn 都是 1；turn>=3 ⇔ 雙方各完成 2 回合。
   //      ⚠舊資料若無 finalTurn 欄位，$gte 判定為 false → 維持「排除」的舊行為（向後相容）。
   const CASUAL_LEAVE_RE = /中途離開|離開房間|斷線|斷開|退出|不在場|disconnect|技不如人|先行離開/i;
-  const CASUAL_NOSHOW_RE = /無回應/;   // v159-arch-noshow：休閒無回應判負（見 buildCasualCleanFilter 的 archNoShow）
+  const CASUAL_NOSHOW_RE = /無回應|閒置逾/;   // ⭐v2.30 伺服器自動判負寫的是「閒置逾 N 分鐘無動作」（v147 區塊）⇒ 一起認。v159-arch-noshow：休閒無回應判負（見 buildCasualCleanFilter 的 archNoShow）
   // >>> v160-noshow-all
   // ⭐v1.60（站長 2026-10-11：套牌戰績、玩家戰績也要排除第一回合沒進場的場次）：「第一回合就無回應判負」的排除子句**只有這一份**，
   //   牌組原型（buildCasualCleanFilter 的 archNoShow）、套牌戰績、玩家戰績（admin 玩家統計／玩家檔案）都用它。
@@ -11906,6 +11906,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       pairDailyScoredCap: 3,          // 同組對手每日計分上限
       seasonResetRatio: 0.5,          // 季末往 1500 拉回的比例（0＝不拉回，1＝全部回到 1500）
       leaderboardSize: 100,
+      boardMinGames: 10,              // ⭐v2.30 打滿幾場才上排行榜（與季末排名）；定級場數比它多時以定級場數為準
+      stableGain: 20,                 // ⭐v2.30 打很多場之後，和同分的對手打一場至少加減幾分（0＝不設下限，會一路縮到約 10 分）
       showOppTier: true,              // 對戰中顯示對手階級
       showOppRating: false,           // 對戰中顯示對手分數
       matchRange: 100,                // 配對：初始分數差
@@ -11955,6 +11957,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const rr = Number(r.seasonResetRatio);
       out.seasonResetRatio = Number.isFinite(rr) ? Math.min(1, Math.max(0, rr)) : D.seasonResetRatio;
       out.leaderboardSize = _rkClampInt(r.leaderboardSize, 10, 500, D.leaderboardSize);
+      out.boardMinGames = _rkClampInt(r.boardMinGames, 1, 100, D.boardMinGames);
+      out.stableGain = _rkClampInt(r.stableGain, 0, 60, D.stableGain);
       out.showOppTier = r.showOppTier === undefined ? D.showOppTier : r.showOppTier === true;
       out.showOppRating = r.showOppRating === true;
       out.matchRange = _rkClampInt(r.matchRange, 10, 2000, D.matchRange);
@@ -12073,6 +12077,19 @@ import('firebase-admin').then(async ({ default: admin }) => {
         vol: Math.round(Math.min(0.2, Math.max(0.01, sigmaNew)) * 1e6) / 1e6,
       };
     }
+    // >>> v230-stable-gain
+    /** ⭐v2.30（站長 2026-12-25）Glicko-2 打越多場加減越小（約 100 場後同分只剩 ±10，一階要 150 分）⇒ 給一個下限：
+     *   「同分、同樣穩定的兩個人打一場加減 gain 分」反推 RD，計分時 RD 低於它就當作它。只影響之後的對局；資料庫裡存的仍是算出來的真值。 */
+    let _rkFloorMemo = { gain: -1, rd: 0 };
+    function _rkFloorRd(gain) {
+      if (!(gain > 0)) return 0;
+      if (_rkFloorMemo.gain === gain) return _rkFloorMemo.rd;
+      let lo = 30, hi = RK_INIT.rd;
+      for (let i = 0; i < 40; i++) { const rd = (lo + hi) / 2, p = { rating: 1500, rd, vol: RK_INIT.vol }; if (_rkGlicko2(p, p, 1).rating - 1500 < gain) lo = rd; else hi = rd; }
+      _rkFloorMemo = { gain, rd: hi };
+      return hi;
+    }
+    // <<< v230-stable-gain
     /**
      * ⭐v2.20（Sol 6.2 複審 v6.745 P2-1）「整個行程只需要成功一次」的資料庫準備工作（建索引等），唯一的一份：
      *   成功 ⇒ 之後直接回 true；進行中 ⇒ 大家等同一個；失敗 ⇒ retryMs 內直接回 false、不碰資料庫，時間到了下一個請求自動再試。
@@ -12170,6 +12187,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
     /** 同組對手每日計數的鍵（當成 Mongo 欄位名 ⇒ 不可含「.」「$」）。⭐v1.93 抽成一份，admin 處置衝突共用。 */
     const _rkPairKey = (emails) => [...emails].sort().join('|').replace(/%/g, '%25').replace(/\./g, '%2E').replace(/\$/g, '%24');
     /** 台北日期字串 YYYY-MM-DD（每日上限用；resetHour 點之前算前一天）。 */
+    /** 這一個計分日到什麼時候結束（與 _rkDayKey 同一個換日時刻）。 */
+    const _rkDayEnd = (ms, resetHour) => { const off = (RK_TZ_OFFSET_MIN - (resetHour || 0) * 60) * 60000; return (Math.floor((ms + off) / 86400000) + 1) * 86400000 - off; };
     const _rkDayKey = (ms, resetHour) => new Date(ms + (RK_TZ_OFFSET_MIN - (resetHour || 0) * 60) * 60000).toISOString().slice(0, 10);
     function _rkNewPlayer(season, email, nowMs, seed) {
       const doc = { _id: _rkPlayerId(season._id, email), seasonId: season._id, email, rating: RK_INIT.rating, rd: RK_INIT.rd, vol: RK_INIT.vol,
@@ -12255,9 +12274,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const before = players.map((p) => ({ rating: p.rating, rd: p.rd, vol: p.vol, tier: _rkTierIndex(cfg, p.rating) }));
       let after = before;
       if (scored) {
+        const floor = _rkFloorRd(cfg.stableGain), eff = players.map((p) => ({ rating: p.rating, rd: Math.max(p.rd, floor), vol: p.vol }));   // ⭐v2.30
         after = [
-          _rkGlicko2(players[0], players[1], winnerIdx === 0 ? 1 : 0),
-          _rkGlicko2(players[1], players[0], winnerIdx === 1 ? 1 : 0),
+          _rkGlicko2(eff[0], eff[1], winnerIdx === 0 ? 1 : 0),
+          _rkGlicko2(eff[1], eff[0], winnerIdx === 1 ? 1 : 0),
         ].map((x) => ({ ...x, tier: _rkTierIndex(cfg, x.rating) }));
       }
       // 雙方的「完整新值」（絕對值，不用 $inc ⇒ 重放也不會多加）
@@ -12552,13 +12572,19 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const winReason = typeof st.winReason === 'string' ? st.winReason.slice(0, 200) : '';
       const finalTurn = Number.isInteger(st.turn) ? st.turn : null;
       // ⭐v1.92「有沒有真的開局」看引擎的 setupDone（雙方都完成開局準備）；準備階段的回合數本來就是 1，不能用 turn 判斷。
-      //   第 2 回合以前的「無回應」判負不計分（沿用 verifyProfileMatchWinner）。
-      const started = Array.isArray(st.setupDone) && st.setupDone[0] === true && st.setupDone[1] === true;
+      // ⭐v2.30（站長 2026-12-25 授權調整）開打之後離開一律算輸：以前準備階段投降、或第 2 回合前不動，整場都不計分 ⇒ 看到起手牌不好就離開不用付代價，留下來的人白等。
+      //   準備階段（還沒鎖定首局、回合數 1）只認三種：對方投降離開；伺服器自動判負（「閒置逾 N 分鐘」，該誰動作由 currentActorSeat 判定，
+      //   起手重抽較多的人本來就要等、或雙方都按了準備卻停在確認重抽手牌，都算得對）；玩家宣告棄權而且自己準備好、對方沒有。其他照舊不計分。
+      const sd = Array.isArray(st.setupDone) ? st.setupDone : null;
+      const started = !!sd && sd[0] === true && sd[1] === true;
+      const leftInSetup = !!sd && !pairing.gameId && finalTurn === 1
+        && (/先行離開|閒置逾/.test(winReason) || (/無回應/.test(winReason) && sd[st.winner] === true && sd[1 - st.winner] !== true));
       let blockReason = '';
-      if (!started) blockReason = 'not-started';
+      if (leftInSetup) blockReason = '';
+      else if (!started) blockReason = 'not-started';
       // 沒有完成開局登記（雙方都沒在「對戰中」送出 /api/ranked/bind）⇒ 伺服器無法確認計的是第一局 ⇒ 不計分
       else if (!pairing.gameId) blockReason = 'unbound';
-      else if (/無回應/.test(winReason) && (finalTurn == null || finalTurn < 2)) blockReason = 'early-idle';
+      else blockReason = _rkBoundBlockReason({ winReason, finalTurn });
       return { winnerIdx, winReason, finalTurn, gameId: typeof st.id === 'string' ? st.id.slice(0, 80) : null, blockReason,
         ...(blockReason === 'unbound' ? { seatEmails } : {}) };   // v1.98：晚到的開局證據只能補認同一組座位。
     }
@@ -12567,6 +12593,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const RK_LOBBY_GIVEUP_MS = 3 * 60 * 1000;     // 配對後房間停在等待中超過這麼久 ⇒ 沒開打，作廢（⭐v2.22：10 → 3 分鐘；自動配對進房後幾秒就開局，停這麼久就是有人沒進來，不要讓雙方被卡住）
     const RK_JUST_PAIRED_MS = 15 * 1000;
     const RK_IDLE_GIVEUP_MS = 30 * 60 * 1000;      // 對戰中的房間 30 分鐘沒有任何更新（含心跳）⇒ 已無人在線，作廢
+    const RK_SETUP_GIVEUP_MS = 10 * 60 * 1000;     // ⭐v2.30 準備階段雙方都超過 10 分鐘沒有操作（伺服器判不出該怪誰）⇒ 作廢，不要把兩個人卡 30 分鐘不能排
     /** 作廢（只有還在 playing 的配對可以作廢）。⭐v1.95 條件沒成立（配對已進入記帳或已結束）⇒ 回 null，呼叫端重讀配對照最新狀態走。 */
     async function _rkVoidPairing(p, reason, nowMs, room, extraCond) {
       // ⭐v1.93 記下作廢當下房間裡的對局 id（recGameId）：沒綁定、作廢的積分賽房對局也不算一般對戰
@@ -12668,7 +12695,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         }
         else {
           const lastActive = Number(room.updatedAt) || Number(p.createdAt) || 0;
-          if (room.status !== 'lobby' && nowMs - lastActive > RK_IDLE_GIVEUP_MS) voided = await _rkVoidPairing(p, 'stale', nowMs, room);
+          if (room.status !== 'lobby' && nowMs - lastActive > (p.gameId ? RK_IDLE_GIVEUP_MS : RK_SETUP_GIVEUP_MS)) voided = await _rkVoidPairing(p, 'stale', nowMs, room);
           else return { state: 'playing' };
         }
         if (voided) return fled ? { ...voided, fled: true } : voided;
@@ -12816,8 +12843,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (!started || typeof st.id !== 'string' || !st.id) return { error: '對局還沒正式開始' };
       return { gameId: st.id.slice(0, 80), seatEmails: [s0, s1] };
     }
-    /** ⭐v1.96 已鎖定首局時的不計分原因（同 _rkJudgeRoom 的後段：第 2 回合以前的無回應判負不計分）。 */
-    const _rkBoundBlockReason = (meta) => (/無回應/.test(String(meta.winReason || '')) && (meta.finalTurn == null || meta.finalTurn < 2) ? 'early-idle' : '');
+    /** ⭐v1.96 已鎖定首局時的不計分原因（_rkJudgeRoom 後段共用）。⭐v2.30 第 1 回合無回應也算輸；只剩「連回合數都沒有」的不計分。 */
+    const _rkBoundBlockReason = (meta) => (/無回應/.test(String(meta.winReason || '')) && meta.finalTurn == null ? 'early-idle' : '');
     /** 鎖定首局：gameId 仍是 null 才寫（只寫一次；之後重開、再來一局、晚到的登記都不能取代）。⇒ 已鎖定的 gameId 或 null。 */
     async function _rkLockFirstGame(pid, roomCreatedAt, ev, nowMs, by) {
       await db.collection(RK_PAIR_COLL).updateOne({ _id: pid, status: 'playing', gameId: null, roomCreatedAt },
@@ -13271,7 +13298,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return v && v !== '玩家' ? v : '';
     }
     /** 上榜門檻（玩家端排行榜與季末結算共用，判準只有一份）：打滿定級場數，而且至少有 1 場計分。 */
-    const _rkBoardMinGames = (cfg) => Math.max(1, cfg.placementGames);
+    const _rkPlacedMin = (cfg) => Math.max(1, cfg.placementGames);   // 完成定級（PR 用）
+    const _rkBoardMinGames = (cfg) => Math.max(_rkPlacedMin(cfg), cfg.boardMinGames);   // ⭐v2.30 上榜門檻另外設（只打幾場就全勝的不會排在打很多場的前面）
     /**
      * 本季排名（玩家端排行榜與季末結算共用；Rule 38）：濾掉定級中、禁賽、保留中（有待複核的結果）的玩家，依分數由高到低取前 size 名。
      * 回傳 [{ rank, email, rating, games, wins, losses, tier, peakTier, nick }]（nick＝配對時記下的備用暱稱；結算不存它）。
@@ -13403,7 +13431,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         try {
           const bans = await db.collection(RK_BAN_COLL).find({ active: true }, { projection: { _id: 1 }, maxTimeMS: 10000 }).limit(5000).toArray();
           const banned = new Set(bans.map((b) => b._id)), by = new Map();
-          const rows = await db.collection(RK_PLAYER_COLL).find({ seasonId, games: { $gte: _rkBoardMinGames(cfg) } }, { projection: { email: 1, rating: 1, holds: 1 }, maxTimeMS: 10000 }).limit(50000).toArray();
+          const rows = await db.collection(RK_PLAYER_COLL).find({ seasonId, games: { $gte: _rkPlacedMin(cfg) } }, { projection: { email: 1, rating: 1, holds: 1 }, maxTimeMS: 10000 }).limit(50000).toArray();
           for (const x of rows) if (x.email && !banned.has(x.email) && !_rkOnHold(x) && Number.isFinite(x.rating)) by.set(x.email, Math.round(x.rating));
           return (_rkPct = { key, at: Date.now(), by, arr: Float64Array.from(by.values()).sort() });
         } catch (e) { _rkPctFailAt = Date.now(); console.warn('[ranked] percentile failed:', e && e.message); return null; }
@@ -13414,7 +13442,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     /** 回傳 1～99；人數不足、還沒統計到這個人、讀取失敗 ⇒ null。 */
     async function _rkPercentileOf(cfg, seasonId, email) {
-      const key = seasonId + '|' + _rkBoardMinGames(cfg), now = Date.now();
+      const key = seasonId + '|' + _rkPlacedMin(cfg), now = Date.now();
       let c = _rkPct && _rkPct.key === key ? _rkPct : null;
       if ((!c || now - c.at >= RK_PCT_TTL_MS) && now - _rkPctFailAt >= RK_PCT_RETRY_MS) { const job = _rkPctLoad(cfg, key, seasonId); if (!c) c = await Promise.race([job, new Promise((r) => setTimeout(() => r(null), RK_PCT_WAIT_MS))]); }   // 重啟後第一次最多等 1.5 秒，不拖住排行榜
       if (!c || c.arr.length < RK_PCT_MIN || !c.by.has(email)) return null;
@@ -14600,7 +14628,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (x.email === y.email || x.seasonId !== y.seasonId) return false;
       if (cfg.blockSameIp && x.ip && x.ip !== 'unknown' && x.ip === y.ip) return false;
       const diff = Math.abs(x.rating - y.rating);
-      return diff <= Math.max(_rqRange(cfg, x, now), _rqRange(cfg, y, now));
+      if (diff > Math.max(_rqRange(cfg, x, now), _rqRange(cfg, y, now))) return false;
+      // ⭐v2.30 同一組對手今天的計分場數已經打滿 ⇒ 不再配在一起（配了也不計分）
+      const full = (e) => !!e.full && e.full.keys.length > 0 && e.full.until > now;
+      if (!full(x) && !full(y)) return true;
+      const k = _rkPairKey([x.email, y.email]);
+      return !((full(x) && x.full.keys.includes(k)) || (full(y) && y.full.keys.includes(k)));
     }
     /** ⭐v1.96 取消一場配對（唯一入口：逾時、停用、跨季、對手取消、房主取消都走這裡）。
      *  ⭐v1.97 只改記憶體、不做任何 DB 工作（可能是在別人的輪詢裡被掃到）。建房寫入結果不明的那一筆（dlv:0）
@@ -14838,8 +14871,11 @@ import('firebase-admin').then(async ({ default: admin }) => {
         { const _left = _rqFledLeft(cfg, me.email, Date.now()); if (_left) return _rqFledErr(res, _left); }   // ⭐v2.23 剛才作廢的那一場可能就是他跑掉的
         // 結算完才讀分數與場數（補算後的最新值）
         const p = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) },
-          { projection: { rating: 1, games: 1, banned: 1, holds: 1 } });
+          { projection: { rating: 1, games: 1, banned: 1, holds: 1, daily: 1 } });
         if (p && p.banned === true) return _rqErr(res, 403, 'ranked-banned', '這個帳號目前不能參加積分賽');
+        // ⭐v2.30 今天的計分場數已經打滿 ⇒ 不能再排（以前照樣配對，結果連對手那一場都不計分）
+        const _day = _rkDayKey(Date.now(), cfg.dayResetHour), _daily = p && p.daily && p.daily.day === _day ? p.daily : null;
+        if (_daily && _daily.n >= cfg.dailyScoredCap) return _rqErr(res, 403, 'ranked-daily-cap', '今天的 ' + cfg.dailyScoredCap + ' 場計分已經打滿，' + String(cfg.dayResetHour).padStart(2, '0') + ':00 之後再來');
         // ⭐v1.99 管理員禁賽（跨賽季，以 Email 為主鍵，直到解除）
         if (await _rkIsBanned(me.email)) return _rqErr(res, 403, 'ranked-banned', '這個帳號目前不能參加積分賽');
         // ⭐v1.93 有一場結果待管理員處置（衝突）⇒ 處置完成前不能排下一場（避免帶著半套用的分數繼續比）
@@ -14873,7 +14909,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (!_rqStillEligible(cfg2, _ctx.season ? _rkSeasonLive(_ctx.season, now2) : null, _entry, now2)) return _rqErr(res, 403, 'ranked-closed', '積分賽目前沒有開放');
         if (_rqQueue.size >= RQ_QUEUE_MAX) return _rqErr(res, 503, 'ranked-full', '目前排隊的人太多，請稍後再試');
         const rating = p && Number.isFinite(p.rating) ? p.rating : _seedRating;
-        const ent = { uid: me.uid, email: me.email, nick: _cmNick(body.name), joinedAt: now2, lastSeen: now2, rating, games: (p && p.games) || 0, ip: _rqIp(req), seasonId: season._id, deck: _rqDeckSig(entries), cid: f.cid, fn: f.n };
+        const ent = { uid: me.uid, email: me.email, nick: _cmNick(body.name), joinedAt: now2, lastSeen: now2, rating, games: (p && p.games) || 0, ip: _rqIp(req), seasonId: season._id, deck: _rqDeckSig(entries), cid: f.cid, fn: f.n,
+          full: _daily ? { until: _rkDayEnd(now2, cfg.dayResetHour), keys: Object.keys(_daily.pairs || {}).filter((k) => _daily.pairs[k] >= cfg.pairDailyScoredCap) } : null };   // ⭐v2.30 今天已經打滿計分場數的對手
         _rqQueue.set(me.uid, ent);
         _rqTryPairOne(cfg2, now2, season, ent);   // ⭐v1.93 只拿新來的人配一次
         res.json(_rqView(me.uid, cfg2, now2));

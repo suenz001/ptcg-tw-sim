@@ -99,6 +99,7 @@
   $effect(() => { if (uid && me) void ensureMyProfileCached(uid); });
   const unlocked = $derived(new Set(status?.frames ?? []));
   const placementGames = $derived(status?.placementGames ?? 0);
+  const toBoard = $derived(me ? Math.max(0, (board?.minGames ?? 0) - me.games) : 0);   // ⭐v6.760 上榜門檻與定級分開（伺服器 minGames）
 
   function histDelta(r: RankedHistoryRow): string {
     if (r.placing) return '定級';
@@ -186,7 +187,7 @@
               </div>
               {#if me.placement}
                 <div class="dots" aria-hidden="true">{#each Array.from({ length: placementGames }) as _, i (i)}<i class:on={i < me.games}></i>{/each}</div>
-                <p class="note">再打 {Math.max(0, placementGames - me.games)} 場完成定級，之後才會顯示積分、階級、PR 與排行榜名次。</p>
+                <p class="note">再打 {Math.max(0, placementGames - me.games)} 場完成定級，之後才會顯示積分、階級與 PR。</p>
               {:else if prog}
                 <div class="prog" aria-hidden="true"><i style:width={prog.pct + '%'}></i></div>
                 <div class="prog-txt">
@@ -275,7 +276,7 @@
               <div class="mine-bar">
                 <AvatarCircle avatar={myAvatar} frame={myFrame} name={myNick} size={26} />
                 <span>我的名次</span>
-                <b>{board?.myRank ? '#' + board.myRank : me.placement ? '定級中' : '未進前 ' + (board?.size ?? 100) + ' 名'}</b>
+                <b>{board?.myRank ? '#' + board.myRank : me.placement ? '定級中' : toBoard > 0 ? '再打 ' + toBoard + ' 場上榜' : '未進前 ' + (board?.size ?? 100) + ' 名'}</b>
                 {#if !me.placement}<span class="mine-rt">{me.rating} 分</span>{/if}
               </div>
             {/if}
@@ -284,7 +285,7 @@
             {:else if !board.season}
               <p class="rk-muted">目前沒有進行中的賽季。</p>
             {:else if !board.rows.length}
-              <p class="rk-muted">本季還沒有玩家完成定級。</p>
+              <p class="rk-muted">本季還沒有玩家上榜。</p>
             {:else}
               <table class="lb">
                 <thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th><th class="num">積分</th></tr></thead>
@@ -304,7 +305,7 @@
                   {/each}
                 </tbody>
               </table>
-              <p class="lb-foot">只列入已完成定級的玩家（定級中、禁賽、保留中不列入）</p>
+              <p class="lb-foot">打滿 {board.minGames} 場才會上榜（禁賽、保留中不列入）</p>
             {/if}
           </section>
           {#if wide && tiers.length}

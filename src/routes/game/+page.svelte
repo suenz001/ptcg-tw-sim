@@ -12043,7 +12043,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   玩家回報「觀戰按離開卻冒出投降」就是走到這裡；上層 onLeave 已分流，這裡是第二道。
     if (!canAct) { if (mode === 'online' && isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); return; }
     const gid = game?.id;
-    if (!(await uiConfirm('中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？', { okText: '投降離開', cancelText: '繼續對戰', danger: true }))) return;
+    if (!(await uiConfirm(rkGame ? '現在離開算輸，會扣積分。確定要投降嗎？' : '中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？', { okText: '投降離開', cancelText: '繼續對戰', danger: true }))) return;
     // ⭐v6.715 等待期間這一局可能已經結束或換掉：已經離開對戰就不再動作；局已結束（不能操作）⇒ 照一般離開
     if (!game || game.id !== gid) return;
     if (!canAct) { if (mode === 'online' && isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); return; }

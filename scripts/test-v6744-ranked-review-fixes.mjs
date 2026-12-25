@@ -156,7 +156,7 @@ CHK.lbRace = async (S) => {
   const enteredP = new Promise((r) => { entered = r; });
   const A = L.call(ME, 'GET', '/api/ranked/leaderboard');   // 舊設定（定級 5 場）讀到一半
   await enteredP;
-  assert.equal((await L.call(ADMIN, 'POST', '/api/admin/ranked/config', { body: { config: { placementGames: 2 } } })).code, 200);
+  assert.equal((await L.call(ADMIN, 'POST', '/api/admin/ranked/config', { body: { config: { placementGames: 2, boardMinGames: 1 /* v6.760 */ } } })).code, 200);
   release(); await A;
   const B = await L.call(ME, 'GET', '/api/ranked/leaderboard');
   assert.ok(B.body.rows.some((x) => x.rating === 1560), '定級改 2 場後 p3 要上榜（不可沿用舊設定算的榜）');

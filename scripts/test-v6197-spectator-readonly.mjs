@@ -224,12 +224,12 @@ await TA('5b surrenderLeave 第二道閘：不可操作的人連 confirm 都不�
   const run = async (st) => {
     const calls = [];
     await new AsyncFunction('canAct', 'mode', 'isTournSpectator', 'confirm', 'uiConfirm', 'isTournament', 'tForfeitAndLeave',
-      'leaveOnlineGame', 'tLeaveSpectate', 'game', body)(
+      'leaveOnlineGame', 'tLeaveSpectate', 'game', 'rkGame' /* v6.760 積分賽的確認文字 */, body)(
       PACT(st), st.mode, !!st.isTournSpectator,
       () => { calls.push('confirm'); return true; },
       async () => { calls.push('confirm'); return true; },
       false, () => calls.push('tForfeitAndLeave'),
-      () => calls.push('leaveOnlineGame'), () => calls.push('tLeaveSpectate'), { id: 'GAME' });
+      () => calls.push('leaveOnlineGame'), () => calls.push('tLeaveSpectate'), { id: 'GAME' }, false);
     return calls;
   };
   assert.equal((await run(S_CASUAL_SPEC)).includes('confirm'), false, '觀戰者看到了投降確認');
