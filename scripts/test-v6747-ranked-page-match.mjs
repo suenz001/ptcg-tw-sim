@@ -156,7 +156,7 @@ const D7 = async (G) => {
 };
 if (toJs) await t('D9 對戰頁接手實跑：套牌一定用積分賽頁核對過的那一副；逾時後登入狀態回來才取消', async () => {
   await D7(GAME); const alive = [];
-  for (const [name, a, b] of [['套牌從本機清單找（第一版）', 'const ok = await handleSetDeck(_hd);', 'const ok = await handleSetDeck();'], ['重新配對還用舊的交接牌組', 'rkHandoffDeck?.gen === _g', 'rkHandoffDeck'], ['沒有身分就送取消', 'rkLateCid = rankedHandoffCid(); takeRankedHandoff', "void casualMatchLeave({}, 'ranked'); takeRankedHandoff"]]) {
+  for (const [name, a, b] of [['套牌從本機清單找（第一版）', 'let ok = await handleSetDeck(_hd);', 'let ok = await handleSetDeck();'], ['重新配對還用舊的交接牌組', 'rkHandoffDeck?.gen === _g', 'rkHandoffDeck'], ['沒有身分就送取消', 'rkLateCid = rankedHandoffCid(); takeRankedHandoff', "void casualMatchLeave({}, 'ranked'); takeRankedHandoff"]]) {
     assert.equal(GAME.split(a).length - 1, 1, name); try { await D7(GAME.replace(a, () => b)); alive.push(name); } catch { /* 預期翻紅 */ } } assert.deepEqual(alive, []);
 });
 await t('D8 剛打完回來的安靜補讀：新的那一場也要有回放鈕', async () => {

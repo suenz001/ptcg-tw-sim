@@ -101,6 +101,7 @@ export async function makePlayer(js, server, clock, me, shared) {
     __effect: (f) => { st.effects.push(f); },
     leaveRoom: async (code) => { st.left.push(code); },
     releaseOldLobbyRooms: () => {},
+    releaseLobbySeat: async (code) => { st.calls.push('release'); return shared.release ? shared.release(code) : true; },   // ⭐v6.761 伺服器上還是等待中的房間才讓出座位
     startRoomSubscription: () => { st.calls.push('subscribe'); },
     setIdleTimeout: async () => {}, rankedIdleMinutes: () => 3,
     _readLastIdle: () => 60,
@@ -117,6 +118,7 @@ export async function makePlayer(js, server, clock, me, shared) {
     //   它在頁面上讀 ranked-api 的四個函式與 firebaseUser。這裡給「沒帶 ?ranked=1」的替身（入口關閉、不發請求），
     //   一般自動配對的流程與斷言一個字都不改；積分賽本身由 test-v6693 實跑。
     rankedEntryRequested: () => false,
+    saveRankedNotice: (t) => { st.calls.push('notice:' + t); },   // ⭐v6.761 積分賽對戰沒開成 ⇒ 回積分賽頁的說明（一般自動配對不會呼叫）
     isTournament: true, isTReplay: false,   // ⭐v6.742 見 pageBlockJs 的說明（rkEntry 永遠為假；mode 替身本來就有）
     rankedStatus: async () => { st.calls.push('rankedStatus'); return null; },
     rankedReport: async () => { st.calls.push('rankedReport'); return { ok: false, status: 0, result: null, error: '' }; },
@@ -133,13 +135,13 @@ export async function makePlayer(js, server, clock, me, shared) {
     let isAnonymous = __anon, myName = __name, myDeckId = '', myOldRooms = [], myUid = null, mode = 'online';
     const allDecks = __decks; let cmPlaying = false, onlineLoading = false;
     const __st = __S;
-    let roomData = null, game = null, roomGone = false, firebaseUser = { uid: 'fbA' };
+    let mySeatIdx = -1; const untrack = (f) => f(); let roomData = null, game = null, roomGone = false, firebaseUser = { uid: 'fbA' };
     Object.defineProperty(__st, 'roomCodeLive', { get: () => roomCode });
     let roomCode = '', onlineError = '', amIHost = false, onlineStep = 'join';
-    async function handleSetDeck() { if (__st.deckFail) return false; __st.deckSet = myDeckId; return true; }
+    async function handleSetDeck() { onlineError = ''; if (__st.deckFail) { onlineError = '設定牌組失敗'; __st.onDeckFail?.(); return false; } __st.deckSet = myDeckId; return true; }
     ${js}
     return {
-      api: { cmAccountCheck: typeof cmAccountCheck === 'undefined' ? undefined : cmAccountCheck, cmStart, cmStop, cmAnswer: typeof cmAnswer === 'undefined' ? undefined : cmAnswer, takeOver: typeof cmTakeOver === 'undefined' ? undefined : cmTakeOver, setDeck: (id) => { if (typeof cmPickDeck === 'function') cmPickDeck(id); else cmDeckId = id; }, setGame: (g) => { game = g; }, setFirstPref: (v) => { cmFirstPref = v; }, setOnlineStep: (v) => { onlineStep = v; }, setRoomGone: (v) => { roomGone = v; }, setOnlineError: (v) => { onlineError = v; }, setCmError: (v) => { cmError = v; }, leaveOverlay: () => (typeof cmLeaveFromOverlay === 'function' ? cmLeaveFromOverlay() : null), setAnon: (v) => { isAnonymous = v; }, setRoomData: (r) => { roomData = r; }, setMode: (m) => { mode = m; }, runEffects: () => { for (const f of __st.effects) f(); } },
+      api: { cmAccountCheck: typeof cmAccountCheck === 'undefined' ? undefined : cmAccountCheck, cmStart, cmStop, cmAnswer: typeof cmAnswer === 'undefined' ? undefined : cmAnswer, takeOver: typeof cmTakeOver === 'undefined' ? undefined : cmTakeOver, setDeck: (id) => { if (typeof cmPickDeck === 'function') cmPickDeck(id); else cmDeckId = id; }, setGame: (g) => { game = g; }, setFirstPref: (v) => { cmFirstPref = v; }, setOnlineStep: (v) => { onlineStep = v; }, setRoomGone: (v) => { roomGone = v; }, setOnlineError: (v) => { onlineError = v; }, setCmError: (v) => { cmError = v; }, leaveOverlay: () => (typeof cmLeaveFromOverlay === 'function' ? cmLeaveFromOverlay() : null), setAnon: (v) => { isAnonymous = v; }, setRoomData: (r) => { roomData = r; }, setSeat: (i) => { mySeatIdx = i; }, setMode: (m) => { mode = m; }, runEffects: () => { for (const f of __st.effects) f(); } },
       peek: () => ({ view: cmView, err: cmError, notice: cmNotice, roomCode, amIHost, onlineStep, onlineError, active: __cmActive(), overlay: typeof cmRoomOverlay === 'undefined' ? undefined : cmRoomOverlay, firstPref: typeof cmFirstPref === 'undefined' ? undefined : cmFirstPref }),
     };`;
   try { inst = new Function(...names, '__anon', '__name', '__decks', '__S', body)(...names.map((k) => env[k]), !!me.anon, me.name, DECKS, st); }

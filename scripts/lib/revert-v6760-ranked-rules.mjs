@@ -2,6 +2,7 @@
 //   歷史守衛的還原鏈由新到舊：revert-v6759 先呼叫本檔，把 v6.760 的改動退回 v6.759。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6761IfPresent } from './revert-v6761-ranked-no-leave.mjs';
 
 export const V6760_EDITS = {
  "oracle-admin/admin.html": {
@@ -209,7 +210,7 @@ export const V6760_EDITS = {
 
 export function revertV6760IfPresent(path, source) {
   const edit = V6760_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6761IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     if (!text.includes(from) && text.split(to).length === 2) continue;   // 錦標賽區塊那一段可能已經先被 revertV6760Tail 退回

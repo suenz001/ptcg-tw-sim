@@ -1,4 +1,8 @@
 <details open>
+        <summary><span class="ver-badge">v6.761</span> <b>積分賽按接受後直接進入對戰，要離開只能投降</b><br>積分賽雙方都接受後不能再離開，要走就是投降。</summary>
+        <div class="log-body"><ul><li>積分賽雙方都接受後，進入對戰的畫面不再有「離開」按鈕。進到對戰後要離開只能投降，算輸並扣積分，對手照樣加分。</li><li>對手一直沒進來，或對戰沒有開成時會自動取消，雙方都不扣分。</li><li>修正：配對成功後切到別的 App 再回來，偶爾會誤以為對手沒有進房而離開已經開始的對戰。</li></ul></div>
+      </details>
+      <details>
         <summary><span class="ver-badge">v6.760</span> <b>積分賽計分調整：打得多的人升階不再那麼慢，開打後離開一律算輸</b><br>調整積分賽的加減分、上榜條件與中途離開的判定。</summary>
         <div class="log-body"><ul><li>打的場數多了以後，每場的加減分不再一路變小：和同分、同樣打很多場的對手打一場，約加減 20 分（以前會縮到約 10 分）。只影響之後的對局。</li><li>對戰開始後離開一律算輸，留下來的人照樣加分。以前在準備階段投降或關掉網頁，整場都不計分。</li><li>打滿 10 場才會上排行榜。積分、階級與 PR 照舊，完成 5 場定級賽就看得到。</li><li>當天的計分場數打滿後不能再排隊；同一組對手當天的計分場數打滿後，也不會再配在一起，避免打完才發現不計分。</li></ul></div>
       </details>
@@ -42,9 +46,8 @@
         <summary><span class="ver-badge">v6.749</span> <b>社群賽先後攻顯示修正</b><br>發起社群賽後，報名資訊會正確顯示發起時選的先後攻。</summary>
         <div class="log-body"><ul><li>先前發起後一律顯示「隨機」，但比賽實際採用的一直是發起時選的設定，已進行的比賽不受影響。</li><li>在其他裝置報名的賽事，查不到設定時不再顯示「隨機」。</li></ul></div>
       </details>
-      <details>
+      <details data-ver="v6.748">
         <summary><span class="ver-badge">v6.748</span> <b>積分賽穩定性修正</b><br>積分賽外框、個人計時與連線異常時的處理修正。</summary>
-        <div class="log-body"><ul><li>新賽季開始後調整外框規則，會依最新規則檢查，不會誤收仍可使用的外框。</li><li>啟用個人計時的對局：雙方同時需要操作時，其中一方卡住不會影響另一方自動收尾。</li><li>伺服器忙碌時，積分賽頁面恢復得更平穩。</li></ul></div>
       </details>
       <details data-ver="v6.747">
         <summary><span class="ver-badge">v6.747</span> <b>積分賽頁直接配對、最近對戰可看回放</b><br>積分賽分頁直接選牌組、開始配對，雙方都接受後才進入對戰畫面。</summary>
@@ -111,9 +114,6 @@
       </details>
       <details data-ver="v6.719">
         <summary><span class="ver-badge">v6.719</span> <b>錦標賽進行中，本輪對手打過的場次暫時不能看回放</b><br>下一輪對手公布後，對手之前打過的場次回放會先上鎖，雙方這一輪打完就開放；賽事進行中看回放需要登入。觀戰照常。</summary>
-      </details>
-      <details data-ver="v6.718">
-        <summary><span class="ver-badge">v6.718</span> <b>強制更新的說明文字更清楚</b><br>首頁「強制更新」的確認視窗改寫說明：清除的只是本網站暫存的版本、對戰程式與圖檔，不會動到瀏覽器其他內容。</summary>
       </details>
       <p class="changelog-archive-link" style="margin:0.9rem 0 0.2rem;padding:0.7rem 0.9rem;border:1px dashed #c8d8f0;border-radius:6px;background:#f7fbff;font-size:0.92rem;line-height:1.6;color:#334;">
         📚 這裡顯示<b>最近的更新內容</b>。更早的紀錄完整保留在 →

@@ -781,6 +781,8 @@ export async function startGame(roomCode: string, gameState: GameState): Promise
     const { room, marked } = await oracleTxFlagged(roomCode.toUpperCase(), (data, mark) => {
       if (data.status !== 'lobby') return data;
       if (data.gameState) return data;
+      // ⭐v6.761 寫入途中對方剛好離開（這一輪是撞版本後重做）⇒ 不開一局對面沒有人的對戰
+      if (Array.isArray(data.seats) && data.seats.length > 1 && (!data.seats[0]?.uid || !data.seats[1]?.uid)) return data;
       mark();
       return {
         ...data,

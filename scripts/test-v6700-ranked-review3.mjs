@@ -570,7 +570,7 @@ function fe(src, { kind = 'ranked', reply, cost = () => 0, onDelay } = {}) {
     + "let __n=0;const casualMatchReportRoom=(id,c,k,tmo)=>{const n=++__n;events.push(['reportRoom',__now,c,tmo]);const lim=Math.min(15000+6000,typeof tmo==='number'&&tmo>0?tmo:Infinity);const cst=options.cost(n);"
     + "return new Promise((res)=>{setTimeout(()=>res(cst>lim?{ok:false,code:'network',status:0,message:'x'}:options.reply(n,__now)),Math.min(cst,lim));});};\n"
     + "const cmStop=(...a)=>{events.push(['cmStop',__now,...a]);cmGen++;return Promise.resolve();};\n"
-    + "const leaveRoom=rec('leaveRoom'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),rankedIdleMinutes=()=>3,cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180;\n"
+    + "const leaveRoom=rec('leaveRoom'),cmApply=rec('cmApply'),cmSchedule=rec('cmSchedule'),releaseOldLobbyRooms=rec('release'),startRoomSubscription=rec('sub'),setIdleTimeout=rec('idle'),rankedIdleMinutes=()=>3,cmSeatReady=rec('ready'),leaveOnlineGame=rec('leaveGame'),_readLastIdle=()=>180,cmRankedStartCheck=()=>{onlineError='逾時檢查';},releaseLobbySeat=async()=>true;\n"   // ⭐v6.761 進房後保險絲到期改呼叫 cmRankedStartCheck（處理方式由 test-v6761 驗）；這裡只看期限有沒有到
     + "let api; const returnApi=(a)=>{api=a; result.api=a; result.err=()=>onlineError; result.events=events; result.timers=__timers; result.now=()=>__now; result.adv=(t)=>{__now=t;};};\n";
   const result = {};
   new Function('options', 'result', init + code)({ kind, reply, cost, onDelay }, result);

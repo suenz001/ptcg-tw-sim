@@ -10286,6 +10286,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const _hold = cmRankedConfirm && cmRankedConfirm.gen === cmGen ? cmRankedConfirm.by - Date.now() : 0;
     if (_hold > 0) { cmOverlayTimer = setTimeout(cmOverlayFire, _hold); return; }
     // <<< v6698-ranked-room-pending
+    if (cmKind === 'ranked' && onlineStep === 'room') { void cmRankedStartCheck('對戰沒有開成'); return; }   // ⭐v6.761 遮罩留著，由伺服器上的房間狀態決定
     cmRoomOverlay = null; cmOverlayTimeout();
   }
   // ⭐v6.648（審查 P3-2）：逾時訊息依玩家當下在哪裡給（房間等待中／房間已開打／還沒進房）；還沒進房 ⇒ 直接結束配對（否則下一次輪詢會把遮罩又蓋回去）
@@ -10302,6 +10303,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   ・出錯、配對中斷、房間不見了、房間結束 ⇒ 照舊拿掉遮罩（露出房間或大廳讓玩家處理），60 秒保險絲照舊。
   const CM_PRE_ROOM_STATES = ['host', 'wait-host', 'hosting', 'join'];
   function cmOverlayShouldHide(): boolean {
+    // ⭐v6.761 積分賽進房之後：錯誤顯示在遮罩裡，不露出有「離開房間」的房間畫面；房間不見了由 cmRankedAbort 處理
+    if (cmKind === 'ranked' && cmRoomOverlay?.inRoom && onlineStep === 'room') return !!game || (!!roomData && roomData.status !== 'lobby' && roomData.status !== 'playing');
     if (game || roomGone || onlineError) return true;   // 審查 P3-3：不看 cmError —— 還沒進房時輪詢偶爾失敗一次不該露出大廳；真的失敗都會走 cmStop 或伺服器狀態改變
     if (onlineStep === 'room') return !!roomData && roomData.status !== 'lobby' && roomData.status !== 'playing';
     if (cmRoomOverlay?.inRoom) return true;   // 進過房又離開了 ⇒ 拿掉
@@ -10558,6 +10561,44 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** 取消配對（按鈕、離開頁面）。 */
   /** ⭐v6.752 進房後的自動流程失敗（套牌、先後攻、準備、逾時）⇒ 告訴伺服器不是玩家自己要走（只記一筆，不影響房間；一般配對不用送）。 */
   function cmReportFault() { if (cmKind === 'ranked' && cmView?.matchId) void casualMatchLeave({ flow: cmFlow, fail: true, report: true, matchId: cmView.matchId }, cmKind); }
+  // >>> v6761-ranked-no-leave
+  // ⭐v6.761（站長 2026-12-25：「按接受後就沒有離開的按鈕，只能進入對戰畫面，要離開只能投降」）積分賽雙方都接受之後，遮罩上不再有「離開」。
+  //   對戰沒開成（套不上牌組、對手沒準備好、對手不見了、等 60 秒還沒開局）⇒ 自動取消、回積分賽頁說明原因，不露出有離開鈕的房間畫面；都不是玩家自己要走 ⇒ 帶 fail（不扣分）。
+  /** 回 true＝已處理；一般自動配對 ⇒ false，照舊露出房間畫面讓玩家自己處理。 */
+  function cmRankedAbort(why: string): boolean {
+    if (cmKind !== 'ranked') return false;
+    cmOppSat = ''; cmStartSlow = false;
+    saveRankedNotice(why + '，已取消這次配對，可以重新開始。');
+    cmStop(false, true, 'fail');
+    leaveOnlineGame().catch(() => { /* noop */ });
+    return true;
+  }
+  let cmStartSlow = $state(false);   // 60 秒到了、伺服器說不是等待中的房間（已開打，或連不上）⇒ 遮罩上給「重新整理」
+  /**
+   * 該開局了還沒開（進房 60 秒、房主等對手 45 秒）：手上的 roomData 可能是舊的（手機切到背景、斷線），對局說不定已經開打
+   *   ⇒ 在交易裡確認還是等待中的房間才讓出座位並取消；不是 ⇒ 留著遮罩等對戰畫面，10 秒後再看一次。平常不會走到這裡，不多請求。
+   */
+  async function cmRankedStartCheck(why: string) {
+    const g = cmGen, code = roomCode;
+    if (!code || game) return;
+    if (cmOverlayTimer) { clearTimeout(cmOverlayTimer); cmOverlayTimer = null; }
+    const gone = roomData?.status === 'lobby' && !!myUid && findMySeatIdx(roomData.seats ?? [], myUid) < 0;   // 上一次其實已經讓出，只是回應遺失
+    const free = gone || (roomData?.status !== 'playing' && await releaseLobbySeat(code).catch(() => false));
+    if (g !== cmGen || code !== roomCode || game) return;
+    if (free) { cmRankedAbort(why); return; }
+    cmStartSlow = true;
+    if (cmOverlayTimer) clearTimeout(cmOverlayTimer);
+    cmOverlayTimer = setTimeout(cmOverlayFire, 10000);
+  }
+  let cmOppSat = '';   // 對手坐進來過的那一間（之後座位空了＝他走了）
+  $effect(() => {
+    if (cmKind !== 'ranked' || !cmRoomOverlay?.inRoom || !roomCode || onlineStep !== 'room') return;
+    if (roomGone) { untrack(() => { cmRankedAbort('房間已經不存在'); }); return; }
+    if (roomData?.status !== 'lobby' || (mySeatIdx !== 0 && mySeatIdx !== 1)) return;
+    if (roomData.seats?.[1 - mySeatIdx]?.uid) cmOppSat = roomCode;
+    else if (cmOppSat === roomCode) untrack(() => { cmRankedAbort('對手離開了'); });
+  });
+  // <<< v6761-ranked-no-leave
   // ⭐v6.752 why：user＝玩家自己按的；auto＝關頁或換帳號；fail＝自動流程失敗（不算玩家自己離開）。後兩者只取消這一輪加入的
   function cmStop(keepalive = false, forceLeave = false, why: 'user' | 'auto' | 'fail' = keepalive ? 'auto' : 'user') {   // ⭐v6.675 forceLeave：遮罩上的「離開」一定通知伺服器
     const wasActive = cmActive || (forceLeave && !!cmView);
@@ -10577,15 +10618,23 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const _stale = () => _g !== cmGen || _code !== roomCode;
     myDeckId = cmDeckId;
     const _hd = typeof rkHandoffDeck !== 'undefined' && rkHandoffDeck?.gen === _g ? rkHandoffDeck.deck : undefined;   // ⭐v6.747 積分賽頁帶過來的那一副
-    const ok = await handleSetDeck(_hd);
+    let ok = await handleSetDeck(_hd);
+    if (!ok && cmKind === 'ranked' && !_stale()) ok = await handleSetDeck(_hd);   // ⭐v6.761 積分賽沒有房間畫面可以手動補 ⇒ 先自動再試一次
     if (_stale()) { if (!ok) onlineError = ''; return; }   // ⭐v6.676（v6.675 複審 P3-a）已經離開 ⇒ 套牌失敗的訊息跟現況無關，不留在大廳
+    if (!ok && cmRankedAbort('牌組沒有套用成功')) return;
     if (!ok) { cmReportFault(); cmHideRoomOverlay(); return; }   // 牌組沒套上 ⇒ 露出房間畫面讓玩家處理（handleSetDeck 會寫錯誤訊息）
     // ⭐v6.646 用配對畫面選的先後攻；失敗重試一次，仍失敗 ⇒ 不自動準備、露出房間畫面（審查 P3-3：不要悄悄用預設的隨機開局）
     let _fpOk = await setSeatFirstChoice(roomCode, cmFirstPref).then(() => true, () => false);
     if (_stale()) return;
     if (!_fpOk) _fpOk = await setSeatFirstChoice(roomCode, cmFirstPref).then(() => true, () => false);
     if (_stale()) return;
+    if (!_fpOk && cmRankedAbort('先後攻設定失敗')) return;
     if (!_fpOk) { cmReportFault(); cmHideRoomOverlay(); onlineError = '先後攻設定失敗，請在房間裡確認後按準備'; return; }
+    if (cmKind === 'ranked') {   // ⭐v6.761 失敗可能只是回應遺失、其實已經開局 ⇒ 再試一次，仍失敗也不當場離開（會變成丟下已開打的對局）；真的沒開局，60 秒時自動取消
+      if (await setSeatReady(roomCode, true).then(() => true, () => false) || _stale()) return;
+      if (!(await setSeatReady(roomCode, true).then(() => true, () => false)) && !_stale()) cmReportFault();
+      return;
+    }
     await setSeatReady(roomCode, true).catch((e: any) => { if (_stale()) return; cmReportFault(); cmHideRoomOverlay(); onlineError = e?.message ?? '自動準備失敗，請手動按準備'; });   // ⭐v6.676 已離開 ⇒ 不寫過時的錯誤
   }
   // >>> v6698-ranked-room-pending
@@ -10665,10 +10714,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // 對手 45 秒內沒進房 ⇒ 收掉這間房，請玩家重新配對
       if (cmHostWaitTimer) clearTimeout(cmHostWaitTimer);
       const _code = code;
-      cmHostWaitTimer = setTimeout(() => {
+      cmHostWaitTimer = setTimeout(async () => {
         cmHostWaitTimer = null;
         if (roomCode !== _code || roomData?.status !== 'lobby' || roomData?.seats?.[1]?.uid) return;
-        if (cmKind === 'ranked') saveRankedNotice('對手沒有進房，已取消這次配對，可以重新開始。');   // ⭐v6.747 離開積分賽房會回積分賽頁，說明在那裡顯示
+        if (cmKind === 'ranked') { void cmRankedStartCheck('對手沒有進房'); return; }   // ⭐v6.747 離開積分賽房會回積分賽頁，說明在那裡顯示
+        // ⭐v6.761 roomData 可能是舊的（切到背景再回來）⇒ 確認還是等待中的房間才離開，不丟下已經開打的對局
+        if (!(await releaseLobbySeat(_code).catch(() => false)) || roomCode !== _code) return;
         leaveOnlineGame().catch(() => { /* noop */ });
         onlineError = '對手沒有進房，已取消這次配對，可以重新開始自動配對';
       }, 45000);
@@ -10784,11 +10835,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     poolReady,
   }) : '');
   const cmOverlaySecs = $derived(cmRoomOverlay ? Math.max(0, Math.floor(((cmOverlayNow || cmRoomOverlay.at) - cmRoomOverlay.at) / 1000)) : 0);
+  // ⭐v6.761 積分賽沒有「離開」；唯一例外：網路斷了、房間一直確認不到（最長 9 分鐘），等超過 60 秒才出現，不會卡在沒有按鈕的畫面
+  const cmOverlayCanLeave = $derived(cmKind !== 'ranked' || (onlineStep !== 'room' && cmOverlaySecs > 60));
   // 審查 P3-3：只在遮罩「從關到開」時重設（進房時遮罩換新物件不清掉已抓到的錯誤）
   const cmOverlayOpen = $derived(!!cmRoomOverlay);
   $effect(() => {
     if (!cmOverlayOpen || typeof window === 'undefined') return;
-    cmOverlayErr = '';
+    cmOverlayErr = ''; cmStartSlow = false;
     cmOverlayNow = Date.now();
     const t = setInterval(() => { cmOverlayNow = Date.now(); }, 1000);
     // 審查 P3-3：已知無害的訊息（ResizeObserver 迴圈、跨網域腳本的「Script error.」）不顯示；附上檔名最後一段與行號方便定位
@@ -13773,10 +13826,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
           {#if cmKind === 'ranked' && rkOppTierText()}<p class="cm-text">對手階級：{rkOppTierText()}</p>{/if}
           <!-- >>> v6675-automatch-overlay-stage：目前在等什麼＋秒數；等太久提示可離開；程式出錯時顯示錯誤（截圖就看得到原因） -->
           <p class="cm-left">{cmOverlayStage} <span class="cm-secs" aria-hidden="true">{cmOverlaySecs} 秒</span></p>
-          {#if cmOverlaySecs * 1000 >= CM_OVERLAY_LEAVE_HINT_MS && !(onlineStep === 'room' && roomData?.status && roomData.status !== 'lobby')}<p class="cm-wait-hint">等太久了嗎？可以按「離開」重新開始自動配對。</p>{/if}
+          {#if cmOverlayCanLeave}{#if cmOverlaySecs * 1000 >= CM_OVERLAY_LEAVE_HINT_MS && !(onlineStep === 'room' && roomData?.status && roomData.status !== 'lobby')}<p class="cm-wait-hint">等太久了嗎？可以按「離開」重新開始自動配對。</p>{/if}{/if}
           {#if cmOverlayErr}<p class="cm-err">⚠ 發生錯誤：{cmOverlayErr}</p>{/if}
           <!-- <<< v6675-automatch-overlay-stage -->
-          <div class="form-btns"><button class="btn-sm" onclick={cmLeaveFromOverlay}>離開</button></div>
+          {#if cmKind === 'ranked' && onlineStep === 'room' && onlineError}<p class="cm-err">⚠ {onlineError}</p>{/if}
+          {#if cmStartSlow && onlineStep === 'room'}<div class="form-btns"><button class="btn-sm" onclick={() => { location.href = base + '/game?mode=online&rkback=' + roomCode; }}>重新整理</button></div>{/if}
+          {#if cmOverlayCanLeave}<div class="form-btns"><button class="btn-sm" onclick={cmLeaveFromOverlay}>離開</button></div>{/if}
         </div>
       </div>
     {/if}
