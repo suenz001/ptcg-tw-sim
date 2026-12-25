@@ -112,13 +112,13 @@ const mod = async (code) => { const o = await build({ stdin: { contents: code, r
 const W2 = async (code) => { const M = await mod(code), f = M.rankedUnfinishedRoom, e = (o) => ({ ok: false, message: '', code: 'ranked-busy', status: 409, ...o }); assert.equal(f(e({ roomCode: 'ab12' })), 'AB12'); assert.equal(f(e({ message: '還有一場積分賽對局沒有結束（房號 AB12）' })), 'AB12', '舊伺服器只寫在訊息裡'); assert.equal(f(e({ message: '正在一般自動配對中，請先取消再加入積分賽' })), ''); assert.equal(f(e({ code: 'ranked-hold', roomCode: 'AB12' })), ''); assert.equal(f(e({ roomCode: '"><x' })), ''); };
 await t('W2 房號：新舊伺服器都讀得到；其他訊息、怪字元不算', () => W2(MCH));
 const W3 = async (page) => {   // 對戰頁：認回座位再進房；進不去 ⇒ 回積分賽頁說明
-  const i = page.indexOf('  let rkBackCode = '), j = page.indexOf('  // <<< v6751-ranked-return', i); assert.ok(i > 0 && j > i); const js = (await import('esbuild')).transformSync(page.slice(i, j), { loader: 'ts' }).code;
-  const run = async (o) => { const log = [], X = { roomCode: '', rkRoomCode: '', mode: null, onlineError: '', myName: o.name ?? '甲', casualVerModalKey: '', rkResultText: '', rkResultGameId: '', game: o.game ?? null, cmKind: 'casual', cmShowRoomOverlay: (t) => log.push(['overlay', t, X.cmKind]) };   // v6.762 遮罩
+  const _lk = page.indexOf('  const RK_LIVE_KEY = '), i = _lk > 0 ? _lk : page.indexOf('  let rkBackCode = '), j = page.indexOf('  // <<< v6751-ranked-return', i); assert.ok(i > 0 && j > i); const js = (await import('esbuild')).transformSync(page.slice(i, j), { loader: 'ts' }).code;
+  const run = async (o) => { const log = [], X = { $state: (v) => v, isTournament: false, rkHandoffWait: false, dpReplayIdOfSearch: () => null, rankedReplayIdOf: () => null, setTimeout: (g, ms) => { if (ms < 5000) g(); return 0; }, oldRoomGone: true, roomCode: '', rkRoomCode: '', mode: null, onlineError: '', myName: o.name ?? '甲', casualVerModalKey: '', rkResultText: '', rkResultGameId: '', game: o.game ?? null, cmKind: 'casual', cmShowRoomOverlay: (t) => log.push(['overlay', t, X.cmKind]) };   // v6.762 遮罩
     const f = new Function('X', 'log', 'o', 'RANKED_ROOM_RE', 'location', 'history', 'saveRankedNotice', 'goto', 'base', `with (X) { const handleReturnToOldRoom = async (r) => { log.push(['back', r.roomId, r.via, rkRoomCode]); if (o.ok) roomCode = r.roomId; else if (o.ver) casualVerModalKey = 'k'; else onlineError = '找不到這間房'; }; ${js}\n return rkReturnToUnfinished; }`);
     const fn = f(X, log, o, /^[A-Z0-9]{4,12}$/, { search: o.search ?? '?mode=online&rkback=ab12', href: 'http://l/game?mode=online&rkback=ab12' }, { state: null, replaceState: (a, b, u) => log.push(['url', String(u)]) }, (s) => log.push(['notice', s]), async (u) => log.push(['goto', u]), ''); if (o.anonFirst) await fn(true); await fn(false); await fn(false); return { log, X }; };
   let r = await run({ ok: true, anonFirst: true }); assert.deepEqual(r.log, [['back', 'AB12', 'email', 'AB12'], ['url', 'http://l/game?mode=online'], ['overlay', '', 'ranked']], '只做一次；匿名登入先不動；⭐v6.762 盤面還沒出來 ⇒ 用積分賽遮罩'); assert.ok(!(await run({ ok: true, game: { id: 'g' } })).log.some((x) => x[0] === 'overlay'), '盤面已經在 ⇒ 不蓋'); assert.deepEqual([r.X.rkRoomCode, r.X.mode], ['AB12', 'online'], '仍當成積分賽房（計時、投降後回積分賽頁）');
   r = await run({}); assert.ok(r.log.some((x) => x[0] === 'notice' && x[1].includes('找不到這間房')) && r.log.some((x) => x[0] === 'goto' && x[1] === '/ranked')); assert.equal(r.X.rkRoomCode, ''); r = await run({ ver: true }); assert.ok(!r.log.some((x) => x[0] === 'goto' || x[0] === 'url'), '版本提示開著 ⇒ 等玩家選，網址留著房號（更新重載後再進一次）'); assert.deepEqual((await run({ search: '?rkback=%3Cx' })).log, []);
-  assert.ok(page.includes('if (u) void rkReturnToUnfinished(u.isAnonymous);'));
+  assert.ok(page.includes('void rkReturnToUnfinished(!u || u.isAnonymous);'));
 };
 await t('W3 對戰頁：認回座位、進房；進不去回積分賽頁說明', () => W3(PAGE));
 
@@ -192,7 +192,7 @@ await t('Y2 突變都要翻紅', async () => {
   await mut('不附房號', SRC, ", { roomCode: _busyCode });", ');', W1);
   await mut('舊伺服器讀不到房號', MCH, "(/房號 ([A-Za-z0-9]+)/.exec(r.message) ?? [])[1]", "''", W2);
   await mut('進不去也停在原地', PAGE, "saveRankedNotice('回不到那一場對戰", "return; saveRankedNotice('回不到那一場對戰", W3);
-  await mut('不當成積分賽房', PAGE, "rkRoomCode = code; rkResultText = ''; rkResultGameId = '';\n    await handleReturn", 'await handleReturn', W3);
+  await mut('不當成積分賽房', PAGE, "rkRoomCode = code; rkResultText = ''; rkResultGameId = '';\n    const still", 'const still', W3);
   if (browser && panelCode) { await mut('CSV 公式', ADM, "t = \"'\" + t;", '', (s) => B.admin(browser, s)); await mut('暱稱不跳脫', ADM, "escapeHtml(m.oppNick || '（沒有暱稱）')", "(m.oppNick || '')", (s) => B.admin(browser, s)); }
   assert.deepEqual(alive, []);
 });

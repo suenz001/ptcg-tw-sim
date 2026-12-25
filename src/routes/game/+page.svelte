@@ -5448,7 +5448,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       cmAccountCheck(u?.uid ?? '');   // ⭐v6.752
       firebaseUser = u;
       if (u) authInitializing = false;
-      if (u) void rkReturnToUnfinished(u.isAnonymous);   // ⭐v6.751 從積分賽頁按「回到那一場對戰」
+      void rkReturnToUnfinished(!u || u.isAnonymous);   // ⭐v6.751 從積分賽頁按「回到那一場對戰」
       if (u) rkResumeHandoff(u.isAnonymous ? '' : u.uid);   // ⭐v6.747 積分賽頁配對成功 ⇒ 接手建房／進房（牌組由交接資料帶來，不等下面的雲端同步）
       tAuthResolved = true;   // ⭐v6.509 第一次收到登入狀態（含「沒登入」）⇒ 錦標賽才決定要不要顯示登入表單
       // Oracle build 下 myUid 必須走 Oracle JWT uid（房間 API 簽 JWT 用），
@@ -5902,7 +5902,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   });
 
   /** 「回到房間」：email 來源要先請伺服器把座位綁回現在的身分，再走一般的加入流程（joinRoom 會認得我的座位）。 */
-  async function handleReturnToOldRoom(r: MyOldRoom) {
+  let oldRoomGone = false;   // ⭐v6.764 上一次認回座位時，伺服器明確說回不去了（結束、不見、不是我的座位）；斷線、忙碌不算
+  async function handleReturnToOldRoom(r: MyOldRoom, still?: () => boolean) {
+    oldRoomGone = false;
     if (onlineLoading) return;
     if (!myName.trim()) { onlineError = '請先填寫玩家名稱'; return; }
     if (r.via === 'email') {
@@ -5910,10 +5912,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
       try {
         const uid = myUid || (await oracleAuth()).uid;
         const rc = await reclaimCasualSeat(r.roomId, uid);
-        if (!rc.ok) { onlineError = rc.error; myEmailOldRoom = null; return; }
+        if (!rc.ok) { onlineError = rc.error; oldRoomGone = rc.gone === true; myEmailOldRoom = null; return; }
       } catch (e: any) { onlineError = e?.message ?? '回到房間失敗'; return; }
       finally { onlineLoading = false; }
     }
+    if (still && !still()) return;   // ⭐v6.764 等待期間玩家已經去做別的 ⇒ 不拉回來
     joinInput = r.roomId;
     await handleJoinRoom();
   }
@@ -7160,6 +7163,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let rkLeaving = $state(false), rkWent = false;
   function rkGoBack() {
     if (!rkLeaving || rkWent) return;
+    rkSetLive('');   // ⭐v6.764 自己離開（投降或打完）⇒ 不再自動接回
     rkWent = true;   // 遮罩留到換頁完成（積分賽頁還在載入時，大廳不會閃出來）
     markRankedReturn();
     setTimeout(() => { if (rkLeaving) window.location.replace(base + '/ranked'); }, 8000);   // 換頁一直沒完成（程式檔載不下來）⇒ 改用整頁載入，不會停在沒有按鈕的畫面
@@ -10458,10 +10462,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const code = rkRoomCode;
     rkResultGameId = String(g.id ?? '');
     rkResultText = '🏆 積分賽：結算中…';
-    const _rpRec = _replayRec?.gameId === String(g.id ?? '') ? _replayRec : null;   // ⭐v6.762 先記住這一局的（等結果時可能已經換局）
+    const _rpRec = _replayRec?.gameId === String(g.id ?? '') ? _replayRec : null, _rpPart = _replayResumedId === g.id || !(mySeatIdx === 0 || mySeatIdx === 1);   // ⭐v6.764 中途換到另一台裝置 ⇒ 這一台只有前半場
+      // ⭐v6.762 先記住這一局的（等結果時可能已經換局）
     void (async () => {
       for (let i = 0; i < 5; i++) {
-        const _rpKind = rankedReplayKind(_rpRec, String(g.id ?? ''), _replayResumedId === g.id);   // ⭐v6.762 這台裝置有沒有整場紀錄
+        const _rpKind = rankedReplayKind(_rpRec, String(g.id ?? ''), _rpPart);   // ⭐v6.762 這台裝置有沒有整場紀錄
         const r = await rankedReport(code, String(g.id ?? ''), _rpKind);   // ⭐v6.700 附上這一局的對局 id（同房號新舊兩場時伺服器找得回原配對）
         if (rkRoomCode !== code) return;
         if (r.ok) {
@@ -10813,26 +10818,54 @@ function _setupSelfPending(g: any, seat: number): string | null {
    * ⭐v6.751（玩家回報：要打下一場時出現「還有一場積分賽對局沒有結束」卻不知道怎麼辦）積分賽頁的「回到那一場對戰」：
    *   /game?mode=online&rkback=房號 ⇒ 認回座位（同一個帳號，換瀏覽器也可以）再進房；進不去 ⇒ 回積分賽頁說明原因。只做一次。
    */
-  let rkBackCode = (() => { const c = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('rkback') ?? '' : '').toUpperCase(); return RANKED_ROOM_RE.test(c) ? c : ''; })();
+  // ⭐v6.764 這個分頁正在打的積分賽（sessionStorage）：對戰中重新整理 ⇒ 自動接回，跟錦標賽一樣。打完、投降離開就清掉；接不回去（其實已經結束）⇒ 安靜地回到原本的畫面。
+  const RK_LIVE_KEY = 'ptcg-ranked-live';
+  function rkSetLive(code: string) { try { if (code) sessionStorage.setItem(RK_LIVE_KEY, code); else sessionStorage.removeItem(RK_LIVE_KEY); } catch { /* 記不住 ⇒ 用積分賽頁的「回到對戰」 */ } }
+  let rkBackAuto = false, rkBackDead = false;
+  let rkBackCode = (() => {
+    if (typeof location === 'undefined') return '';
+    const q = new URLSearchParams(location.search), c = (q.get('rkback') ?? '').toUpperCase();
+    if (RANKED_ROOM_RE.test(c)) return c;
+    let live = ''; try { live = sessionStorage.getItem(RK_LIVE_KEY) || ''; } catch { /* 私密模式等 */ }
+    if (isTournament || rkHandoffWait || !RANKED_ROOM_RE.test(live) || q.has('spectate') || q.has('treplay') || q.has('card') || dpReplayIdOfSearch(location.search) || rankedReplayIdOf(location.search)) return '';   // 網址是要看別的東西 ⇒ 不接回
+    rkBackAuto = true;
+    return live;
+  })();
+  const rkBackMode = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mode') === 'online' ? 'online' as const : null;
+  if (rkBackAuto) mode = 'online';
+  let rkReturning = $state(!!rkBackCode);   // 接回之前先蓋住大廳
+  const rkReturnTimer = rkBackCode ? setTimeout(() => { if (rkReturning) rkGiveUpAuto(); }, 12000) : undefined;   // 登入狀態一直沒來 ⇒ 不再蓋著
+  function rkGiveUpAuto() { rkReturning = false; if (!rkBackAuto) return; rkBackAuto = false; rkBackCode = ''; mode = rkBackMode; }
   function rkClearBackUrl() { try { const u = new URL(location.href); u.searchParams.delete('rkback'); history.replaceState(history.state, '', u); } catch { /* 網址沒清掉不影響 */ } }
   async function rkReturnToUnfinished(anon: boolean) {
-    const code = rkBackCode;
-    if (!code || anon) return;
-    rkBackCode = '';
+    const code = rkBackCode, auto = rkBackAuto;
+    if (!code) return;
+    if (anon) { rkGiveUpAuto(); return; }
+    rkBackCode = ''; rkBackAuto = false;
     mode = 'online';
     if (!myName.trim()) myName = '玩家';
     rkRoomCode = code; rkResultText = ''; rkResultGameId = '';
-    await handleReturnToOldRoom({ roomId: code, roomName: code, status: 'playing', seatIdx: null, via: 'email', lastSeenAt: null });
+    const still = () => !rkBackDead && mode === 'online' && !game && (!roomCode || roomCode === code);
+    try {
+      for (let i = 0; ; i++) {   // 重新整理時網路常常正好不穩 ⇒ 不是「確定回不去」就再試兩次
+        await handleReturnToOldRoom({ roomId: code, roomName: code, status: 'playing', seatIdx: null, via: 'email', lastSeenAt: null }, still);
+        if (roomCode === code || casualVerModalKey || oldRoomGone || i >= 2 || !still()) break;
+        await new Promise((res) => setTimeout(res, 1500));
+        if (!still()) break;
+      }
+    } finally { rkReturning = false; clearTimeout(rkReturnTimer); }
+    if (roomCode !== code && !still()) return;   // 玩家已經去做別的（遮罩 12 秒後會收起來）⇒ 不動他的畫面；房號還記著
     if (casualVerModalKey) return;   // 版本提示開著 ⇒ 等玩家選：先不更新 ⇒ 接著進房；更新並重新載入 ⇒ 網址還留著房號，載入後再進一次
     rkClearBackUrl();
     // ⭐v6.762（v6.761 複審 P3-1）對戰畫面還沒出來 ⇒ 用同一個遮罩與 60 秒檢查，不露出有「離開房間」的房間畫面
     if (roomCode === code) { cmKind = 'ranked'; if (!game) cmShowRoomOverlay(''); return; }
     rkRoomCode = '';
-    saveRankedNotice('回不到那一場對戰：' + (onlineError || '房間可能已經結束') + '。請再按一次「開始配對」。');
+    if (auto && oldRoomGone) { rkSetLive(''); onlineError = ''; mode = rkBackMode; return; }   // 其實已經結束 ⇒ 安靜地回到原本的畫面；斷線之類 ⇒ 到積分賽頁說明，那裡有「回到對戰」
+    saveRankedNotice('回不到那一場對戰：' + (onlineError || '房間可能已經結束') + (oldRoomGone ? '。請再按一次「開始配對」。' : '。'));
     void goto(base + '/ranked', { replaceState: true });
   }
   // <<< v6751-ranked-return
-  onDestroy(() => { rkLeaving = false; clearTimeout(rkHandoffTimer); });   // ⭐v6.747 自己先去了別頁 ⇒ 不再導回積分賽頁
+  onDestroy(() => { rkBackDead = true; rkLeaving = false; clearTimeout(rkHandoffTimer); clearTimeout(rkReturnTimer); });   // ⭐v6.747 自己先去了別頁 ⇒ 不再導回積分賽頁
   // >>> v6675-automatch-overlay-stage
   // ⭐v6.675 遮罩上顯示「現在在等什麼＋已等幾秒」；遮罩開著時網頁程式出錯 ⇒ 把錯誤訊息顯示在遮罩上（下次截圖就看得出原因）。
   //   只讀玩家端已有的資料，不打任何請求；計時器與錯誤監聽只在遮罩開著時存在。
@@ -11801,6 +11834,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** ⭐v6.756 現在這間是積分賽房：悔棋、試算傷害、不動判負都看這一個（換分頁回來時沒有 rkRoomCode ⇒ 看房名，自動配對開的房名是系統給的）。 */
   const rkGame = $derived(mode === 'online' && !isTournament && !isTReplay && !!roomCode && (rkRoomCode === roomCode
     || ((roomData as { autoMatch?: boolean } | null)?.autoMatch === true && String(roomData?.roomName ?? '').startsWith('🏆 積分賽：'))));
+  // ⭐v6.764 從大廳「之前的房間還在」、手輸房號或另一台裝置回到積分賽房 ⇒ 補認房號（個人計時、結果與積分、離開後回積分賽頁都看它）
+  $effect(() => { if (rkGame && (mySeatIdx === 0 || mySeatIdx === 1) && rkRoomCode !== roomCode) { rkRoomCode = roomCode; rkResultText = ''; rkResultGameId = ''; } });
+  // 座位被自己的另一台裝置接走（認不出座位）⇒ 也清掉：這一台之後重新整理不可以把座位搶回來
+  const rkLive = $derived(rkGame && game && mySeatIdx < 2 ? (game.phase === 'game-over' || mySeatIdx < 0 ? '' : roomCode) : null);
+  $effect(() => { if (rkLive !== null) rkSetLive(rkLive); });
   let rkIdleFor = $state<{ room: string; min: number }>({ room: '', min: 0 });
   const rkIdleMin = $derived(rankedIdleMinutes(rkIdleFor.room === roomCode ? rkIdleFor.min : 0, roomData?.idleTimeoutSec));
   const rkIdleOn = $derived(rkGame && !!game && (game.phase === 'playing' || game.phase === 'setup') && (mySeatIdx === 0 || mySeatIdx === 1));
@@ -12120,6 +12158,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // >>> v6687-seat-recovery
   function reloadCasualSeat() {
+    if (rkGame) { rkSetLive(''); window.location.replace(base + '/ranked'); return; }   // ⭐v6.764 積分賽：多半是另一台裝置接手了 ⇒ 去積分賽頁，要不要接回來由玩家按
     const url = new URL(window.location.href);
     url.searchParams.set('mode', 'online');
     window.location.replace(url.href);
@@ -13824,8 +13863,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <!-- ⭐v6.733 大廳分頁列拿掉：「👥 好友」「🪪 個人」搬到全站帳號面板，只剩一個分頁就不需要分頁列 -->
 
     <!-- ⭐v6.646 自動配對：配對成功後直接顯示「正在進入對戰」，蓋住房間畫面直到開局 -->
-    {#if (rkHandoffWait || rkLeaving) && !cmRoomOverlay}
-      <div class="cm-enter-backdrop cm-found-backdrop" role="status"><div class="cm-found"><h3>{rkLeaving ? '正在回到積分賽…' : '⚔️ 配對成功！'}</h3>{#if !rkLeaving}<p class="cm-left">正在進入對戰…</p>{/if}</div></div>
+    {#if (rkHandoffWait || rkLeaving || rkReturning) && !cmRoomOverlay}
+      <div class="cm-enter-backdrop cm-found-backdrop" role="status"><div class="cm-found"><h3>{rkLeaving ? '正在回到積分賽…' : rkReturning ? '正在回到對戰…' : '⚔️ 配對成功！'}</h3>{#if !rkLeaving && !rkReturning}<p class="cm-left">正在進入對戰…</p>{/if}</div></div>
     {/if}
     {#if cmRoomOverlay}
       <div class="cm-found-backdrop cm-enter-backdrop" role="status" aria-live="polite">

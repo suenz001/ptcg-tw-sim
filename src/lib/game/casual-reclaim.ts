@@ -114,8 +114,10 @@ export async function fetchMyCasualRoom(fetchImpl: typeof fetch = fetch): Promis
   } catch { return undefined; }
 }
 
-/** 伺服器：把我 email 的座位綁回現在的 Oracle uid。 */
-export async function reclaimCasualSeat(roomCode: string, uid: string, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; seatIdx: number } | { ok: false; error: string }> {
+/** ⭐v6.764 伺服器明確說「回不去了」的原因（房間結束、不見了、座位不是我的）；其他（斷線、忙碌、登入失效）都可能再試就成功。 */
+const SEAT_GONE_CODES = ['casual-room-closed', 'casual-room-not-found', 'casual-not-your-room'];
+/** 伺服器：把我 email 的座位綁回現在的 Oracle uid。gone＝確定回不去。 */
+export async function reclaimCasualSeat(roomCode: string, uid: string, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; seatIdx: number } | { ok: false; error: string; gone?: boolean }> {
   const base = apiBase();
   const tok = await idToken();
   if (!base || !tok) return { ok: false, error: '需要以 email 帳號登入才能認回座位' };
@@ -126,10 +128,10 @@ export async function reclaimCasualSeat(roomCode: string, uid: string, fetchImpl
       body: JSON.stringify({ roomCode: String(roomCode).toUpperCase(), uid }),
       cache: 'no-store',
     });
-    let j: { ok?: boolean; seatIdx?: number; error?: string } | null = null;
+    let j: { ok?: boolean; seatIdx?: number; error?: string; code?: string } | null = null;
     try { j = await res.json(); } catch { j = null; }
     if (res.ok && j && j.ok) return { ok: true, seatIdx: Number(j.seatIdx) || 0 };
-    return { ok: false, error: (j && typeof j.error === 'string' && j.error) || ('認回座位失敗（' + res.status + '）') };
+    return { ok: false, error: (j && typeof j.error === 'string' && j.error) || ('認回座位失敗（' + res.status + '）'), gone: SEAT_GONE_CODES.includes(String(j?.code)) };
   } catch {
     return { ok: false, error: '網路連線失敗，請再試一次' };
   }

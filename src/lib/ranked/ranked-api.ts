@@ -38,6 +38,8 @@ export interface RankedStatus {
   clockMin?: number;
   /** ⭐v6.744 伺服器讀不到賽季（資料庫暫時異常）；不是「沒有賽季」。 */
   seasonError?: boolean;
+  /** ⭐v6.764 自己還沒打完的那一場的房號（正在對戰、座位還在才有；舊伺服器沒有這個欄位） */
+  unfinished?: string;
   /** ⭐v6.743 名片編輯器讀狀態時帶 frame:true 才有：自己選戴的積分賽外框、管理員外框是否生效 */
   myFrame?: { rankedFrame: string | null; adminFrame: boolean };
 }

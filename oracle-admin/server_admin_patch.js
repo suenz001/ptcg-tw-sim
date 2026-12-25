@@ -12865,6 +12865,23 @@ import('firebase-admin').then(async ({ default: admin }) => {
       for (let e = _rkRooms.get(code); e; e = e.prev) if (_rkEntryLive(e, t) && e.roomCreatedAt === createdAt) return (e.idleMin || 0) * 60;
       return 0;
     }
+    /**
+     * ⭐v2.32（v6.764，站長 2026-12-25：打到一半換裝置，要像錦標賽一樣回得去）這位玩家還沒打完的那一場的房號；沒有 ⇒ ''。
+     *   先看記憶體名單（沒有進行中的配對 ⇒ 零 DB），有才用主鍵讀一次房間確認：同一間、正在對戰、座位還是他、還有人在線。
+     *   ⚠ 只回報、不結算也不作廢（那是排隊與回報的事）；任何錯誤都當成沒有，不影響狀態頁。
+     */
+    async function _rkUnfinishedRoom(email, nowMs) {
+      try {
+        if (!(await _rkRoomsEnsure())) return '';
+        let code = '', hit = null;
+        for (const [k, v] of _rkRooms) for (let e = v; e; e = e.prev) if (!e.doneAt && (e.a === email || e.b === email) && _rkEntryLive(e, nowMs) && (!hit || e.createdAt > hit.createdAt)) { hit = e; code = k; }
+        if (!hit) return '';
+        const room = await db.collection('rooms').findOne({ _id: code }, { projection: { status: 1, createdAt: 1, updatedAt: 1, 'seats.uid': 1, 'seats.email': 1 } });
+        if (!room || room.status !== 'playing' || (hit.roomCreatedAt != null && room.createdAt !== hit.roomCreatedAt)) return '';
+        if (nowMs - (Number(room.updatedAt) || hit.createdAt) > (hit.gameId ? RK_IDLE_GIVEUP_MS : RK_SETUP_GIVEUP_MS)) return '';   // 按「開始配對」就會作廢的那種（與 _rkSettlePairing 同一組上限）
+        return (Array.isArray(room.seats) ? room.seats : []).slice(0, 2).some((x) => x && x.uid && _rkEmail(x.email) === email) ? code : '';
+      } catch (e) { console.warn('[ranked] unfinished failed:', e && e.message); return ''; }
+    }
     // ⭐v1.93 /api/match-result 在另一個函式作用域 ⇒ 經 app.locals 共用（只是掛函式參考，零 DB）
     if (app.locals && typeof app.locals === 'object') { app.locals.ptcgRankedRoom = _rkIsRankedRoom; app.locals.ptcgRankedRecord = _rkRecordIsRanked; app.locals.ptcgRankedIdleSec = _rkIdleSecOf; }
     /** 重啟後載入一次（進行中＋最近結束的配對；兩個查詢都走 { status, doneAt } 索引、有上限）。失敗 ⇒ 下次再試。 */
@@ -13089,8 +13106,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // ⭐v2.15 名片編輯器才帶 ?frame=1：多讀一次自己的名片（主鍵、只取三個欄位）；大廳讀狀態不帶 ⇒ 查詢數不變
         let myFrame;
         if (email && req.query && req.query.frame === '1') myFrame = await _rkMyFrameView(email, season ? frames : null, ruleSame);   // 兩季之間（沒有賽季）不重驗
+        const unfinished = email && !(req.query && req.query.frame === '1') ? await _rkUnfinishedRoom(email, now) : '';   // ⭐v2.32
         res.json({
           rankedApi: 1, visible: true, enabled: cfg.enabled, open: win.open, nextOpenAt: win.nextOpenAt,
+          ...(unfinished ? { unfinished } : {}),
           windows: cfg.windows,
           season: season ? { id: season._id, name: season.name, startAt: season.startAt, endAt: season.endAt } : null,
           tiers: cfg.tiers.map((t) => ({ name: t.name, min: t.min, frame: t.frame })),

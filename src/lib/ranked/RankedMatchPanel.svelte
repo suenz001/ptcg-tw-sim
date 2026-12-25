@@ -11,7 +11,7 @@
   import { readMemberDecks, readMemberDecksLocal } from '$lib/decks/member-deck-read';
   import { matchHub, matchView, startMatch } from '$lib/casual-match/match-hub-live';   // ⭐v6.755 配對由全站共用的管理員管：離開這一頁照樣排隊
   import { showMatchInline } from '$lib/casual-match/match-dock-signal';
-  import { takeRankedNotice, type RankedFirstPref, type RankedMatcherState } from './ranked-match-client';
+  import { takeRankedNotice, RANKED_ROOM_RE, type RankedFirstPref, type RankedMatcherState } from './ranked-match-client';
   import FirstPrefPicker, { FIRST_PREF_BATTLE } from '$lib/ui/FirstPrefPicker.svelte';   // ⭐v6.755
   import { rankedTimeText } from './ranked-view';
   import type { RankedStatus } from './ranked-api';
@@ -23,6 +23,7 @@
 
   // uid：登入的帳號（沒登入／匿名 ⇒ 空字串）；onrecheck：只重讀狀態（開放時間到了）
   let { status, uid, onrecheck }: { status: RankedStatus; uid: string; onrecheck: () => Promise<void> } = $props();
+  const back = $derived(uid && RANKED_ROOM_RE.test(status.unfinished ?? '') ? status.unfinished! : '');   // ⭐v6.764（站長 2026-12-25）正在對戰中 ⇒ 不顯示配對表單，直接給「回到對戰」（換裝置、過了開放時段都一樣）
   const usable = $derived(!!uid && !!status.season && status.open === true);
 
   // 名稱、先後攻、上次用的牌組：與對戰頁同一組 localStorage 鍵（兩邊互通）；牌組是本頁自己記
@@ -159,6 +160,9 @@
   {:else if !uid}
     <p class="hint left">登入帳號後就能排積分賽。</p>
     <button type="button" class="go" onclick={() => accountMenuRequest.update((n) => n + 1)}>登入</button>
+  {:else if back}
+    {#if m.notice}<p class="hint left">{m.notice}</p>{/if}
+    <a class="go back" href="{base}/game?mode=online&rkback={back}">⚔️ 回到對戰</a>
   {:else if !status.season}
     <p class="hint left">目前沒有進行中的賽季。</p>
   {:else if !status.open}
@@ -201,6 +205,7 @@
   /* 16px：iPhone 上字小於 16px 的輸入框點下去會自動放大整頁 */
   .f input, .f select { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-size: 16px; font-weight: 500; text-overflow: ellipsis; }
   .go { display: block; width: 100%; min-height: 48px; margin-top: 14px; padding: 10px; border: 0; border-radius: 12px; background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
+  .go.back { margin-top: 4px; box-sizing: border-box; text-align: center; text-decoration: none; }
   .cx { min-height: 44px; margin-top: 12px; padding: 8px 26px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-weight: 600; cursor: pointer; }
   .cx.pull { display: block; width: 100%; margin: 0 0 12px; }
   .go:disabled, .cx:disabled { opacity: 0.55; cursor: default; }

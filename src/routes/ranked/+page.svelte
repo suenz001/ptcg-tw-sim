@@ -70,6 +70,10 @@
     const onMq = () => { wide = mq.matches; };
     onMq();
     mq.addEventListener('change', onMq);
+    // ⭐v6.764 分頁放在背景超過 1 分鐘再回來（例如電腦打到一半改用手機）⇒ 重讀一次狀態，才看得到「回到對戰」
+    let hidAt = 0;
+    const onVis = () => { if (document.visibilityState !== 'visible') { hidAt = Date.now(); return; } if (loggedIn && !loading && hidAt && Date.now() - hidAt > 60000) void recheck(); hidAt = 0; };
+    document.addEventListener('visibilitychange', onVis);
     let lastUid: string | null = null;
     const unsub = onAuthStateChanged(auth, (u) => {
       const logged = !!u && !u.isAnonymous;
@@ -79,7 +83,7 @@
       uid = id; loggedIn = logged;
       void load(logged);
     });
-    return () => { if (back) clearTimeout(back); unsub(); mq.removeEventListener('change', onMq); loadSeq++; };
+    return () => { if (back) clearTimeout(back); unsub(); mq.removeEventListener('change', onMq); document.removeEventListener('visibilitychange', onVis); loadSeq++; };
   });
 
   const visible = $derived(!!(board?.visible || status?.visible));
