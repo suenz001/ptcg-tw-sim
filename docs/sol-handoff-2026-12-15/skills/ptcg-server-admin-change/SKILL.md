@@ -13,7 +13,9 @@ description: "改 ptcg-tw-sim 的 oracle-admin/server_admin_patch.js 或 admin.h
 ## ⭐⭐⭐ 零、admin 的改動不寫進對外 changelog（站長 2026-10-04）
 
 - 站長：「有關於admin的任何功能更新，都不要寫在changelog中，這些事情不需要讓玩家知道」。
-- 只寫 `docs/changelog-internal.md`。⭐ 2026-10-14 起站長再擴大：「admin的更新，與遊戲內容無關的更新就不用寫在changelog了」
+- ⭐⭐ **不公開 ≠ 不用寫紀錄**（站長 2026-12-25，鐵律 Rule 88 第 5 點）：「不給玩家看的更新紀錄不用寫在正式站的首頁，但還是要寫在admin的紀錄裏面」。
+  ⇒ 每次改伺服器或後台，都要在後台「更新紀錄」留一條白話說明：有升版 ⇒ spec 的 `title`、`body` 必填，升版工具自動寫進 `CL_ADMIN_ONLY_ENTRIES`；只更新伺服器、沒升前端版號 ⇒ 自己加一條（當時的前端版號、`dup:true`、標題註明 server vX）。守衛 test-v6763。
+- 詳細內容寫 `docs/changelog-internal.md`（站長看不到這份，不能只寫這裡）。⭐ 2026-10-14 起站長再擴大：「admin的更新，與遊戲內容無關的更新就不用寫在changelog了」
   ⇒ 升版用 `python3 scripts/bump-version.py spec.json`，spec 加 `"hidden": true`：三個對外 changelog 檔都不動、test-v6264 pin 不前移，
   version.ts／SITE_VERSION_HINT／內部 changelog 照常。（舊作法「寫中性的內部維護字樣」作廢。）
 - ⚠ hidden 版本若改了 `src/`、`static/`：verify-deploy ②③ 用 changelog 第一則版本判斷前端部署 ⇒ 會誤報「已部署」；

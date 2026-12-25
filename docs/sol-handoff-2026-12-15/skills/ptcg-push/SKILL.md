@@ -636,6 +636,9 @@ PowerShell、每次 50 秒上限、不要跑 npm test」）、BASE sha ＋ HEAD 
 3. `static/changelog-archive.html`（公開的完整歷史）← 首頁新增一則就把最舊一則搬進去。
 ⚠ **v6.264 起多了第四個檔 `static/changelog-bodies.html`** —— 見最下方「新結構」。
 
+⭐⭐ **不公開 ≠ 不用寫紀錄**（站長 2026-12-25，鐵律 Rule 88 第 5 點）：「不給玩家看的更新紀錄不用寫在正式站的首頁，但還是要寫在admin的紀錄裏面」。
+不放首頁的版本（下面第 ② 條）一律出成 hidden 版，並寫進後台「更新紀錄」（升版工具依 spec 的 `title`、`body` 自動寫；只更新伺服器的改版要自己加）。推送前跑 `node scripts/test-v6763-admin-changelog.mjs`。
+
 三條硬規範：
 
 ① **公告語氣，不得出現第二人稱（你／妳／您）。**

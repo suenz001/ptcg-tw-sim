@@ -16,7 +16,12 @@ description: "ptcg-tw-sim 每一版（不論大小）推送前的審查流程：
 ### 升版工具（v6.567 起收進 repo）
 - `python3 scripts/bump-version.py spec.json`；spec：`ver`、`test`（新守衛檔名，接到 package.json test 鏈尾）、`title`（玩家唯一看得到的大標題，≤40 字、不含 `<`）、`lead`（摘要）、`body`（細節）、`allowed`（本版改到的 src/static 檔，給 test-v6272 ⑩）、`allowedNote`、`internal`（內部 changelog，`{PREV}` 會換成上一版 sha）、`hidden`。
 - 上一版＝HEAD（工具自己讀）。對外 changelog 條目 ≤150 字（test-changelog-size-and-archive ⑧）。
-- ⭐ **`"hidden": true`**：admin 的更新、與遊戲內容無關的更新（站長 2026-10-14）⇒ 不寫對外 changelog。改了 src/static 卻 hidden 時 verify-deploy ②③ 不準，回報寫「以頁首版本號驗收」。
+- ⭐⭐ **不公開 ≠ 不用寫紀錄**（站長 2026-12-25，鐵律 Rule 88 第 5 點）：「不給玩家看的更新紀錄不用寫在正式站的首頁，但還是要寫在admin的紀錄裏面」。
+  - hidden 版的 `title`、`body` 必填，用站長看得懂的白話寫 ⇒ 升版工具自動加進 `admin.html` 的 `CL_ADMIN_ONLY_ENTRIES`（後台「更新紀錄」），沒填就中止。
+  - 只更新伺服器、沒有升前端版號 ⇒ 不會跑升版工具，要自己加一條（當時的前端版號、`dup:true`、標題註明 server vX）。
+  - 不寫檔名、函式名、IP、路徑、權杖。守衛 `test-v6763-admin-changelog.mjs` 核對內部紀錄的每一版在後台都查得到。
+  - 錯誤實例：v6.567～v6.762 有 27 個 hidden 版、5 次伺服器改版只寫內部檔，站長在後台查不到，v6.763 才補齊。
+- ⭐ **`"hidden": true`**：admin 的更新、與遊戲內容無關的更新（站長 2026-10-14）⇒ 不寫對外 changelog，**寫進後台「更新紀錄」**。改了 src/static 卻 hidden 時 verify-deploy ②③ 不準，回報寫「以頁首版本號驗收」。
 - 玩家端只看大標題（首頁 changelogTitlesOnly、封存頁 CSS）；摘要與細節只在 admin「📋 更新記錄」。大標題必須緊接版本徽章。
 
 ### 全套操作
@@ -62,6 +67,7 @@ description: "ptcg-tw-sim 每一版（不論大小）推送前的審查流程：
 
 ## 紀錄（docs/changelog-internal.md 該版節）
 
+- 回報站長時說明這一版的紀錄寫在哪裡（首頁＋後台，或只有後台）。
 - 審查者、P1／P2／P3 各幾條、每條怎麼處理、每一輪複審結論、src 有動是否已重跑全套、全套結果（支數、FAIL 0）。
 - 守衛條數、HEAD-FAIL 紅了哪幾條、突變殺幾個存活幾個（存活的理由）。
 - 類推方向（例：退化後的卡若有反擊會觸發）明寫「類推」。

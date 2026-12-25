@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """升版配套自動化： python3 scripts/bump-version.py <spec.json>
 spec: {ver:'6.448', test:'test-v6448-x.mjs', title, lead, body, allowed:[...], allowedNote, internal, hidden?}
-  hidden=true ⇒ admin-only／與遊戲內容無關的版本：不寫對外 changelog（站長 2026-10-14），只 bump version.ts＋site-version.txt＋內部 changelog。
+  hidden=true ⇒ admin-only／與遊戲內容無關的版本：不寫對外 changelog（站長 2026-10-14），改寫進後台「更新紀錄」（站長 2026-12-25）；bump version.ts＋site-version.txt＋內部 changelog。
   static/site-version.txt 每一版都會寫（verify-deploy ②③ 的前端版本標記），並自動加進 test-v6272 的 allowed。
   對外 changelog：玩家只看得到 title（大標題）；lead／body 只在 admin「📋 更新記錄」分頁顯示。
 上一版 = HEAD。⚠ 原本放在 /tmp/pw/bump.py（容器重開就消失），v6.567 起收進 repo。"""
@@ -10,6 +10,9 @@ import os
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '')   # repo 根（本檔在 scripts/）
 spec = json.load(open(sys.argv[1]))
 V = spec['ver']
+# ⭐v6.763 先檢查再改檔（中途才停的話，檔案已經改了一半）
+if spec.get('hidden'):
+    assert spec['title'].strip() and spec['body'].strip(), 'hidden 版也要寫 title 與 body（後台更新紀錄用）'
 prev_full = subprocess.check_output(['git', '-C', R, 'rev-parse', 'HEAD']).decode().strip()
 prev_short = prev_full[:8]
 PV = re.search(r"VERSION = '([\d.]+)'", open(R + 'src/lib/version.ts').read()).group(1)
@@ -40,6 +43,16 @@ rw('package.json', pkg)
 HIDDEN = bool(spec.get('hidden'))
 if HIDDEN:
     print('hidden version: public changelog untouched')
+    # ⭐v6.763（站長 2026-12-25：「不給玩家看的更新紀錄不用寫在正式站的首頁，但還是要寫在admin的紀錄裏面」）
+    #   ⇒ hidden 版一定要有 title＋body（給站長看的白話說明），自動寫進後台「更新紀錄」；沒填就停在這裡。
+    def admin_entry(s):
+        q = lambda t: "'" + t.replace('\\', '\\\\').replace("'", "\\'").replace('</', '<\\/').replace('\r', ' ').replace('\n', ' ') + "'"
+        s = re.sub(r"  \{ ver:'v" + re.escape(V) + r"', [^\n]*\n", '', s)   # 還原後重跑升版 ⇒ 換掉上一次寫的
+        k = 'const CL_ADMIN_ONLY_ENTRIES = [\n'
+        assert s.count(k) == 1
+        return s.replace(k, k + f"  {{ ver:'v{V}', internal:true, dup:false, summaryHtml:{q('<b>' + spec['title'] + '</b>')}, bodyHtml:{q(spec['body'])} }},\n")
+    _adm = admin_entry(open(R + 'oracle-admin/admin.html', encoding='utf8').read())
+    open(R + 'oracle-admin/admin.html', 'w', encoding='utf8').write(_adm)
 else:
     ch = open(R + 'static/changelog.html', encoding='utf8').read()
     bodies = open(R + 'static/changelog-bodies.html', encoding='utf8').read()

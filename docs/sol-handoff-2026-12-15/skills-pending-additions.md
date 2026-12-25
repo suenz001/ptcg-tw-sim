@@ -12,3 +12,6 @@
 - 見鐵律 Rule 98（oracle-client 不可多 import、還原表 gen、styleBlockOf、{@const}、changelog 不用「你」、PREV_ALLOWED 含三個 static/changelog*.html）。
 - 停全套重跑順序：停掉 → 改完 commit → rm 沙盒 → 再 git worktree prune → 重跑。
 - 在 worktree 跑 git 加 `-c gc.auto=0`。
+
+# 2026-12-25 補充（已直接寫進 skills/ 的 ptcg-version-review、ptcg-server-admin-change、ptcg-push）
+- ⭐⭐ **不公開 ≠ 不用寫紀錄**（站長 2026-12-25，鐵律 Rule 88 第 5 點）：「不給玩家看的更新紀錄不用寫在正式站的首頁，但還是要寫在admin的紀錄裏面」。
