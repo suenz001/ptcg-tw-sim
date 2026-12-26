@@ -11964,7 +11964,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       decayEnabled: false,            // ⭐v2.33（站長 2026-12-26：前兩名打到高分就不打了）太久沒打會扣分（見 v233-ranked-decay；預設關）
       decayFloor: 1950, decayGraceDays: 3, decayPerDay: 30,   // 高於這個分數的人、連續幾天沒打計分的對局、之後每天扣幾分（最多扣到這個分數）
       boardIdleDays: 0,               // ⭐v2.33 幾天沒打就暫時不列入排行榜與季末排名（0＝不隱藏）
-      stableGain: 20,                 // ⭐v2.30 打很多場之後，和同分的對手打一場至少加減幾分（0＝不設下限，會一路縮到約 10 分）
+      baseGain: 30,                   // ⭐v2.34（站長 2026-12-26：不應該打得多場就把增減調低）定級後，和同分的對手打一場加減幾分；每一場都一樣，與打過幾場無關
+      gapWeight: 25,                  // ⭐v2.34 定級後，分差的影響（百分比；100＝照 Glicko 原本的預期勝率，0＝完全不看分差）
       showOppTier: true,              // 對戰中顯示對手階級
       showOppRating: false,           // 對戰中顯示對手分數
       matchRange: 100,                // 配對：初始分數差
@@ -12023,7 +12024,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       out.decaySince = Number.isFinite(r.decaySince) ? r.decaySince : 0;   // 從哪一刻起算（伺服器寫；開啟之前沒打的日子不算）
       out.openSince = Number.isFinite(r.openSince) ? r.openSince : 0;   // 總開關上一次打開的時刻（伺服器寫；關著的日子不算太久沒打）
       out.boardIdleDays = _rkClampInt(r.boardIdleDays, 0, 365, D.boardIdleDays);
-      out.stableGain = _rkClampInt(r.stableGain, 0, 60, D.stableGain);
+      out.baseGain = _rkClampInt(r.baseGain, 5, 100, D.baseGain);
+      out.gapWeight = _rkClampInt(r.gapWeight, 0, 100, D.gapWeight);
       out.showOppTier = r.showOppTier === undefined ? D.showOppTier : r.showOppTier === true;
       out.showOppRating = r.showOppRating === true;
       out.matchRange = _rkClampInt(r.matchRange, 10, 2000, D.matchRange);
@@ -12143,9 +12145,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         vol: Math.round(Math.min(0.2, Math.max(0.01, sigmaNew)) * 1e6) / 1e6,
       };
     }
-    // >>> v230-stable-gain
-    /** ⭐v2.30（站長 2026-12-25）Glicko-2 打越多場加減越小（約 100 場後同分只剩 ±10，一階要 150 分）⇒ 給一個下限：
-     *   「同分、同樣穩定的兩個人打一場加減 gain 分」反推 RD，計分時 RD 低於它就當作它。只影響之後的對局；資料庫裡存的仍是算出來的真值。 */
+    // >>> v234-flat-gain
+    /** 「同分、同樣 RD 的兩個人打一場加減 gain 分」反推 RD。 */
     let _rkFloorMemo = { gain: -1, rd: 0 };
     function _rkFloorRd(gain) {
       if (!(gain > 0)) return 0;
@@ -12155,7 +12156,15 @@ import('firebase-admin').then(async ({ default: admin }) => {
       _rkFloorMemo = { gain, rd: hi };
       return hi;
     }
-    // <<< v230-stable-gain
+    /** ⭐v2.34 定級後的一場：
+     *   ・自己與對手都用同一個 RD（由 baseGain 反推）與固定波動率 ⇒ 加減只看分差與勝負，和打過幾場、對手是不是新手無關；雙方都定級後，一方加多少另一方就扣多少。
+     *   ・分差只算 gapWeight％：實測（2026-12-26，813 場）分差 100～300 的高分方勝率約 52%，原公式預期 67～80% ⇒ 高分玩家贏 4 分、輸 37 分。
+     *   ・存進資料庫的 RD、波動率仍是 Glicko 原本的算法（定級中的人拿它算、之後要改回去也接得上）。 */
+    function _rkFlatRating(cfg, me, opp, score) {
+      const rd = _rkFloorRd(cfg.baseGain), vol = RK_INIT.vol;
+      return _rkGlicko2({ rating: me, rd, vol }, { rating: me + (opp - me) * cfg.gapWeight / 100, rd, vol }, score).rating;
+    }
+    // <<< v234-flat-gain
     /**
      * ⭐v2.20（Sol 6.2 複審 v6.745 P2-1）「整個行程只需要成功一次」的資料庫準備工作（建索引等），唯一的一份：
      *   成功 ⇒ 之後直接回 true；進行中 ⇒ 大家等同一個；失敗 ⇒ retryMs 內直接回 false、不碰資料庫，時間到了下一個請求自動再試。
@@ -12340,11 +12349,12 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const before = players.map((p) => ({ rating: p.rating, rd: p.rd, vol: p.vol, tier: _rkTierIndex(cfg, p.rating) }));
       let after = before;
       if (scored) {
-        const floor = _rkFloorRd(cfg.stableGain), eff = players.map((p) => ({ rating: p.rating, rd: Math.max(p.rd, floor), vol: p.vol }));   // ⭐v2.30
-        after = [
-          _rkGlicko2(eff[0], eff[1], winnerIdx === 0 ? 1 : 0),
-          _rkGlicko2(eff[1], eff[0], winnerIdx === 1 ? 1 : 0),
-        ].map((x) => ({ ...x, tier: _rkTierIndex(cfg, x.rating) }));
+        after = [0, 1].map((i) => {
+          const p = players[i], o = players[1 - i], score = winnerIdx === i ? 1 : 0, x = _rkGlicko2(p, o, score);
+          // ⭐v2.34 定級賽照舊大幅加減（儘快到適合的分數）；定級後改用固定的基本分
+          const rating = _rkIsPlacement(cfg, p.games) ? x.rating : _rkFlatRating(cfg, p.rating, o.rating, score);
+          return { ...x, rating, tier: _rkTierIndex(cfg, rating) };
+        });
       }
       // 雙方的「完整新值」（絕對值，不用 $inc ⇒ 重放也不會多加）
       const plan = players.map((p, i) => {

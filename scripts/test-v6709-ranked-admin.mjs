@@ -67,7 +67,7 @@ async function scoreOne(x, id = 'pr1', winner = 0, over = {}) {
   return x.data.rankedMatches.find((m) => m._id === id);
 }
 // _rkApplyResult 需要的設定（與 _rkSanitizeConfig 的預設相同的欄位）
-const CFGV = { dayResetHour: 0, dailyScoredCap: 30, pairDailyScoredCap: 3, placementGames: 5, seasonResetRatio: 0.5,
+const CFGV = { baseGain: 30, gapWeight: 25, dayResetHour: 0, dailyScoredCap: 30, pairDailyScoredCap: 3, placementGames: 5, seasonResetRatio: 0.5,
   tiers: [{ name: '青銅', min: 0 }, { name: '白銀', min: 1500 }, { name: '黃金', min: 1650 }, { name: '白金', min: 1800 }, { name: '鑽石', min: 1950 }, { name: '大師', min: 2100 }],
   leaderboardSize: 100 };
 
@@ -500,7 +500,7 @@ await T('H3 面板設定表單的檢查（實跑 rkParseWindows／rkCollectConfi
   M.rkAdm.cfg = { tiers: [{ name: '青銅', min: 0 }, { name: '白銀', min: 1500 }] };
   const set = (id, v) => { fields['rk-' + id] = typeof v === 'boolean' ? { checked: v } : { value: String(v) }; };
   set('f-enabled', false); set('f-testers', 'A@x.com\nb@x.com, a@x.com'); set('f-windows', '0123456 10:00-03:00');
-  for (const [k, v] of Object.entries({ placementGames: 5, dailyScoredCap: 30, pairDailyScoredCap: 3, dayResetHour: 0, seasonResetRatio: 0.5, leaderboardSize: 100, boardMinGames: 10, stableGain: 20, matchRange: 100, matchRangeStep: 50, matchRangeMax: 400, clockMinutes: 15, idleMinutes: 3, fleeCooldownSec: 0,
+  for (const [k, v] of Object.entries({ placementGames: 5, dailyScoredCap: 30, pairDailyScoredCap: 3, dayResetHour: 0, seasonResetRatio: 0.5, leaderboardSize: 100, boardMinGames: 10, baseGain: 30, gapWeight: 25, matchRange: 100, matchRangeStep: 50, matchRangeMax: 400, clockMinutes: 15, idleMinutes: 3, fleeCooldownSec: 0,
     rewardSiteChampion: 60, rewardSiteRunnerUp: 40, rewardSiteTop4: 20, rewardCommChampion: 20, rewardCommRunnerUp: 0, rewardCommTop4: 0, rewardMinPlayersSite: 8, rewardMinPlayersComm: 8, rewardSeasonCap: 200, decayFloor: 1950, decayGraceDays: 3, decayPerDay: 30, boardIdleDays: 0 })) set('f-' + k, v);
   for (const k of ['blockSameIp', 'showOppTier', 'showOppRating', 'reportButton', 'keepPrevSeasonFrames', 'clockEnabled', 'tournRewardEnabled', 'saveReplays', 'decayEnabled']) set('f-' + k, false);   // v6.762 多 saveReplays
   set('t-name-0', '青銅'); set('t-min-0', 0); set('t-frame-0', ''); set('t-name-1', '白銀'); set('t-min-1', 1500); set('t-frame-1', '');

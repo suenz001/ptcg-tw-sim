@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG 後台 v2.04</title>
+<title>PTCG 後台 v2.05</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -659,7 +659,7 @@ button.danger { background:#b42a23 !important; color:#fff !important; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>PTCG 後台 <span class="small">v2.04</span></h1>
+    <h1>PTCG 後台 <span class="small">v2.05</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -1242,7 +1242,7 @@ const RK_NUM_FIELDS = [
   ['leaderboardSize','排行榜／季末排名人數',10,500,1], ['boardMinGames','打滿幾場才上排行榜',1,100,1],
   ['decayFloor','太久沒打：高於幾分才會扣，也最多扣到這裡（改了會重新起算天數）',1500,5000,1], ['decayGraceDays','太久沒打：連續幾天沒打計分的對局才開始扣（整天沒開放的日子也算；改了會重新起算天數）',1,60,1], ['decayPerDay','太久沒打：之後每天扣幾分',1,500,1],
   ['boardIdleDays','幾天沒打就暫時從排行榜與季末排名隱藏（0＝不隱藏）',0,365,1],
-  ['stableGain','打很多場的兩個同分玩家，每場約加減幾分（0＝不設下限）',0,60,1], ['matchRange','配對：初始分數差',10,2000,1], ['matchRangeStep','配對：每 15 秒放寬',0,1000,1],
+  ['baseGain','定級後：和同分的對手打一場加減幾分（跟打過幾場無關）',5,100,1], ['gapWeight','定級後：分差的影響（%；100＝高分打低分贏很少輸很多，0＝完全不看分差）',0,100,1], ['matchRange','配對：初始分數差',10,2000,1], ['matchRangeStep','配對：每 15 秒放寬',0,1000,1],
   ['matchRangeMax','配對：最大分數差',10,5000,1],
   ['fleeCooldownSec','雙方都接受後沒開打就離開 ⇒ 幾秒後才能再排（0＝不罰；要開請先把最低版本設成 6.752 以上）',0,3600,1],
   ['idleMinutes','輪到自己時最多可以不動幾分鐘，超過自動判負（只影響之後配對的對局）',1,5,1],
@@ -1257,7 +1257,7 @@ const RK_BOOL_FIELDS = [['blockSameIp','同 IP 不配對'],['showOppTier','雙�
   ['decayEnabled','啟用太久沒打會扣分（從開啟的那一刻起算天數）'],
   ['tournRewardEnabled','啟用錦標賽名次獎勵積分（從開啟的那一刻起結束的賽事才發）']];
 const RK_GROUPS = [
-  ['計分', ['placementGames','dailyScoredCap','pairDailyScoredCap','dayResetHour','stableGain','seasonResetRatio','leaderboardSize','boardMinGames','keepPrevSeasonFrames']],
+  ['計分', ['placementGames','dailyScoredCap','pairDailyScoredCap','dayResetHour','baseGain','gapWeight','seasonResetRatio','leaderboardSize','boardMinGames','keepPrevSeasonFrames']],
   ['太久沒打', ['decayEnabled','decayFloor','decayGraceDays','decayPerDay','boardIdleDays']],
   ['配對', ['matchRange','matchRangeStep','matchRangeMax','blockSameIp','showOppTier','showOppRating','fleeCooldownSec']],
   ['時間', ['clockEnabled','clockMinutes','idleMinutes']],
@@ -5844,7 +5844,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.765';
+window.SITE_VERSION_HINT = '6.766';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。

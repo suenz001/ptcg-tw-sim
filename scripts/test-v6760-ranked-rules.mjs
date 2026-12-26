@@ -31,21 +31,11 @@ const near = (v, want, tol, m) => assert.ok(Math.abs(v - want) <= tol, (m || '')
 function serverIdleReason(src) { const m = /const reason = (loserName \+ ' [^\n]+);\n/.exec(src); assert.ok(m, '找不到伺服器判負的理由'); return new Function('loserName', 'winnerName', 'mins', 'return ' + m[1])('小華', '小明', 3); }
 
 const C = {
-  /** 打很多場的兩個同分玩家：加減約 20；場數少的照舊大幅調整；設 0 ＝舊公式。 */
-  async gain(src) {
-    const { d, L } = await play(src); near(d[0], 20, 1); near(d[1], -20, 1);
-    assert.ok(pl(L, 'p1@x.com').rd < 90 && pl(L, 'p1@x.com').rd > 60, '存回去的是算出來的真值 ' + pl(L, 'p1@x.com').rd);
-    near((await play(src, { config: { stableGain: 35 } })).d[0], 35, 1.5, '後台可以調');
-    const off = (await play(src, { config: { stableGain: 0 } })).d[0]; assert.ok(off < 7, '0＝不設下限 ' + off);
-    const few = (rd) => play(src, { a: { rd, games: 6 }, b: { rd, games: 6 } }), n1 = (await few(180)).d[0], n0 = (await play(src, { a: { rd: 180, games: 6 }, b: { rd: 180, games: 6 }, config: { stableGain: 0 } })).d[0];
-    assert.equal(n1, n0, '還沒穩定的人不受下限影響'); assert.ok(n1 > 60);
-    const up = (await play(src, { b: { rating: 1800 } })).d[0], down = (await play(src, { b: { rating: 1400 } })).d[0]; assert.ok(up > 26 && down < 14 && down > 5, '強弱仍有差別 ' + up + '／' + down);
-  },
-  /** 一直打下去也不會再縮小。 */
+  // ⭐v6.766（站長 2026-12-26）加減分下限改成「定級後固定基本分」，行為由 test-v6766 守；這裡只留「一直打也不會縮小」。
   async long(src) {
     const L = loadPages(src, base({ rankedPlayers: [P(1, 1600), P(2, 1600)] })), c = await L.api._rkGetConfig(); let last;
     for (let i = 0; i < 60; i++) { L.data.rankedPlayers.forEach((p) => { p.rating = 1600; p.daily = null; }); const r = await L.api._rkApplyResult({ ...PAIRING({ _id: 'x' + i }) }, i % 2, {}, c, NOW + i); assert.equal(r.scored, true); last = Math.abs(r.after[0].rating - 1600); }
-    near(last, 20, 1.5, '第 60 場');
+    near(last, 30, 1, '第 60 場');
   },
   /** 開打後離開一律算輸。 */
   async leave(src) {
@@ -91,11 +81,11 @@ const C = {
   noshow(src) { const m = /const CASUAL_NOSHOW_RE = (\/[^\n]+?\/);/.exec(src); const re = new Function('return ' + m[1])(); assert.ok(re.test(serverIdleReason(src))); assert.ok(re.test('小華 長時間無回應，被宣告棄權')); assert.ok(!re.test('小明 取得所有獎賞卡')); },
   async config(src) {
     const L = loadPages(src, base()), s = async (o) => { L.data.rankedConfig = cfg(o); return L.api._rkGetConfig(true); };
-    const c = await s({}); assert.deepEqual([c.stableGain, c.boardMinGames, c.placementGames], [20, 10, 5]); const x = await s({ stableGain: 999, boardMinGames: 0 }); assert.deepEqual([x.stableGain, x.boardMinGames], [60, 1]); assert.equal((await s({ stableGain: 'x' })).stableGain, 20);
+    const c = await s({}); assert.deepEqual([c.boardMinGames, c.placementGames], [10, 5]); const x = await s({ boardMinGames: 0 }); assert.equal(x.boardMinGames, 1);
   },
 };
 console.log('伺服器');
-for (const [k, n] of [['gain', '同分對手至少加減約 20 分，後台可調、0＝關閉'], ['long', '連打 60 場不再縮小'], ['leave', '開打後離開一律算輸，資料不完整的照舊不計分'], ['board', '上榜門檻與定級分開'], ['cap', '計分場數打滿不能排隊、同組不再配'], ['capDay', '同組限制到換日為止'], ['gone', '準備階段兩人都不見只卡 10 分鐘'], ['noshow', '原型統計認得伺服器自動判負'], ['config', '參數預設與夾制']]) await t(k + ' ' + n, () => C[k](SRC));
+for (const [k, n] of [['long', '連打 60 場不再縮小'], ['leave', '開打後離開一律算輸，資料不完整的照舊不計分'], ['board', '上榜門檻與定級分開'], ['cap', '計分場數打滿不能排隊、同組不再配'], ['capDay', '同組限制到換日為止'], ['gone', '準備階段兩人都不見只卡 10 分鐘'], ['noshow', '原型統計認得伺服器自動判負'], ['config', '參數預設與夾制']]) await t(k + ' ' + n, () => C[k](SRC));
 
 await t('P 積分賽頁：定級完成但還沒上榜 ⇒ 說還差幾場', () => {
   assert.match(PAGE, /toBoard = \$derived\(me \? Math\.max\(0, \(board\?\.minGames \?\? 0\) - me\.games\) : 0\)/); assert.ok(PAGE.includes("toBoard > 0 ? '再打 ' + toBoard + ' 場上榜'")); assert.ok(PAGE.includes('打滿 {board.minGames} 場才會上榜')); assert.ok(!PAGE.includes('PR 與排行榜名次'));
@@ -107,7 +97,7 @@ if (browser) {
     await p.evaluate(() => openPlayer('player0@example.test')); await p.locator('.pl-tabs').waitFor(); await p.evaluate(() => playerPart('ranked')); await p.locator('#player-ranked-list tbody tr').first().waitFor();
     const s = await p.locator('#player-ranked-list').innerText(); for (const x of ['1611 → 1620（+9）', '1611 → 1600（-11）', '當天計分場數已達上限', '先行離開', '對手暱稱']) assert.ok(s.includes(x), x + '\n' + s);
     const q = f.state.reads.filter((r) => r.path === '/api/admin/ranked/player-stats'); assert.equal(q.length, 1); await p.locator('#player-ranked button.ghost').first().click(); await p.waitForTimeout(200); assert.equal(f.state.reads.filter((r) => r.path === '/api/admin/ranked/player-stats').length, 2, '點賽季名稱讀那一季');
-    await openWorkspaceTab(p, 'ranked/rules'); for (const id of ['stableGain', 'boardMinGames']) await p.locator('#rk-f-' + id).waitFor(); assert.deepEqual([f.state.pageerrors, f.state.unknown, f.state.mutations], [[], [], []]); await c.close();
+    await openWorkspaceTab(p, 'ranked/rules'); for (const id of ['baseGain', 'gapWeight', 'boardMinGames']) await p.locator('#rk-f-' + id).waitFor(); assert.deepEqual([f.state.pageerrors, f.state.unknown, f.state.mutations], [[], [], []]); await c.close();
   });
   await browser.close();
 }
@@ -117,7 +107,6 @@ await t('Y HEAD-FAIL：v6.759', async () => {
 });
 await t('Z 突變都要翻紅', async () => {
   const alive = [], mut = async (name, a, b, f) => { assert.equal(SRC.split(a).length - 1, 1, '錨點不唯一：' + name); await f(SRC); try { await f(SRC.replace(a, () => b)); alive.push(name); } catch { /* 預期 */ } };
-  await mut('下限沒套用', 'rd: Math.max(p.rd, floor)', 'rd: p.rd', C.gain); await mut('下限套成固定值', 'rd: Math.max(p.rd, floor)', 'rd: floor || p.rd', C.gain);
   await mut('準備階段一律計分', "else if (!started) blockReason = 'not-started';", "else if (!started) blockReason = '';", C.leave); await mut('準備階段一律不計分', "if (leftInSetup) blockReason = '';", 'if (false) {}', C.leave); await mut('不認伺服器自動判負', '(/先行離開|閒置逾/', '(/先行離開/', C.leave); await mut('準備階段也等 30 分鐘', '(p.gameId ? RK_IDLE_GIVEUP_MS : RK_SETUP_GIVEUP_MS)', 'RK_IDLE_GIVEUP_MS', C.gone); await mut('換日後同組還擋', 'e.full.until > now', 'true', C.capDay);
   await mut('不看自己有沒有準備好', "(/無回應/.test(winReason) && sd[st.winner] === true && sd[1 - st.winner] !== true)", '/無回應/.test(winReason)', C.leave);
   await mut('第 1 回合離開不計分', "&& meta.finalTurn == null ? 'early-idle'", "&& !(meta.finalTurn >= 2) ? 'early-idle'", C.leave);
