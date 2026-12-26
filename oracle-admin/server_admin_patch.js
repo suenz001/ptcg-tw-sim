@@ -7167,23 +7167,45 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //   房號只有 4 碼（約 105 萬種），打完的房間又保留 90 天；核心的建房是「有就蓋掉」，前端以為撞號會失敗換一個，其實從來沒有失敗過 ⇒
     //   新房間接手了舊房間：看得到舊聊天，沒被蓋到的舊設定（私密、練習模式）和建立時間也留著，舊紀錄則被蓋掉。
     //   現在：這個房號還有房間 ⇒ 回 409（既有前端本來就會換一個房號再試）；沒有房間 ⇒ 建好之後先清掉可能殘留的聊天再回應。
-    //   只在建房那一次（沒有帶版本、狀態是等待中、還沒有盤面）查一筆、刪一次（都走索引）；對戰中的寫入、輪詢只多一個布林判斷。出錯 ⇒ 照舊放行。
+    //   只在建房那一次（沒有帶版本、狀態是等待中、還沒有盤面）查一筆、刪一次（都走索引）；對戰中的寫入、輪詢只多一個布林判斷。
+    //   ⭐v2.36（Sol 6.2 複審 P2）核心的建房是「有就蓋掉」，兩個人同時抽到同一個還沒用過的房號時，兩邊都查到沒有房間、都成功，後到的把前一個人的房間變成自己的。
+    //     ・同一個房號同時只處理一個建房（記憶體；本服務只有一個行程，而且其他寫入都帶版本、不會憑空生出房間）：別人的 ⇒ 409 換房號；同一位房主重送 ⇒ 等前一個做完。
+    //     ・同一位房主重送 ⇒ 改成讀取那間房回給他，不再寫一次（重寫會蓋掉剛坐進來的對手）。
+    //     ・聊天只清「這次建房之前」的 ⇒ 房間出現後馬上說的話不會被清掉。
+    //     ・查不到舊房間（資料庫出錯）⇒ 請前端稍後再試，不再放行去蓋別人的房間。
     try {
+      const _rcBusy = new Map(), RC_BUSY_MS = 60000;   // 房號 → { host, until, p, done }
       const _rcMw = async (req, res, next) => {
+        let code = '', b = null;
         try {
-          const b = req && req.method === 'PUT' ? req.body : null;
+          b = req && req.method === 'PUT' ? req.body : null;
           if (!b || typeof b !== 'object' || b.expectedVersion !== undefined || b.patchProto !== undefined || !b.data || b.data.status !== 'lobby' || b.data.gameState != null) return next();
           if (!(req.headers && req.headers.authorization)) return next();   // 沒登入 ⇒ 交給核心擋
           const m = /^\/api\/rooms\/([A-Za-z0-9]{1,12})$/.exec(String(req.originalUrl || req.url || '').split('?')[0]);
           if (!m) return next();
-          const code = m[1].toUpperCase(), old = await db.collection('rooms').findOne({ _id: code }, { projection: { _version: 1, status: 1, hostUid: 1, updatedAt: 1 } });
-          // 同一個建房請求被瀏覽器重送（同房主、剛建好、還沒人動過）⇒ 照舊放行，不留下孤兒房
-          if (old && old.status === 'lobby' && old._version === 1 && old.hostUid && old.hostUid === b.data.hostUid && Date.now() - old.updatedAt < 120000) return next();
-          if (old) return res.status(409).json({ conflict: true, currentVersion: old._version ?? null, room: null });
-          // 核心真的建好了才清（沒通過驗證的請求不會動到資料）；清完才回應 ⇒ 不會刪到新房間的聊天
-          const send = res.json.bind(res);
-          res.json = (o) => { if (!o || o.ok !== true) return send(o); db.collection('messages').deleteMany({ roomCode: code }).catch(() => {}).then(() => send(o)); return res; };
-        } catch (_e) { /* 照舊放行 */ }
+          code = m[1].toUpperCase();
+        } catch (_e) { return next(); }   // 看不懂的請求照舊交給核心
+        const host = String(b.data.hostUid || ''), taken = (v) => res.status(409).json({ conflict: true, currentVersion: v, room: null });
+        for (let k; (k = _rcBusy.get(code)) && Date.now() < k.until;) { if (!host || k.host !== host) return taken(null); await k.p; }
+        const me = { host, until: Date.now() + RC_BUSY_MS }; me.p = new Promise((ok) => { me.done = () => { if (_rcBusy.get(code) === me) _rcBusy.delete(code); clearTimeout(me.tm); ok(); }; });
+        me.tm = setTimeout(me.done, RC_BUSY_MS); if (me.tm && me.tm.unref) me.tm.unref();
+        _rcBusy.set(code, me);
+        // 回應送出（核心寫完，或擋下）才放開；連線中途斷掉不放，等核心寫完
+        const send = res.json.bind(res), end = (o) => { me.done(); return send(o); };
+        res.json = end; if (typeof res.once === 'function') res.once('finish', me.done);   // 不是用 json 回的（框架代回錯誤）也放開；連線中途斷掉不會有 finish
+        let old;
+        try { old = await db.collection('rooms').findOne({ _id: code }, { projection: { _version: 1, status: 1, hostUid: 1, updatedAt: 1 } }); }
+        catch (_e) { return res.status(503).json({ error: '建立房間失敗，請再試一次' }); }
+        // 同一個建房請求被瀏覽器重送（同房主、剛建好、還沒人動過）⇒ 回那間房，不留下孤兒房。改走核心的讀取（登入照樣由核心驗）
+        if (old && old.status === 'lobby' && old._version === 1 && old.hostUid && old.hostUid === b.data.hostUid && Date.now() - old.updatedAt < 120000) {
+          req.method = 'GET';
+          res.json = (o) => end(o && o.room ? { ok: true, version: o.room._version, room: o.room } : o);
+          return next();
+        }
+        if (old) return taken(old._version ?? null);
+        // 核心真的建好了才清（沒通過驗證的請求不會動到資料）；清完才回應
+        const t0 = Date.now();
+        res.json = (o) => { if (!o || o.ok !== true) return end(o); db.collection('messages').deleteMany({ roomCode: code, createdAt: { $lt: t0 } }).catch(() => {}).then(() => end(o)); return res; };
         return next();
       };
       app.use(_rcMw);
@@ -7191,7 +7213,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const st = (app._router && app._router.stack) || (app.router && app.router.stack) || [];
       const mi = st.map((l) => l && l.handle).lastIndexOf(_rcMw), fr = st.findIndex((l) => !!(l && l.route)), ok = mi > 0 && fr >= 0 && fr < mi;
       if (ok) st.splice(fr, 0, st.splice(mi, 1)[0]);
-      console.log('[rooms] create-fresh middleware (v2.25) hoisted=' + ok);
+      console.log('[rooms] create-fresh middleware (v2.36) hoisted=' + ok);
     } catch (e) { console.warn('[rooms] create-fresh 啟用失敗,略過(不影響服務):', e && e.message); }
     // <<< v225-room-create-fresh
 
@@ -9132,17 +9154,24 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //   ・負擔：只有按回放、或對局結束後那一次完整回應才會跑。兩個開關都攤開 ⇒ 只看記憶體。對戰中的輪詢只多一個布林判斷。
     const TRM_DEFAULT = { site: true, comm: false };
     const TRM_PATH = '/api/replay/admin/open';
-    let _trmCfg = null, _trmCfgAt = 0;
-    async function tournReplayOpenConfig() {
-      const now = Date.now();
-      if (_trmCfg && now - _trmCfgAt < 10000) return _trmCfg;
-      try {
-        const doc = await db.collection('tournamentConfig').findOne({ _id: 'replayOpen' });
-        _trmCfg = { site: doc && typeof doc.site === 'boolean' ? doc.site : TRM_DEFAULT.site, comm: doc && typeof doc.comm === 'boolean' ? doc.comm : TRM_DEFAULT.comm };
-      } catch (e) { _trmCfg = _trmCfg || { ...TRM_DEFAULT }; }   // 讀不到 ⇒ 沿用上一份
-      _trmCfgAt = now;
-      return _trmCfg;
+    // ⭐v2.36（Sol 6.2 複審 v6.767 P1）「沒有設定」和「讀不到設定」分開：讀不到 ⇒ 兩種賽事都先遮住（不沿用過期的公開設定），下一個人再讀一次。
+    //   同時進來的請求共用同一次讀取；管理員存檔後換一次版本 ⇒ 存檔前就開始的讀取，結果不留也不用。
+    let _trmCfg = null, _trmCfgAt = 0, _trmGen = 0, _trmRead = null;
+    /** 讀不到 ⇒ 丟錯。 */
+    async function tournReplayOpenRead() {
+      for (;;) {
+        if (_trmCfg && Date.now() - _trmCfgAt < 10000) return _trmCfg;
+        const gen = _trmGen, rd = _trmRead || (_trmRead = db.collection('tournamentConfig').findOne({ _id: 'replayOpen' }));
+        let doc;
+        try { doc = await rd; } finally { if (_trmRead === rd) _trmRead = null; }
+        if (gen !== _trmGen) continue;   // 等的期間設定改過 ⇒ 重讀
+        const v = (k) => (doc && typeof doc[k] === 'boolean' ? doc[k] : TRM_DEFAULT[k]);
+        _trmCfg = { site: v('site'), comm: v('comm') }; _trmCfgAt = Date.now();
+        return _trmCfg;
+      }
     }
+    const _trmBump = () => { _trmGen++; _trmCfg = null; _trmRead = null; };
+    const tournReplayOpenConfig = () => tournReplayOpenRead().catch(() => ({ site: false, comm: false }));
     /** 是不是玩家自辦的社群賽；查不到賽事 ⇒ 當成社群賽（寧可遮住）。 */
     const _trmIsComm = (eventId) => _rlCached('k|' + eventId, 60000, async () => {
       const a = await _rlArchives.findOne({ _id: 'arch_' + eventId }, { projection: { communityEvent: 1 } });
@@ -9182,9 +9211,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
       finalLog: _trmLog(b.finalLog, seat), finalState: _trmState(b.finalState, seat),
       snapshots: (b.snapshots || []).map((x) => Object.assign({}, x, { state: _trmState(x.state, seat) })) });
     // 逐動作的資料是壓縮好的 ⇒ 要解開、遮住、再壓回去。同一場同一個視角 60 秒內共用（剛打完的決賽會有很多人一起看）；解不開的那一包就不給。
-    const _trmSteps = new Map();   // matchId|視角|包數 → { at, p }
+    //   ⭐v2.36（Sol P2）重賽會沿用同一個 matchId ⇒ 識別碼加上每一包的長度與結尾（gzip 結尾就是內容的檢查碼），內容換了就重做；不另外算雜湊、不多查。
+    const _trmSteps = new Map();   // matchId|視角|每一包的識別 → { at, p }
     function _trmStepBatches(matchId, seat, batches) {
-      const now = Date.now(), key = matchId + '|' + seat + '|' + batches.length, c = _trmSteps.get(key);
+      const now = Date.now(), key = matchId + '|' + seat + '|' + batches.map((b) => String(b).length + ':' + String(b).slice(-12)).join(','), c = _trmSteps.get(key);
       if (c && now - c.at < 60000) return c.p;
       const p = (async () => {
         const out = [];
@@ -9231,7 +9261,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     app.get(TRM_PATH, async (req, res) => {
       try {
         if (!isTournAdmin(await tournIdentity(req))) return res.status(403).json({ error: '只有管理員可操作' });
-        _trmCfgAt = 0; res.json({ replayOpenApi: 1, ...(await tournReplayOpenConfig()) });
+        _trmBump(); res.json({ replayOpenApi: 1, ...(await tournReplayOpenRead()) });
       } catch (e) { res.status(500).json({ error: '讀取回放設定失敗' }); }
     });
     app.post(TRM_PATH, async (req, res) => {
@@ -9240,8 +9270,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const b = req.body || {}, set = {};
         for (const k of ['site', 'comm']) if (typeof b[k] === 'boolean') set[k] = b[k];
         if (!Object.keys(set).length) return res.status(400).json({ error: '需要 site 或 comm（true/false）' });
-        await db.collection('tournamentConfig').updateOne({ _id: 'replayOpen' }, { $set: { ...set, updatedAt: Date.now() } }, { upsert: true });
-        _trmCfgAt = 0; res.json({ ok: true, replayOpenApi: 1, ...(await tournReplayOpenConfig()) });
+        try { await db.collection('tournamentConfig').updateOne({ _id: 'replayOpen' }, { $set: { ...set, updatedAt: Date.now() } }, { upsert: true }); } finally { _trmBump(); }   // 寫入結果不明也重讀
+        res.json({ ok: true, replayOpenApi: 1, ...(await tournReplayOpenRead()) });
       } catch (e) { res.status(500).json({ error: '儲存回放設定失敗' }); }
     });
     // <<< v235-tourn-replay-mask
@@ -10997,9 +11027,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
         //   只讀一份小投影；每場配對只有這一次。⚠ 座位的 uid 是各瀏覽器的匿名身分，不能拿 Firebase uid 比 ⇒ 比 email（建房時寫入）。
         let _room = null;
         try { _room = await db.collection('rooms').findOne({ _id: code }, { projection: { status: 1, 'seats.email': 1 } }); } catch (e) { _room = null; }
+        const _v = () => (_cmFlow.live(me.uid, body) ? _cmView(me.uid, now) : _cmIdle());   // ⭐v2.36 讀房間的期間回報的分頁關了 ⇒ 不給別的分頁的狀態
         const _s0 = _room && Array.isArray(_room.seats) && _room.seats[0] ? String(_room.seats[0].email || '').trim().toLowerCase() : '';
-        if (!_room || _room.status !== 'lobby' || _s0 !== me.email) return res.status(409).json({ ..._cmView(me.uid, now), error: '找不到你剛建立的房間', code: 'casual-match-room-check' });
-        if (m.phase !== 'create') return res.status(409).json({ ..._cmView(me.uid, now), error: '這場配對已經失效', code: 'casual-match-stale' });   // 讀房間的這段時間配對逾時／被取消
+        if (!_room || _room.status !== 'lobby' || _s0 !== me.email) return res.status(409).json({ ..._v(), error: '找不到你剛建立的房間', code: 'casual-match-room-check' });
+        if (m.phase !== 'create') return res.status(409).json({ ..._v(), error: '這場配對已經失效', code: 'casual-match-stale' });   // 讀房間的這段時間配對逾時／被取消
         if (!_cmFlow.live(me.uid, body)) return res.status(409).json({ ..._cmIdle(), error: '這場配對已經失效', code: 'casual-match-stale' });   // ⭐v2.25 讀房間的這段時間，回報的那個分頁關了
         m.roomCode = code; m.phase = 'done'; m.doneAt = now;
         _cmQueue.delete(m.a.uid); _cmQueue.delete(m.b.uid);
@@ -12125,7 +12156,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       decayEnabled: false,            // ⭐v2.33（站長 2026-12-26：前兩名打到高分就不打了）太久沒打會扣分（見 v233-ranked-decay；預設關）
       decayFloor: 1950, decayGraceDays: 3, decayPerDay: 30,   // 高於這個分數的人、連續幾天沒打計分的對局、之後每天扣幾分（最多扣到這個分數）
       boardIdleDays: 0,               // ⭐v2.33 幾天沒打就暫時不列入排行榜與季末排名（0＝不隱藏）
-      baseGain: 30,                   // ⭐v2.34（站長 2026-12-26：不應該打得多場就把增減調低）定級後，和同分的對手打一場加減幾分；每一場都一樣，與打過幾場無關
+      baseGain: 30,                   // ⭐v2.34（站長 2026-12-26：不應該打得多場就把增減調低）定級後，贏同分的對手加幾分；每一場都一樣，與打過幾場無關
+      loseGain: 30,                   // ⭐v2.36（站長 2026-12-27）定級後，輸同分的對手扣幾分；沒設過 ⇒ 跟 baseGain 一樣（輸的比贏的少 ⇒ 整體分數會慢慢變高）
       gapWeight: 25,                  // ⭐v2.34 定級後，分差的影響（百分比；100＝照 Glicko 原本的預期勝率，0＝完全不看分差）
       showOppTier: true,              // 對戰中顯示對手階級
       showOppRating: false,           // 對戰中顯示對手分數
@@ -12190,6 +12222,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       out.openLog = Array.isArray(r.openLog) ? r.openLog.filter((x) => Array.isArray(x) && x.length === 2 && x.every((n) => Number.isFinite(n) && n >= 0)).slice(-20) : [];
       out.boardIdleDays = _rkClampInt(r.boardIdleDays, 0, 365, D.boardIdleDays);
       out.baseGain = _rkClampInt(r.baseGain, 5, 100, D.baseGain);
+      out.loseGain = _rkClampInt(r.loseGain == null ? out.baseGain : r.loseGain, 5, 100, out.baseGain);   // ⭐v2.36
       out.gapWeight = _rkClampInt(r.gapWeight, 0, 100, D.gapWeight);
       out.showOppTier = r.showOppTier === undefined ? D.showOppTier : r.showOppTier === true;
       out.showOppRating = r.showOppRating === true;
@@ -12314,21 +12347,21 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     // >>> v234-flat-gain
     /** 「同分、同樣 RD 的兩個人打一場加減 gain 分」反推 RD。 */
-    let _rkFloorMemo = { gain: -1, rd: 0 };
+    const _rkFloorMemo = new Map();   // gain → RD（贏、輸各一個值；整數 5～100，最多 96 筆）
     function _rkFloorRd(gain) {
       if (!(gain > 0)) return 0;
-      if (_rkFloorMemo.gain === gain) return _rkFloorMemo.rd;
+      if (_rkFloorMemo.has(gain)) return _rkFloorMemo.get(gain);
       let lo = 30, hi = RK_INIT.rd;
       for (let i = 0; i < 40; i++) { const rd = (lo + hi) / 2, p = { rating: 1500, rd, vol: RK_INIT.vol }; if (_rkGlicko2(p, p, 1).rating - 1500 < gain) lo = rd; else hi = rd; }
-      _rkFloorMemo = { gain, rd: hi };
+      _rkFloorMemo.set(gain, hi);
       return hi;
     }
     /** ⭐v2.34 定級後的一場：
-     *   ・自己與對手都用同一個 RD（由 baseGain 反推）與固定波動率 ⇒ 加減只看分差與勝負，和打過幾場、對手是不是新手無關；雙方都定級後，一方加多少另一方就扣多少。
+     *   ・自己與對手都用同一個 RD（贏由 baseGain、⭐v2.36 輸由 loseGain 反推）與固定波動率 ⇒ 加減只看分差與勝負，和打過幾場、對手是不是新手無關；兩格一樣時，雙方都定級後，一方加多少另一方就扣多少。
      *   ・分差只算 gapWeight％：實測（2026-12-26，813 場）分差 100～300 的高分方勝率約 52%，原公式預期 67～80% ⇒ 高分玩家贏 4 分、輸 37 分。
      *   ・存進資料庫的 RD、波動率仍是 Glicko 原本的算法（定級中的人拿它算、之後要改回去也接得上）。 */
     function _rkFlatRating(cfg, me, opp, score) {
-      const rd = _rkFloorRd(cfg.baseGain), vol = RK_INIT.vol;
+      const rd = _rkFloorRd(score === 1 ? cfg.baseGain : cfg.loseGain), vol = RK_INIT.vol;
       return _rkGlicko2({ rating: me, rd, vol }, { rating: me + (opp - me) * cfg.gapWeight / 100, rd, vol }, score).rating;
     }
     // <<< v234-flat-gain
@@ -13542,6 +13575,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       _rkRwRun = (async () => {
         let err = null;
         try { await _rkDecaySweep(cfg, season); } catch (e) { if (season) throw e; err = e; }
+        if (!season && !err && _rkDcAt) return 0;   // ⭐v2.36 扣分還沒掃完一輪 ⇒ 先不入帳（還沒輪到的人領了獎勵，該扣的天數會被免掉）；下一次接著做
         const n = await _rewards();
         if (err) throw err;
         return n;
@@ -13634,17 +13668,45 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     /** 掃一次。給 season＝季末結算：算到賽季結束那一刻，沒做完就丟錯（名次會永久保存）。只由 _rkRewardSweep 叫（同時只有一個）。 */
     async function _rkDecaySweep(cfg, season) {
-      const real = Date.now(), view = season ? _rkSeasonEndView(cfg, season, real) : null;
-      if (view) cfg = view.cfg;
+      const real = Date.now(), view = season ? _rkSeasonEndView(cfg, season, real) : null, at = _rkDcAt;
+      if (view) cfg = view.cfg; else _rkDcAt = null;
       if (!_rkDecayOn(cfg)) return 0;
       const se = season || await _rkSeasonCached(real);
       if (!se) return 0;
       const now = view ? view.at : Math.min(real, Number(se.endAt) || real), cut = now - cfg.decayGraceDays * RK_DAY_MS;
       if (!(cfg.decaySince > 0) || cfg.decaySince > cut || cfg.openSince > cut) return 0;   // 開啟（或總開關重新打開）還沒滿寬限天數 ⇒ 不可能有人要扣
-      const rows = (await db.collection(RK_PLAYER_COLL).find({ seasonId: se._id, rating: { $gt: cfg.decayFloor }, games: { $gte: _rkPlacedMin(cfg) }, ..._rkIdleCond(cut) },
-        { projection: { email: 1, rating: 1, lastScoredAt: 1, lastPlayedAt: 1, idleFrom: 1, holds: 1, decay: 1 } }).sort({ rating: -1 }).limit(50000).toArray())
-        .filter((p) => { const d = _rkDecayDue(cfg, p, now); return p.email && !_rkOnHold(p) && d.n > d.done; });
-      if (!rows.length) return 0;
+      const st = season || !at || at.season !== se._id ? { season: se._id, last: null, seen: [] } : at;
+      let n = 0;
+      for (;;) {
+        const rows = await _rkDecayNext(cfg, st, now, cut, season ? Infinity : RK_DC_PAGES);
+        if (!season && !st.end) _rkDcAt = st;   // 還沒讀完 ⇒ 下一次從這裡接著讀（排前面的一直不能扣，也輪得到後面的人）
+        if (!rows.length) return n;
+        n += await _rkDecayRows(cfg, se, rows, now, real, season);
+        if (!season || st.end) break;
+      }
+      if (n) console.log('[ranked] 太久沒打扣分', n);
+      return n;
+    }
+    // ⭐v2.36（Sol 6.2 複審 P2）分批讀、分批扣：以前一次把最多 5 萬人讀進記憶體、一口氣扣完。
+    //   一頁 300 人；湊滿 300 個要扣的就停。平常的背景掃描一次最多 20 頁（6,000 人）、約 300～600 人，剩下的下一次接著做；季末結算一路做完。
+    const RK_DC_PAGE = 300, RK_DC_PAGES = 20;
+    let _rkDcAt = null;   // 背景掃描讀到哪裡（重開服務從頭）
+    /** 從 st 的位置往下讀（分數由高到低，走 {seasonId, rating} 索引；同分的用「已看過的」接續），回傳要扣的人；讀完了 st.end＝true。 */
+    async function _rkDecayNext(cfg, st, now, cut, pages) {
+      const out = [];
+      for (let i = 0; i < pages && !st.end && out.length < RK_DC_PAGE; i++) {
+        const l = await db.collection(RK_PLAYER_COLL).find({ seasonId: st.season, rating: st.last === null ? { $gt: cfg.decayFloor } : { $gt: cfg.decayFloor, $lte: st.last }, ...(st.seen.length ? { _id: { $nin: st.seen } } : {}), games: { $gte: _rkPlacedMin(cfg) }, ..._rkIdleCond(cut) },
+          { projection: { email: 1, rating: 1, lastScoredAt: 1, lastPlayedAt: 1, idleFrom: 1, holds: 1, decay: 1 } }).sort({ rating: -1 }).limit(RK_DC_PAGE).toArray();
+        if (l.length < RK_DC_PAGE) st.end = true;
+        if (!l.length) break;
+        const low = l[l.length - 1].rating, same = l.filter((p) => p.rating === low).map((p) => p._id);
+        st.seen = low === st.last ? [...st.seen, ...same] : same; st.last = low;
+        out.push(...l.filter((p) => { const d = _rkDecayDue(cfg, p, now); return p.email && !_rkOnHold(p) && d.n > d.done; }));
+      }
+      return out;
+    }
+    /** 扣這一批。回傳處理好的人數；季末（給 season）有人沒做完就丟錯。 */
+    async function _rkDecayRows(cfg, se, rows, now, real, season) {
       // 還沒續完的結算、正在打的人先不動（同錦標賽獎勵的入帳；打完就重新起算）
       _rkRwHold.clear();   // 先清再讀：讀的期間才出錯的會重新進名單
       const mid = await db.collection(RK_MATCH_COLL).find({ status: 'pending', seasonId: se._id }, { projection: { a: 1, b: 1 } }).limit(5000).toArray();
@@ -13662,7 +13724,6 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (r === 'done') n++;
         else if (season) throw Object.assign(new Error('ranked decay left pending'), { rkMsg: '還有太久沒打的扣分沒有做完' });
       }
-      if (n) console.log('[ranked] 太久沒打扣分', n);
       return n;
     }
     // <<< v233-ranked-decay
@@ -14444,6 +14505,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const cur = _rkSanitizeConfig(curDoc && curDoc.config);
         const patch = req.body && req.body.config && typeof req.body.config === 'object' ? req.body.config : {};
         const cfg = _rkSanitizeConfig({ ...cur, ...patch, rewardSince: cur.rewardSince, openLog: cur.openLog, decaySince: cur.decaySince, openSince: cur.openSince });
+        if (patch.loseGain == null && cur.loseGain === cur.baseGain) cfg.loseGain = cfg.baseGain;   // ⭐v2.36 兩格本來一樣、這次只送贏的那一格（沒重新整理的舊後台）⇒ 跟著一起變，不會不知情地變成不對稱
         if (cfg.enabled !== cur.enabled) {   // ⭐v2.35 記下這一段開放時間
           const log = cur.openLog.length || !cur.enabled ? cur.openLog : [[cur.openSince, 0]], now = Date.now();
           cfg.openLog = (cfg.enabled ? [...log, [now, 0]] : log.map((x, i) => (i === log.length - 1 ? [x[0], now] : x))).slice(-20);
@@ -15320,9 +15382,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
     /** ⭐v2.23 「這次沒有事」的回應（不看、也不清別的分頁的狀態與提示）。 */
     const _rqIdle = () => ({ casualMatchApi: 1, rankedApi: 1, waitingCount: 0, state: 'idle', notice: null });
     /** ⭐v1.95 回應用的設定：這個人在配對中才需要（對手階級等）；沒有任何配對狀態 ⇒ 不讀設定（停用時直接呼叫也零 DB）。 */
-    async function _rqViewAuto(uid, now) {
-      const mid = _rqByUid.get(uid);
-      return _rqView(uid, mid && _rqMatches.has(mid) ? await _rkGetConfig() : null, now);
+    async function _rqViewAuto(uid, now, body) {
+      const mid = _rqByUid.get(uid), cfg = mid && _rqMatches.has(mid) ? await _rkGetConfig() : null;
+      return _rqFlow.live(uid, body) ? _rqView(uid, cfg, now) : _rqIdle();   // ⭐v2.36 讀設定的期間這個分頁結束了 ⇒ 不顯示別的分頁的
     }
     /** 牌組送檢資料（卡號:張數，排序後串起來；C 版用來核對本局實際使用的牌組）。 */
     const _rqDeckSig = (entries) => entries.map((e) => String(e && e.cardId).slice(0, 20) + ':' + (Number(e && e.count) || 0)).sort().join(',').slice(0, 2000);
@@ -15460,6 +15522,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (!_rqQueue.has(me.uid) && !_rqByUid.has(me.uid)) return _rqView(me.uid, null, now);
         const _cg = _rkCfgGen;
         const cfg = await _rkGetConfig();
+        if (!_rqFlow.live(me.uid, body)) return _rqIdle();   // ⭐v2.36（Sol P2）等待期間這個分頁取消了 ⇒ 不更新、不清、不顯示別的分頁的排隊
         // ⭐v1.93 停用或這個人看不到積分賽 ⇒ 不讀賽季、不跑配對；還在搜尋的人移出（已配到的由接受／建房流程自行取消）
         if (_rkDisabled(cfg) || !_rkVisibleFor(cfg, me.email)) {
           if (_rqQueue.size || _rqMatches.size) {
@@ -15472,6 +15535,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const _se = await _rkSeasonCached(now);
         // ⭐v1.95 等待之後同一判準：設定或賽季在等待中改過 ⇒ 重讀
         const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);
+        if (!_rqFlow.live(me.uid, body)) return _rqIdle();   // ⭐v2.36 讀賽季期間取消也一樣
         if (!_ctx) return _rqView(me.uid, cfg, Date.now());
         const season = _ctx.season;
         const now2 = Date.now();   // ⭐v1.93 等待之後一律用新的時間
@@ -15496,8 +15560,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
     app.post('/api/casual-match/queue-poll', async (req, res) => {
       try {
         const me = await _cmAuth(req, res); if (!me) return;
-        const b = req.body || {}, casual = _cmPoll(me.uid, b.casual || {});
+        const b = req.body || {}, cb = b.casual || {}; let casual = _cmPoll(me.uid, cb);
         let ranked = null; try { ranked = await _rqPoll({ uid: me.uid, email: _rkEmail(me.email) }, b.ranked || {}); } catch (e) { /* 下一次再看 */ }
+        if (!_cmFlow.live(me.uid, cb)) casual = _cmIdle();   // ⭐v2.36 等積分賽那邊的期間，一般對戰這一輪取消了
         res.json({ ...casual, ranked });
       } catch (e) { res.status(500).json({ casualMatchApi: 1, error: e.message }); }
     });
@@ -15509,20 +15574,21 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const _m0 = _rqMatches.get(mid0);
         // ⭐v1.95 不是自己的配對（或已不存在）⇒ 沒有事可做：不讀設定（停用時直接呼叫也零 DB）
         if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());   // ⭐v2.25 那個分頁的這一輪已經結束 ⇒ 接受、拒絕都不算
-        if (!_m0 || _rqByUid.get(me.uid) !== _m0.id) return res.json(await _rqViewAuto(me.uid, Date.now()));
+        if (!_m0 || _rqByUid.get(me.uid) !== _m0.id) return res.json(await _rqViewAuto(me.uid, Date.now(), body));
         const _cg = _rkCfgGen;
         const cfg0 = await _rkGetConfig();
         // ⭐v1.93 等待（讀賽季）放在最前面；停用或看不到 ⇒ 不讀賽季（下面的資格檢查會直接取消）
         const _sg = _rkSeasonGen;
+        const _again = (error) => (_rqFlow.live(me.uid, body) ? res.status(503).json({ ..._rqView(me.uid, cfg0, Date.now()), error }) : res.json(_rqIdle()));   // ⭐v2.36 那個分頁關了 ⇒ 不回別的分頁的配對
         const _se0 = (!_rkDisabled(cfg0) && _m0.phase === 'accept' && _rkVisibleFor(cfg0, me.email)) ? await _rkSeasonCached() : null;
-        if (_se0 === undefined) return res.status(503).json({ ..._rqView(me.uid, cfg0, Date.now()), error: '讀取賽季失敗，請再按一次' });
+        if (_se0 === undefined) return _again('讀取賽季失敗，請再按一次');
         // ⭐v1.95 等待之後同一判準（設定或賽季改過 ⇒ 重讀）
         const _ctx = await _rkCtxAfterWait(cfg0, _cg, _se0, _sg);
-        if (!_ctx || _ctx.season === undefined) return res.status(503).json({ ..._rqView(me.uid, cfg0, Date.now()), error: '積分賽設定剛更新，請再按一次' });
+        if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());   // ⭐v2.25 等待期間那個分頁關了
+        if (!_ctx || _ctx.season === undefined) return _again('積分賽設定剛更新，請再按一次');
         const _se = _ctx.season;
         const cfg = _ctx.cfg;
         const now = Date.now();   // 等待之後的時間
-        if (!_rqFlow.live(me.uid, body)) return res.json(_rqIdle());   // ⭐v2.25 等待期間那個分頁關了
         _rqSweep(now);
         const m = _rqMatches.get(mid0);
         if (!m || _rqByUid.get(me.uid) !== m.id || m.phase !== 'accept' || now > m.deadline) return res.json(_rqView(me.uid, cfg, now));
@@ -15579,7 +15645,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const m = _rqMatches.get(mid);
         const _gone = () => res.status(409).json({ ..._rqIdle(), error: '這場配對已經失效', code: 'casual-match-stale' });
         if (!_rqFlow.live(me.uid, body)) return _gone();   // ⭐v2.25 回報的那個分頁已經結束這一輪
-        const _stale = async (t) => res.status(409).json({ ...(await _rqViewAuto(me.uid, t)), error: '這場配對已經失效', code: 'casual-match-stale' });
+        const _v = (c, t) => (_rqFlow.live(me.uid, body) ? _rqView(me.uid, c, t) : _rqIdle());   // ⭐v2.36 等待之後回的狀態：回報的分頁已經結束 ⇒ 不給別的分頁的
+        const _stale = async (t) => res.status(409).json({ ...(await _rqViewAuto(me.uid, t, body)), error: '這場配對已經失效', code: 'casual-match-stale' });
         // ⭐v1.95 重送（上一次已寫入正式配對、只是回應遺失）：同一個房號 ⇒ 直接回成功，不重寫、不取消
         //   ⭐v1.96 回應依「原配對＋房號」產生（玩家之後又開始排隊、_rqByUid 已換成別的配對時，仍回這場的確認結果）
         //   ⭐v1.97 主名單與備援快取用同一個絕對期限（交付後 RQ_ROOM_DONE_KEEP_MS，_rqReplayLive）：讀取時就驗，過期一律安全拒絕（不等掃除）
@@ -15598,7 +15665,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         //   ⭐v1.97 已超過建房的絕對期限（_rqConfirmBy）⇒ 直接判建房逾時並安全拒絕（不等別人的輪詢掃除；在途的那次之後也不會交付）
         if (m.hostUid === me.uid && m.phase === 'verifying') {
           if (now > _rqConfirmBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }
-          return res.status(503).json({ ...(await _rqViewAuto(me.uid, now)), error: '房間確認中，請稍候', code: 'ranked-pending' });
+          return res.status(503).json({ ...(await _rqViewAuto(me.uid, now, body)), error: '房間確認中，請稍候', code: 'ranked-pending' });
         }
         if (m.hostUid !== me.uid || m.phase !== 'create') {
           // ⭐v1.97 自己的配對已取消、而上一次寫入結果不明 ⇒ 試著作廢資料庫那一筆（只作廢未交付的 dlv:0；停用中不做）
@@ -15609,19 +15676,19 @@ import('firebase-admin').then(async ({ default: admin }) => {
         _rqSweep(now);
         if (m.phase !== 'create') {
           if (m.phase === 'cancelled') { try { await _rqVoidIfCommitted(m, now, cfg); } catch (e) { /* 雙方下次排隊結算時會作廢 */ } }
-          return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
+          return res.status(409).json({ ..._v(cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
         }
         if (!RQ_ROOM_RE.test(code)) return _rqErr(res, 400, 'casual-match-room', '房號格式不正確');
         // 賽季先讀好（在標記 verifying 之前）：標記之後的每一個 await 後面都要重驗 phase。停用或看不到 ⇒ 不讀（下面直接取消）
         const _cg = _rkCfgGen, _sg = _rkSeasonGen;
         const _se = (!_rkDisabled(cfg) && _rkVisibleFor(cfg, me.email)) ? await _rkSeasonCached(now) : null;
         now = Date.now();
-        if (m.phase !== 'create' || _rqMatches.get(m.id) !== m) return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
+        if (m.phase !== 'create' || _rqMatches.get(m.id) !== m) return res.status(409).json({ ..._v(cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
         // ⭐v1.97 停用或這個人看不到積分賽 ⇒ 在任何 DB 工作（讀房間）之前就取消（停用時建房端點零 DB；上一次寫入結果不明的那一筆是未交付，之後雙方排隊結算時作廢）
         if (_rkDisabled(cfg) || !_rkVisibleFor(cfg, me.email)) {
           _rqCancel(m, now);
           _rqDropUser(m.a.uid, '積分賽目前沒有開放', now); _rqDropUser(m.b.uid, '積分賽目前沒有開放', now);
-          return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '積分賽目前沒有開放', code: 'casual-match-stale' });
+          return res.status(409).json({ ..._v(cfg, now), error: '積分賽目前沒有開放', code: 'casual-match-stale' });
         }
         if (now > _rqCreateBy(m)) { _rqCreateTimeout(m, now); return _stale(now); }
         // （審查 P3-1）過了首次建房期限又換了房號（重新整理、換裝置）⇒ 原本的建房流程已不在，直接判建房逾時（房客回佇列，不再空等到 55 秒）
@@ -15640,7 +15707,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);
         now = Date.now();
         const cfgR = _ctx ? _ctx.cfg : cfg;
-        if (m.phase !== 'verifying') return res.status(409).json({ ..._rqView(me.uid, cfgR, now), error: '這場配對已經失效', code: 'casual-match-stale' });   // 讀房間期間被取消
+        if (m.phase !== 'verifying') return res.status(409).json({ ..._v(cfgR, now), error: '這場配對已經失效', code: 'casual-match-stale' });   // 讀房間期間被取消
         if (!_rqFlow.live(me.uid, body)) { m.phase = 'create'; m.confirmCode = null; return _gone(); }   // ⭐v2.25 讀房間的期間那個分頁關了 ⇒ 不寫入，讓接手的分頁自己開房
         // ⭐v1.97 等待期間跨過建房的絕對期限 ⇒ 建房逾時（不寫入）
         if (now > _rqConfirmBy(m)) { _rqCreateTimeout(m, now); return res.status(409).json({ ..._rqView(me.uid, cfgR, now), error: '這場配對已經失效', code: 'casual-match-stale' }); }
@@ -15654,7 +15721,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             _rqDropUser(m.a.uid, '積分賽目前沒有開放', now); _rqDropUser(m.b.uid, '積分賽目前沒有開放', now);
             // ⭐v1.97 上一次寫入結果不明 ⇒ 試著作廢那一筆（停用中不做 DB；未交付的 dlv:0 之後由雙方的排隊結算作廢）
             try { await _rqVoidIfCommitted(m, now, cfgR); } catch (e) { /* 雙方下次排隊結算時會作廢 */ }
-            return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '積分賽目前沒有開放', code: 'casual-match-stale' });
+            return res.status(409).json({ ..._v(cfg, now), error: '積分賽目前沒有開放', code: 'casual-match-stale' });
           }
         }
         if (_room === undefined) { m.phase = 'create'; m.roomErr = true; return res.status(503).json({ ..._rqView(me.uid, cfgR, now), error: '房間確認中，請稍候', code: 'ranked-pending' }); }
@@ -15686,7 +15753,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             _rqRequeue(guest, '對手開房失敗，繼續配對', m.doneAt); _rqDropUser(host.uid, '開房失敗，已退出配對', m.doneAt);
             m.pendingCode = got.roomCode;
             try { await _rqVoidIfCommitted(m, m.doneAt, cfg); } catch (e2) { /* 雙方下次排隊結算時會作廢 */ }
-            return res.status(409).json({ ..._rqView(me.uid, cfg, m.doneAt), error: '這場配對已經失效', code: 'casual-match-stale' });
+            return res.status(409).json({ ..._v(cfg, m.doneAt), error: '這場配對已經失效', code: 'casual-match-stale' });
           }
         }
         // ⭐v1.97 寫入期間跨過絕對期限 ⇒ 建房逾時（與掃除同一個判準），不交付
@@ -15697,7 +15764,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const vr = await db.collection(RK_PAIR_COLL).updateOne({ _id: pairing._id, status: 'playing', dlv: 0 }, { $set: { status: 'void', voidReason: 'cancelled', doneAt: now } });
           if (vr && vr.matchedCount) m.commitUnknown = false;
           _rkRoomsDone(code, now, pairing._id);
-          return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
+          return res.status(409).json({ ..._v(cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
         }
         // ⭐v1.97 交付：先以條件寫入把資料庫那一筆標成已交付（dlv:0 → 1；與未交付的作廢互斥），成功才把房號交給雙方
         const delivered = await _rqMarkDelivered(pairing._id, Date.now());
@@ -15707,7 +15774,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (m.phase === 'verifying') _rqCreateTimeout(m, now);
           m.commitUnknown = false;
           _rkRoomsDone(code, now, pairing._id);
-          return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
+          return res.status(409).json({ ..._v(cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
         }
         _rqCheckDelivery(m, _rkCfgCache || cfgR, now);
         if (m.phase !== 'verifying') {
@@ -15715,7 +15782,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           const vr = await db.collection(RK_PAIR_COLL).updateOne({ _id: pairing._id, status: 'playing', dlv: 1 }, { $set: { status: 'void', voidReason: 'cancelled', doneAt: now } });
           if (vr && vr.matchedCount) m.commitUnknown = false;
           _rkRoomsDone(code, now, pairing._id);
-          return res.status(409).json({ ..._rqView(me.uid, cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
+          return res.status(409).json({ ..._v(cfg, now), error: '這場配對已經失效', code: 'casual-match-stale' });
         }
         m.commitUnknown = false;
         m.roomCode = code; m.phase = 'done'; m.doneAt = now; m.everDone = true;

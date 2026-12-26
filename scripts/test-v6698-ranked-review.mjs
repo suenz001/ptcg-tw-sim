@@ -752,11 +752,11 @@ if (!HEAD_FAIL) {
   await mutate('重送不冪等', 'SRV', "          if (_rqReplayLive(m.doneAt, now)) return res.json(_rqHostingView(mid, code));\n", "", 'R2');
   await mutate('不記建房完成', 'SRV', "        _rqRoomDone.set(m.id, { hostUid: m.hostUid, roomCode: code, at: now });\n", "", 'R3');
   await mutate('取消不作廢結果不明的寫入', 'SRV', "          try { await _rqVoidIfCommitted(m, now, cfg); } catch (e) { /* 雙方下次排隊結算時會作廢 */ }\n          return res.json(", "          return res.json(", 'R4');
-  await mutate('處理中回失效', 'SRV', "          return res.status(503).json({ ...(await _rqViewAuto(me.uid, now)), error: '房間確認中，請稍候', code: 'ranked-pending' });", "          return _stale(now);", 'R5');
+  await mutate('處理中回失效', 'SRV', "          return res.status(503).json({ ...(await _rqViewAuto(me.uid, now, body)), error: '房間確認中，請稍候', code: 'ranked-pending' });", "          return _stale(now);", 'R5');
   await mutate('前端 409 也重送', 'PAGE', "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 500;", "return r.code === 'network' || r.code === 'ranked-pending' || r.status >= 400;", 'R6');
   await mutate('等待後判準忽略代次', 'SRV', "        if (cg === _rkCfgGen && sg === _rkSeasonGen) return { cfg, season: se ? _rkSeasonLive(se, Date.now()) : se };",
     "        return { cfg, season: se ? _rkSeasonLive(se, Date.now()) : se };", 'S1');
-  await mutate('輪詢不用等待後判準', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        if (!_ctx) return _rqView(me.uid, cfg, Date.now());",
+  await mutate('輪詢不用等待後判準', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        if (!_rqFlow.live(me.uid, body)) return _rqIdle();   // ⭐v2.36 讀賽季期間取消也一樣\n        if (!_ctx) return _rqView(me.uid, cfg, Date.now());",
     "        const _ctx = { cfg, season: _se ? _rkSeasonLive(_se, Date.now()) : _se };", 'S3');
   await mutate('移除完整配對的一秒節流', 'SRV', '      if (!force && now - _rqPairAt < 1000) return;\n', '', 'M1');
   await mutate('移除建房等待後的設定重讀', 'SRV', "        const _ctx = await _rkCtxAfterWait(cfg, _cg, _se, _sg);\n        now = Date.now();\n        const cfgR",

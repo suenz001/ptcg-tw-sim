@@ -55,7 +55,7 @@ await t('A 定級後加減與打過幾場無關（自己、對手都是）', () 
 await t('B 加減分與給站長看過的表相同，雙方對稱', () => C.table(SRV));
 await t('C 定級賽照舊大幅加減', () => C.placement(SRV));
 await t('D 後台可調、亂填會夾制', () => C.config(SRV));
-await t('E 後台有兩個設定、舊的那個拿掉', () => { for (const k of ["['baseGain','", "['gapWeight','", "'baseGain','gapWeight','seasonResetRatio'"]) assert.ok(ADM.includes(k), k); assert.ok(!ADM.includes("'stableGain'") && !SRV.includes('cfg.stableGain')); });
+await t('E 後台有兩個設定、舊的那個拿掉', () => { for (const k of ["['baseGain','", "['gapWeight','", "'baseGain','loseGain','gapWeight','seasonResetRatio'"]) assert.ok(ADM.includes(k), k); assert.ok(!ADM.includes("'stableGain'") && !SRV.includes('cfg.stableGain')); });
 await t('Y HEAD-FAIL：v6.765', async () => {
   if (!hasBaseCommit(ROOT, BASE)) { shallowSkip('test-v6766 Y', '由 Z 突變涵蓋'); return; }
   const b = readBaseBlob(ROOT, BASE, 'oracle-admin/server_admin_patch.js'); assert.ok(b.ok); for (const k of Object.keys(C)) await assert.rejects(async () => C[k](normEol(b.out)), undefined, k);
