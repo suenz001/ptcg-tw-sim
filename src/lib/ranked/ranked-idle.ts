@@ -36,3 +36,33 @@ export function rankedIdleLeftSec(g: GameState, minutes: number, gameNow: number
   const bySeen = limit - Math.max(0, seenAgoMs), byLog = gameNow !== null && last ? limit - Math.max(0, gameNow - last) : bySeen;
   return Math.max(0, Math.ceil(Math.min(bySeen, byLog) / 1000));
 }
+/**
+ * ⭐v6.767 開局準備的總時間（站長 2026-12-26：有人故意拖著不放寶可夢）。判負與取消都由伺服器做，這裡只算畫面上的倒數。
+ *   一直輪到同一個座位 ⇒ 從輪到他的那一刻起算，換出場寶可夢不會重新算；-1（雙方都還沒準備好）⇒ 用另一個上限，到了取消這一場。
+ */
+export interface RankedSetupWait { key: string; at: number }
+/** 「還在等同一個人」的識別：座位＋對方已完成的步驟（-1 ⇒ 雙方的）。只看做了就回不去的步驟；和伺服器 setupWaitKey 同一套。 */
+export function rankedSetupKey(g: GameState, seat: 0 | 1 | -1): string {
+  const o = g as unknown as Record<string, unknown>;
+  const step = (i: number) => ['setupDone', 'openingDone', 'mulliganCounts', 'pendingMulliganDraw', 'mulliganRevealConfirmed', 'mulliganPostBenchOpen'].map((k) => String(Array.isArray(o[k]) ? (o[k] as unknown[])[i] : '')).join(',');
+  return String(g.id || '') + '|' + seat + '|' + (seat === -1 ? step(0) + '|' + step(1) : step(1 - seat));
+}
+/**
+ * 還在等同一個人 ⇒ 沿用原本的起點；變了 ⇒ 從剛才那一筆紀錄起算。
+ *   第一次看到（重新整理、換裝置）⇒ 用紀錄推算：輪到某個座位，是因為對方完成了一個步驟（自己的步驟、換出場寶可夢都不算）。算不出來 ⇒ null。
+ */
+export function rankedSetupWait(prev: RankedSetupWait | null, g: GameState | null | undefined, seat: 0 | 1 | -1): RankedSetupWait | null {
+  if (!g || g.phase !== 'setup') return null;
+  const key = rankedSetupKey(g, seat);
+  if (prev?.key === key) return prev;
+  const live = !!prev && prev.key.startsWith(String(g.id || '') + '|'), me = seat === -1 ? undefined : g.players?.[seat]?.name;
+  const step = (l: GameState['log'][number]) => (Number(l.timestamp) || 0) > 0 && !/選擇了出場寶可夢|需等對手按下/.test(l.message);
+  const mine = (l: GameState['log'][number]) => seat !== -1 && (l.playerIndex === seat || (l.playerIndex == null && l.message === `${me} 完成準備。`));
+  const last = [...(g.log ?? [])].reverse().find((l) => step(l) && (live || !mine(l)));
+  return last ? { key, at: Number(last.timestamp) } : null;
+}
+/** 還剩幾秒。limit：伺服器給的 [輪到自己, 雙方] 分鐘數（舊伺服器沒有 ⇒ null，不顯示）。 */
+export function rankedSetupLeftSec(w: RankedSetupWait | null, seat: 0 | 1 | -1, limit: number[] | undefined, gameNow: number): number | null {
+  const min = Number(limit?.[seat === -1 ? 1 : 0]) || 0;
+  return w && min > 0 ? Math.max(0, Math.min(min * 60, Math.ceil((w.at + min * 60_000 - gameNow) / 1000))) : null;
+}

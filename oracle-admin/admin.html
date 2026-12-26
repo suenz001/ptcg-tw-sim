@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG 後台 v2.05</title>
+<title>PTCG 後台 v2.06</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -659,7 +659,7 @@ button.danger { background:#b42a23 !important; color:#fff !important; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>PTCG 後台 <span class="small">v2.05</span></h1>
+    <h1>PTCG 後台 <span class="small">v2.06</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -1246,6 +1246,7 @@ const RK_NUM_FIELDS = [
   ['matchRangeMax','配對：最大分數差',10,5000,1],
   ['fleeCooldownSec','雙方都接受後沒開打就離開 ⇒ 幾秒後才能再排（0＝不罰；要開請先把最低版本設成 6.752 以上）',0,3600,1],
   ['idleMinutes','輪到自己時最多可以不動幾分鐘，超過自動判負（只影響之後配對的對局）',1,5,1],
+  ['setupMinutes','開局準備：輪到自己準備時總共幾分鐘，超過自動判負（換寶可夢不會重新算；只影響之後配對的對局）',1,10,1], ['setupBothMinutes','開局準備：雙方都沒準備好，幾分鐘後取消這一場、不計分（只影響之後配對的對局）',2,9,1],
   ['clockMinutes','個人計時：每人每場總額度（分鐘；只影響之後配對的對局）',1,120,1],
   ['rewardSiteChampion','錦標賽獎勵：網站賽冠軍加分',0,500,1], ['rewardSiteRunnerUp','錦標賽獎勵：網站賽亞軍加分',0,500,1], ['rewardSiteTop4','錦標賽獎勵：網站賽四強（3、4 名）加分',0,500,1],
   ['rewardCommChampion','錦標賽獎勵：社群賽冠軍加分',0,500,1], ['rewardCommRunnerUp','錦標賽獎勵：社群賽亞軍加分',0,500,1], ['rewardCommTop4','錦標賽獎勵：社群賽四強（3、4 名）加分',0,500,1],
@@ -1260,7 +1261,7 @@ const RK_GROUPS = [
   ['計分', ['placementGames','dailyScoredCap','pairDailyScoredCap','dayResetHour','baseGain','gapWeight','seasonResetRatio','leaderboardSize','boardMinGames','keepPrevSeasonFrames']],
   ['太久沒打', ['decayEnabled','decayFloor','decayGraceDays','decayPerDay','boardIdleDays']],
   ['配對', ['matchRange','matchRangeStep','matchRangeMax','blockSameIp','showOppTier','showOppRating','fleeCooldownSec']],
-  ['時間', ['clockEnabled','clockMinutes','idleMinutes']],
+  ['時間', ['clockEnabled','clockMinutes','idleMinutes','setupMinutes','setupBothMinutes']],
   ['錦標賽獎勵', ['tournRewardEnabled','rewardSiteChampion','rewardSiteRunnerUp','rewardSiteTop4','rewardCommChampion','rewardCommRunnerUp','rewardCommTop4','rewardMinPlayersSite','rewardMinPlayersComm','rewardSeasonCap']],
 ];
 function rkWindowsText(ws) { return (ws || []).map(w => w.days.join('') + ' ' + w.start + '-' + w.end).join('\n'); }
@@ -1489,7 +1490,7 @@ window.rkPlayerLookup = async function(emailArg) {
     rkRenderPlayer(d); rkMsg('player-msg', '');
   } catch (e) { if (seq === rkAdm.seq) rkMsg('player-msg', '查詢失敗：' + e.message); }
 };
-const RK_VOID_REASONS = { cancelled:'配對取消', 'room-gone':'房間已不存在', 'never-started':'沒有開打', stale:'長時間無人在線', unverifiable:'結果無法驗證',
+const RK_VOID_REASONS = { cancelled:'配對取消', 'room-gone':'房間已不存在', 'never-started':'沒有開打', 'setup-timeout':'開局雙方都沒準備好', stale:'長時間無人在線', unverifiable:'結果無法驗證',
   'game-changed':'對局與配對不符', 'admin-voided':'管理員作廢', 'admin-reverted':'管理員撤銷', 'admin-released':'管理員解除保留' };
 const RK_PAIR_STATUS = { playing:'對戰中', settling:'結算中', done:'已結算', void:'作廢', conflict:'衝突待處置' };
 /** 原因輸入：必填、最多 200 字（伺服器同一個上限）。取消回 null。 */
@@ -5502,10 +5503,17 @@ async function loadMonitor() {
       try { const snap = await _policy(); return (snap.exists() && snap.data().replayRevealOpp === true) ? 'on' : 'off'; }
       catch (e) { return null; }
     })(),
+    // ⭐v6.767 積分賽回放（同一份文件；沒設過 ⇒ 跟一般對戰一樣）、錦標賽回放（伺服器設定）
+    (async function () {
+      if (!_need('settings')) return null;
+      try { const d = (await _policy()).data() || {}; return typeof d.replayRevealOppRanked === 'boolean' ? d.replayRevealOppRanked : d.replayRevealOpp === true; }
+      catch (e) { return null; }
+    })(),
+    _need('settings') ? api('/api/replay/admin/open') : _skip,
   ]);
   const lp = _ok(_r[0]), rd = _ok(_r[1]), dg = _ok(_r[2]), mv = _ok(_r[3]), ns = _ok(_r[4]), cg = _ok(_r[5]), fc = _ok(_r[6]), fd = _ok(_r[7]);
   const thumbSrc = _r[8];
-  const replayReveal = _r[9];
+  const replayReveal = _r[9], replayRanked = _r[10], rpo = _ok(_r[11]);
   const pc = _ok(_need('tourn') ? await api('/api/tourn-player-clock') : _skip);
   if (_seq !== window._monSeq) return;   // 讀的時候又換了頁 ⇒ 不要用舊的那一塊蓋掉新的
   const btnS = 'padding:6px 14px;border:1px solid #a5d6a7;background:#eaf7ea;color:#2e7d32;border-radius:6px;cursor:pointer;font-weight:600;';
@@ -5664,16 +5672,26 @@ async function loadMonitor() {
     + '</div>';
   // ⭐v6.560 線上對戰復盤：要不要攤開對手的手牌與獎賞卡（站長：先預設看不到，玩家反應想看再打開）
   html += '<div id="mon-replay-reveal" data-av="settings" class="mon-row">'
-    + '<div style="font-weight:700;margin-bottom:4px;">回放看得到對手手牌　'
+    + '<div style="font-weight:700;margin-bottom:4px;">一般對戰回放看得到對手的牌　'
     + (replayReveal === 'on' ? '<span id="mon-replay-reveal-state" style="color:#8a6d00;">看得到（全部攤開）</span>'
       : replayReveal === 'off' ? '<span id="mon-replay-reveal-state" style="color:#2e7d32;">看不到（只留自己當時看得到的）</span>'
       : '<span id="mon-replay-reveal-state" style="color:#c62828;">讀不到</span>')
     + '</div>'
-    + '<p class="small muted" style="margin:2px 0 8px;">只影響「休閒線上對戰」結束後自動存下的復盤：關閉時，對手手牌、雙方蓋著的獎賞卡與牌庫在復盤檔裡就是卡背（不會寫進檔案）。'
-    + '本機雙人／vs AI 一律攤開；錦標賽回放不受影響。<br>⚠ 在存檔當下套用：改開關只影響之後打完的對局；玩家端有 10 分鐘快取。設定存在卡牌政策同一份文件（不會多一次讀取）。</p>'
+    + '<p class="small muted" style="margin:2px 0 8px;">只影響一般線上對戰結束後自動存下的復盤：關閉時，對手手牌、雙方蓋著的獎賞卡與牌庫在復盤檔裡就是卡背（不會寫進檔案）。'
+    + '本機雙人／vs AI 一律攤開；積分賽、社群賽、網站賽在下面各自設定。<br>⚠ 在存檔當下套用：改開關只影響之後打完的對局；玩家端有 10 分鐘快取。設定存在卡牌政策同一份文件（不會多一次讀取）。</p>'
     + '<button style="' + btnS + '" onclick="monSetReplayReveal(false, this)">看不到（預設）</button> '
     + '<button style="' + btnW + '" onclick="monSetReplayReveal(true, this)">看得到</button>'
     + '</div>';
+  // ⭐v6.767（站長 2026-12-26）回放要不要攤開雙方的牌：積分賽、網站賽、社群賽各一個開關
+  const replayRow = (id, title, st, help, fn) => '<div id="' + id + '" data-av="settings" class="mon-row">'
+    + '<div style="font-weight:700;margin-bottom:4px;">' + title + '　'
+    + (st === null ? '<span style="color:#c62828;">讀不到</span>' : st ? '<span style="color:#8a6d00;">看得到（全部攤開）</span>' : '<span style="color:#2e7d32;">看不到</span>') + '</div>'
+    + '<p class="small muted" style="margin:2px 0 8px;">' + help + '</p>'
+    + '<button style="' + btnS + '" onclick="' + fn + '(false, this)">看不到</button> <button style="' + btnW + '" onclick="' + fn + '(true, this)">看得到</button></div>';
+  html += replayRow('mon-replay-ranked', '積分賽回放看得到對手的牌', replayRanked, '只影響之後打完的對局（存檔當下決定）；玩家端有 10 分鐘快取。沒設定過就跟上面「一般對戰」一樣。', 'monSetReplayRanked');
+  const _rpHelp = '看不到：手牌、牌庫、蓋著的獎賞卡伺服器都不送出；參賽者本人仍看得到自己那一側，管理員看得到全部。改了立刻生效，以前的場次也一起。';
+  html += replayRow('mon-replay-comm', '社群賽回放看得到雙方的牌', rpo && rpo.replayOpenApi === 1 ? rpo.comm : null, _rpHelp, 'monSetReplayComm');
+  html += replayRow('mon-replay-site', '網站賽回放看得到雙方的牌', rpo && rpo.replayOpenApi === 1 ? rpo.site : null, _rpHelp, 'monSetReplaySite');
   html += '</div>';
 
   // ── ② 玩家端異常指紋 ────────────────────────────────────────────────
@@ -5844,7 +5862,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.766';
+window.SITE_VERSION_HINT = '6.767';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
@@ -5922,6 +5940,19 @@ window.monSetReplayReveal = async function (on, btn) {
   }
   await loadMonitor();
 };
+// ⭐v6.767 積分賽／社群賽／網站賽的回放開關
+async function monSetReplayX(btn, save) {
+  const _t0 = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '處理中…'; }
+  try { await save(); } catch (e) { alert('設定失敗：' + ((e && e.message) || e)); if (btn) { btn.disabled = false; btn.textContent = _t0; } return; }
+  await loadMonitor();
+}
+window.monSetReplayRanked = (on, btn) => (on && !confirm('確定要讓積分賽的回放看得到對手的手牌、獎賞卡與牌庫？（只影響之後打完的對局）')) ? undefined
+  : monSetReplayX(btn, () => setDoc(doc(dbF, 'config', 'cardPolicy'), { replayRevealOppRanked: !!on }, { merge: true }));
+const monSetReplayTourn = (key, name) => (on, btn) => (on && !confirm('確定要讓' + name + '的回放看得到雙方全部的牌？（以前的場次也一起）')) ? undefined
+  : monSetReplayX(btn, async () => { const r = await api('/api/replay/admin/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [key]: !!on }) }); if (!r || r.error) throw new Error((r && r.error) || '?'); });
+window.monSetReplayComm = monSetReplayTourn('comm', '社群賽');
+window.monSetReplaySite = monSetReplayTourn('site', '網站賽');
 window.monSetFriendsDm = async function (enabled, btn) {
   if (enabled && !confirm('確定要開啟好友私聊？開啟後互為好友的玩家可以直接私聊（需要「好友功能」總開關也是啟用狀態；已載入的頁面要重新整理）。')) return;
   const _t0 = btn ? btn.textContent : '';
@@ -10056,7 +10087,7 @@ function normalizeWinReason(raw, firstTurn) {
   if (/抽乾牌庫|抽不到牌|牌庫空了/.test(s)) return '🃏 對手抽乾牌庫';
   if (/勝利象徵|特殊勝利條件/.test(s)) return '⭐ 特殊勝利條件 (勝利象徵)';
   if (/投降|認輸/.test(s)) return '🏳️ 對手投降';
-  if (/超時|逾時|逾過/.test(s)) return '⏰ 對手超時';
+  if (/超時|逾時|逾過|閒置逾|準備逾/.test(s)) return '⏰ 對手超時';
   // v1.25: 離開類再依回合細分 — 第一回合(含開局設置)離開多為開房者掛機；其他回合離開多為中途認輸放棄
   if (/中途離開|離開房間|斷線|斷開|退出|不在場|disconnect|技不如人|先行離開/i.test(s)) return firstTurn ? '👋 玩家於第一回合離開' : '👋 玩家中途離開';  // v1.43 合併現行措辭「對手承認技不如人，先行離開了」(舊措辭=中途離開,同一事件)
   return '其他：' + s.slice(0, 30);

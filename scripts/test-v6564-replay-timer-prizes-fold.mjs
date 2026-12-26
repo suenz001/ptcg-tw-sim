@@ -138,7 +138,7 @@ function pageScenarios(pg, lib) {
       && run('battle', false, 0, false) === false && run('battle', false, 1, false) === false && run('battle', true, 1, false) === true && run('replay', false, 1, false) === true;
   }
   // P2：兩個 derived 的定義＋下方縮圖條件（舊檔自己的獎賞是卡背 ⇒ 不畫成翻正面）
-  r.P2 = /const replayShowsOwnPrizes = \$derived\(isTReplay && !replayRevealAll\);/.test(pg) && /const replayShowsMyPrizes = \$derived\(replayShowsHidden \|\| replayShowsOwnPrizes\);/.test(pg)
+  r.P2 = /const replayShowsOwnPrizes = \$derived\(isTReplay && !replayRevealAll && replayHasSeat\);/.test(pg) && /const replayShowsMyPrizes = \$derived\(replayShowsHidden \|\| replayShowsOwnPrizes\);/.test(pg)
     && /\{@const _pz = myPlayer\?\.prizes\[i\]\}\{@const _pc = _pz && \(_pz\.faceUp \|\| replayShowsMyPrizes\) \? getCard\(_pz\.cardId\) : null\}/.test(pg)
     && /class:prize-faceup=\{!!_pz && \(!!_pz\.faceUp \|\| \(replayShowsMyPrizes && !!_pc\)\)\}/.test(pg)
     && /\{@const _pz = oppPlayer\?\.prizes\[i\]\}\{@const _pc = _pz && \(_pz\.faceUp \|\| replayShowsHidden\) \? getCard/.test(pg);

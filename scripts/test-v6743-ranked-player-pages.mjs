@@ -108,7 +108,7 @@ await t('A5 季末結算與排行榜同一份判準：定級場數 0 時，沒�
   const r = await L.call(ME, 'GET', '/api/ranked/leaderboard');
   assert.ok(!r.body.rows.some((x) => x.rating === 1900), '0 場的人不應上榜');
   assert.equal(r.body.minGames, 1);
-  assert.ok(SRC.includes('const standings = (await _rkStandingsRows(cfg, s._id, size, Infinity, 50, Math.min(nowMs, Number(s.endAt) || nowMs))).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
+  assert.ok(SRC.includes('const standings = (await _rkStandingsRows(view.cfg, s._id, size, Infinity, 50, view.at)).map(({ nick, ...row }) => row);'), '季末結算要呼叫同一支 _rkStandingsRows');
   // ⭐v6.744 起過濾改在讀回來之後做（每批讀取量固定）；判準仍只有一份 _rkBoardMinGames
   assert.equal((SRC.match(/games: \{ \$gte: (?!_rkBoardMinGames\(cfg\)|_rkPlacedMin\(cfg\))/g) || []).length + (SRC.match(/\(p\.games \|\| 0\) < minGames/g) || []).length, 1, '上榜門檻只能有一份');
 });

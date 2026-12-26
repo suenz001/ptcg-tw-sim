@@ -77,6 +77,7 @@ export async function mountWorkspace(page,root,{user=true,delay=0}={}) {
       summary:{matches:12,scored:9,unscored:2,voided:1,pending:0,turns:120,turnN:11,dur:6600000,durN:11,first:[6,5],blocked:{'pair-cap':2},voidPairs:{'never-started':3}},daily:[{day:'2026-12-22',n:12}],decks:[{name:'很長的牌組原型名稱測試寬度',n:20,w:11,first:[6,5],second:[5,4]}],
       players:d.users.slice(0,3).map((u,i)=>({email:u.email,nick:'很長的玩家暱稱測試寬度'+i,rating:1600-i*50,rd:80,games:8,wins:5,losses:3,unscored:1,tier:1,placement:false,peakTier:1,peakRating:1650,last:d.now,hold:i===1,banned:i===2,decks:[{name:'很長的牌組原型名稱測試寬度',n:8,w:5}],deckKinds:1,first:[3,1],second:[2,2],opponents:4,topOpp:null}))}};
     if(p==='/api/admin/ranked/standings')return {rankedApi:1,ok:true,season:{id:'rs_fixture1',name:'第一季',settled:true,settledAt:d.now,tierNames:['青銅','白銀','黃金']},standings:[]};
+    if(p==='/api/replay/admin/open')return {replayOpenApi:1,site:true,comm:false};   // ⭐v6.767
     if(p==='/api/tourn-player-clock')return {playerClockApi:1,policy:{enabled:false,minutes:15}};
     if(p.startsWith('/api/tournament/admin/clientdiag'))return {hours:24,summary:{},rows:[],recent:[],fingerprints:[],groups:[],total:0};
     if(p.startsWith('/api/tournament/admin/')||p==='/api/friends/admin/config'||p==='/api/friends/admin/dm-config')return {config:{enabled:true,maxWaitMs:25000,min:'6.752',minutes:3},enabled:true,held:12,rooms:6,floorMin:2};

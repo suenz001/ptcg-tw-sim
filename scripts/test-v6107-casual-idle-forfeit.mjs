@@ -77,7 +77,7 @@ console.log('② 休閒閒置判負必須複用同一個 currentActorSeat（禁�
 // ⚠ 用函式宣告當錨點：檔案其他地方（例如殭屍清掃的註解）也會提到這個名字，
 //   用 indexOf('startCasualIdleForfeit') 會抓到註解、往後取到的不是函式本體 → 假 FAIL。
 const CASUAL_I = patch.indexOf('(function startCasualIdleForfeit()');
-const casualBody = CASUAL_I >= 0 ? patch.slice(CASUAL_I, CASUAL_I + 5000) : '';
+const casualBody = CASUAL_I >= 0 ? patch.slice(CASUAL_I, CASUAL_I + 7000) : '';
 T('休閒判負 pass 存在', () => {
   assert.ok(CASUAL_I >= 0, '找不到 (function startCasualIdleForfeit()');
 });

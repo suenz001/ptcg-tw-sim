@@ -278,7 +278,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { timeoutStep } from '$lib/game/timeout-step';
   import { autoStepCount } from '$lib/game/auto-step';
   import { actionTurnKey } from '$lib/game/action-responsibility';
-  import { rankedIdleMinutes, rankedIdleLeftSec, rankedIdleSeat, RANKED_IDLE_WARN_SEC } from '$lib/ranked/ranked-idle';   // ⭐v6.756 積分賽不動判負
+  import { rankedIdleMinutes, rankedIdleLeftSec, rankedIdleSeat, rankedSetupWait, rankedSetupLeftSec, RANKED_IDLE_WARN_SEC, type RankedSetupWait } from '$lib/ranked/ranked-idle';   // ⭐v6.756 積分賽不動判負
   import { rankedEntryRequested, rankedStatus, rankedReport, rankedReplayWant, rankedReplaySend, rankedBind, rankedResultText, type RankedStatus } from '$lib/ranked/ranked-api';
   import { rankedReplayKind, packRankedReplay, uploadRankedReplay } from '$lib/ranked/ranked-replay-upload';   // ⭐v6.762   // ⭐v6.693 積分賽（⭐v6.742 起：線上大廳／積分賽房才發狀態請求）
   import { createPollSlot } from '$lib/casual-match/poll-slot';
@@ -972,7 +972,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const replayShowsHidden = $derived(isTReplay && replayRevealAll);
   // ⭐v6.564 玩家回報「復盤看不到自己的獎賞卡」：遮蔽的復盤（線上、開關關閉）固定記錄者視角（下方＝自己），
   //   自己那一側的獎賞卡攤開（資料檔 v6.564 起保留自己的獎賞卡；更早存的檔案裡本來就是卡背，照樣顯示卡背）。
-  const replayShowsOwnPrizes = $derived(isTReplay && !replayRevealAll);
+  const replayHasSeat = $derived(tReplay?.meta?.viewerSeat === 0 || tReplay?.meta?.viewerSeat === 1);   // ⭐v6.767 遮住的錦標賽回放，不是參賽者看 ⇒ 沒有「自己那一側」
+  const replayShowsOwnPrizes = $derived(isTReplay && !replayRevealAll && replayHasSeat);
   const replayShowsMyPrizes = $derived(replayShowsHidden || replayShowsOwnPrizes);   // 下方（自己）那一側的獎賞卡要不要翻正面
   // ⭐⭐⭐v6.177 賽程有可能是「上一份好資料」（/bracket 這一發失敗時沿用）⇒ **輪次號碼一律以
   //   /event 的值為準**：/event 是每 3 秒更新的伺服器權威來源，而且 tEvents 只會被成功回應改寫。
@@ -3861,6 +3862,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!game || game.phase !== 'game-over') return;
     if (recordedMatchId === game.id) return;  // 已記錄
     if (isAdminMode) return;                  // admin spy 不寫
+    if (game.setupVoid) return;               // ⭐v6.767 開局就取消的一場不算對戰紀錄
     // v5.409：線上 P1 或 P2 皆 fire（觀戰者 mySeatIdx=-1 跳過）；server $setOnInsert 防重複
     if (mode === 'online' && mySeatIdx !== 0 && mySeatIdx !== 1) return;
     const winner = mode === 'online' && !isTournament && !isTReplay && roomCode &&
@@ -6912,7 +6914,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   async function openReplayData(data: any, kind: 'tournament' | 'casual') {
     replayKind = kind;
     // 一般對戰的復盤：檔案說沒攤開（線上對戰、admin 開關關閉）⇒ 獎賞卡維持蓋著、視角固定在記錄者那一側
-    replayRevealAll = kind === 'tournament' || data?.meta?.revealed !== false;
+    replayRevealAll = data?.meta?.revealed !== false;   // ⭐v6.767 錦標賽也看伺服器給的標記（社群賽預設遮住）；沒有標記＝全部攤開
     tReplay = data;
     // ⚠⚠v6.190 先把上一份盤面清掉再開回放旗標：isTReplay 一旦為 true，桌機獎賞縮圖就會
     //   翻正面（(_pz.faceUp || replayShowsHidden)，v6.560 前是 isTReplay），而底下還有一個 await 才會把 game 換成回放快照。
@@ -7052,7 +7054,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         if (!_replayDecks.my) _replayDecks.my = replayMyDeckName();   // ⭐v6.600 重新整理後牌組清單較晚載入
         replayFetchOppArchetype(g);
         // 線上對戰、遮蔽開關關閉 ⇒ 進行中那份也先遮再存（中離時它會留在瀏覽器裡）
-        const toSave = stepsForStorage(rec.steps, { online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null, revealOpp: replayRevealsOpponent() });
+        const toSave = stepsForStorage(rec.steps, { online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null, revealOpp: replayRevealsOpponent(rkGame) });
         if (toSave) void saveInProgress(rec.gameId, toSave);
       }
     }
@@ -7063,7 +7065,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (g.phase === 'game-over' && (_replayFinalizedId !== g.id || (rec.endKey !== undefined && rec.endKey !== _end)) && rec.steps.length > 0) {
       _replayFinalizedId = g.id; rec.endKey = _end;
       const data = finalizeReplay({ rec, finalState: g, online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null,
-        ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent(), appVersion: VERSION, now: gameClockNow(),
+        ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent(rkGame), appVersion: VERSION, now: gameClockNow(),
         decks: !_store ? undefined : _replayDecks.gameId === g.id ? { my: _replayDecks.my ?? replayMyDeckName(), opp: _replayDecks.opp } : { my: replayMyDeckName() } });   // ⭐v6.600 勝敗＋雙方牌組   // ⭐v6.565 savedAt＝回放終局格的備用結束時刻，跟盤面同一個時鐘
       // ⭐v6.681（sol 6.2 審查 P2）等寫入確認完成才說「已存」；沒存成要照實說（保留下載鈕）。快速換局時只更新同一份資料的狀態
       if (data) {
@@ -11856,6 +11858,19 @@ function _setupSelfPending(g: any, seat: number): string | null {
     return sec <= RANKED_IDLE_WARN_SEC ? { who: seat === mySeatIdx ? 'me' : 'opp', sec } : null;
   });
   // <<< v6756-ranked-idle
+  // >>> v6767-ranked-setup
+  // ⭐v6.767 積分賽開局準備的倒數（站長 2026-12-26）。判負、取消都由伺服器做；上限跟著積分賽狀態一起回來，不多發請求。
+  let rkSetupAt: RankedSetupWait | null = null;
+  const rkSetupLeft = $derived.by<{ who: 'me' | 'opp' | 'both'; sec: number } | null>(() => {
+    if (!rkIdleOn || !game || game.phase !== 'setup' || !(timerNow > 0) || getServerClockOffsetMs() === null) return null;
+    const seat = setupActorSeat(game);
+    rkSetupAt = rankedSetupWait(rkSetupAt, game, seat);
+    const sec = rankedSetupLeftSec(rkSetupAt, seat, rkStatus?.setupMin, gameClockNow());
+    return sec === null ? null : { who: seat === -1 ? 'both' : seat === mySeatIdx ? 'me' : 'opp', sec };
+  });
+  /** 開局準備的時間快到、而且比「不動」的時間先到 ⇒ 顯示這一個。 */
+  const rkSetupFirst = $derived(!!rkSetupLeft && rkSetupLeft.sec <= (rkIdleLeft?.sec ?? RANKED_IDLE_WARN_SEC));
+  // <<< v6767-ranked-setup
 
   // >>> v6689-double-attack-pool-resume
   // 收到對手完成選擇或補位的盤面，以及靜態卡包載好時，都由攻擊方重檢連擊。
@@ -13638,8 +13653,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
        —— 一個是「對手在被倒數」、一個是「我在被倒數」，方向由伺服器權威的 actorSeat 決定。
      ⚠ 手機在背景／鎖屏時看不到任何畫面 ⇒ 仍要靠 v6.151 的 60 秒推播叫醒。彈窗是補強不是取代。 -->
 <!-- ⭐v6.756 積分賽不動判負的倒數：對手在倒數、自己在倒數（放在所有版面分支之外；樣式與錦標賽同一套） -->
-{#if rkIdleLeft?.who === 'opp'}<div class="tourn-idle-warn">⏳ 對手閒置中：{rkIdleLeft.sec > 0 ? `剩 ${rkIdleLeft.sec} 秒未行動將自動判負` : '即將判負'}</div>
-{:else if rkIdleLeft}<div class="tourn-still-here" role="alert"><div class="tsh-title">⏰ 太久沒有操作</div><div class="tsh-body">{#if rkIdleLeft.sec > 0}剩 <strong>{rkIdleLeft.sec}</strong> 秒沒有操作就會被判負。{:else}即將判負，請立刻操作。{/if}</div></div>{/if}
+<!-- ⭐v6.767 開局準備的倒數；快到時換成警告。先到的是「不動」的時間 ⇒ 照舊顯示那一個 -->
+{#if rkSetupLeft}<div class="tourn-idle-warn rk-setup-left" class:urgent={rkSetupLeft.sec <= RANKED_IDLE_WARN_SEC}>⏱ {rkSetupLeft.who === 'opp' ? '對手準備' : '準備時間'} {Math.floor(rkSetupLeft.sec / 60)}:{String(rkSetupLeft.sec % 60).padStart(2, '0')}</div>{/if}
+{#if rkSetupFirst && rkSetupLeft?.who === 'me'}<div class="tourn-still-here" role="alert"><div class="tsh-title">⏰ 還沒準備好</div><div class="tsh-body">{#if rkSetupLeft.sec > 0}剩 <strong>{rkSetupLeft.sec}</strong> 秒沒有準備好就會被判負。{:else}即將判負，請立刻完成準備。{/if}</div></div>{/if}
+{#if !rkSetupFirst}{#if rkIdleLeft?.who === 'opp'}<div class="tourn-idle-warn">⏳ 對手閒置中：{rkIdleLeft.sec > 0 ? `剩 ${rkIdleLeft.sec} 秒未行動將自動判負` : '即將判負'}</div>
+{:else if rkIdleLeft}<div class="tourn-still-here" role="alert"><div class="tsh-title">⏰ 太久沒有操作</div><div class="tsh-body">{#if rkIdleLeft.sec > 0}剩 <strong>{rkIdleLeft.sec}</strong> 秒沒有操作就會被判負。{:else}即將判負，請立刻操作。{/if}</div></div>{/if}{/if}
 {#if isTournament && !isTournSpectator && tMyIdleSec != null && tMyIdleSec <= 60}<div class="tourn-still-here" role="alertdialog" aria-live="assertive"><div class="tsh-title">⏰ 系統已開始計時</div><div class="tsh-body">剩 <strong>{tMyIdleSec}</strong> 秒未行動就會被判負。如果你還在，按一下確認。</div><button class="tsh-btn" disabled={tStillHereBusy} onclick={tStillHere}>{tStillHereBusy ? '確認中…' : '我還在'}</button>{#if tStillHereNote}<div class="tsh-note">{tStillHereNote}</div>{/if}</div>{/if}
 
 {#if isTournament && game && game.phase === 'game-over' && (game.winner === null || game.winner === undefined)}<div class="tourn-return-bar" style="text-align:center;"><p class="muted small" style="margin:0 0 6px;color:#fd0;">⏰ {game.winReason || '本場平手'}{#if game.isDraw} ⇒ 錦標賽平手以「雙敗」計（雙方各記一敗），不需管理員裁定{/if}</p><button class="btn-primary" onclick={tLeaveMatch}>🏆 返回賽事大廳</button></div>{/if}
@@ -14686,7 +14704,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       {#if isSpectator && !seatUnknown}
         <span class="chip spec-chip">👀 觀戰中（看 P{myIdx + 1}）</span>
         <!-- ⭐v6.560 遮蔽的復盤（線上對戰、只含記錄者看得到的資訊）固定記錄者視角，不給切 -->
-        {#if replayRevealAll}
+        {#if replayRevealAll || (isTReplay && !replayHasSeat)}
         <span class="spec-toolbar">
           <button class="spec-btn {spectatorView === 'p1' ? 'active' : ''}"
             onclick={() => spectatorView = 'p1'}>看 P1</button>
@@ -18101,9 +18119,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <span class="gameover-modal-drag-hint">☰ 拖曳移動</span>
       </div>
       <div class="gameover-modal-body">
+        {#if game.setupVoid}
+        <div class="gameover-icon">⏱</div>
+        <h1 class="gameover-title" style="color:#e8d9a0;">本場取消</h1>
+        {:else}
         <div class="gameover-icon">🤝</div>
         <h1 class="gameover-title" style="color:#e8d9a0;">平手</h1>
         <p class="winner-text">本局平手！</p>
+        {/if}
         <p class="muted">{game.winReason}</p>
         {#if rkResultText && rkRoomCode && roomCode === rkRoomCode && (!rkResultGameId || String(game.id ?? '') === rkResultGameId)}<p class="rk-result">{rkResultText}</p>{/if}<!-- ⭐v6.693 積分賽結算 -->
         {#if mode === 'online' || roomCode}
@@ -18496,6 +18519,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .tcname { color: #7fc7ff; font-weight: 600; }
   .tcadmin .tcname { color: #ff7a3d; font-weight: 800; text-shadow: 0 0 6px rgba(255,122,61,0.5); }
   .tourn-idle-warn { position: fixed; top: calc(8px + var(--safe-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 200; background: rgba(40,30,10,0.95); color: #ffd35a; border: 1px solid #a80; border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 700; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  /* ⭐v6.767 開局準備的倒數：要看得到（重抽等待視窗也在上面），但不擋操作 */
+  .tourn-idle-warn.rk-setup-left { z-index: 9997; pointer-events: none; padding: 3px 12px; font-variant-numeric: tabular-nums; }
+  .tourn-idle-warn.rk-setup-left.urgent { color: #ff9a9a; border-color: #e05a5a; }
   /* v6.156「我還在」確認框：置中偏下，避開頂部的 tourn-idle-warn 與底部手牌列 */
   .tourn-still-here { position: fixed; left: 50%; bottom: calc(92px + var(--safe-bottom, 0px)); transform: translateX(-50%); z-index: 9998; width: min(92vw, 360px); background: rgba(40,18,18,0.97); color: #ffe0e0; border: 2px solid #e05a5a; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,0.6); text-align: center; }
   .tourn-still-here .tsh-title { font-size: 15px; font-weight: 800; color: #ff9a9a; margin-bottom: 4px; }
@@ -23404,6 +23430,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .lobby .tcmsg.tcsys { color: #775700; }
     :global(html[data-theme='light']:not([data-battle-view])) .tctime { color: #5b5b6b; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-idle-warn { background: rgba(250,248,245,0.95); color: #775700; border: 1px solid #ffdd55; }
+    :global(html[data-theme='light']:not([data-battle-view])) .tourn-idle-warn.rk-setup-left.urgent { color: #650000; border-color: #e55f5f; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-still-here { background: rgba(248,245,245,0.97); color: #1f0000; border: 2px solid #e55f5f; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-still-here .tsh-title { color: #650000; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-still-here .tsh-body strong { color: #775700; }

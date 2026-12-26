@@ -84,7 +84,7 @@ export async function withTournPerActionSteps(matchId: string, halfTurn: TournSn
  * ⭐v6.595 錦標賽對戰結束時下載復盤檔（玩家建議、站長 2026-10-23：「跟一般對戰的下載方式一樣」）。
  * 伺服器的錦標賽回放（GET /api/tournament/replay，對戰結束後才開放；逐動作格已合併）→ 一般對戰同一種復盤檔格式，
  *   之後一樣可以在「開始對戰 → 🎞️ 復盤」匯入觀看。
- *   ・錦標賽回放本來就是公開、雙方都看得到（?treplay= 分享連結）⇒ revealed=true，不另外遮蔽，也沒有多洩漏任何東西。
+ *   ・遮不遮由伺服器決定（⭐v6.767 網站賽、社群賽各一個後台開關）；這裡照伺服器給的內容存，不會多洩漏任何東西。
  *   ・meta.kind＝'tournament'；viewerSeat＝下載的人坐哪一側（看不出來 ⇒ null，播放時視角自動跟出牌方）。
  *   ・格子缺 logLen（很舊的資料）⇒ 用順序當 logLen；轉完再用 validateReplayData 驗一次，不合格回 null。
  */
@@ -95,6 +95,8 @@ export function tournReplayToData(
   if (!server || typeof server !== 'object') return null;
   const m = (server.meta ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  // ⭐v6.767 伺服器遮過的（社群賽預設）⇒ 檔案照樣標成沒攤開；自己是哪一側以伺服器給的為準
+  const masked = m.revealed === false, own = m.viewerSeat === 0 || m.viewerSeat === 1 ? m.viewerSeat : null;
   const snaps = (Array.isArray(server.snapshots) ? server.snapshots : []) as TournSnap[];
   const data: ReplayData = {
     format: REPLAY_FORMAT,
@@ -106,8 +108,8 @@ export function tournReplayToData(
       finalTurn: typeof m.finalTurn === 'number' ? m.finalTurn : null,
       savedAt: typeof m.endedAt === 'number' && m.endedAt > 0 ? m.endedAt : opts.now,
       appVersion: opts.appVersion,
-      viewerSeat: opts.viewerSeat,
-      revealed: true,
+      viewerSeat: masked ? own : opts.viewerSeat,
+      revealed: !masked,
       // ⭐v6.600 勝敗＋自己的牌組名稱（報名時鎖定的那副）；對手牌組伺服器沒有給 ⇒ 不寫（顯示「未知」、檔名用對手暱稱）
       ...replayLabelFields((server.finalState && typeof server.finalState === 'object' ? server.finalState : null) as GameState | null, opts.viewerSeat, { my: opts.myDeckName }),
     },

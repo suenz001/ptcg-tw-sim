@@ -63,6 +63,7 @@ export function makeDb(seed = {}, opt = {}) {
           else d[k] = v;
         }
         for (const [k, n] of Object.entries(upd.$inc || {})) d[k] = (d[k] || 0) + n;
+        for (const [k, n] of Object.entries(upd.$max || {})) if (d[k] == null || n > d[k]) d[k] = n;   // ⭐v6.767
         for (const [k, x] of Object.entries(upd.$addToSet || {})) { d[k] = Array.isArray(d[k]) ? d[k] : []; if (!d[k].includes(x)) d[k].push(x); }
         for (const [k, x] of Object.entries(upd.$pull || {})) { if (Array.isArray(d[k])) d[k] = d[k].filter((y) => y !== x); }
         // ⭐v6.712 $push（含 $each／$slice）：刪除賽季的紀錄用

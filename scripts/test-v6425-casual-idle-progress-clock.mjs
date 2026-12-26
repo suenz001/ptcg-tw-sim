@@ -115,7 +115,7 @@ function makeDb(clock) {
 // ── 把抽出來的 IIFE 跑起來 ────────────────────────────────────────────────────────
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 async function boot(src, env) {
-  const helpers = ['casualIdleFingerprint', 'casualIdleTrack', 'casualIdleDue'].map((n) => fnSrc(src, n)).filter(Boolean).join('\n');
+  const helpers = ['casualIdleFingerprint', 'casualIdleTrack', 'casualIdleDue', 'setupWaitKey', 'setupWaitTrack', 'setupWaitDue'].map((n) => fnSrc(src, n)).filter(Boolean).join('\n');
   const body = fnSrc(src, 'currentActorSeat') + '\n' + helpers + '\n' + iifeSrc(src);
   let startCb = null, sweep = null;
   const quiet = { log: (m) => { if (env.logs) env.logs.push(String(m)); }, warn: (m) => { if (env.logs) env.logs.push(String(m)); } };

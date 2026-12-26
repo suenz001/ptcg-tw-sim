@@ -27,7 +27,7 @@ T.replay = async ({ page }) => {   // 對戰頁真的那一支：同一局的結
   const h = new Function('saved', `let _replayRec = null, _replayFinalizedId = '', _replayLastHalf = '', lastSavedReplay = null, lastReplayStored = false, replaySaveState = 'none', _replayDecks = {};
     const mode = 'online', myPlayerIndex = 1, aiPlayerIndex = null, VERSION = 'x';
     const createReplayRecorder = (gameId) => ({ gameId, steps: [] }), recordStep = (r, g) => g.phase === 'playing' && !!r.steps.push(g), loadInProgress = async () => null, saveInProgress = () => {}, stepsForStorage = () => null;
-    const replayRevealsOpponent = () => true, replayMyDeckName = () => null, replayFetchOppArchetype = () => {}, gameClockNow = () => 1;
+    const rkGame = false, replayRevealsOpponent = () => true, replayMyDeckName = () => null, replayFetchOppArchetype = () => {}, gameClockNow = () => 1;
     const finalizeReplay = (o) => ({ w: o.finalState.winner ?? null, seat: o.seat }), saveReplay = async (d) => { saved.push(d.w); return 'id'; };
     ${code}; return { f: onReplayGameState, last: () => lastSavedReplay };`)(saved);
   const p = { id: 'g', phase: 'playing', turn: 1 }, over = (winner) => ({ id: 'g', phase: 'game-over', turn: 1, winner });

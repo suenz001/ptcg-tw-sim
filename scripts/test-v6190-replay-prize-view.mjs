@@ -190,7 +190,7 @@ const _rshDef = _gameRaw.match(/const replayShowsHidden = \$derived\(([^\n]*)\);
 const _rshOk = !!_rshDef && _rshDef[1] === 'isTReplay && replayRevealAll';
 // ⭐v6.564（Rule 40）：下方（自己）那一列改用 replayShowsMyPrizes＝replayShowsHidden || replayShowsOwnPrizes（遮蔽的復盤攤開自己的）。
 //   本守衛的情境（錦標賽回放＝攤開、正式對戰）下它與 replayShowsHidden 同值 ⇒ 兩個定義都逐字斷言後同樣展開；遮蔽復盤那一側由 test-v6564 守。
-const _rsmOk = /const replayShowsOwnPrizes = \$derived\(isTReplay && !replayRevealAll\);/.test(_gameRaw) && /const replayShowsMyPrizes = \$derived\(replayShowsHidden \|\| replayShowsOwnPrizes\);/.test(_gameRaw);
+const _rsmOk = /const replayShowsOwnPrizes = \$derived\(isTReplay && !replayRevealAll && replayHasSeat\);/.test(_gameRaw) && /const replayShowsMyPrizes = \$derived\(replayShowsHidden \|\| replayShowsOwnPrizes\);/.test(_gameRaw);
 const gameSrc = _rshOk ? _gameRaw.replace(/\breplayShowsMyPrizes\b(?! = \$derived)/g, _rsmOk ? '(isTReplay && true)' : 'replayShowsMyPrizes').replace(/\breplayShowsHidden\b(?! = \$derived)/g, '(isTReplay && true)') : _gameRaw;
 const mpbSrc  = readFileSync(MPB, 'utf8');
 // 正對照：模板錨點必須還在、腳本／樣式錨點必須不見（helper 內建斷言，抓到就直接炸 —— 這時後面的結論全不可信）

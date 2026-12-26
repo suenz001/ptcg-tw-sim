@@ -19,5 +19,15 @@ export function setReplayRevealOppPref(v: unknown): void {
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(REPLAY_REVEAL_KEY, _reveal ? '1' : '0'); } catch { /* */ }
 }
 
-/** 線上對戰的復盤要不要保留對手的手牌與獎賞卡。 */
-export function replayRevealsOpponent(): boolean { return _reveal; }
+// ⭐v6.767 積分賽另外一個開關（站長 2026-12-26）：同一份設定文件的 `replayRevealOppRanked`；沒設過 ⇒ 跟一般對戰的開關一樣。
+export const REPLAY_REVEAL_RANKED_KEY = 'ptcg_replay_reveal_opp_ranked_v1';
+let _ranked: boolean | null = (() => {
+  try { const v = typeof localStorage !== 'undefined' ? localStorage.getItem(REPLAY_REVEAL_RANKED_KEY) : null; return v === '1' ? true : v === '0' ? false : null; } catch { return null; }
+})();
+export function setReplayRevealRankedPref(v: unknown): void {
+  _ranked = typeof v === 'boolean' ? v : null;
+  try { if (typeof localStorage !== 'undefined') { if (_ranked === null) localStorage.removeItem(REPLAY_REVEAL_RANKED_KEY); else localStorage.setItem(REPLAY_REVEAL_RANKED_KEY, _ranked ? '1' : '0'); } } catch { /* */ }
+}
+
+/** 線上對戰的復盤要不要保留對手的手牌與獎賞卡。ranked：這一場是積分賽。 */
+export function replayRevealsOpponent(ranked = false): boolean { return ranked && _ranked !== null ? _ranked : _reveal; }

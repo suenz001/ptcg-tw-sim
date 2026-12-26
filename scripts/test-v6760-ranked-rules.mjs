@@ -28,7 +28,7 @@ async function play(src, { a = {}, b = {}, room = {}, pair = {}, config = {} } =
 const near = (v, want, tol, m) => assert.ok(Math.abs(v - want) <= tol, (m || '') + ' ' + v + ' ≠ ' + want);
 
 /** 伺服器自動判負真正會寫的那句話（v147 區塊）。 */
-function serverIdleReason(src) { const m = /const reason = (loserName \+ ' [^\n]+);\n/.exec(src); assert.ok(m, '找不到伺服器判負的理由'); return new Function('loserName', 'winnerName', 'mins', 'return ' + m[1])('小華', '小明', 3); }
+function serverIdleReason(src) { const m = /(loserName \+ ' 閒置逾[^\n]+);\n/.exec(src); assert.ok(m, '找不到伺服器判負的理由'); return new Function('loserName', 'winnerName', 'mins', 'return ' + m[1])('小華', '小明', 3); }
 
 const C = {
   // ⭐v6.766（站長 2026-12-26）加減分下限改成「定級後固定基本分」，行為由 test-v6766 守；這裡只留「一直打也不會縮小」。
@@ -107,7 +107,7 @@ await t('Y HEAD-FAIL：v6.759', async () => {
 });
 await t('Z 突變都要翻紅', async () => {
   const alive = [], mut = async (name, a, b, f) => { assert.equal(SRC.split(a).length - 1, 1, '錨點不唯一：' + name); await f(SRC); try { await f(SRC.replace(a, () => b)); alive.push(name); } catch { /* 預期 */ } };
-  await mut('準備階段一律計分', "else if (!started) blockReason = 'not-started';", "else if (!started) blockReason = '';", C.leave); await mut('準備階段一律不計分', "if (leftInSetup) blockReason = '';", 'if (false) {}', C.leave); await mut('不認伺服器自動判負', '(/先行離開|閒置逾/', '(/先行離開/', C.leave); await mut('準備階段也等 30 分鐘', '(p.gameId ? RK_IDLE_GIVEUP_MS : RK_SETUP_GIVEUP_MS)', 'RK_IDLE_GIVEUP_MS', C.gone); await mut('換日後同組還擋', 'e.full.until > now', 'true', C.capDay);
+  await mut('準備階段一律計分', "else if (!started) blockReason = 'not-started';", "else if (!started) blockReason = '';", C.leave); await mut('準備階段一律不計分', "if (leftInSetup) blockReason = '';", 'if (false) {}', C.leave); await mut('不認伺服器自動判負', '(/先行離開|閒置逾|準備逾/', '(/先行離開/', C.leave); await mut('準備階段也等 30 分鐘', '(p.gameId ? RK_IDLE_GIVEUP_MS : RK_SETUP_GIVEUP_MS)', 'RK_IDLE_GIVEUP_MS', C.gone); await mut('換日後同組還擋', 'e.full.until > now', 'true', C.capDay);
   await mut('不看自己有沒有準備好', "(/無回應/.test(winReason) && sd[st.winner] === true && sd[1 - st.winner] !== true)", '/無回應/.test(winReason)', C.leave);
   await mut('第 1 回合離開不計分', "&& meta.finalTurn == null ? 'early-idle'", "&& !(meta.finalTurn >= 2) ? 'early-idle'", C.leave);
   await mut('上榜用定級門檻', 'Math.max(_rkPlacedMin(cfg), cfg.boardMinGames)', '_rkPlacedMin(cfg)', C.board); await mut('PR 也用上榜門檻', '{ seasonId, games: { $gte: _rkPlacedMin(cfg) } }', '{ seasonId, games: { $gte: _rkBoardMinGames(cfg) } }', C.board);

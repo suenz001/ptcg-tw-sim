@@ -1024,6 +1024,8 @@ export interface GameState {
    * ⚠ 純量布林，**不是** per-player 陣列 —— Firestore 不支援巢狀陣列（v6.056／v6.359 事故）。
    */
   isDraw?: boolean;
+  /** ⭐v6.767 積分賽開局雙方都沒準備好，伺服器取消這一場（沒有勝方、不計分，也不是平手）。 */
+  setupVoid?: boolean;
   /**
    * ⭐⭐⭐ v6.361 站長裁定 D-10：「先結算 on-KO 特性再判勝負」用的**單一 action 內暫存**旗標。
    * 由 effects.liftEndgameForOnKoV6361（drain 內）或 engine.applyActionImpl 的延後區塊寫入，

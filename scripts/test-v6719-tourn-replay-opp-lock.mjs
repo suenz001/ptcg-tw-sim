@@ -246,7 +246,8 @@ if (BASE_SAP == null) {
   const stripMemo = (t) => t.replace(/ *\/\/ >>> v203-tid-memo\n[\s\S]*? *\/\/ <<< v203-tid-memo\n/, '').replace(/ *\/\/ >>> v203-tid-memo-end\n[\s\S]*? *\/\/ <<< v203-tid-memo-end\n/, '');
   // ⭐v6.721（Rule 40）server v2.04 在區塊後面新增 v204-champions-archetype（公開冠軍加牌組原型，由 test-v6721 守）⇒ 一併剝掉
   const stripV204 = (t) => t.replace(/ *\/\/ >>> v204-champions-archetype\n[\s\S]*? *\/\/ <<< v204-champions-archetype\n/, '');
-  const strip = (t) => stripV204(stripMemo(BLOCK ? t.replace(BLOCK, '') : t));
+  // ⭐v6.767 區塊裡多記了進行中的賽事名單 ⇒ 還原後的區塊和現行的不同，改用還原後那一份自己的區塊來剝
+  const strip = (t) => { const i = t.indexOf('    // >>> ' + TAG + '\n'), e = '    // <<< ' + TAG + '\n', j = t.indexOf(e); return stripV204(stripMemo(BLOCK && i >= 0 && j > i ? t.slice(0, i) + t.slice(j + e.length) : t)); };
   chk('B4 拿掉本版區塊後，伺服器補丁逐字等於 BASE（原端點與錦標賽區塊都沒動）', strip(revertV6723IfPresent('oracle-admin/server_admin_patch.js', SAP)) === BASE_SAP);
 }
 

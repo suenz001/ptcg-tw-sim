@@ -201,7 +201,8 @@ async function main() {
       if (!evs.some((e) => e.eventId === mm[1])) fail('舊版伺服器僅能驗證近期賽事；歷史對局需先更新伺服器', 4);
     }
     if (cmd === 'replay') {
-      const result = await get('/api/tournament/replay?matchId=' + encodeURIComponent(mid), 60000);
+      const result = await get('/api/tournament/replay?matchId=' + encodeURIComponent(mid), 60000, true);   // v6.767：社群賽回放預設遮住雙方的牌 ⇒ 帶唯讀權杖才拿得到完整盤面
+      if (result && result.meta && result.meta.revealed === false) fail('伺服器給的是遮過的盤面，不能拿來研究');   // 寧可報錯，也不要默默用殘缺的資料
       return out(scrub(Object.assign({ roBattle: 1 }, result)));
     }
     if (!j || !Array.isArray(j.batches)) fail('復盤批次回應不正確');

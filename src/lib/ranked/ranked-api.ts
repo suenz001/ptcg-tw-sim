@@ -40,6 +40,8 @@ export interface RankedStatus {
   reward?: { site: number[]; comm: number[]; minSite: number; minComm: number; cap: number };
   /** ⭐v6.745 個人計時：每人每場總額度（分鐘；0＝沒開） */
   clockMin?: number;
+  /** ⭐v6.767 開局準備的時間上限（分鐘）[輪到自己, 雙方都沒準備好]；舊伺服器沒有這個欄位 */
+  setupMin?: number[];
   /** ⭐v6.744 伺服器讀不到賽季（資料庫暫時異常）；不是「沒有賽季」。 */
   seasonError?: boolean;
   /** ⭐v6.764 自己還沒打完的那一場的房號（正在對戰、座位還在才有；舊伺服器沒有這個欄位） */
@@ -197,6 +199,7 @@ const BLOCK_TEXT: Record<string, string> = {
   'unverifiable': '平手或無法判定勝負',
   'abandoned': '對局沒有正常結束',
   'game-changed': '不是配對時的那一局',
+  'setup-timeout': '雙方都沒有準備好',   // ⭐v6.767
   'conflict': '結算異常，已交由管理員處理',
   'unbound': '開局沒有完成登記',
   'admin-reverted': '管理員已撤銷這場結果',   // ⭐v6.695
