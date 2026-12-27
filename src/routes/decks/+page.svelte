@@ -3178,7 +3178,7 @@
         {#if exportImageError}
           <div class="export-image-error">⚠ 匯出圖片失敗：{exportImageError}</div>
         {:else if !exportingImage}
-          <p class="muted small-note">📸 匯出圖片：純卡牌 grid（4:3 比例，方便手機分享）。卡圖透過 images.weserv.nl 代理載入。</p>
+          <p class="muted small-note">📸 匯出圖片：純卡牌 grid（4:3 比例，方便手機分享）。</p>
         {/if}
 
       {:else}

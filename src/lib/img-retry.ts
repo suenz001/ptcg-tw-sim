@@ -49,10 +49,14 @@
  *      每張圖 REGRANT_COOLDOWN_MS（60 秒）內最多一次、最多 REGRANT_MAX 輪 ⇒ 反覆切 App 不會無限重抓。
  * v6.769（站長：「手機版的卡片顯示不出來 就算我已經查看詳情…還是不顯示 這個問題修了很多次了」）：以前每次都在調「等多久才換路徑」，
  *   換了之後還是只有一條路、而且看不出圖到底有沒有畫出來。盤面／手牌（battleArt）改成「同時有備援」，見 v6769-battle-art-race。
+ * v6.770（官網 12/27～1/4 停機）：後台卡圖來源選「官方原圖」時，以前官網抓不到只會改走圖片代理，而代理也是去官網抓 ⇒ 全部空白。
+ *   現在官網或代理抓不到 ⇒ 馬上改用本站圖庫的縮圖（每張卡一輪試一次）；放大檢視等 5 秒還沒好 ⇒ 先顯示縮圖，原圖好了再換上。
+ *   官網「卡住不回」也要處理（審查 P2-1：延遲載入的圖沒有看門狗會永遠空白、桌機 25 張要 55 秒）⇒ 看得到的官網圖等了 6 秒、
+ *   期間官網一張都沒成功（或連續 3 張失敗）⇒ 判定官網掛了，整頁還沒出來的一次換成縮圖，之後新畫的也直接用縮圖。
  * v6.722：單張圖等滿 45 秒後不再被同主機其他圖片的進度延後；測試站同源的指定縮圖也有退路。
  */
 
-import { cardThumb, isCardThumb } from './cards/thumb';
+import { cardThumb, isCardThumb, isUsingOfficialCardImages, markOfficialImagesDown, officialImagesDown, thumbOf } from './cards/thumb';
 
 const MAX_RETRY = 4;
 const BACKOFF_MS = [1000, 3000, 8000, 20000];
@@ -173,6 +177,8 @@ const RACE_BUSY_MS = 10000;
 const RACE_STEP_MS = 3000;
 const RACE_GIVE_UP_MS = 20000;
 const RACE_MAX = 2;
+/** v6.770 放大檢視等官方原圖多久，還沒好就先顯示縮圖。 */
+export const BIG_WAIT_MS = 5000;
 const READY_MAX = 80;
 /** 官方網址 → 已經載好、解得開的網址；im 留著圖片物件 ⇒ 不會被瀏覽器清掉，也不用再回圖源問一次有沒有更新。 */
 const ready = new Map<string, { src: string; im: HTMLImageElement }>();
@@ -210,7 +216,8 @@ function loadOne(src: string): { done: Promise<HTMLImageElement | null>; stop: (
 function raceBackup(url: string, width: number): boolean {
   if (ready.has(url) || racing.has(url)) return true;
   if (racing.size >= RACE_MAX) return false;
-  const list = [...new Set([proxied(url, width), url])], runs: ReturnType<typeof loadOne>[] = [];
+  // v6.770 選官方原圖時，本站縮圖排最前面（代理也是去官網抓，官網停了兩條都不通）
+  const list = [...new Set([isUsingOfficialCardImages() ? thumbOf(url) : '', proxied(url, width), url])].filter(Boolean), runs: ReturnType<typeof loadOne>[] = [];
   let left = list.length, over = false;
   const finish = () => { if (over) return; over = true; clearTimeout(giveUp); racing.delete(url); runs.forEach((x) => x.stop()); };
   const giveUp = setTimeout(finish, RACE_GIVE_UP_MS);
@@ -252,6 +259,58 @@ export function preloadBattleArt(urls: string[]): () => void {
   return () => { stopped = true; [...preloading.values()].forEach((f) => f()); };
 }
 // <<< v6769-battle-art-race
+
+// >>> v6770-official-hang
+/** 看得到的官網圖等多久、期間一張都沒成功 ⇒ 判定官網掛了。 */
+export const OFFICIAL_DOWN_MS = 6000;
+const OFFICIAL_ERRORS = 3;
+/** 還沒出來的官網圖（不含放大檢視）：節點 → 換成縮圖；officialWait＝其中正在畫面上等的（延遲載入的圖進到畫面才算）。 */
+const officialPending = new Map<Element, () => void>();
+const officialWait = new Set<Element>();
+let officialFrom = 0, officialErrors = 0, officialTimer: ReturnType<typeof setTimeout> | null = null;
+let officialSeen: IntersectionObserver | null = null;
+const isOfficialImage = (url: string) => !!url && thumbOf(url) !== '';
+function armOfficial() {
+  if (officialTimer !== null || officialWait.size === 0 || officialImagesDown()) return;
+  officialTimer = setTimeout(() => {
+    officialTimer = null;
+    if (document.visibilityState === 'hidden' || globalThis.navigator?.onLine === false) officialFrom = Date.now();                             // 背景、斷線的時間不算
+    if (officialWait.size > 0 && Date.now() - officialFrom >= OFFICIAL_DOWN_MS) officialGone();
+    else armOfficial();
+  }, Math.max(200, officialFrom + OFFICIAL_DOWN_MS - Date.now()));
+  (officialTimer as unknown as { unref?: () => void })?.unref?.();
+}
+function officialGone() {
+  markOfficialImagesDown();
+  const all = [...officialPending.values()];
+  officialPending.clear(); officialWait.clear();
+  officialSeen?.disconnect(); officialSeen = null;
+  all.forEach((useIt) => useIt());
+}
+function waitOfficial(node: Element) {
+  if (officialWait.has(node)) return;
+  if (officialWait.size === 0) officialFrom = Date.now();
+  officialWait.add(node);
+  armOfficial();
+}
+function trackOfficial(node: HTMLImageElement, useIt: () => void) {
+  if (typeof document === 'undefined') return;
+  officialPending.set(node, useIt);
+  if (node.getAttribute('loading') !== 'lazy') { waitOfficial(node); return; }
+  if (typeof IntersectionObserver === 'undefined') return;
+  officialSeen ??= new IntersectionObserver((list) => list.forEach((x) => {
+    if (x.isIntersecting && officialPending.has(x.target)) waitOfficial(x.target); else officialWait.delete(x.target);
+  }));
+  officialSeen.observe(node);
+}
+/** 這一格不用再等官網了：載好、失敗、換卡或卸載。 */
+function settleOfficial(node: Element, result?: 'ok' | 'error') {
+  if (result === 'ok') { officialFrom = Date.now(); officialErrors = 0; }
+  if (officialPending.delete(node)) officialSeen?.unobserve(node);
+  officialWait.delete(node);
+  if (result === 'error' && ++officialErrors >= OFFICIAL_ERRORS && !officialImagesDown() && globalThis.navigator?.onLine !== false) officialGone();
+}
+// <<< v6770-official-hang
 
 export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   let original = paramUrl(param) || node.currentSrc || node.src;
@@ -310,6 +369,34 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     isExternalUrl(original) && width <= DEFAULT_PROXY_WIDTH && node.getAttribute('loading') !== 'lazy';
   const awaitingBattleProxy = () =>
     battleArt && tries === 2 && requestedUrl().startsWith('https://images.weserv.nl/');
+  // >>> v6770-official-down
+  /** thumbUsed＝這張卡這一輪已經用過縮圖（本來就是縮圖也算）；thumbBackup＝縮圖是官網抓不到才換上的。 */
+  let thumbUsed = false, thumbBackup = false, bigTimer: ReturnType<typeof setTimeout> | null = null, stopBig: (() => void) | null = null;
+  const forgetThumb = () => { thumbUsed = false; thumbBackup = false; };
+  const useThumb = (): boolean => {
+    const thumb = thumbOf(original);
+    if (isCardThumb(requestedUrl())) thumbUsed = true;
+    if (thumbUsed || !thumb) return false;
+    thumbUsed = thumbBackup = true;
+    node.src = thumb;
+    startWatch();
+    return true;
+  };
+  const clearBig = () => { if (bigTimer !== null) { clearTimeout(bigTimer); bigTimer = null; } stopBig?.(); stopBig = null; };
+  /** 放大檢視：原圖等太久 ⇒ 先顯示縮圖，原圖在背景繼續載，好了再換上。 */
+  const watchBig = () => {
+    clearBig();
+    if (disposed || width <= DEFAULT_PROXY_WIDTH || !canLoadImages() || node.complete || node.getAttribute('loading') === 'lazy' || !thumbOf(original)) return;
+    bigTimer = setTimeout(() => {
+      bigTimer = null;
+      if (disposed || node.complete || requestedUrl() !== original) return;
+      const url = original, big = loadOne(url);                    // 先接手原本那個請求，再換掉畫面上的
+      if (!useThumb()) { big.stop(); return; }
+      stopBig = big.stop;
+      void big.done.then((im) => { if (stopBig === big.stop) stopBig = null; if (im && !disposed && original === url) node.src = url; });
+    }, officialImagesDown() ? 0 : BIG_WAIT_MS);
+  };
+  // <<< v6770-official-down
   const check = (now: number, hidden: boolean): boolean => {
     if (disposed || !loading) { loading = false; return true; }
     if (node.complete) { loading = false; return true; }           // 已載完或已失敗（事件會處理）
@@ -328,6 +415,12 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   };
   const startWatch = () => {
     const cur = requestedUrl();
+    if (isCardThumb(cur)) thumbUsed = true;
+    settleOfficial(node);
+    if (!disposed && !thumbUsed && width <= DEFAULT_PROXY_WIDTH && isOfficialImage(cur) && !shown()) {
+      if (officialImagesDown() && useThumb()) return;                // 已經知道官網掛了 ⇒ 不用再等
+      trackOfficial(node, () => { if (!disposed && !shown()) useThumb(); });
+    }
     if (battleArt) race();
     if (requestedUrl() !== cur) return;                           // 已經換成別處載好的那一份（裡面會重新監看）
     // GitHub Pages 測試站的縮圖與網頁同源，但切換後仍只向外部圖源請求。
@@ -375,13 +468,16 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   const fail = (noted: boolean) => {
     if (disposed) return;
     if (noted) noteProgress(node.currentSrc || node.src);
+    const failed = requestedUrl();
     loading = false;
     node.setAttribute('data-img-retrying', '1');
     clear();
+    settleOfficial(node, noted && isOfficialImage(failed) ? 'error' : undefined);
+    if (useThumb()) return;                                         // v6.770 官網／代理抓不到 ⇒ 馬上改用本站縮圖
     // v6.464：失敗的是本站縮圖（新卡還沒產生縮圖／GitHub Pages 掛掉）⇒ **立刻**改官方原圖，不等退避；
     //   attempt() 第一次（n=0）設的就是官方原圖（original 永遠是呼叫端傳入的官方網址）。
     //   ⚠ 只在縮圖失敗時 0 延遲：官方原圖本身失敗照舊走退避（不可對官方 CDN 連發）。
-    const failedThumb = noted && isCardThumb(node.currentSrc || node.src) && !isCardThumb(original);
+    const failedThumb = noted && !thumbBackup && isCardThumb(node.currentSrc || node.src) && !isCardThumb(original);
     if (noted && prioritiseThumbnail()) {
       // 載入失敗的第一張縮圖先換另一個小圖來源，避免同批手牌立即下載多張大圖。
       tries = 1;
@@ -400,6 +496,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     clear();
     // ⭐v6.769 載好 ⇒ 確認解得開，才算數、才通知其他同卡的格子
     const src = requestedUrl(), url = original;
+    settleOfficial(node, isOfficialImage(src) ? 'ok' : undefined);
     if (!battleArt) {
       // 放大檢視：盤面上有同一張卡 ⇒ 確認解得開才共用
       if (artNodes.has(url) && node.decode) node.decode().then(() => { if (requestedUrl() === src) noteReady(url, src, null, width > DEFAULT_PROXY_WIDTH); }, () => {});
@@ -428,11 +525,11 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     // v6.631：額度已用完的圖，切回前景也再給一輪（原本只有 online 會歸零 ⇒ 弱網下用完就永遠空白）；
     //   審查 P2-2：每張圖 60 秒內最多一次、最多 REGRANT_MAX 輪（反覆切 App 不會無限重抓）
-    if (resetTries) tries = 0;
+    if (resetTries) { tries = 0; forgetThumb(); }
     else if (tries >= MAX_RETRY) {
       const t = Date.now();
       if (regrants >= REGRANT_MAX || t - lastRegrantAt < REGRANT_COOLDOWN_MS) return;
-      regrants++; lastRegrantAt = t; tries = 0;
+      regrants++; lastRegrantAt = t; tries = 0; forgetThumb();
     }
     clear();
     attempt();
@@ -447,7 +544,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
 
   // 掛上時就已經是失敗狀態（例如前一次渲染就壞了）→ 立刻排一次重試
   if (node.complete && node.naturalWidth === 0 && (node.currentSrc || node.src)) onError();
-  else startWatch();                                              // v6.631：還在載入中 ⇒ 交給卡住看門狗
+  else { startWatch(); watchBig(); }                              // v6.631：還在載入中 ⇒ 交給卡住看門狗
 
   return {
     /**
@@ -469,10 +566,12 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
       // v6.631：換卡＝新的一次載入，重新起算。⚠ Svelte 5 的 action update 排在 src 屬性寫入**之前**（審查實測編譯結果）
       //   ⇒ 等這一輪 DOM 更新把新 src 寫上去之後再看；先清掉上一張的監看。
       loading = false;
-      queueMicrotask(startWatch);
+      forgetThumb(); clearBig();
+      queueMicrotask(() => { startWatch(); watchBig(); });
     },
     destroy() {
       disposed = true;
+      clearBig(); settleOfficial(node);
       listen('');
       box?.removeEventListener('click', tap);
       if (raceTimer !== null) clearTimeout(raceTimer);

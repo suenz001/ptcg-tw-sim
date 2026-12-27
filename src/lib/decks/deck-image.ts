@@ -1,3 +1,5 @@
+import { officialImagesDown, thumbOf } from '$lib/cards/thumb';
+
 export interface DeckImageCard {
   name: string;
   imageUrl: string;
@@ -20,10 +22,21 @@ export function deckImageLayout(count: number): { columns: number; width: number
   return { columns, width: columns * (CARD_WIDTH + GAP) + GAP, height: rows * (CARD_HEIGHT + GAP) + GAP };
 }
 
-function loadExportImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
+/** v6.770 圖片代理也是去官網抓；官網停機時改用本站圖庫的縮圖（450px，畫到 245px 的格子夠清楚）。 */
+async function loadExportImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
+  const thumb = thumbOf(url), proxy = 'https://images.weserv.nl/?url=' + encodeURIComponent(url.replace(/^https?:\/\//, ''));
+  if (thumb && officialImagesDown()) return loadCorsImage(thumb, signal);
+  try {
+    return await loadCorsImage(proxy, signal, thumb ? 8000 : 30000);
+  } catch (error) {
+    if (!thumb || signal?.aborted) throw error;
+    return loadCorsImage(thumb, signal);
+  }
+}
+function loadCorsImage(src: string, signal?: AbortSignal, waitMs = 30000): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    const timer = setTimeout(() => failed(), 30000);
+    const timer = setTimeout(() => failed(), waitMs);
     const clear = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', cancelled);
@@ -44,7 +57,7 @@ function loadExportImage(url: string, signal?: AbortSignal): Promise<HTMLImageEl
     img.crossOrigin = 'anonymous';
     img.onload = () => { clear(); resolve(img); };
     img.onerror = failed;
-    img.src = 'https://images.weserv.nl/?url=' + encodeURIComponent(url.replace(/^https?:\/\//, ''));
+    img.src = src;
   });
 }
 

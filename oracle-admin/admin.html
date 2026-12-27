@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PTCG 後台 v2.07</title>
+<title>PTCG 後台 v2.08</title>
 <!-- PWA / iOS Add to Home Screen — v5.002 大師球風格 icon + cache-busting query -->
 <meta name="theme-color" content="#6B3E9C">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -659,7 +659,7 @@ button.danger { background:#b42a23 !important; color:#fff !important; }
 <!-- Main app -->
 <div id="app-section" style="display:none;">
   <header>
-    <h1>PTCG 後台 <span class="small">v2.07</span></h1>
+    <h1>PTCG 後台 <span class="small">v2.08</span></h1>
     <div class="header-actions">
       <span class="my-email" id="my-email"></span>
       <span class="last-update" id="last-update"></span>
@@ -2207,8 +2207,8 @@ async function loadTournamentAdmin() {
       html += '<div style="border:1px solid #e0c56a;border-radius:8px;padding:10px;margin:10px 0;background:#fff8e1;"><b style="color:#8a6d00;">⚖️ 待裁定平手場（' + tieData.ties.length + '）— 對局時限到且雙方獎賞卡數相同</b>';
       tieData.ties.forEach(function (t) {
         html += '<div style="margin:6px 0;">第 ' + t.round + ' 輪：<b>' + escapeHtml(t.p1name || '') + '</b> vs <b>' + escapeHtml(t.p2name || '') + '</b> &nbsp;'
-          + '<button style="' + btnS + '" onclick="tevResolveTie(\'' + t.matchId + '\',0,this)">判 ' + escapeHtml(t.p1name || 'P1') + ' 勝</button> '
-          + '<button style="' + btnS + '" onclick="tevResolveTie(\'' + t.matchId + '\',1,this)">判 ' + escapeHtml(t.p2name || 'P2') + ' 勝</button></div>';
+          + '<button style="' + btnS + '" onclick="tevResolveTie(' + jsArgAttr(t.matchId) + ',0,this)">判 ' + escapeHtml(t.p1name || 'P1') + ' 勝</button> '
+          + '<button style="' + btnS + '" onclick="tevResolveTie(' + jsArgAttr(t.matchId) + ',1,this)">判 ' + escapeHtml(t.p2name || 'P2') + ' 勝</button></div>';
       });
       html += '</div>';
     }
@@ -2217,9 +2217,9 @@ async function loadTournamentAdmin() {
         + '<p style="color:#5a6472;font-size:.85rem;margin:6px 0;">對手棄賽／異常卡住時用；判勝後該場直接晉級。兩格皆無玩家的場無法判勝（請用下方強制完賽）。</p>';
       pendData.pending.forEach(function (t) {
         html += '<div style="margin:8px 0;color:#1a2332;">第 ' + t.round + ' 輪（' + (t.status === 'playing' ? '對戰中' : t.status === 'ready' || t.status === 'pending' ? '等待進場' : t.status) + '）：<b>' + escapeHtml(t.p1name || '（空）') + '</b> vs <b>' + escapeHtml(t.p2name || '（空）') + '</b> &nbsp;'
-          + (t.hasP1 ? '<button style="' + btnS + '" onclick="tevResolveTie(\'' + t.matchId + '\',0,this)">判 ' + escapeHtml(t.p1name || 'P1') + ' 勝</button> ' : '')
-          + (t.hasP2 ? '<button style="' + btnS + '" onclick="tevResolveTie(\'' + t.matchId + '\',1,this)">判 ' + escapeHtml(t.p2name || 'P2') + ' 勝</button> ' : '')
-          + ((t.hasP1 && t.hasP2) ? '<button style="' + btnW + '" onclick="tevRestartMatch(\'' + t.matchId + '\',this)">🔄 重賽（從擲幣開始）</button>' : '')
+          + (t.hasP1 ? '<button style="' + btnS + '" onclick="tevResolveTie(' + jsArgAttr(t.matchId) + ',0,this)">判 ' + escapeHtml(t.p1name || 'P1') + ' 勝</button> ' : '')
+          + (t.hasP2 ? '<button style="' + btnS + '" onclick="tevResolveTie(' + jsArgAttr(t.matchId) + ',1,this)">判 ' + escapeHtml(t.p2name || 'P2') + ' 勝</button> ' : '')
+          + ((t.hasP1 && t.hasP2) ? '<button style="' + btnW + '" onclick="tevRestartMatch(' + jsArgAttr(t.matchId) + ',this)">🔄 重賽（從擲幣開始）</button>' : '')
           + '</div>';
       });
       html += '<details class="admin-more"><summary>賽程完全卡死時</summary><button style="' + btnD + '" onclick="tevForceFinish(this)">⚠️ 強制結束賽事（無冠軍，最終安全閥）</button></details>';
@@ -2258,8 +2258,8 @@ async function loadTournamentAdmin() {
         + '冠軍 <input id="cf-name-' + i + '" value="' + escapeHtml(c.championName || '') + '" style="' + ipS + 'width:130px;"> '
         + '賽事 <input id="cf-event-' + i + '" value="' + escapeHtml(c.eventName || '') + '" style="' + ipS + 'width:130px;"> '
         + '牌組 <input id="cf-deck-' + i + '" value="' + escapeHtml(c.deckName || '') + '" style="' + ipS + 'width:150px;"> '
-        + '<button style="' + btnS + '" onclick="tevChampUpdate(\'' + c.id + '\',' + i + ',this)">儲存</button> '
-        + '<button style="' + btnD + '" onclick="tevChampDelete(\'' + c.id + '\',this)">刪除</button>'
+        + '<button style="' + btnS + '" onclick="tevChampUpdate(' + jsArgAttr(c.id) + ',' + i + ',this)">儲存</button> '
+        + '<button style="' + btnD + '" onclick="tevChampDelete(' + jsArgAttr(c.id) + ',this)">刪除</button>'
         + '</div>';
     });
     html += '</div>';
@@ -4303,7 +4303,9 @@ function renderRoomRow(r, source) {
     : _mainBadge(detectMainPokemon(seat));
   const p1MainBadge = _seatDeckBadge(p1);
   const p2MainBadge = _seatDeckBadge(p2);
-  const turn = (gs?.turn != null) ? gs.turn : '<span class="small">-</span>';
+  // v6.770 房號、回合數、訊息數來自房間文件（玩家端寫得到）⇒ 一律跳脫；放進 onclick 用 jsArgAttr
+  const turn = (gs?.turn != null) ? escapeHtml(String(gs.turn)) : '<span class="small">-</span>';
+  const ridText = escapeHtml(r._id), ridArg = jsArgAttr(r._id);
   // v0.90: Firebase rooms 也可刪
   const showDelete = true;
   // 狀態 badge with icon + Chinese
@@ -4312,14 +4314,14 @@ function renderRoomRow(r, source) {
   else if (r.status === 'lobby') statusBadge = '<span class="status-badge status-lobby">🏠 等待中</span>';
   else statusBadge = '<span class="status-badge status-ended">✅ 已結束</span>';
   // 訊息按鈕 + 計數 badge
-  const msgCount = r.messageCount;
+  const msgCount = r.messageCount === undefined ? undefined : Number(r.messageCount) || 0;
   let msgBtn;
   if (msgCount === undefined) {
-    msgBtn = `<button class="btn-msg" onclick="showMessagesModal('${r._id}', '${source}')">訊息</button>`;
+    msgBtn = `<button class="btn-msg" onclick="showMessagesModal(${ridArg}, '${source}')">訊息</button>`;
   } else if (msgCount === 0) {
-    msgBtn = `<button class="btn-msg empty" onclick="showMessagesModal('${r._id}', '${source}')">訊息 0</button>`;
+    msgBtn = `<button class="btn-msg empty" onclick="showMessagesModal(${ridArg}, '${source}')">訊息 0</button>`;
   } else {
-    msgBtn = `<button class="btn-msg has-msg" onclick="showMessagesModal('${r._id}', '${source}')">訊息 ${msgCount}</button>`;
+    msgBtn = `<button class="btn-msg has-msg" onclick="showMessagesModal(${ridArg}, '${source}')">訊息 ${msgCount}</button>`;
   }
   // v0.31: 用 trunc-inner div 包住，避免長名字撐爆 row
   const p1FullName = p1?.uid ? (p1.name || '?') : '';
@@ -4327,20 +4329,20 @@ function renderRoomRow(r, source) {
   const roomNameFull = r.roomName || '';
   return `
     <tr>
-      <td title="${escapeHtml(roomNameFull)}"><b class="mono">${r._id}</b><div class="small"><span class="trunc-inner">${escapeHtml(roomNameFull)}</span></div></td>
+      <td title="${escapeHtml(roomNameFull)}"><b class="mono">${ridText}</b><div class="small"><span class="trunc-inner">${escapeHtml(roomNameFull)}</span></div></td>
       <td class="${p1Class}" title="${escapeHtml(p1FullName)}"><div class="trunc-inner">${p1Name}</div>${p1MainBadge}</td>
       <td class="${p2Class}" title="${escapeHtml(p2FullName)}"><div class="trunc-inner">${p2Name}</div>${p2MainBadge}</td>
       <td>${statusBadge}<div class="small">第 ${turn} 回合</div></td>
       <td title="${updatedStr}">${ageMin === null ? '-' : ageMin < 1 ? '剛剛' : ageMin < 60 ? ageMin + ' 分鐘前' : ageMin < 1440 ? Math.floor(ageMin / 60) + ' 小時前' : updatedStr}</td>
-      <td class="row-acts">${r.status === 'playing' ? `<button class="btn-deck" onclick="openSpyWindow('${r._id}', '${source}')" title="隱身觀戰（玩家看不到）">觀戰</button>` : ''}
-        <button class="btn-deck" onclick="showDeckModal('${r._id}', '${source}')">牌組</button> ${msgBtn}
-        <details class="admin-more"><summary>更多</summary><button class="btn-deck" onclick="showRoomDiag('${r._id}', '${source}')">卡死診斷</button>${showDelete ? ` <button class="tiny danger" onclick="deleteRoomBySource('${r._id}', '${source}')" title="${source === 'firebase' ? '刪除測試站房間（含聊天訊息）' : '刪除正式站房間'}">刪除房間</button>` : ''}</details></td>
+      <td class="row-acts">${r.status === 'playing' ? `<button class="btn-deck" onclick="openSpyWindow(${ridArg}, '${source}')" title="隱身觀戰（玩家看不到）">觀戰</button>` : ''}
+        <button class="btn-deck" onclick="showDeckModal(${ridArg}, '${source}')">牌組</button> ${msgBtn}
+        <details class="admin-more"><summary>更多</summary><button class="btn-deck" onclick="showRoomDiag(${ridArg}, '${source}')">卡死診斷</button>${showDelete ? ` <button class="tiny danger" onclick="deleteRoomBySource(${ridArg}, '${source}')" title="${source === 'firebase' ? '刪除測試站房間（含聊天訊息）' : '刪除正式站房間'}">刪除房間</button>` : ''}</details></td>
     </tr>
   `;
 }
 
 function escapeHtml(s) {
-  return String(s || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+  return String(s || '').replace(/[<>&"']/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 // ── Deck modal (room decks) ──────────────────────────────────────
@@ -4387,11 +4389,11 @@ window.showRoomDiag = async function(code, source) {
     }
     if (ageMin !== null && ageMin > 3) diag.push('⏱ 最後更新已 ' + ageMin + ' 分鐘前 — 對手可能離線/掛機（非引擎卡死）。');
     html = '<div class="small" style="line-height:1.8">'
-      + '<b>狀態</b>：' + room.status + ' | phase=' + g.phase + ' | turnPhase=' + g.turnPhase + ' | turn=' + g.turn + ' | activePlayerIndex=' + g.activePlayerIndex + '<br>'
-      + '<b>P1</b> ' + escapeHtml(seats[0] && seats[0].name || '?') + '：' + escapeHtml(nm(a0 && a0.cardId)) + (a0 ? (' (扣' + (a0.damage || 0) + (a0.status ? (' ' + a0.status) : '') + (a0.cantRetreatNextTurn ? ' 禁退' : '') + ')') : '') + '<br>'
-      + '<b>P2</b> ' + escapeHtml(seats[1] && seats[1].name || '?') + '：' + escapeHtml(nm(a1 && a1.cardId)) + (a1 ? (' (扣' + (a1.damage || 0) + (a1.status ? (' ' + a1.status) : '') + (a1.cantRetreatNextTurn ? ' 禁退' : '') + ')') : '') + '<br>'
-      + 'pendingSelection=' + (g.pendingSelection ? escapeHtml((g.pendingSelection.effectKey || g.pendingSelection.type) + ' actor=' + g.pendingSelection.actorIdx) : '-') + ' | pendingPrizes=' + JSON.stringify(g.pendingPrizes || []) + '<br>'
-      + 'setupDone=' + JSON.stringify(g.setupDone || []) + ' mulliReveal=' + JSON.stringify(g.mulliganRevealConfirmed || []) + ' pendingMulli=' + JSON.stringify(g.pendingMulliganDraw || []) + ' postBench=' + JSON.stringify(g.mulliganPostBenchOpen || []) + '<br>'
+      + '<b>狀態</b>：' + escapeHtml(room.status + ' | phase=' + g.phase + ' | turnPhase=' + g.turnPhase + ' | turn=' + g.turn + ' | activePlayerIndex=' + g.activePlayerIndex) + '<br>'
+      + '<b>P1</b> ' + escapeHtml(seats[0] && seats[0].name || '?') + '：' + escapeHtml(nm(a0 && a0.cardId)) + (a0 ? escapeHtml(' (扣' + (a0.damage || 0) + (a0.status ? (' ' + a0.status) : '') + (a0.cantRetreatNextTurn ? ' 禁退' : '') + ')') : '') + '<br>'
+      + '<b>P2</b> ' + escapeHtml(seats[1] && seats[1].name || '?') + '：' + escapeHtml(nm(a1 && a1.cardId)) + (a1 ? escapeHtml(' (扣' + (a1.damage || 0) + (a1.status ? (' ' + a1.status) : '') + (a1.cantRetreatNextTurn ? ' 禁退' : '') + ')') : '') + '<br>'
+      + 'pendingSelection=' + (g.pendingSelection ? escapeHtml((g.pendingSelection.effectKey || g.pendingSelection.type) + ' actor=' + g.pendingSelection.actorIdx) : '-') + ' | pendingPrizes=' + escapeHtml(JSON.stringify(g.pendingPrizes || [])) + '<br>'
+      + escapeHtml('setupDone=' + JSON.stringify(g.setupDone || []) + ' mulliReveal=' + JSON.stringify(g.mulliganRevealConfirmed || []) + ' pendingMulli=' + JSON.stringify(g.pendingMulliganDraw || []) + ' postBench=' + JSON.stringify(g.mulliganPostBenchOpen || [])) + '<br>'
       + '最後更新：' + (ageMin !== null ? (ageMin + ' 分鐘前') : '?')
       + '</div>';
   }
@@ -4404,11 +4406,11 @@ window.showDeckModal = async function(code, source) {
   // 先彈窗顯示 loading，再等卡片資料 + 房間資料
   document.getElementById('modal-container').innerHTML = `
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
-      <div class="modal"><h3>🃏 房間 ${code} 的牌組</h3><div class="empty">Loading…</div></div>
+      <div class="modal"><h3>🃏 房間 ${escapeHtml(code)} 的牌組</h3><div class="empty">Loading…</div></div>
     </div>
   `;
   const [room] = await Promise.all([
-    api('/api/admin/' + source + '/rooms/' + code).then(d => d?.room),
+    api('/api/admin/' + source + '/rooms/' + encodeURIComponent(code)).then(d => d?.room),
     ensureCardIndex(),
   ]);
   if (!room) { document.getElementById('modal-container').innerHTML = ''; alert('Room not found'); return; }
@@ -4430,7 +4432,7 @@ window.showDeckModal = async function(code, source) {
     if (!seat?.uid) return '<div class="empty">空位</div>';
     const entries = seat.deckEntries || [];
     if (!entries.length) return '<div class="empty">尚未選牌組</div>';
-    const total = entries.reduce((sum, e) => sum + (e.count || 0), 0);
+    const total = entries.reduce((sum, e) => sum + (Number(e.count) || 0), 0);
     return `
       <div class="small" style="margin-bottom:6px;">共 ${total} 張 / 種類 ${entries.length}</div>
       <div style="margin-bottom:8px;">${deckCopyButton('room-' + code + '-' + (seat === s0 ? 0 : 1), (seat.archetype || seat.deckName || '牌組') + '（' + (seat.name || '玩家') + '）', entries)}</div>
@@ -4440,7 +4442,7 @@ window.showDeckModal = async function(code, source) {
   document.getElementById('modal-container').innerHTML = `
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
       <div class="modal">
-        <h3>房間 ${code} 的牌組</h3>
+        <h3>房間 ${escapeHtml(code)} 的牌組</h3>
         <div class="deck-grid">
           <div class="deck-col">
             <h4>P1 — ${escapeHtml(s0?.name || '空')}</h4>
@@ -4520,7 +4522,7 @@ window.showDeckDetail = async function(deckId) {
   await ensureCardIndex();
   const validatedCopy = playerDeckImportText(deck.name, deck.entries);
   const entries = sortDeckEntries(validatedCopy.error ? [] : deck.entries);
-  const totalCards = entries.reduce((s, e) => s + (e.count || 0), 0);
+  const totalCards = entries.reduce((s, e) => s + (Number(e.count) || 0), 0);
   const copyData = validatedCopy.error ? validatedCopy : playerDeckImportText(deck.name, entries);
   const copyText = copyData.text;
   window._lastDeckCopyText = copyText;
@@ -5169,7 +5171,7 @@ function monPerfCells(r) {
   var connTxt;
   if (!hasPerf) connTxt = '—';
   else if (!rs || typeof rs !== 'object') connTxt = '<span style="color:#aab;">不支援</span>';
-  else if (typeof rs.n !== 'number' || rs.n === 0) connTxt = '<span style="color:#c50;">無權限(' + (rs.bad || 0) + ')</span>';
+  else if (typeof rs.n !== 'number' || rs.n === 0) connTxt = '<span style="color:#c50;">無權限(' + (Number(rs.bad) || 0) + ')</span>';
   else {
     var protoTop = '?';
     var protoN = -1;
@@ -5198,7 +5200,7 @@ function monPerfCells(r) {
   var swTxt;
   if (!hasSeg) swTxt = '—';
   else if (!sg.swN) swTxt = '<span style="color:#aab;">未經 SW</span>';
-  else swTxt = monMs(monStat(sg.sw, 'p95')) + '<span style="color:#89a;"> (' + sg.swN + ')</span>';
+  else swTxt = monMs(monStat(sg.sw, 'p95')) + '<span style="color:#89a;"> (' + (Number(sg.swN) || 0) + ')</span>';
   // ⭐⭐⭐v6.213【③】伺服器自報的 per-request 處理時間（回應標頭 X-Srv-Ms）。
   //   ⚠ 三種「沒有數字」必須分得出來（與 conn 同一條紀律）：
   //     ・舊 client（整包沒有 perf）                 → 「—」
@@ -5666,7 +5668,7 @@ async function loadMonitor() {
       : '<span id="mon-thumb-src-state" style="color:#c62828;">讀不到</span>')
     + '</div>'
     + '<p class="small muted" style="margin:2px 0 8px;">盤面、手牌、牌組、卡牌資料庫的小卡圖要從哪裡載入。'
-    + '「縮圖站」＝ suenz001.github.io 的 450px WebP（每張約 53KB）；「官方原圖」＝ asia.pokemon-card.com 的 PNG（每張約 427KB）。放大檢視一律是官方原圖，不受影響。'
+    + '「縮圖站」＝ suenz001.github.io 的 450px WebP（每張約 53KB）；「官方原圖」＝ asia.pokemon-card.com 的 PNG（每張約 427KB）。放大檢視一律是官方原圖，不受影響。選官方原圖時，官網抓不到的圖會自動改用縮圖站。'
     + '<br>⚠ 玩家端有 10 分鐘快取：切換後最慢 10 分鐘＋重新整理頁面才生效。設定存在卡牌政策同一份文件（不會多一次讀取）。</p>'
     + '<button style="' + btnS + '" onclick="monSetThumbSrc(\'thumb\', this)">用縮圖站</button> '
     + '<button style="' + btnW + '" onclick="monSetThumbSrc(\'official\', this)">用官方原圖</button>'
@@ -5863,7 +5865,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.769';
+window.SITE_VERSION_HINT = '6.770';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。
@@ -5989,7 +5991,7 @@ window.monLoadDms = async function (btn) {
       + '<td style="padding:4px 6px;">' + escapeHtml(String(c.status || '')) + '</td>'
       + '<td style="padding:4px 6px;text-align:center;">' + escapeHtml(String(c.count || 0)) + '</td>'
       + '<td style="padding:4px 6px;">' + escapeHtml(_dmFmtTs(c.last)) + '</td>'
-      + '<td style="padding:4px 6px;"><button style="padding:3px 10px;border:1px solid #c5cae9;background:#e8eaf6;color:#283593;border-radius:6px;cursor:pointer;" onclick="monLoadDmThread(\'' + escapeHtml(String(c.fid || '')) + '\', 0)">展開</button></td></tr>';
+      + '<td style="padding:4px 6px;"><button style="padding:3px 10px;border:1px solid #c5cae9;background:#e8eaf6;color:#283593;border-radius:6px;cursor:pointer;" onclick="monLoadDmThread(' + jsArgAttr(c.fid) + ', 0)">展開</button></td></tr>';
   }
   box.innerHTML = h + '</tbody></table>';
 };
@@ -6005,7 +6007,7 @@ window.monLoadDmThread = async function (fid, before) {
   let h = '<div style="border:1px solid #e3e8ef;border-radius:8px;padding:10px;">'
     + '<div style="font-weight:700;margin-bottom:6px;">💬 ' + (p ? escapeHtml(p.a) + (p.nickA ? '（' + escapeHtml(p.nickA) + '）' : '') + ' ↔ ' + escapeHtml(p.b) + (p.nickB ? '（' + escapeHtml(p.nickB) + '）' : '') + '　<span class="small muted">狀態 ' + escapeHtml(String(p.status || '')) + '</span>' : '<i>（關係已不存在，只剩訊息）</i>')
     + '　<span class="small muted">fid ' + escapeHtml(String(fid)) + '</span></div>';
-  if (r.hasMore && msgs.length) h += '<button style="padding:3px 10px;border:1px solid #d6dbe3;background:#fff;border-radius:6px;cursor:pointer;margin-bottom:6px;" onclick="monLoadDmThread(\'' + escapeHtml(String(fid)) + '\', ' + Number(msgs[0].ts) + ')">載入更早的訊息…</button>';
+  if (r.hasMore && msgs.length) h += '<button style="padding:3px 10px;border:1px solid #d6dbe3;background:#fff;border-radius:6px;cursor:pointer;margin-bottom:6px;" onclick="monLoadDmThread(' + jsArgAttr(fid) + ', ' + Number(msgs[0].ts) + ')">載入更早的訊息…</button>';
   if (!msgs.length) h += '<div style="color:#5a6878;">（沒有訊息）</div>';
   for (const m of msgs) {
     // ⚠⚠ 純文字渲染：玩家輸入的 text 一律 escapeHtml，絕不當 HTML 塞進去
@@ -8745,12 +8747,12 @@ window.handleAdminRoute = async function() {
 window.showMessagesModal = async function(code, source) {
   document.getElementById('modal-container').innerHTML = `
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
-      <div class="modal"><h3>💬 房間 ${code} 的聊天紀錄</h3><div class="empty">Loading…</div></div>
+      <div class="modal"><h3>💬 房間 ${escapeHtml(code)} 的聊天紀錄</h3><div class="empty">Loading…</div></div>
     </div>
   `;
   const [msgsData, roomData] = await Promise.all([
-    api('/api/admin/' + source + '/messages/' + code),
-    api('/api/admin/' + source + '/rooms/' + code),
+    api('/api/admin/' + source + '/messages/' + encodeURIComponent(code)),
+    api('/api/admin/' + source + '/rooms/' + encodeURIComponent(code)),
   ]);
   const messages = msgsData?.messages || [];
   const room = roomData?.room;
@@ -8784,7 +8786,7 @@ window.showMessagesModal = async function(code, source) {
   document.getElementById('modal-container').innerHTML = `
     <div class="modal-bg" onclick="if(event.target===this)closeModal()">
       <div class="modal" style="min-width:520px;max-width:700px;">
-        <h3>💬 房間 ${code} 的聊天紀錄（${messages.length}）</h3>
+        <h3>💬 房間 ${escapeHtml(code)} 的聊天紀錄（${messages.length}）</h3>
         ${body}
         <div style="margin-top:16px; text-align:right;">
           <button onclick="closeModal()">關閉</button>
@@ -9116,7 +9118,7 @@ window.viewUserDecks = async function(uid, label) {
   const body = decks.length === 0 ? '<div class="empty">沒有雲端牌組</div>' :
     decks.map(d => `
       <div class="deck-card">
-        <div><b>${escapeHtml(d.name || '(無名稱)')}</b> <span class="small">(${d.entryCount} 張)</span></div>
+        <div><b>${escapeHtml(d.name || '(無名稱)')}</b> <span class="small">(${Number(d.entryCount) || 0} 張)</span></div>
         <div class="small">更新：${d.updatedAt ? new Date(d.updatedAt).toLocaleString('zh-TW') : '-'}</div>
         <details>
           <summary class="small" style="cursor:pointer;color:#5b8def;margin-top:6px;">查看內容</summary>
@@ -9299,15 +9301,17 @@ window.fbGoPage = function(n) {
 function renderFeedbackItem(f) {
   const created = f.createdAt ? new Date(f.createdAt).toLocaleString('zh-TW') : '-';
   const replied = f.repliedAt ? new Date(f.repliedAt).toLocaleString('zh-TW') : null;
-  const uidShort = (f.uid || f.deviceId || 'unknown').slice(0, 16);
-  const deviceShort = (f.deviceId || '').slice(0, 8);
+  // v6.770 編號、uid、裝置碼由玩家端寫入 ⇒ 一律跳脫；放進 onclick 用 jsArgAttr
+  const uidShort = escapeHtml(String(f.uid || f.deviceId || 'unknown').slice(0, 16));
+  const deviceShort = escapeHtml(String(f.deviceId || '').slice(0, 8));
+  const fid = escapeHtml(f.id), fidArg = jsArgAttr(f.id);
   const hasReply = !!f.reply;
   const userAgent = f.userAgent || '';
   // v1.15: email 改用「當前頁 uid 批次查詢」結果快取（fbEmailCache）— 免載全量 users
   const fbLooked = f.uid ? (f.uid in fbEmailCache) : false;
   const fbEmail = fbLooked ? (fbEmailCache[f.uid] || '') : '';
   return `
-    <div class="feedback-item" data-fbid="${f.id}">
+    <div class="feedback-item" data-fbid="${fid}">
       <div class="feedback-meta">
         📅 <b>${created}</b>
         · <span class="mono small">UID: ${uidShort}…</span>
@@ -9327,12 +9331,12 @@ function renderFeedbackItem(f) {
         </div>
       ` : ''}
 
-      <textarea class="reply-input" id="reply-${f.id}" placeholder="${hasReply ? '編輯回覆內容…' : '輸入回覆內容…'}" rows="3">${hasReply ? escapeHtml(f.reply) : ''}</textarea>
+      <textarea class="reply-input" id="reply-${fid}" placeholder="${hasReply ? '編輯回覆內容…' : '輸入回覆內容…'}" rows="3">${hasReply ? escapeHtml(f.reply) : ''}</textarea>
 
       <div class="feedback-actions">
-        ${hasReply ? `<button class="btn-edit-reply" onclick="loadReplyDraft('${f.id}', ${JSON.stringify(f.reply || '').replace(/"/g, '&quot;')})">📝 編輯既有回覆</button>` : ''}
-        <button class="btn-submit-reply" id="btn-reply-${f.id}" onclick="submitReply('${f.id}')">${hasReply ? '更新回覆' : '送出回覆'}</button>
-        <button class="btn-delete-fb" onclick="deleteFeedback('${f.id}')">🗑️ 刪除</button>
+        ${hasReply ? `<button class="btn-edit-reply" onclick="loadReplyDraft(${fidArg}, ${jsArgAttr(f.reply)})">📝 編輯既有回覆</button>` : ''}
+        <button class="btn-submit-reply" id="btn-reply-${fid}" onclick="submitReply(${fidArg})">${hasReply ? '更新回覆' : '送出回覆'}</button>
+        <button class="btn-delete-fb" onclick="deleteFeedback(${fidArg})">🗑️ 刪除</button>
       </div>
     </div>
   `;
@@ -9580,7 +9584,7 @@ function renderMatchRow(r) {
   const p2Cls = p2Win ? 'winner-cell' : '';
   const p1Email = r.p1?.email ? playerLink(r.p1.email) : '<span style="color:#bbb;">匿名</span>';
   const p2Email = r.p2?.email ? playerLink(r.p2.email) : '<span style="color:#bbb;">匿名</span>';
-  const mid = escapeHtml(r._id || '');
+  const mid = jsArgAttr(r._id);
   const isOnline = !!r.roomCode;
   const modeBadge = isOnline
     ? '<span class="mode-badge mode-online" title="線上對戰">🌐</span>'
@@ -9599,17 +9603,17 @@ function renderMatchRow(r) {
     <td>${fmtMatchTime(r.endedAt)}</td>
     <td>${modeBadge} <code>${escapeHtml(r.roomCode || '本機')}</code></td>
     <td class="${p1Cls}">
-      <span class="player-name" onclick="showMatchDeck('${mid}')">${escapeHtml(r.p1?.name || '玩家 1')}</span> ${mrSeatTag(r, 0)}
+      <span class="player-name" onclick="showMatchDeck(${mid})">${escapeHtml(r.p1?.name || '玩家 1')}</span> ${mrSeatTag(r, 0)}
       <span class="player-email">${p1Email}</span>${p1MainBadge}
     </td>
     <td class="${p2Cls}">
-      <span class="player-name" onclick="showMatchDeck('${mid}')">${escapeHtml(r.p2?.name || '玩家 2')}</span> ${mrSeatTag(r, 1)}
+      <span class="player-name" onclick="showMatchDeck(${mid})">${escapeHtml(r.p2?.name || '玩家 2')}</span> ${mrSeatTag(r, 1)}
       <span class="player-email">${p2Email}</span>${p2MainBadge}
     </td>
     <td>${escapeHtml(r.winReason || '-')}</td>
-    <td>${r.finalTurn ?? '-'}</td>
+    <td>${escapeHtml(String(r.finalTurn ?? '-'))}</td>
     <td>${fmtMatchDuration(r.durationMs)}</td>
-    <td class="row-acts"><button class="btn-deck" onclick="showMatchDeck('${mid}')">看牌組</button> <details class="admin-more"><summary>更多</summary><button class="tiny danger" onclick="deleteMatchRecord('${mid}')" title="刪除此筆紀錄（測試資料清理用）">刪除紀錄</button></details></td>
+    <td class="row-acts"><button class="btn-deck" onclick="showMatchDeck(${mid})">看牌組</button> <details class="admin-more"><summary>更多</summary><button class="tiny danger" onclick="deleteMatchRecord(${mid})" title="刪除此筆紀錄（測試資料清理用）">刪除紀錄</button></details></td>
   </tr>`;
 }
 // v1.23：把搜尋字串裡的寶可夢名解析成 cardId 清單（牌組搜尋用，送給 server 比對 cardCounts）。
@@ -10210,7 +10214,7 @@ function topPokemonRowHtml(g, i) {
   const info = g.repInfo;
   const isSupport = g.cardIds.some(id => (cardTagsCache[id] || []).includes('support'));
   const verBadge = g.variants > 1 ? ` <span class="ver-multi" title="${g.cardIds.length} 種版本合併計算">${g.variants} 版本</span>` : '';
-  const tagBtn = `<button class="tag-btn ${isSupport ? 'tagged' : ''}" onclick="toggleSupportTag('${escapeHtml(g.repCardId)}')" title="${isSupport ? '取消支援型' : '標為支援型'}">${isSupport ? '⭐ 支援型' : '☆ 標支援型'}</button>`;
+  const tagBtn = `<button class="tag-btn ${isSupport ? 'tagged' : ''}" onclick="toggleSupportTag(${jsArgAttr(g.repCardId)})" title="${isSupport ? '取消支援型' : '標為支援型'}">${isSupport ? '⭐ 支援型' : '☆ 標支援型'}</button>`;
   return `<tr><td>${i + 1}</td><td>${escapeHtml(info.displayName || info.name)}${verBadge} <span class="small muted">${info.setCode}·${info.collectorNumber}${info.regulationMark ? '·' + info.regulationMark : ''}</span></td><td><span class="small muted">${info.subtype || ''}</span></td><td>${g.totalCount}</td><td>${g.deckCount}</td><td>${tagBtn}</td></tr>`;
 }
 function topPokemonRowsHtml() {
@@ -10547,7 +10551,7 @@ window.showPlayerDetail = async function(email) {
       <td>${resultTag}</td>
       <td>${escapeHtml(opp?.name || '-')} <span class="small muted">${opp?.email ? '(' + playerLink(opp.email) + ')' : '(匿名/AI)'}</span></td>
       <td>${roomCell}</td>
-      <td>${m.finalTurn ?? '-'}</td>
+      <td>${escapeHtml(String(m.finalTurn ?? '-'))}</td>
       <td>${matchIdSafe ? `<button class="btn-deck" onclick="showMatchDeck(${matchIdSafe})">看牌組</button>` : ''}</td>
     </tr>`;
   }).join('');
@@ -10555,8 +10559,8 @@ window.showPlayerDetail = async function(email) {
   const topCards = (data.topCards || []).slice(0, 20);
   const cardRows = topCards.map((card, i) => {
     const info = cardInfoMap[card.cardId];
-    const name = info ? `${escapeHtml(info.displayName || info.name)} <span class="small muted">${info.setCode}·${info.collectorNumber}</span>` : `<code>#${card.cardId}</code>`;
-    return `<tr><td>${i + 1}</td><td>${name}</td><td>${card.totalCount}</td><td>${card.deckCount}</td></tr>`;
+    const name = info ? `${escapeHtml(info.displayName || info.name)} <span class="small muted">${info.setCode}·${info.collectorNumber}</span>` : `<code>#${escapeHtml(card.cardId)}</code>`;
+    return `<tr><td>${i + 1}</td><td>${name}</td><td>${Number(card.totalCount) || 0}</td><td>${Number(card.deckCount) || 0}</td></tr>`;
   }).join('');
   panel.dataset.part = 'main';
   panel.innerHTML = `
@@ -10724,7 +10728,7 @@ async function loadPlayerDecks(email) {
         // v0.96: cache 牌組給 showDeckDetail 用; 牌組名稱可點看明細
         window._lastPlayerDecks = window._lastPlayerDecks || {};
         const rows = dRes.decks.map((d, i) => {
-          const totalCards = (d.entries || []).reduce((sum, e) => sum + (e.count || 0), 0);
+          const totalCards = (d.entries || []).reduce((sum, e) => sum + (Number(e.count) || 0), 0);
           const deckId = String(d.id || ('idx' + i));
           window._lastPlayerDecks[deckId] = d;
           return `<tr>
@@ -10782,14 +10786,14 @@ function winrateRowHtml(g, i) {
   if (!info) return '';
   // v1.11：標支援型按鈕（複用 1.6 同一套 toggleSupportTag / cardTagsCache）
   const isSupport = g.cardIds.some(id => (cardTagsCache[id] || []).includes('support'));
-  const tagBtn = `<button class="tag-btn ${isSupport ? 'tagged' : ''}" onclick="event.stopPropagation(); toggleSupportTag('${escapeHtml(g.repCardId)}')" title="${isSupport ? '取消支援型' : '標為支援型'}">${isSupport ? '⭐ 支援型' : '☆ 標支援型'}</button>`;
+  const tagBtn = `<button class="tag-btn ${isSupport ? 'tagged' : ''}" onclick="event.stopPropagation(); toggleSupportTag(${jsArgAttr(g.repCardId)})" title="${isSupport ? '取消支援型' : '標為支援型'}">${isSupport ? '⭐ 支援型' : '☆ 標支援型'}</button>`;
   const verBadge = g.variants > 1 ? ` <span class="ver-multi" title="${g.cardIds.length} 種版本">${g.variants} 版本</span>` : '';
   const wrPct = (g.winRate * 100).toFixed(1);
   const wrColor = g.winRate > 0.55 ? '#2e7d32' : (g.winRate < 0.45 ? '#c62828' : '#1a2332');
   const ids = g.cardIds.join(',');
   return `<tr>
     <td>${i + 1}</td>
-    <td><span style="color:#1565c0; cursor:pointer; text-decoration:underline dotted;" title="看含此卡的代表牌組" onclick="showCardArchetype('${ids}')">${escapeHtml(info.displayName || info.name)}</span>${verBadge} <span class="small muted">${info.setCode}·${info.collectorNumber}</span> ${tagBtn}</td>
+    <td><span style="color:#1565c0; cursor:pointer; text-decoration:underline dotted;" title="看含此卡的代表牌組" onclick="showCardArchetype(${jsArgAttr(ids)})">${escapeHtml(info.displayName || info.name)}</span>${verBadge} <span class="small muted">${info.setCode}·${info.collectorNumber}</span> ${tagBtn}</td>
     <td><span class="small muted">${info.supertype || ''}</span></td>
     <td>${g.totalDecksAgg}</td>
     <td>${g.winDecks}</td>

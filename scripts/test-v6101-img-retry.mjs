@@ -30,7 +30,8 @@ await build({
 const { retryImg } = await import(pathToFileURL(O).href);
 
 // ---------- 假 DOM ----------
-const CDN = 'https://asia.pokemon-card.com/tw/card-img/tw12345678.png';
+// v6.770：本站圖庫有縮圖的卡，官網抓不到會先改用縮圖（test-v6770 守）。這支守的是「沒有縮圖可退」時的四次順序，所以用不在圖庫格式裡的檔名。
+const CDN = 'https://asia.pokemon-card.com/tw/card-img/zz12345678.png';
 function makeImg(src = CDN) {
   const listeners = new Map(), attrs = new Map();
   return {
@@ -95,7 +96,7 @@ installFakeEnv();
     runPending();
     const u = img.srcHistory.at(-1);
     assert.ok(u.startsWith('https://images.weserv.nl/?url='), u);
-    assert.ok(u.includes(encodeURIComponent('asia.pokemon-card.com/tw/card-img/tw12345678.png')), u);
+    assert.ok(u.includes(encodeURIComponent('asia.pokemon-card.com/tw/card-img/zz12345678.png')), u);
     assert.ok(!u.includes('_r='), '第 2 次不該加 cache-buster：' + u);
   });
   ok('1-4 第 3 次退避 8 秒、仍不加 cache-buster', () => {
@@ -205,7 +206,7 @@ globalThis.setTimeout = realSetTimeout; globalThis.clearTimeout = realClearTimeo
 {
   installFakeEnv();
   const img = makeImg();
-  const OTHER = 'https://asia.pokemon-card.com/tw/card-img/tw99999999.png';
+  const OTHER = 'https://asia.pokemon-card.com/tw/card-img/zz99999999.png';
   const h = retryImg(img, CDN);
   ok('1-14 ⭐節點被重用來顯示另一張卡時，重試的是新卡（不是把畫面換回上一張）', () => {
     img._fire('error');                 // 舊卡失敗，進入重試狀態

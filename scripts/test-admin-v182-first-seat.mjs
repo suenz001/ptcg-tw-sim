@@ -198,8 +198,9 @@ function judgeAdmin(HTML) {
       && S.T({ firstSeat: 1 }, 1).includes('先攻') && S.T({ firstSeat: 1 }, 0).includes('後攻') && S.T({}, 0) === '' && S.T({ firstSeat: 'x' }, 1) === '';
     // A2：對戰列表的一列（p2 先攻）：p2 那格標先攻、p1 那格標後攻；不知道的列不標；名字缺席退回「玩家 1／2」
     const row = adminFn(HTML, 'renderMatchRow');
+    // Rule 40（v6.770）：按鈕參數改走中央 jsArgAttr ⇒ 連同它一起抽（BASE 沒有就不帶），斷言不變
     const R = new Function('escapeHtml', 'playerLink', 'detectMainFromCardCounts', 'fmtMatchTime', 'fmtMatchDuration',
-      seat + '\n' + row + '\nreturn renderMatchRow;')(fakeEsc, (e) => e, () => '', () => 't', () => 'd');
+      (/^function jsArgAttr\(v\).*$/m.exec(HTML) || [''])[0] + '\n' + seat + '\n' + row + '\nreturn renderMatchRow;')(fakeEsc, (e) => e, () => '', () => 't', () => 'd');
     const cells = (h) => h.split('<td').slice(1);
     const h1 = R({ _id: 'x', roomCode: 'R', firstSeat: 1, winner: 1, p1: { name: '甲' }, p2: { name: '乙' } });
     const h2 = R({ _id: 'y', roomCode: 'R', winner: 0, p1: {}, p2: {} });

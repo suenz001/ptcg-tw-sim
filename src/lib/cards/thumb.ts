@@ -43,12 +43,29 @@ export function setThumbSourcePref(v: unknown): void {
 export function isUsingOfficialCardImages(): boolean { return _useOfficial; }
 // <<< v6472-thumb-source-switch
 
+// >>> v6770-official-down
+/** 官網圖片現在抓不到（img-retry 判定）⇒ 這個分頁 10 分鐘內改用本站縮圖，重新整理也記得；時間到了再試官網。後台設定不動。 */
+const OFFICIAL_DOWN_KEY = 'ptcg_official_img_down_until';
+let _officialDown = (() => {
+  try { return typeof sessionStorage !== 'undefined' && Number(sessionStorage.getItem(OFFICIAL_DOWN_KEY)) > Date.now(); } catch { return false; }
+})();
+export function officialImagesDown(): boolean { return _officialDown; }
+export function markOfficialImagesDown(): void {
+  _officialDown = true;
+  try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(OFFICIAL_DOWN_KEY, String(Date.now() + 600_000)); } catch { /* 寫不進去就只記在這一頁 */ }
+}
+// <<< v6770-official-down
+
 /** 官方卡圖網址 → 縮圖網址；不適用的網址原樣回傳（null/undefined 回空字串以外的原值）。
  *  ⭐v6.472：後台切成「官方原圖」時一律原樣回傳。 */
 export function cardThumb<T extends string | null | undefined>(url: T): T | string {
-  if (!url || _useOfficial) return url;
+  return !url || (_useOfficial && !_officialDown) ? url : thumbOf(url) || url;
+}
+
+/** v6.770 這張卡在本站圖庫的縮圖網址（不管後台選哪個來源）；沒有對應縮圖回空字串。官網圖抓不到時的退路。 */
+export function thumbOf(url: string): string {
   const m = THUMB_RE.exec(url);
-  return m ? THUMB_BASE + m[2] + '.webp' : url;
+  return m ? THUMB_BASE + m[2] + '.webp' : '';
 }
 
 /** 這個網址是不是本站縮圖（img-retry 用來判斷「縮圖失敗 ⇒ 立刻改官方原圖」）。 */

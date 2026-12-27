@@ -168,7 +168,8 @@ await TA('⭐ 規則庫沒載入 ⇒ 兩端都是 null（還不知道），絕�
 // ── ② admin UI：renderRoomRow 實跑（DOM 輸出層斷言） ──
 const CARD_INFO = { '201': { supertype: 'Pokemon', subtype: 'ex', name: '多龍巴魯托ex', displayName: '多龍巴魯托ex' } };
 function buildRenderRow(htmlSrc) {
-  const eh = sliceBetween(htmlSrc, 'function escapeHtml(s) {', '\n\n// ── Deck modal', 'escapeHtml');
+  // Rule 40（v6.770）：按鈕參數改走中央 jsArgAttr ⇒ 連同它一起抽（BASE 沒有就不帶），斷言不變
+  const eh = sliceBetween(htmlSrc, 'function escapeHtml(s) {', '\n\n// ── Deck modal', 'escapeHtml') + '\n' + (/^function jsArgAttr\(v\).*$/m.exec(htmlSrc) || [''])[0];
   const dm = sliceBetween(htmlSrc, 'function detectMainPokemon(seat) {', '\nlet statsLoading', 'detectMainPokemon');
   const rr = sliceBetween(htmlSrc, 'function renderRoomRow(r, source) {', '\nfunction escapeHtml(', 'renderRoomRow');
   const src = eh + '\n' + dm + '\n' + rr + '\nreturn renderRoomRow;';
@@ -204,7 +205,8 @@ T('⭐⭐ 【原型】／【未分類】／null 無標籤／undefined 退回 ⚔
 
 // ── ③ 搜尋行為 ──
 function buildSearch(htmlSrc, rooms) {
-  const eh = sliceBetween(htmlSrc, 'function escapeHtml(s) {', '\n\n// ── Deck modal', 'escapeHtml');
+  // Rule 40（v6.770）：按鈕參數改走中央 jsArgAttr ⇒ 連同它一起抽（BASE 沒有就不帶），斷言不變
+  const eh = sliceBetween(htmlSrc, 'function escapeHtml(s) {', '\n\n// ── Deck modal', 'escapeHtml') + '\n' + (/^function jsArgAttr\(v\).*$/m.exec(htmlSrc) || [''])[0];
   const dm = sliceBetween(htmlSrc, 'function detectMainPokemon(seat) {', '\nlet statsLoading', 'detectMainPokemon');
   const rr = sliceBetween(htmlSrc, 'function renderRoomRow(r, source) {', '\nfunction escapeHtml(', 'renderRoomRow');
   const fs = sliceBetween(htmlSrc, 'window.filterRoomsBySearch = function(q, source', '\nfunction renderRoomRow', 'filterRoomsBySearch');

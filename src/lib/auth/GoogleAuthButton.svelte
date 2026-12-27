@@ -3,6 +3,7 @@
   import type { User } from 'firebase/auth';
   import { continueGoogle, disconnectGoogle, googleAuthBusy, googleAuthRevision, authUiState } from './google-auth';
   import { googleAuthError } from './google-flow';
+  import { inAppBrowser, lineExternalUrl } from './in-app-browser';
   import { pageScrollLock } from '$lib/page-scroll-lock';
   let { user = null, linkOnly = false, disabled = false, wide = false, oncomplete = undefined }: {
     user?: User | null;
@@ -49,6 +50,21 @@
   let alive = true;
   onDestroy(() => { alive = false; password = ''; });
   const account = $derived(authUiState(user, $googleAuthRevision));
+  // >>> v6770-in-app-browser
+  let outside = $state(false), copyText = $state('複製網址');
+  /** App 內建瀏覽器登不了 Google ⇒ 不開空白視窗，改開手機瀏覽器或請玩家換。回傳 true＝已處理。 */
+  function leaveInApp(): boolean {
+    const app = inAppBrowser(navigator.userAgent);
+    if (!app || outside) return false;                              // 看過提示還是再按 ⇒ 照原本的方式試（有些 App 其實登得進去）
+    const url = app === 'line' ? lineExternalUrl(location.href) : '';
+    if (url) location.href = url; else outside = true;
+    return true;
+  }
+  async function copyUrl() {
+    try { await navigator.clipboard.writeText(location.href); copyText = '已複製'; }
+    catch { copyText = '複製失敗，請用右上角選單'; }
+  }
+  // <<< v6770-in-app-browser
   async function run(expectedUid?: string) {
     if (disabled || $googleAuthBusy) return;
     error = '';
@@ -62,7 +78,7 @@
 
 <div class="google-auth" class:wide>
   {#if !linkOnly || !account.google}
-    <button type="button" class="google-signin" onclick={() => linkOnly ? showDialog('link') : run()} disabled={disabled || $googleAuthBusy}>
+    <button type="button" class="google-signin" onclick={() => { if (!leaveInApp()) { if (linkOnly) showDialog('link'); else void run(); } }} disabled={disabled || $googleAuthBusy}>
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.482h4.844a4.14 4.14 0 0 1-1.797 2.717v2.258h2.909c1.702-1.567 2.684-3.875 2.684-6.616Z"/><path fill="#34A853" d="M9 18c2.43 0 4.468-.806 5.957-2.18l-2.91-2.257c-.805.54-1.835.86-3.047.86-2.344 0-4.328-1.583-5.036-3.71H.957v2.332A9 9 0 0 0 9 18Z"/><path fill="#FBBC05" d="M3.964 10.713A5.4 5.4 0 0 1 3.682 9c0-.594.102-1.172.282-1.713V4.955H.957A9 9 0 0 0 0 9c0 1.452.347 2.827.957 4.045l3.007-2.332Z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.507.455 3.44 1.346l2.58-2.58C13.464.892 11.426 0 9 0A9 9 0 0 0 .957 4.955l3.007 2.332C4.672 5.16 6.656 3.58 9 3.58Z"/></svg>
       {$googleAuthBusy ? 'Google 登入處理中…' : linkOnly ? '綁定 Google' : '使用 Google 登入'}
     </button>
@@ -76,6 +92,7 @@
     {#if !account.canUnlinkGoogle}<p class="google-message">Google 是目前唯一的登入方式，無法解除。</p>{/if}
     <!-- <<< v6652-google-management -->
   {/if}
+  {#if outside}<p class="google-message" role="alert">請改用 Safari 或 Chrome 開啟本站再登入 <button type="button" class="google-unlink" onclick={copyUrl}>{copyText}</button></p>{/if}
   {#if error}<p class="google-message" role="alert">{error}</p>{/if}
   {#if notice}<p class="google-message" role="status">{notice}</p>{/if}
 </div>

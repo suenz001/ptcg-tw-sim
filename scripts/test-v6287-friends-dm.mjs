@@ -612,6 +612,7 @@ function adminHarness(adminSrc) {
   const parts = [
     'const window = { monHours: 24, SITE_VERSION_HINT: "0.0" };',
     fnSrc(adminSrc, 'function escapeHtml(s) {'),
+    fnSrc(adminSrc, 'function jsArgAttr(v) {'),   // v6.770 按鈕參數走中央 jsArgAttr
     blockSrc(adminSrc, 'const MON_REASON_INFO = {', '\n};\n'),
     fnSrc(adminSrc, 'function monReasonInfo(reason) {'),
     fnSrc(adminSrc, 'function monMs(v) {'),
@@ -703,7 +704,7 @@ await T('J3 ⭐⭐⭐ 兩端接線：UI 送出的 (method,path,body) 原封餵�
   assert.strictEqual($('tbody tr').length, 1, '總覽沒畫出對話列：' + h2.html('mon-dm-list').slice(0, 300));
   assert.ok($('tbody tr').text().includes(U.A.email) && $('tbody tr').text().includes(U.B.email) && $('tbody tr').text().includes('1'), '列內容');
   const onclick = $('tbody tr button').attr('onclick') || '';
-  const m = /monLoadDmThread\('([0-9a-f]+)', 0\)/.exec(onclick);
+  const m = /monLoadDmThread\("([0-9a-f]+)", 0\)/.exec(onclick);
   assert.ok(m && m[1] === AB.fid, '展開按鈕沒帶 fid：' + onclick);
   await h2.monLoadDmThread(m[1], 0);
   assert.strictEqual(h2.calls()[1].url, '/api/friends/admin/dm?fid=' + AB.fid, '展開打錯端點：' + h2.calls()[1].url);
@@ -717,7 +718,7 @@ await T('J3 ⭐⭐⭐ 兩端接線：UI 送出的 (method,path,body) 原封餵�
   h3.setResp({ 'friends/admin/dm': { friendsDm: 1, fid: AB.fid, pair: { a: 'a@x.io', b: 'b@x.io', status: 'accepted' }, messages: [{ id: '1', side: 'a', from: 'a@x.io', text: 'hi', ts: 777 }], hasMore: true } });
   await h3.monLoadDmThread(AB.fid, 0);
   const more = cheerio.load(h3.html('mon-dm-thread'))('button').attr('onclick') || '';
-  assert.ok(more.includes("monLoadDmThread('" + AB.fid + "', 777)"), '載入更早按鈕沒帶 before：' + more);
+  assert.ok(more.includes('monLoadDmThread("' + AB.fid + '", 777)'), '載入更早按鈕沒帶 before：' + more);
   await h3.monLoadDmThread(AB.fid, 777);
   assert.strictEqual(h3.calls()[1].url, '/api/friends/admin/dm?fid=' + AB.fid + '&before=777');
   assert.strictEqual((await h3.monLoadDmThread('<script>', 0), h3.calls().length), 2, 'fid 格式不對不可發請求');

@@ -128,14 +128,15 @@ async function behave(retrySrc) {
   img._fire('error'); out.d1Delay = live().at(-1)?.ms; run(); out.d1Src = img.src;
   img._fire('error'); out.d2Delay = live().at(-1)?.ms;
   timers = []; img = makeImg(OFFICIAL); R.retryImg(img, OFFICIAL);
-  img._fire('error'); out.d3Delay = live().at(-1)?.ms; run(); out.d3Src = img.src;
+  img._fire('error'); out.d3Src = img.src; img._fire('error'); out.d3Delay = live().at(-1)?.ms;
   return out;
 }
 const RETRY = readFileSync(join(ROOT, 'src/lib/img-retry.ts'), 'utf8');
 const cur = await behave(RETRY);
 ok('★★★[D1] 縮圖失敗 ⇒ 0 延遲改官方原圖（新卡沒縮圖、GitHub 掛掉時玩家不會多等）', cur.d1Delay === 0 && cur.d1Src === OFFICIAL, JSON.stringify(cur));
 ok('★★[D2] 官方原圖接著也失敗 ⇒ 照舊退避（不對官方 CDN 連發）', cur.d2Delay >= 1000, cur.d2Delay);
-ok('★★[D3] 沒走縮圖的官方原圖失敗 ⇒ 舊行為不變（1 秒退避、重試同一個原圖）', cur.d3Delay === 1000 && cur.d3Src === OFFICIAL, JSON.stringify(cur));
+// v6.770：官方原圖抓不到 ⇒ 馬上改用本站縮圖（以前是 1 秒後重試同一個原圖；官網停機時會全部空白）
+ok('★★[D3] 官方原圖失敗 ⇒ 馬上改用縮圖；縮圖也失敗 ⇒ 退避 1 秒（不對官方 CDN 連發）', cur.d3Delay === 1000 && cur.d3Src === THUMB, JSON.stringify(cur));
 
 console.log('\n【H】HEAD-FAIL');
 if (hasBaseCommit(ROOT, BASE_SHA)) {
