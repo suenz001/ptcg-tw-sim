@@ -47,10 +47,12 @@
  *        「不管你以後作任何改版，都不可以加重伺服器的負擔」）。
  *   ② 額度用完的圖，切回前景時再給一輪額度（原本只有 `online` 事件會歸零 ⇒ 弱網下用完 4 次就永遠空白）；
  *      每張圖 REGRANT_COOLDOWN_MS（60 秒）內最多一次、最多 REGRANT_MAX 輪 ⇒ 反覆切 App 不會無限重抓。
+ * v6.769（站長：「手機版的卡片顯示不出來 就算我已經查看詳情…還是不顯示 這個問題修了很多次了」）：以前每次都在調「等多久才換路徑」，
+ *   換了之後還是只有一條路、而且看不出圖到底有沒有畫出來。盤面／手牌（battleArt）改成「同時有備援」，見 v6769-battle-art-race。
  * v6.722：單張圖等滿 45 秒後不再被同主機其他圖片的進度延後；測試站同源的指定縮圖也有退路。
  */
 
-import { isCardThumb } from './cards/thumb';
+import { cardThumb, isCardThumb } from './cards/thumb';
 
 const MAX_RETRY = 4;
 const BACKOFF_MS = [1000, 3000, 8000, 20000];
@@ -154,6 +156,103 @@ function proxied(url: string, width: number): string {
   return `https://images.weserv.nl/?url=${encodeURIComponent(bare)}&w=${width}&output=webp`;
 }
 
+// >>> v6769-battle-art-race
+/**
+ * 手機盤面／手牌（battleArt）專用，全部在瀏覽器裡做，不打本站：
+ *   ① 首選的縮圖 2.5 秒還沒好 ⇒ 不中斷它，另外用背景圖片去拿備援（小圖代理，再 3 秒不行就官方原圖），誰先好就用誰。
+ *      同時最多 2 張在搶，而且同一個圖源還在陸續出圖時先等到 10 秒（慢網不加倍下載，v6.631 審查 P1）。
+ *      已經有一份好了、或沒有格子在等了 ⇒ 沒用到的備援馬上停掉（審查 P2-1：不停的話弱網會多抓好幾倍）。
+ *   ② 同一張卡在這個頁面任何地方載好（放大檢視、備援、預先下載）⇒ 還空著的那一格馬上用那一份。
+ *      四次重試用完、最後一次又掛著不回也一樣（Sol 6.2：以前這時監看名單已經空了，詳情載好也補不回來）；點那一格＝馬上再抓。
+ *   ③ 「載入完成」不等於畫得出來：載好後先確認解得開（decode），解不開就換來源；再請瀏覽器重畫那一格一次。
+ *      打開放大檢視 ⇒ 盤面那一格改用放大檢視那一份（已經看得到的圖，不用再下載）；切回前景時也重畫一次。
+ *   ④ 對戰開始先把自己牌組的小圖慢慢抓好（畫面上的圖都好了才抓、一次 2 張；新的牌要出圖時讓路），抽到時就已經在了。
+ */
+export const RACE_AFTER_MS = 2500;
+const RACE_BUSY_MS = 10000;
+const RACE_STEP_MS = 3000;
+const RACE_GIVE_UP_MS = 20000;
+const RACE_MAX = 2;
+const READY_MAX = 80;
+/** 官方網址 → 已經載好、解得開的網址；im 留著圖片物件 ⇒ 不會被瀏覽器清掉，也不用再回圖源問一次有沒有更新。 */
+const ready = new Map<string, { src: string; im: HTMLImageElement }>();
+const artNodes = new Map<string, Set<(src: string, zoom: boolean) => void>>();
+/** 正在搶備援的卡 → 停止函式。 */
+const racing = new Map<string, () => void>();
+/** 預先下載中的卡（官方網址 → 停止函式）；盤面有圖要載時先停掉讓路。 */
+const preloading = new Map<string, () => void>();
+const canLoadImages = () => typeof Image !== 'undefined';
+function noteReady(url: string, src: string, im: HTMLImageElement | null, zoom = false): void {
+  if (!canLoadImages() || !url || !src) return;
+  racing.get(url)?.();
+  const old = ready.get(url);
+  ready.delete(url);
+  // 已經有一份就沿用；放大檢視那一份是玩家親眼看到的 ⇒ 換成它
+  if (old && !zoom) ready.set(url, old);
+  else {
+    if (!im) { im = new Image(); im.src = src; }
+    ready.set(url, { src, im });
+    if (ready.size > READY_MAX) ready.delete(ready.keys().next().value as string);
+  }
+  artNodes.get(url)?.forEach((f) => f(ready.get(url)!.src, zoom));
+}
+/** 在背景載一張；載好而且解得開才算成功。stop＝不要了（把連線讓出來）。 */
+function loadOne(src: string): { done: Promise<HTMLImageElement | null>; stop: () => void } {
+  const im = new Image();
+  let end: (v: HTMLImageElement | null) => void = () => {};
+  const done = new Promise<HTMLImageElement | null>((ok) => { end = ok; });
+  im.onload = () => { noteProgress(src); if (im.decode) im.decode().then(() => end(im), () => end(null)); else end(im); };
+  im.onerror = () => end(null);
+  im.src = src;
+  return { done, stop: () => { im.onload = im.onerror = null; im.removeAttribute('src'); end(null); } };
+}
+/** 去拿備援；名額滿了回 false（呼叫端晚點再試）。 */
+function raceBackup(url: string, width: number): boolean {
+  if (ready.has(url) || racing.has(url)) return true;
+  if (racing.size >= RACE_MAX) return false;
+  const list = [...new Set([proxied(url, width), url])], runs: ReturnType<typeof loadOne>[] = [];
+  let left = list.length, over = false;
+  const finish = () => { if (over) return; over = true; clearTimeout(giveUp); racing.delete(url); runs.forEach((x) => x.stop()); };
+  const giveUp = setTimeout(finish, RACE_GIVE_UP_MS);
+  racing.set(url, finish);
+  const go = (i: number) => {
+    if (over || i >= list.length || runs[i]) return;
+    const one = runs[i] = loadOne(list[i]);
+    const next = setTimeout(() => go(i + 1), RACE_STEP_MS);
+    void one.done.then((im) => {
+      clearTimeout(next);
+      if (over) return;
+      if (im) { runs.splice(i, 1, { ...one, stop: () => {} }); finish(); noteReady(url, list[i], im); return; }
+      if (--left === 0) finish(); else go(i + 1);
+    });
+  };
+  go(0);
+  return true;
+}
+/** 先把這些卡的小圖抓好。畫面上的圖優先；切到背景、圖源切成官方原圖時不抓。回傳停止函式。 */
+export function preloadBattleArt(urls: string[]): () => void {
+  const list = [...new Set(urls)].filter((u) => isCardThumb(cardThumb(u)));
+  let stopped = !canLoadImages(), i = 0;
+  const nap = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  const work = async () => {
+    while (!stopped && i < list.length) {
+      if (pending.size > 0 || racing.size > 0 || document.visibilityState === 'hidden') { await nap(1000); continue; }
+      const url = list[i++];
+      if (ready.has(url)) continue;
+      const src = cardThumb(url), one = loadOne(src), t = setTimeout(one.stop, RACE_GIVE_UP_MS);
+      let gaveWay = false;
+      preloading.set(url, () => { gaveWay = true; one.stop(); });
+      const im = await one.done;
+      clearTimeout(t); preloading.delete(url);
+      if (im) noteReady(url, src, im);
+      else if (gaveWay && !stopped) list.push(url);              // 讓路的排到最後再抓
+    }
+  };
+  if (!stopped) { void work(); void work(); }
+  return () => { stopped = true; [...preloading.values()].forEach((f) => f()); };
+}
+// <<< v6769-battle-art-race
+
 export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   let original = paramUrl(param) || node.currentSrc || node.src;
   let width = paramWidth(param);
@@ -166,6 +265,44 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   // v6.631 卡住看門狗：startedAt＝這一次載入開始的時間（只累計前景時間）；loading=false 代表目前沒在看
   let startedAt = 0, loading = false;
   let regrants = 0, lastRegrantAt = -Infinity;
+  // ⭐v6.769 broken＝載好了卻解不開；raceAt＝這張卡從什麼時候開始等
+  let broken = 0, raceAt = 0, raceN = 0, raceTimer: ReturnType<typeof setTimeout> | null = null, artUrl = '', adopted = '';
+  const shown = () => node.complete && node.naturalWidth > 0 && broken === 0;
+  const repaint = () => {
+    if (typeof requestAnimationFrame === 'undefined' || !node.style) return;
+    node.style.opacity = '0.99';
+    requestAnimationFrame(() => requestAnimationFrame(() => { node.style.opacity = ''; }));
+  };
+  const adopt = (src: string, zoom: boolean) => {
+    if (disposed || !battleArt) return;
+    if (shown() && (!zoom || requestedUrl() === src)) { if (zoom) repaint(); return; }
+    clear();
+    loading = false; broken = 0; adopted = src;
+    node.src = src;
+    startWatch();
+  };
+  const race = () => {
+    if (raceTimer !== null) { clearTimeout(raceTimer); raceTimer = null; }
+    if (disposed || !battleArt || !canLoadImages() || !isExternalUrl(original) || shown()) return;
+    const got = ready.get(original);
+    if (got && adopted !== got.src && requestedUrl() !== got.src) { adopt(got.src, false); return; }
+    // 背景、斷線時不抓，時間重新起算
+    const now = Date.now(), away = document.visibilityState === 'hidden' || (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (!raceAt || away) raceAt = now;
+    const age = now - raceAt, busy = now - (progressByHost.get(hostOf(requestedUrl())) ?? 0) < RACE_AFTER_MS;
+    const wait = age < RACE_AFTER_MS ? RACE_AFTER_MS - age : (busy && age < RACE_BUSY_MS) || !raceBackup(original, width) ? 500 : 0;
+    // 備援也拿不到 ⇒ 隔 5、10、20、40、80 秒再試，不連發；只要還空著就不會永遠放棄
+    raceTimer = setTimeout(race, wait || 5000 * 2 ** Math.min(raceN++, 4));
+  };
+  /** 玩家點了還空著的那一格 ⇒ 不等退避，馬上再抓一次（原本的點擊動作照常）。 */
+  const tap = () => { if (disposed || !battleArt || shown()) return; raceN = 0; raceAt = Date.now() - RACE_BUSY_MS; race(); };
+  const box = node.parentElement ?? null;
+  /** 登記「這張卡載好了要通知誰」；換卡、卸載時移除。 */
+  const listen = (url: string) => {
+    if (artUrl) { const l = artNodes.get(artUrl); l?.delete(adopt); if (l && l.size === 0) { artNodes.delete(artUrl); racing.get(artUrl)?.(); } }
+    artUrl = url;
+    if (url) { const l = artNodes.get(url) ?? new Set(); l.add(adopt); artNodes.set(url, l); }
+  };
   // 卡圖以 src 換來源。在新請求完成前，currentSrc 可能仍指向已顯示的上一張圖。
   const requestedUrl = () => node.src || node.currentSrc;
   const prioritiseThumbnail = () =>
@@ -191,12 +328,15 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   };
   const startWatch = () => {
     const cur = requestedUrl();
+    if (battleArt) race();
+    if (requestedUrl() !== cur) return;                           // 已經換成別處載好的那一份（裡面會重新監看）
     // GitHub Pages 測試站的縮圖與網頁同源，但切換後仍只向外部圖源請求。
     if (disposed || !cur || (!isCardThumb(cur) && !isExternalUrl(cur))) { loading = false; return; }
     if (node.getAttribute('loading') === 'lazy') { loading = false; return; }  // 延遲載入的圖不在畫面上時本來就不會載（舊 Safari 沒有 .loading 屬性）
     if (width > DEFAULT_PROXY_WIDTH) { loading = false; return; }             // 放大檢視的大圖慢是正常的，不監看
     if (node.complete) { loading = false; return; }
     startedAt = Date.now();
+    if (battleArt) preloading.forEach((stop, url) => { if (url !== original) stop(); });   // ⭐v6.769 盤面的圖優先
     if (!loading) { loading = true; watchPending(check); }
   };
   /** 卡住：改走小的代理圖（不升級成官方原圖，避免弱網下位元組放大）；代理本身卡住才交給一般失敗流程。 */
@@ -227,7 +367,10 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     startWatch();
   };
 
-  const onError = () => fail(true);
+  const onError = () => {
+    if (ready.get(original)?.src === requestedUrl()) { ready.delete(original); adopted = ''; }   // 那一份也壞了 ⇒ 不再拿它來用
+    fail(true);
+  };
   /** 失敗處理；noted=false 代表是看門狗判定的「卡住」，不可以算成該主機有進度。 */
   const fail = (noted: boolean) => {
     if (disposed) return;
@@ -255,10 +398,32 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     node.removeAttribute('data-img-retrying');
     tries = 0;                                                        // 成功即歸零，之後再壞還有完整額度
     clear();
+    // ⭐v6.769 載好 ⇒ 確認解得開，才算數、才通知其他同卡的格子
+    const src = requestedUrl(), url = original;
+    if (!battleArt) {
+      // 放大檢視：盤面上有同一張卡 ⇒ 確認解得開才共用
+      if (artNodes.has(url) && node.decode) node.decode().then(() => { if (requestedUrl() === src) noteReady(url, src, null, width > DEFAULT_PROXY_WIDTH); }, () => {});
+      return;
+    }
+    racing.get(url)?.();                                             // 自己先好了 ⇒ 備援不用再抓
+    if (!canLoadImages() || !node.decode) return;
+    node.decode().then(() => {
+      if (disposed || requestedUrl() !== src) return;
+      broken = 0; raceAt = 0; raceN = 0;
+      noteReady(url, src, null);
+      repaint();
+    }, () => {
+      if (disposed || requestedUrl() !== src || !node.complete || ++broken > 2) return;   // 換卡時 decode 也會被取消；同一張最多換兩次
+      fail(false);
+      race();
+    });
   };
   /** 訊號恢復／切回前景時，若還在失敗狀態就立刻補一次（不等退避）。 */
   const kick = (resetTries: boolean) => {
-    if (disposed || !node.hasAttribute('data-img-retrying')) return;
+    if (disposed) return;
+    if (resetTries) raceN = 0;
+    if (battleArt && document.visibilityState !== 'hidden' && shown()) repaint();   // ⭐v6.769 切回前景 ⇒ 重畫一次
+    if (!node.hasAttribute('data-img-retrying')) return;
     // 切到背景時不重試：那裡網路常被掐斷，只會快速失敗並燒掉額度。
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     // v6.631：額度已用完的圖，切回前景也再給一輪（原本只有 online 會歸零 ⇒ 弱網下用完就永遠空白）；
@@ -277,6 +442,8 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   // v6.118：改登記到模組層級的單一 listener（見檔案上方 kickers）
   bindGlobalOnce();
   kickers.add(kick);
+  if (battleArt && original) listen(original);
+  if (battleArt) box?.addEventListener('click', tap);
 
   // 掛上時就已經是失敗狀態（例如前一次渲染就壞了）→ 立刻排一次重試
   if (node.complete && node.naturalWidth === 0 && (node.currentSrc || node.src)) onError();
@@ -293,6 +460,8 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
       battleArt = typeof next === 'object' && next?.battleArt === true;
       if (!url || url === original) return;
       original = url;
+      broken = 0; raceAt = 0; raceN = 0; adopted = '';
+      if (battleArt) listen(url);
       tries = 0;
       clear();
       node.removeAttribute('data-img-retrying');
@@ -304,6 +473,9 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     },
     destroy() {
       disposed = true;
+      listen('');
+      box?.removeEventListener('click', tap);
+      if (raceTimer !== null) clearTimeout(raceTimer);
       loading = false;                                            // 看門狗下一輪會把它移出名單
       clear();
       node.removeEventListener('error', onError);

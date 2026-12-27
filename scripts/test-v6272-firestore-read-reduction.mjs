@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'ce6cf736811daadd818c54144544c748c007431e';   // v6.767（上一版）
+const PREV_SHA = 'fbe9f91eaf15bed7aa4910ae34f65e3e09d0204a';   // v6.768（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,12 +763,23 @@ const PREV_SHA = 'ce6cf736811daadd818c54144544c748c007431e';   // v6.767（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.768 前移：PREV_SHA 從 ce6cf736（v6.767）起算。
+  // ⚠⚠ v6.769 前移：PREV_SHA 從 fbe9f91e（v6.768）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.768：只有伺服器設定與後台；玩家端只動版本號。
+  // ⭐v6.769：手機對戰卡圖的載入與顯示；引擎規則與卡牌效果不動。
+  'src/lib/img-retry.ts',
   'src/lib/version.ts',
+  'src/routes/game/MobilePortraitBattle.svelte',
+  'static/changelog-archive.html',
+  'static/changelog-bodies.html',
+  'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.768）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.768 前移：PREV_SHA 從 ce6cf736（v6.767）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.768：只有伺服器設定與後台；玩家端只動版本號。
+//   'src/lib/version.ts',
+//   'static/site-version.txt',
 // ── 上一版（v6.767）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.767 前移：PREV_SHA 從 9af1b2a2（v6.766）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -876,23 +887,6 @@ const PREV_ALLOWED = [
 //   'src/routes/deck-posts/+page.svelte',
 //   'src/routes/game/+page.svelte',
 //   'src/routes/game/MobilePortraitBattle.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.757）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.757 前移：PREV_SHA 從 c25d8bcb（v6.756）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.757：牌組戰績分三種、回放勝敗更正、iOS 可視範圍修正，不碰 Firestore；對外 changelog 三檔。
-//   'src/lib/decks/deck-stats.ts',
-//   'src/lib/game/replay-record.ts',
-//   'src/lib/game/replay-store.ts',
-//   'src/lib/ios-viewport-fix.ts',
-//   'src/lib/version.ts',
-//   'src/routes/+layout.svelte',
-//   'src/routes/decks/+page.svelte',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/ranked/+page.svelte',
 //   'static/changelog-archive.html',
 //   'static/changelog-bodies.html',
 //   'static/changelog.html',

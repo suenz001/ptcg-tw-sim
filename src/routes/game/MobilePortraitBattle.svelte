@@ -42,11 +42,12 @@
     && (navigator as Navigator & { standalone?: boolean }).standalone === true;
   // <<< v6593-ios-top-clearance
   import type { GameState, CardInstance, PendingSelection } from '$lib/game/types';
-  import { retryImg } from '$lib/img-retry';
+  import { retryImg, preloadBattleArt } from '$lib/img-retry';
   // >>> v6688-mobile-tools-import
   import { getAllAttachedTools } from '$lib/game/effects/_shared';
   // <<< v6688-mobile-tools-import
   import { cardThumb } from '$lib/cards/thumb'; // v6.464 小尺寸顯示改用縮圖（失敗由 retryImg 立刻退回官方原圖）
+  import { untrack } from 'svelte';
   import { modalDrag } from '$lib/modal-drag';   // ⭐v6.420：與桌機版共用同一份拖曳＋邊界夾制
   // v6.609：卡片張數與特殊能量身分顯示，與引擎供能計算分離。
   import SpecialEnergyBadges from '$lib/ui/SpecialEnergyBadges.svelte';
@@ -208,6 +209,20 @@
 
   // ── Derived state ─────────────────────────────────────────────────
   let myPlayer = $derived(game.players[myIdx]);
+  // >>> v6769-preload-my-art
+  // 對戰開始先把自己牌組的小圖抓好，抽到時就不用等（只抓縮圖站，不打本站；手牌內容被伺服器遮住的查不到卡，自然略過）
+  //   ⚠ game 每一步都是新物件 ⇒ 一定要先取成 $derived，換局才重跑（直接讀 game.id 會每一步都停掉重抓）
+  const artGameId = $derived(game.id);
+  $effect(() => {
+    void artGameId; void myIdx;
+    if (pool.size === 0) return;
+    return untrack(() => {
+      const p = game.players[myIdx];
+      const urls = [...p.hand, ...p.deck].map((x) => pool.get(x.cardId)?.imageUrl).filter((u): u is string => !!u);
+      return preloadBattleArt(urls);
+    });
+  });
+  // <<< v6769-preload-my-art
   let oppPlayer = $derived(game.players[oppIdx]);
   let myBenchLimit = $derived(getBenchLimit(game, myIdx, pool));
   let oppBenchLimit = $derived(getBenchLimit(game, oppIdx, pool));
@@ -794,8 +809,8 @@
 
 {#snippet activeCardArt(inst: CardInstance, card: Card | null)}
   <div class="mp-active-art">
-    <div class="mp-active-face">
-      {#if card?.imageUrl}<img use:retryImg={{ url: card.imageUrl, battleArt: true }} src={cardThumb(card.imageUrl)} alt={card.name} fetchpriority="high"/>{/if}
+    <div class="mp-active-face" data-ph={card?.name}>
+      {#if card?.imageUrl}<img use:retryImg={{ url: card.imageUrl, battleArt: true }} decoding="sync" src={cardThumb(card.imageUrl)} alt={card.name} fetchpriority="high"/>{/if}
       {@render attachedToolBadge(inst)}
     </div>
   </div>
@@ -893,9 +908,9 @@
         {:else}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="mp-slot mp-opp-slot" onclick={() => onOpenZoom(inst.cardId, inst)}>
+        <div class="mp-slot mp-opp-slot" data-ph={c?.name} onclick={() => onOpenZoom(inst.cardId, inst)}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
-            {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+            {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} decoding="sync" src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
             {@render attachedToolBadge(inst)}
             <span class="mp-slot-hp">{hpRemaining(inst)}</span>
             {#if inst.energyAttached.length > 0}
@@ -1084,10 +1099,10 @@
         {@const isEvoTarget = evolvableTargets.some(e => e.fromIid === inst.iid)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="mp-slot mp-my-slot"
+        <div class="mp-slot mp-my-slot" data-ph={c?.name}
           class:mp-actionable={hasUsableAbility || isEvoTarget} onclick={() => sheet = { type: 'bench', inst }}>
           <button class="mp-card-open" type="button" aria-label={c?.name ?? '查看寶可夢'}></button>
-          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
+          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} decoding="sync" src={cardThumb(c.imageUrl)} alt={c.name}/>{/if}
           {@render attachedToolBadge(inst)}
           <span class="mp-slot-hp">{hpRemaining(inst)}</span>
           {#if inst.energyAttached.length > 0}
@@ -1115,8 +1130,8 @@
       <!-- v5.954 回放：攤開主視角(行動方)手牌明牌，唯讀，點擊放大(比照桌機 v5.940 spectator-hand-face)。cardOf null 時 fallback 卡背 -->
       {#each dedupeByIid(myPlayer.hand) as inst (inst.iid)}
         {@const c = cardOf(inst)}
-        <button class="mp-hand-card mp-hand-replay" onclick={() => onOpenZoom(inst.cardId, inst)} title={c?.name} aria-label={c?.name ?? '手牌'}>
-          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}
+        <button class="mp-hand-card mp-hand-replay" data-ph={c?.name} onclick={() => onOpenZoom(inst.cardId, inst)} title={c?.name} aria-label={c?.name ?? '手牌'}>
+          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} decoding="sync" src={cardThumb(c.imageUrl)} alt={c.name}
             class:legend-half-l={twoCardStadiumHalfIndex(myPlayer.hand, inst.iid, pool) === 0}
             class:legend-half-r={twoCardStadiumHalfIndex(myPlayer.hand, inst.iid, pool) === 1}/>{:else}<div class="mp-card-back mp-hand-back-fill"><span class="mp-card-back-mark">?</span></div>{/if}
         </button>
@@ -1136,8 +1151,8 @@
         {@const isPlayableTrainer = (_ops.has('trainer') || _ops.has('tool')) && !!c && (c.supertype === 'Trainer')}
         <!-- v6.086「兩張合一」競技場：手牌顯示成兩張直立的卡（同一張合併橫圖裁左半／右半） -->
         {@const _half = twoCardStadiumHalfIndex(myPlayer.hand, inst.iid, pool)}
-        <button class="mp-hand-card" class:mp-playable={playable} disabled={actionBusy} onclick={() => tapHand(inst)} title={c?.name}>
-          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} src={cardThumb(c.imageUrl)} alt={c.name}
+        <button class="mp-hand-card" data-ph={c?.name} class:mp-playable={playable} disabled={actionBusy} onclick={() => tapHand(inst)} title={c?.name}>
+          {#if c?.imageUrl}<img use:retryImg={{ url: c.imageUrl, battleArt: true }} decoding="sync" src={cardThumb(c.imageUrl)} alt={c.name}
             class:legend-half-l={_half === 0} class:legend-half-r={_half === 1}/>{/if}
           {#if isPlayableTrainer && isMyTurn}
             <div class="mp-card-hint">{c?.subtype === 'Stadium' ? '🏟' : c?.subtype === 'Supporter' ? '👤' : '🎴'}</div>
@@ -1734,6 +1749,19 @@
   /* ⭐v6.758 每一列的樣式都在 $lib/game/LogRow.svelte（時間軸版，手機用 compact） */
   .mp-log-line { flex: 0 0 auto; }
 
+  /* v6.769：圖還沒出來（或瀏覽器沒畫出來）時看得到卡名。墊在卡圖下面，圖一出來就蓋住；不影響版面，也不給螢幕閱讀器重複唸。 */
+  [data-ph] { isolation: isolate; }
+  /* 重試中的暗框是半透明的 ⇒ 別讓 alt 和墊底的卡名疊在一起 */
+  [data-ph] > :global(img[data-img-retrying]) { color: transparent; background: transparent; }
+  [data-ph]::before {
+    content: attr(data-ph); content: attr(data-ph) / '';
+    position: absolute; inset: 0; z-index: -1;
+    display: flex; align-items: center; justify-content: center;
+    padding: 2px; box-sizing: border-box; overflow: hidden;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 10px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; pointer-events: none;
+  }
+
   /* ── 手牌底部橫向 scroll ─────────────────────────────────────── */
   .mp-hand {
     flex: 0 0 var(--mp-hand-size);
@@ -1761,6 +1789,7 @@
     background: transparent;
     cursor: pointer;
     overflow: hidden;
+    position: relative;
   }
   .mp-hand-card img {
     width: 100%; height: 100%;

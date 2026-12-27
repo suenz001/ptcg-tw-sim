@@ -196,7 +196,7 @@ if (browser) {
     const mutations = [
       ['我方備戰漏顯示', /(<div class="mp-slot mp-my-slot"[\s\S]*?)\{@render attachedToolBadge\(inst\)\}/, '$1', async()=>{ const actual=await measure(); assert.ok(actual[3].badge); }],
       ['對手備戰漏顯示', /(<div class="mp-slot mp-opp-slot"[\s\S]*?)\{@render attachedToolBadge\(inst\)\}/, '$1', async()=>{ const actual=await measure(); assert.ok(actual[2].badge); }],
-      ['戰鬥場漏顯示', /(<div class="mp-active-face">[\s\S]*?)\{@render attachedToolBadge\(inst\)\}/, '$1', async()=>{ const actual=await measure(); assert.ok(actual[0].badge&&actual[1].badge); }],
+      ['戰鬥場漏顯示', /(<div class="mp-active-face"[^>]*>[\s\S]*?)\{@render attachedToolBadge\(inst\)\}/, '$1', async()=>{ const actual=await measure(); assert.ok(actual[0].badge&&actual[1].badge); }],
       ['道具超出卡框', 'right: 3px; bottom: 3px;', 'right: -8px; bottom: 3px;', async()=>{ badgeBounds(await measure()); }],
       ['載入成功卻沒有顯示縮圖', '.mp-tool-image:global([data-tool-ready]) { visibility: visible; }', '.mp-tool-image:global([data-tool-ready]) { visibility: hidden; }', assertToolImagesVisible],
       ['額外道具不計入張數', '{#if tools.length > 1}', '{#if tools.length > 2}', async()=>{ const actual=await measure(); assert.equal(actual[2].count,'×2'); }],
