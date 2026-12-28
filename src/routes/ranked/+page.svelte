@@ -125,7 +125,6 @@
 
 <svelte:head>
   <title>積分賽 — PTCG 實體賽事演練</title>
-  <meta name="robots" content="noindex" />
 </svelte:head>
 
 <main class="rk-page" class:wide>

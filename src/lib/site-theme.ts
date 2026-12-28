@@ -21,7 +21,7 @@ export const THEME_KEY = 'ptcg_ui_theme';
 
 /** 目前已接上 --ui-* 色票的頁面（去掉 base 之後的路徑，整條比對）。後續階段在這裡加。 */
 // ⭐v6.477：對戰大廳、錦標賽大廳、好友頁也接上（牌桌畫面另由 data-battle-view 排除，牌桌樣式不動）
-export const THEMED_ROUTES: readonly RegExp[] = [/^\/$/, /^\/cards$/, /^\/card\/[^/]+$/, /^\/decks$/, /^\/deck-posts$/, /^\/game$/, /^\/tournament$/, /^\/friends$/, /^\/ranked$/];   // ⭐v6.743 積分賽頁
+export const THEMED_ROUTES: readonly RegExp[] = [/^\/$/, /^\/cards$/, /^\/card\/[^/]+$/, /^\/card\/sets\/[^/]+$/, /^\/decks$/, /^\/deck-posts$/, /^\/game$/, /^\/tournament$/, /^\/friends$/, /^\/ranked$/];   // ⭐v6.743 積分賽頁
 
 /** ⭐v6.499 自己用 <svelte:head> 以 !important 鋪墨綠底的頁面（對戰大廳、錦標賽大廳、好友頁）。
  *  layout 在 <html> 掛 data-ui-lobby ⇒ 手機／平板淺色主題時只對這幾頁蓋回淺底（其他頁的手機淺色底色維持原樣）。 */

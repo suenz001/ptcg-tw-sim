@@ -10,6 +10,7 @@
  *   E：端到端：伺服器記錄 → 端點 → 前端解包合併 ⇒ 回放格數＝這場 playing 的盤面數，順序與內容逐格相同。
  * 【H】BASE（v6.560）：S／K1／C／E 紅；K1b／K1c（掛鉤不弄壞對戰的安全性質）與 K2 在 BASE 本來就成立。
  */
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import { readFileSync, existsSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';

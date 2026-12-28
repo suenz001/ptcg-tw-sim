@@ -51,3 +51,46 @@ export function getSetSummary(code: string): SetLite | null {
   }
   return _sets.get(code) ?? null;
 }
+
+// ⭐ v6.773：單卡頁互連與卡包目錄（/card/sets/）。全部在建置期算好寫進靜態頁 ⇒ 執行期零請求、零計算。
+export interface CardLink { id: string; name: string; no: string }
+export interface CardLinks { same: CardLink[]; from: CardLink[]; to: CardLink[]; prev: CardLink | null; next: CardLink | null }
+const SAME_MAX = 12;   // 同名卡最多列幾張（基本能量有幾十種印刷，全列只會讓每一頁變大）
+const toLink = (c: Card): CardLink => ({ id: String(c.id), name: c.name, no: `${c.setCode} ${c.collectorNumber}` });
+let _idx: { bySet: Map<string, Card[]>; byName: Map<string, Card[]>; evolvesTo: Map<string, Card[]> } | null = null;
+function linkIndex() {
+  if (_idx) return _idx;
+  const bySet = new Map<string, Card[]>(), byName = new Map<string, Card[]>(), evolvesTo = new Map<string, Card[]>();
+  const add = (m: Map<string, Card[]>, k: string, c: Card) => { const a = m.get(k); if (a) a.push(c); else m.set(k, [c]); };
+  for (const id of getStdCardIds()) {
+    const c = getCardMap().get(id)!;
+    add(bySet, String(c.setCode), c);
+    add(byName, c.name, c);
+    if (c.evolvesFrom) add(evolvesTo, c.evolvesFrom, c);
+  }
+  const no = (c: Card) => { const n = parseInt(String(c.collectorNumber), 10); return Number.isFinite(n) ? n : 1e9; };
+  for (const a of bySet.values()) a.sort((x, y) => no(x) - no(y) || String(x.id).localeCompare(String(y.id), 'en', { numeric: true }));
+  _idx = { bySet, byName, evolvesTo };
+  return _idx;
+}
+/** 每個卡名只留一張（最後一張＝較新的印刷），進化線才不會同一隻列好幾次。 */
+const onePerName = (cs: Card[]): CardLink[] => [...new Map(cs.map((c) => [c.name, c])).values()].map(toLink);
+export function getCardLinks(card: Card): CardLinks {
+  const { bySet, byName, evolvesTo } = linkIndex();
+  const set = bySet.get(String(card.setCode)) ?? [];
+  const i = set.findIndex((c) => String(c.id) === String(card.id));
+  return {
+    // 同一個收集編號的不同閃法只列一張（畫面上看起來會是重複的連結）
+    same: [...new Map((byName.get(card.name) ?? []).filter((c) => String(c.id) !== String(card.id) && toLink(c).no !== toLink(card).no).map((c) => [toLink(c).no, toLink(c)])).values()].slice(-SAME_MAX).reverse(),
+    from: card.evolvesFrom ? onePerName(byName.get(card.evolvesFrom) ?? []) : [],
+    to: onePerName(evolvesTo.get(card.name) ?? []),
+    prev: i > 0 ? toLink(set[i - 1]) : null,
+    next: i >= 0 && i < set.length - 1 ? toLink(set[i + 1]) : null,
+  };
+}
+/** 卡包目錄：新的在前；沒有發售日的特典卡排最後。只列「真的有單卡頁」的卡包。 */
+export function getDirectorySets(): SetLite[] {
+  return [...linkIndex().bySet.keys()].map((code) => getSetSummary(code)).filter((s): s is SetLite => !!s)
+    .sort((a, b) => String(b.releaseDate ?? '').localeCompare(String(a.releaseDate ?? '')) || a.code.localeCompare(b.code));
+}
+export function getDirectoryCards(code: string): CardLink[] { return (linkIndex().bySet.get(code) ?? []).map(toLink); }

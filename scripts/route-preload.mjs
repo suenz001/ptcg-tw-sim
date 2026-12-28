@@ -77,10 +77,10 @@ export function injectPreload(html, { js }) {
   return { html: html.replace('</head>', block + '</head>'), added: tags.length };
 }
 
-/** ⭐v6.772 service-worker.js 裡約 1 萬個「/card/…」預渲染路徑只會被 IS_CARD_PAGE 濾掉、從來沒用到 ⇒ 建置後拿掉（246KB → 約 30KB）。其他字串一個都不動。 */
+/** ⭐v6.772 service-worker.js 裡約 1 萬個「/card/…」預渲染路徑只會被 IS_CARD_PAGE 濾掉、從來沒用到（⭐v6.773 含卡包目錄 /card/sets/…）⇒ 建置後拿掉（246KB → 約 30KB）。其他字串一個都不動。 */
 export function trimServiceWorker(src) {
   const paths = [...src.matchAll(/[A-Za-z_$][\w$]*\+"(\/card\/[^"]*)"/g)].map((m) => m[1]);
-  if (paths.length < 100 || !paths.every((p) => /^\/card\/[^/"]+\/(__data\.json)?$/.test(p))) return { src, removed: 0 };   // 格式和預期不同 ⇒ 不動
+  if (paths.length < 100 || !paths.every((p) => /^\/card\/(?:sets\/)?[^/"]+\/(__data\.json)?$/.test(p))) return { src, removed: 0 };   // 格式和預期不同 ⇒ 不動
   const out = src.replace(/,[A-Za-z_$][\w$]*\+"\/card\/[^"]*"/g, '');
   return { src: out, removed: paths.length - (out.match(/\+"\/card\/[^"]*"/g) ?? []).length };
 }

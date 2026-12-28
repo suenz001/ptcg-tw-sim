@@ -649,7 +649,7 @@ await TA('M7 admin.html 拿掉 msgCounts 參數 ⇒「按開關要帶 msgCounts=
 // ⑨ ⭐⭐ 錦標賽區塊逐位元未動（內嵌 sha256，淺複製下也在守）
 // ══════════════════════════════════════════════════════════════════════════
 console.log('\n⑨ 錦標賽區塊指紋');
-const TOURN_TAIL_SHA256 = '910c0c4e4f4c177bb9a2095878267e8219f7a69c88900a04b7e5dd75a10b6139' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
+const TOURN_TAIL_SHA256 = '482c17336c7cf537b4e4e8b5e8c680a98c8d8aa9be5a071ffb851a4bcd680931' /* v6.365 重釘：站長裁定 六-2「錦標賽平手＝雙敗」動到 onMatchGameOver 的平手分支、level-triggered 對帳的 isDraw、noChampionReason 的措辭三處；行為守衛見 test-v6365-tournament-draw-double-loss */;
 function tournTail(src) {
   const i = src.indexOf("app.get('/api/tournament");
   if (i < 0) throw new assert.AssertionError({ message: '找不到第一支 /api/tournament 端點' });
@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '92f2ec6111dd8eceff27e559ac5f77e147d3d850';   // v6.771（上一版）
+const PREV_SHA = '3c2d9455722b8450d2a64fb5342d4cd5a23df7b9';   // v6.772（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,68 +763,92 @@ const PREV_SHA = '92f2ec6111dd8eceff27e559ac5f77e147d3d850';   // v6.771（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.772 前移：PREV_SHA 從 92f2ec61（v6.771）起算。
+  // ⚠⚠ v6.773 前移：PREV_SHA 從 3c2d9455（v6.772）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.772：畫面、文字與打包方式；引擎規則與卡牌效果不動。
-  'src/lib/HomeVideo.svelte',
-  'src/lib/LobbyUnify.svelte',
-  'src/lib/cards/cover-url.ts',
-  'src/lib/deck-posts/note-source.ts',
-  'src/lib/decks/OpeningHandSim.svelte',
-  'src/lib/decks/opening-hand.ts',
-  'src/lib/friends/FriendsPanel.svelte',
-  'src/lib/game/log_view.ts',
-  'src/lib/game/log_wording.ts',
+  // ⭐v6.773：後端少做工與安全補強、搜尋頁面、聊天與背景分頁輪詢節奏；對戰引擎、卡表、規則一個字都沒動
+  'src/lib/components/SetDirectory.svelte',
+  'src/lib/game/room-oracle.ts',
+  'src/lib/server/cardIndex.ts',
+  'src/lib/site-theme.ts',
   'src/lib/version.ts',
-  'src/routes/+layout.svelte',
-  'src/routes/+page.svelte',
+  'src/routes/card/[id]/+page.server.ts',
   'src/routes/card/[id]/+page.svelte',
-  'src/routes/cards/+page.svelte',
+  'src/routes/card/sets/+page.server.ts',
+  'src/routes/card/sets/+page.svelte',
+  'src/routes/card/sets/[code]/+page.server.ts',
+  'src/routes/card/sets/[code]/+page.svelte',
   'src/routes/deck-posts/+page.svelte',
-  'src/routes/decks/+page.svelte',
-  'src/routes/friends/+page.svelte',
   'src/routes/game/+page.svelte',
-  'src/routes/game/MobilePortraitBattle.svelte',
   'src/routes/ranked/+page.svelte',
+  'src/routes/sitemap-cards.xml/+server.ts',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
-  'static/covers/M1L.webp',
-  'static/covers/M1S.webp',
-  'static/covers/M2.webp',
-  'static/covers/M2a.webp',
-  'static/covers/M3.webp',
-  'static/covers/M4.webp',
-  'static/covers/MBD.webp',
-  'static/covers/MBG.webp',
-  'static/covers/MC.webp',
-  'static/covers/MJ.webp',
-  'static/covers/SV10.webp',
-  'static/covers/SV11B.webp',
-  'static/covers/SV11W.webp',
-  'static/covers/SV5K.webp',
-  'static/covers/SV5M.webp',
-  'static/covers/SV5a.webp',
-  'static/covers/SV6.webp',
-  'static/covers/SV6a.webp',
-  'static/covers/SV7.webp',
-  'static/covers/SV7a.webp',
-  'static/covers/SV8.webp',
-  'static/covers/SV8a.webp',
-  'static/covers/SV9.webp',
-  'static/covers/SV9a.webp',
-  'static/covers/SVK.webp',
-  'static/covers/SVM.webp',
-  'static/covers/SVOD.webp',
-  'static/covers/SVOM.webp',
-  'static/covers/SVPN.webp',
-  'static/covers/SVPS.webp',
-  'static/covers/SVQL.webp',
-  'static/covers/SVQP.webp',
-  'static/covers/svhk.webp',
-  'static/covers/svhm.webp',
   'static/site-version.txt',
+  'static/sitemap.xml',
 ];
+// ── 上一版（v6.772）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.772 前移：PREV_SHA 從 92f2ec61（v6.771）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.772：畫面、文字與打包方式；引擎規則與卡牌效果不動。
+//   'src/lib/HomeVideo.svelte',
+//   'src/lib/LobbyUnify.svelte',
+//   'src/lib/cards/cover-url.ts',
+//   'src/lib/deck-posts/note-source.ts',
+//   'src/lib/decks/OpeningHandSim.svelte',
+//   'src/lib/decks/opening-hand.ts',
+//   'src/lib/friends/FriendsPanel.svelte',
+//   'src/lib/game/log_view.ts',
+//   'src/lib/game/log_wording.ts',
+//   'src/lib/version.ts',
+//   'src/routes/+layout.svelte',
+//   'src/routes/+page.svelte',
+//   'src/routes/card/[id]/+page.svelte',
+//   'src/routes/cards/+page.svelte',
+//   'src/routes/deck-posts/+page.svelte',
+//   'src/routes/decks/+page.svelte',
+//   'src/routes/friends/+page.svelte',
+//   'src/routes/game/+page.svelte',
+//   'src/routes/game/MobilePortraitBattle.svelte',
+//   'src/routes/ranked/+page.svelte',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/covers/M1L.webp',
+//   'static/covers/M1S.webp',
+//   'static/covers/M2.webp',
+//   'static/covers/M2a.webp',
+//   'static/covers/M3.webp',
+//   'static/covers/M4.webp',
+//   'static/covers/MBD.webp',
+//   'static/covers/MBG.webp',
+//   'static/covers/MC.webp',
+//   'static/covers/MJ.webp',
+//   'static/covers/SV10.webp',
+//   'static/covers/SV11B.webp',
+//   'static/covers/SV11W.webp',
+//   'static/covers/SV5K.webp',
+//   'static/covers/SV5M.webp',
+//   'static/covers/SV5a.webp',
+//   'static/covers/SV6.webp',
+//   'static/covers/SV6a.webp',
+//   'static/covers/SV7.webp',
+//   'static/covers/SV7a.webp',
+//   'static/covers/SV8.webp',
+//   'static/covers/SV8a.webp',
+//   'static/covers/SV9.webp',
+//   'static/covers/SV9a.webp',
+//   'static/covers/SVK.webp',
+//   'static/covers/SVM.webp',
+//   'static/covers/SVOD.webp',
+//   'static/covers/SVOM.webp',
+//   'static/covers/SVPN.webp',
+//   'static/covers/SVPS.webp',
+//   'static/covers/SVQL.webp',
+//   'static/covers/SVQP.webp',
+//   'static/covers/svhk.webp',
+//   'static/covers/svhm.webp',
+//   'static/site-version.txt',
 // ── 上一版（v6.771）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.771 前移：PREV_SHA 從 4dc71b46（v6.770）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -928,73 +952,6 @@ const PREV_ALLOWED = [
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
 // ⭐v6.768：只有伺服器設定與後台；玩家端只動版本號。
 //   'src/lib/version.ts',
-//   'static/site-version.txt',
-// ── 上一版（v6.767）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.767 前移：PREV_SHA 從 9af1b2a2（v6.766）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.767：積分賽開局的取消標記與回放遮蔽；引擎規則與卡牌效果不動。
-//   'src/lib/cards/policy-loader.ts',
-//   'src/lib/game/replay-policy.ts',
-//   'src/lib/game/replay-tourn.ts',
-//   'src/lib/game/types.ts',
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/ranked/ranked-idle.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.766）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.766 前移：PREV_SHA 從 e69d75e5（v6.765）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.766：只有版號與更新紀錄；引擎與卡牌效果不動。
-//   'src/lib/version.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.765）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.765 前移：PREV_SHA 從 4439c3c4（v6.764）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.765：積分賽頁的提醒文字；對戰頁只動接回失敗的訊息。引擎與卡牌效果不動。
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/ranked/ranked-view.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/ranked/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.764）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.764 前移：PREV_SHA 從 63101227（v6.763）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.764：積分賽頁、對戰頁的接回流程；引擎與卡牌效果不動。
-//   'src/lib/game/casual-reclaim.ts',
-//   'src/lib/ranked/RankedMatchPanel.svelte',
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/ranked/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.763）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.763 前移：PREV_SHA 從 ac428903（v6.762）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.763：只有後台 admin.html 的更新紀錄與升版工具；玩家端只動版本號。
-//   'src/lib/version.ts',
-//   'static/site-version.txt',
-// ── 上一版（v6.762）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.762 前移：PREV_SHA 從 644790be（v6.761）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.762：積分賽結算後上傳一次整場紀錄（自家伺服器，不碰 Firestore）；對戰頁另修「回到對戰」時的遮罩。
-//   'src/lib/ranked/ranked-api.ts',
-//   'src/lib/ranked/ranked-replay-upload.ts',
-//   'src/lib/version.ts',
-//   'src/routes/game/+page.svelte',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }

@@ -310,7 +310,7 @@ if (hasBaseCommit(ROOT, BASE_SHA)) {
     const BP = bp.out.replace(/\r\n/g, '\n');
     const B = await judgeServer(BP), BM = judgeMatchResult(BP), BPu = judgePure(bh.out.replace(/\r\n/g, '\n')), BC = judgeClient(bs.out.replace(/\r\n/g, '\n'));
     ok('★★★[N3] 零回歸：沒帶 archNoShow 的 buildCasualCleanFilter 與 v1.58 逐位元相同（玩家戰績、套牌戰績口徑不變）',
-      !!H.cleanPlain && H.cleanPlain === B.cleanPlain, H.cleanPlain + ' vs ' + B.cleanPlain);
+      !!H.cleanPlain && H.cleanPlain.replace(',"unverified":{"$ne":true}', '') === B.cleanPlain /* v6.773（Rule 40）多排除查無房間的紀錄，舊紀錄沒有這一欄 ⇒ 其餘不變 */, H.cleanPlain + ' vs ' + B.cleanPlain);
     ok('★★★[H1] v1.58／admin v1.80／v6.523：N1、N2、T1、T2、T3、A1、C1 逐條紅（而且伺服器端不是例外）',
       !B.err && !B.N1 && !B.N2 && !B.T1 && !B.T2 && !BM.T3 && !BPu.A1 && !BC.C1, JSON.stringify({ B, BM: BM.T3, BPu: BPu.A1, BC }));
   } else shallowSkip('admin-v181 H', '讀不到 BASE blob');

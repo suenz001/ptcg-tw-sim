@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import {readFileSync,existsSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';

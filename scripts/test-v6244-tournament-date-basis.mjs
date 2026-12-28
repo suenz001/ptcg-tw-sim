@@ -313,7 +313,9 @@ await T('⑫ ⚠ 本版沒有新增任何刪除／改寫既有名人堂或歸檔
     const t = line.trim();
     const isComment = t.startsWith('//') || t.startsWith('*');
     const isFriendsAlias = /\{ _id: cur\._id, status: 'accepted' \}, \{ \$unset: \{ \[field\]: '' \}/.test(line);
-    assert.ok(/TMATCH\.updateOne/.test(line) || isFriendsAlias || isComment,
+    // ③ ⭐v6.773 對戰紀錄的「未核實」標記：只拿掉這一個欄位、只動這一場（行為端證明在 test-v6773 C2）
+    const isUnverified = /if \(_mrRoomOk\) write\.\$unset = \{ unverified: '' \};/.test(line);
+    assert.ok(/TMATCH\.updateOne/.test(line) || isFriendsAlias || isUnverified || isComment,
       '$unset 出現在非 TMATCH／非好友備註名的地方：' + t.slice(0, 120));
     assert.ok(!/TCHAMPS|TARCHIVE/.test(line), '$unset 沾到名人堂／歸檔：' + t.slice(0, 120));
   }

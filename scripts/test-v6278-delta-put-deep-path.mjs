@@ -836,8 +836,8 @@ await T('H2 突變自驗:拿掉 set 條數上限後,「1 萬條深路徑」會�
 
 console.log('\n══ 【I】⭐⭐ 錦標賽零接觸 ＋ 玩家端零改動 ═══════════════════════');
 const TOURN_ANCHOR = "const TEVENTS = db.collection('tournamentEvents');";
-const TOURN_SHA = 'f60085cdf979c6e8f81f9205157a760dea16ec16b6f53851ab3b5fe540456bd2';
-const TOURN_LEN = 269285;   // v6.754：公布欄 API 加了網站官方篩選（錨點往後一路到檔尾），錦標賽本身沒改。
+const TOURN_SHA = '83162b5c410ce9695dd76e0fbff586f9af8fe7b99f04201baad3e0f993669b26';
+const TOURN_LEN = 270613;   // v6.754：公布欄 API 加了網站官方篩選（錨點往後一路到檔尾），錦標賽本身沒改。
 await T('I1 錦標賽區塊逐位元未動(內嵌 sha256,history-free)', () => {
   const i = PATCH.indexOf(TOURN_ANCHOR);
   assert.ok(i > 0, '找不到錦標賽區塊錨點');

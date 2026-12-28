@@ -2217,6 +2217,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function toggleChatPanel() {
     chatPanelOpen = !chatPanelOpen;
     if (chatPanelOpen) {
+      window.dispatchEvent(new Event('ptcg:chat-active'));   // ⭐v6.773 打開聊天 ⇒ 聊天立刻回到正常頻率
       lastSeenChatCount = chatMessages.length;
       if (isTournament) tLastSeenChat = tChat.length;
       // 開啟時等 DOM 更新後 scroll to bottom
@@ -2715,6 +2716,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // ⭐v6.170【B-2】回前景 ⇒ 若有動作卡在退避等待中，立刻重送（不等計時器）。
       //   ⚠ 放在下面那行早退**之前**：那行會把大廳與非對戰狀態濾掉，寫在後面等於沒接上。
       _tOnNetRecovered(false);
+      if (isTournSpectator && tSpectateRoom && tPollTimer && (game as any)?.phase !== 'game-over') startSpectatePoll();   // ⭐v6.773 觀戰回前景：重開輪詢＝馬上抓一次
       if (!isTournament || isTournSpectator || !tActiveRoom || tStep !== 'playing') return;
       // ⚠ 對戰已結束 → 沒有東西要同步，而且重建 timer 會讓 game-over 的降頻重新開始
       //   （v6.146 那條守衛鎖的就是這件事）。平手待裁定仍由既有的降頻輪詢帶回結果。
@@ -8531,6 +8533,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (spectate) return 10000;
       return (g.winner == null) ? 6000 : 12000;   // 平手待裁定要早點看到結果
     }
+    // ⭐v6.773 分頁在背景 ⇒ 對戰 2.4 秒、觀戰 10 秒（都是 400ms 的倍數）；回前景立刻補抓（見 onVis）。
+    if (_tTabHidden) return spectate ? 10000 : 2400;
     // ⭐v6.217⑤ 觀戰輪詢 2000 → 4000:觀戰者不參與對局,晚 2 秒看到對手動作不影響任何
     //   判定;錦標賽尖峰時觀戰人數會放大這條輪詢的量(v0.80:每場都掛著數名觀戰者)。
     //   ⚠ base tick 是 400ms,4000 是 400 的整數倍=實際會發生的間隔(v6.148 量化教訓)。
@@ -10931,7 +10935,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // <<< v6675-automatch-overlay-stage
   // >>> v6676-battle-boundary
   // ⭐v6.676 對戰畫面的錯誤保護（svelte:boundary）：記下錯誤（主控台＋本分頁的 sessionStorage，方便事後查），畫面改顯示錯誤與重新整理鈕。
-  //   不打任何請求。
+  //   會員另外回報一筆給伺服器（v6.773，見 battleCrashReport）。
   function battleCrashText(err: unknown): string {
     // ⚠ 這段在 failed 畫面裡執行：自己絕不能再丟錯（外面沒有第二層保護，會變白屏）
     try {
@@ -10944,6 +10948,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function onBattleRenderError(err: unknown) {
     try { console.error('[battle-boundary]', err); } catch { /* noop */ }
     try { sessionStorage.setItem('ptcg.battleCrash', JSON.stringify({ at: Date.now(), v: VERSION, msg: battleCrashText(err) })); } catch { /* noop */ }
+    battleCrashReport(err);
+  }
+  // ⭐v6.773 畫面當機時回報一筆（只有登入會員）：同一種錯誤一次、每個分頁最多 3 次；只送錯誤訊息、檔名行號、版本，
+  //   不送牌組、暱稱、網址。伺服器每分鐘全站最多收 20 筆。
+  const _crashSent = new Set<string>();
+  function battleCrashReport(err: unknown) {
+    try {
+      const msg = battleCrashText(err);
+      if (!firebaseUser || firebaseUser.isAnonymous || _crashSent.size >= 3 || _crashSent.has(msg)) return;
+      _crashSent.add(msg);
+      _tPostClientDiag({ reason: 'client-crash', room: '', ts: Date.now(), ver: VERSION, crash: { msg, route: '/game' } });
+    } catch { /* 回報絕不影響畫面 */ }
   }
   // ⭐v6.676（審查 P3-3）玩家到瀏覽器設定改了通知權限再回來 ⇒ 回前景時重讀一次（只讀本機，不打請求）
   $effect(() => {
@@ -12260,6 +12276,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     try {
       await sendMessage(roomCode, myName.trim() || roomData?.seats[mySeatIdx]?.name || '玩家', text);
       chatInput = '';
+      window.dispatchEvent(new Event('ptcg:chat-active'));   // ⭐v6.773
     } catch (e: any) {
       onlineError = e.message ?? '訊息傳送失敗';
     }

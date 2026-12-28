@@ -1144,13 +1144,17 @@ export function subscribeMessages(roomCode: string, callback: (msgs: ChatMessage
   // v6.216②:增量輪詢——記住最後一則訊息的 createdAt,下一發帶 ?since=;伺服器沒有比 since
   //   新的訊息時回 204(oracleListMessages 回 null)→ 這一發不 callback、畫面維持原樣。
   //   有新訊息時伺服器仍回「全量最新 100 則」(格式與舊版逐字一致)⇒ 合併/顯示邏輯零改動。
-  //   ⚠ 輪詢節奏維持 1.5s 不變——這一版砍的是回應體積,不是即時性。
+  //   ⚠ 輪詢節奏：有人說話的 60 秒內 1.5s，安靜之後 4s（v6.773，見下方 _quiet）。
   //   ⚠ 第一發不帶 since(lastTs=0)⇒ 進房仍載入完整聊天記錄;舊 client 不帶 since 時
   //     伺服器 fail-open 回全量(向後相容)。
   //   ⚠ 同一毫秒兩則訊息時 $gt 可能暫時漏掉後寫入的那則——下一則新訊息出現時的全量回應
   //     會自動補回,且既有 oraclePollMessages 本就同樣以 > 判新,非本版新增的邊界。
   let lastTs = 0;
   let _inFlight = false;   // ⭐v6.467 見 v6467-hidden-poll
+  // ⭐v6.773 聊天佔對戰請求約三分之一，但多數時間沒人說話 ⇒ 安靜滿 60 秒改 4 秒問一次；
+  //   收到新訊息、自己送出、打開聊天視窗（後兩者由頁面發 ptcg:chat-active）⇒ 立刻回到 1.5 秒。盤面輪詢完全不受影響。
+  let _activeAt = Date.now();
+  const _quiet = (): boolean => Date.now() - _activeAt >= 60000;
   // >>> v6467-hidden-poll-chat
   // ⭐v6.467（全站 audit 2026-10-03）：分頁**隱藏**時降頻，回到前景**立刻補抓一發**（前景節奏一個字都不改）。
   //   原本背景照打（Chrome 要隱藏滿 5 分鐘才會自己節流）。回前景立刻補抓 ⇒ 玩家看到的畫面不會比原本晚。
@@ -1171,7 +1175,7 @@ export function subscribeMessages(roomCode: string, callback: (msgs: ChatMessage
         ? await oracleListMessages(code, MESSAGES_LIMIT, lastTs)
         : await oracleListMessages(code, MESSAGES_LIMIT);
       if (messages !== null) {
-        for (const m of messages) { if (m.createdAt > lastTs) lastTs = m.createdAt; }
+        for (const m of messages) { if (m.createdAt > lastTs) { lastTs = m.createdAt; _activeAt = Date.now(); } }
         const msgs: ChatMessage[] = messages.map((m) => ({
           id: m._id ?? (m.createdAt + '-' + m.uid),
           uid: m.uid,
@@ -1185,16 +1189,21 @@ export function subscribeMessages(roomCode: string, callback: (msgs: ChatMessage
       console.warn('[subscribeMessages]', err);
     }
     _inFlight = false;
-    if (alive) timer = setTimeout(tick, _hidden() ? 5000 : 1500);
+    if (alive) timer = setTimeout(tick, _hidden() ? 5000 : _quiet() ? 4000 : 1500);
   };
   tick();
-  const _offVis = _onVisible(() => {
+  const _pokeNow = () => {
     if (!alive || _inFlight || !timer) return;
     clearTimeout(timer); timer = null; void tick();
-  });
+  };
+  const _offVis = _onVisible(_pokeNow);
+  const _onActive = () => { const q = _quiet(); _activeAt = Date.now(); if (q) _pokeNow(); };
+  const _win = typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null;
+  _win?.addEventListener('ptcg:chat-active', _onActive);
   return () => {
     alive = false;
     _offVis();
+    _win?.removeEventListener('ptcg:chat-active', _onActive);
     if (timer) clearTimeout(timer);
   };
 }

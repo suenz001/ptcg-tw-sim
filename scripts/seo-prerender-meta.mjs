@@ -13,7 +13,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://www.ptcg-tw-sim.com';
@@ -58,7 +58,34 @@ const ROUTES = {
     h1: 'PTCG 線上錦標賽 — 單敗淘汰／瑞士制 + Top Cut',
     p: '報名寶可夢集換式卡牌（PTCG）線上錦標賽，支援單敗淘汰與瑞士制 + Top Cut 賽制，與其他玩家競技，免費參加。',
   },
+  // ⭐v6.773 noCanonical：公布欄的 canonical 由頁面自己寫（單篇、搜尋、列表各不同）⇒ 殼上那條拿掉，不要兩條互相衝突
+  'deck-posts': {
+    noCanonical: true,
+    title: '牌組公布欄 — PTCG 實體賽事演練｜玩家分享的寶可夢集換式卡牌牌組',
+    desc: '玩家分享的寶可夢集換式卡牌（PTCG）牌組，附賽事名次、勝率與對戰回放，標準賽 H / I / J 標，可直接匯入使用。',
+    ogDesc: '玩家分享的 PTCG 牌組，附賽事名次與對戰回放，可直接匯入。',
+    twDesc: '玩家分享的 PTCG 牌組 — 賽事名次、對戰回放、直接匯入。',
+    h1: 'PTCG 牌組公布欄 — 玩家分享的牌組與對戰回放',
+    p: '玩家分享的寶可夢集換式卡牌（PTCG）牌組，附賽事名次、勝率與對戰回放，標準賽 H / I / J 標，可直接匯入牌組列表使用。',
+  },
+  ranked: {
+    title: '積分賽 — PTCG 實體賽事演練｜線上配對天梯與排行榜',
+    desc: 'PTCG 線上積分賽：依實力自動配對、賽季段位與排行榜，標準賽 H / I / J 標，免費參加。',
+    ogDesc: 'PTCG 線上積分賽：自動配對、賽季段位與排行榜，免費參加。',
+    twDesc: 'PTCG 線上積分賽 — 自動配對、賽季段位與排行榜。',
+    h1: 'PTCG 線上積分賽 — 自動配對、賽季段位與排行榜',
+    p: '寶可夢集換式卡牌（PTCG）線上積分賽，依實力自動配對，有賽季段位與排行榜，標準賽 H / I / J 標，免費參加。',
+  },
 };
+// ⭐v6.773 登入後才有內容的頁面：不讓搜尋引擎收錄（殼上原本寫著 index 與首頁的 canonical）
+const NOINDEX = ['friends'];
+export function transformNoindex(html) {
+  const out = html.replace('<meta name="robots" content="index, follow" />', '<meta name="robots" content="noindex" />')
+    .replace('<link rel="canonical" href="' + HOME.canonical + '" />', '');
+  return { html: out, changed: out === html ? 0 : 1 };
+}
+/** sitemap 的 lastmod 寫成建置當天（以前要手改，停在半年前）。 */
+export function stampSitemap(xml, day) { return xml.replace(/<lastmod>[^<]*<\/lastmod>/g, '<lastmod>' + day + '</lastmod>'); }
 
 // 內容路由：首頁殼 → 各頁專屬 head（找不到字串就略過該項）
 export function transform(html, slug, cfg) {
@@ -67,7 +94,7 @@ export function transform(html, slug, cfg) {
   const rep = (from, to) => { if (from !== to && html.includes(from)) { html = html.split(from).join(to); changed++; } };
   rep('<title>' + HOME.title + '</title>', '<title>' + cfg.title + '</title>');
   rep('<meta name="description" content="' + HOME.desc + '" />', '<meta name="description" content="' + cfg.desc + '" />');
-  rep('<link rel="canonical" href="' + HOME.canonical + '" />', '<link rel="canonical" href="' + canonical + '" />');
+  rep('<link rel="canonical" href="' + HOME.canonical + '" />', cfg.noCanonical ? '' : '<link rel="canonical" href="' + canonical + '" />');
   rep('<meta property="og:title" content="' + HOME.ogTitle + '" />', '<meta property="og:title" content="' + cfg.title + '" />');
   rep('<meta property="og:description" content="' + HOME.ogDesc + '" />', '<meta property="og:description" content="' + cfg.ogDesc + '" />');
   rep('<meta property="og:url" content="' + HOME.ogUrl + '" />', '<meta property="og:url" content="' + canonical + '" />');
@@ -93,17 +120,32 @@ export function transformCard(html) {
   rep('<meta property="og:url" content="' + HOME.ogUrl + '" />', '<meta property="og:url" content="' + canon + '" />');
   rep('<meta name="twitter:title" content="' + HOME.twTitle + '" />', '<meta name="twitter:title" content="' + ogTitle + '" />');
   if (desc) rep('<meta name="twitter:description" content="' + HOME.twDesc + '" />', '<meta name="twitter:description" content="' + desc + '" />');
+  // ⭐v6.773 殼上那一組首頁版標籤拿掉：同一頁兩個標題、兩條 canonical（一條說「我是首頁」）會讓搜尋引擎兩條都不採信。
+  //   只在確認卡片自己那一組存在時才拿（上面 canon／ogTitle 已檢查過），而且只拿逐字等於首頁版的。
+  const drop = (tag) => { const i = html.indexOf(tag); if (i >= 0) { html = html.slice(0, i) + html.slice(i + tag.length); changed++; } };
+  if (canon !== HOME.canonical) {
+    drop('<title>' + HOME.title + '</title>');
+    drop('<link rel="canonical" href="' + HOME.canonical + '" />');
+    drop('<meta property="og:title" content="' + HOME.ogTitle + '" />');
+    if (desc && desc !== HOME.desc) drop('<meta name="description" content="' + HOME.desc + '" />');
+    if ((html.match(/<meta property="og:description"/g) ?? []).length > 1) drop('<meta property="og:description" content="' + HOME.ogDesc + '" />');
+    if (ogImage && (html.match(/<meta property="og:image"/g) ?? []).length > 1) {
+      drop('<meta property="og:image" content="' + HOME.ogImage + '" />');
+      if (ogImage !== HOME.ogImage) html = html.replace(/<meta property="og:image:(?:width|height|alt)"[^>]*>/g, '');   // 尺寸與說明是首頁分享圖的
+    }
+    if (html.includes('<meta name="robots" content="index,follow"')) drop('<meta name="robots" content="index, follow" />');
+  }
   if (ogImage) rep('<meta name="twitter:image" content="' + HOME.twImage + '" />', '<meta name="twitter:image" content="' + ogImage + '" />');
   return { html, changed };
 }
 
-function processRoute(buildDir, slug, cfg) {
+function processRoute(buildDir, slug, cfg, tf = transform) {
   const candidates = [join(buildDir, slug + '.html'), join(buildDir, slug, 'index.html')];
   const file = candidates.find((f) => existsSync(f));
   if (!file) { console.log('[seo] skip ' + slug + '（找不到預渲染檔）'); return; }
   try {
     const orig = readFileSync(file, 'utf8');
-    const { html, changed } = transform(orig, slug, cfg);
+    const { html, changed } = tf(orig, slug, cfg);
     if (changed > 0 && html !== orig) { writeFileSync(file, html); console.log('[seo] ' + slug + ' 替換 ' + changed + ' 項'); }
     else console.log('[seo] ' + slug + ' 無替換（字串未命中，請檢查 app.html 是否改過）');
   } catch (e) { console.log('[seo] ' + slug + ' 失敗（略過）：' + (e && e.message)); }
@@ -114,7 +156,7 @@ function processCardPages(buildDir) {
   if (!existsSync(cardDir)) { console.log('[seo] 無 card 目錄，略過卡片頁'); return; }
   let done = 0, touched = 0;
   let ids = [];
-  try { ids = readdirSync(cardDir); } catch (e) { console.log('[seo] 讀 card 目錄失敗（略過）：' + (e && e.message)); return; }
+  try { ids = readdirSync(cardDir).flatMap((d) => d === 'sets' ? ['sets', ...readdirSync(join(cardDir, 'sets')).map((s) => join('sets', s))] : [d]); } catch (e) { console.log('[seo] 讀 card 目錄失敗（略過）：' + (e && e.message)); return; }
   for (const id of ids) {
     const f = join(cardDir, id, 'index.html');
     if (!existsSync(f)) continue;
@@ -133,6 +175,9 @@ function main() {
     const buildDir = join(ROOT, 'build');
     if (!existsSync(buildDir)) { console.log('[seo] 無 build 目錄，略過'); return; }
     for (const [slug, cfg] of Object.entries(ROUTES)) processRoute(buildDir, slug, cfg);
+    for (const slug of NOINDEX) processRoute(buildDir, slug, null, transformNoindex);
+    const sm = join(buildDir, 'sitemap.xml');
+    if (existsSync(sm)) writeFileSync(sm, stampSitemap(readFileSync(sm, 'utf8'), new Date().toISOString().slice(0, 10)));
     processCardPages(buildDir);
     console.log('[seo] 完成');
   } catch (e) { console.log('[seo] 後處理例外（略過，不影響 build）：' + (e && e.message)); }
@@ -146,7 +191,7 @@ if (process.argv.includes('--selftest')) {
     const { html, changed } = transform(sample, slug, cfg);
     const wantCanon = SITE + '/' + slug;
     const pass = changed >= 8
-      && html.includes('<link rel="canonical" href="' + wantCanon + '" />')
+      && html.includes('<link rel="canonical" href="' + wantCanon + '" />') === !cfg.noCanonical
       && html.includes('<title>' + cfg.title + '</title>')
       && html.includes('<h1>' + cfg.h1 + '</h1>')
       && !html.includes('<link rel="canonical" href="' + SITE + '/" />');
@@ -170,6 +215,6 @@ if (process.argv.includes('--selftest')) {
   if (!cardPass) ok = false;
   console.log(ok ? '\nSELFTEST PASS' : '\nSELFTEST FAIL');
   process.exit(ok ? 0 : 1);
-} else {
+} else if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {   // 被守衛 import 時不可以動到 build/
   main();
 }

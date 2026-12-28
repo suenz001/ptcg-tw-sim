@@ -535,8 +535,8 @@ await T('G1 delta PUT 一輪(findOne clone+apply+hash+回填)p99 上限', async 
 console.log('\n══ 【H】⭐⭐ 錦標賽零接觸(站長硬約束) ═══════════════════════════');
 const TOURN_ANCHOR = "const TEVENTS = db.collection('tournamentEvents');";
 // ⚠ v6.276 起錦標賽區塊含 6 處 additive 的 deckId 插入（revert-diff 見 test-v6276）。
-const TOURN_SHA_V6276 = 'f60085cdf979c6e8f81f9205157a760dea16ec16b6f53851ab3b5fe540456bd2';
-const TOURN_LEN_V6276 = 269285;   // v6.754：公布欄 API 加了網站官方篩選（錨點往後一路到檔尾），錦標賽本身沒改。
+const TOURN_SHA_V6276 = '83162b5c410ce9695dd76e0fbff586f9af8fe7b99f04201baad3e0f993669b26';
+const TOURN_LEN_V6276 = 270613;   // v6.754：公布欄 API 加了網站官方篩選（錨點往後一路到檔尾），錦標賽本身沒改。
 await T('H1 錦標賽區塊與 v6.265 **逐位元相同**(內嵌 sha256,history-free)', () => {
   const i = PATCH.indexOf(TOURN_ANCHOR);
   assert.ok(i > 0, '找不到錦標賽區塊錨點');

@@ -1,4 +1,5 @@
 // 本機測試：實跑上報 handler 與歷史逆轉，所有資料、憑證與 DB 都是測試替身。
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,4 +1,5 @@
 // v6.626：事後補審 v6.621～625，真路由／故障恢復／並發／首次繪製守衛。
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +36,7 @@ function match(doc, q) {
       if (op === '$type') return typeof actual === value;
       if (op === '$in') return value.includes(actual);
       if (op === '$gte') return actual >= value;
+      if (op === '$ne') return actual !== value;   // v6.773 排除查無房間的紀錄
       if (op === '$not') return !value.test(String(actual || ''));
       throw new Error('fixture未實作運算子 ' + op);
     });

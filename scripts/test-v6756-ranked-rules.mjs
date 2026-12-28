@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // v6.756 守衛（伺服器 v2.27）：積分賽比照錦標賽——沒有悔棋、沒有試算傷害；不動的時間全站統一（後台可調），由伺服器判負。
 //   A 純函式　B 對戰頁的提醒　C 伺服器（設定、配對當下記住、開局登記帶回、真的掃描）　D 悔棋與試算　Y HEAD-FAIL　Z 突變
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

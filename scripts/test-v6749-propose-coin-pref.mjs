@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // v6.749 守衛：發起社群賽後，報名資訊的先後攻要顯示發起時選的那一個（玩家回報「被自動改成隨機」）
 //   查證結果：伺服器存的、對局用的一直都是發起時的設定；錯的是畫面——發起時沒有把先後攻記在本機，顯示時找不到就寫「隨機」。
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

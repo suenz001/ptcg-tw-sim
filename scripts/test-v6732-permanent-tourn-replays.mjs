@@ -1,4 +1,5 @@
 // v6.732：實跑兩種復盤寫入及索引註冊，永久保存且原查詢索引保留。
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { revertV6732IfPresent, revertV6732Tail } from './lib/revert-v6732-permanent-tourn-replays.mjs';
-import { NEW_TAIL_SHA_V6754, NEW_TEV_SHA_V6754, NEW_TEV_LEN_V6754 } from './lib/tourn-fp-v6754.mjs';
+import { NEW_TAIL_SHA_V6773, NEW_TEV_SHA_V6773, NEW_TEV_LEN_V6773 } from './lib/tourn-fp-v6773.mjs';
 const root = fileURLToPath(new URL('..',import.meta.url));
 const path = 'oracle-admin/server_admin_patch.js';
 const baseArg=process.argv.find(x=>x.startsWith('--src-base='));
@@ -63,7 +64,7 @@ if(!baseArg){
   ];
   for(const [label,from,to,i] of mutations){assert.ok(source.includes(from));check('突變 '+label,!verify(await readWriters(source.replace(from,to)))[i]);}
   const tail=source.slice(source.indexOf(TAIL)),tev=source.slice(source.indexOf(TEV));
-  check('現行錦標賽指紋',sha(tail)===NEW_TAIL_SHA_V6754&&sha(tev)===NEW_TEV_SHA_V6754&&tev.length===NEW_TEV_LEN_V6754);
+  check('現行錦標賽指紋',sha(tail)===NEW_TAIL_SHA_V6773&&sha(tev)===NEW_TEV_SHA_V6773&&tev.length===NEW_TEV_LEN_V6773);
   const base='7a7f8ef8b53c4b599a47aa24a5e78d3bdda8bdbd';
   if(!hasBaseCommit(root,base))shallowSkip('v6732 歷史對照','真突變仍驗證舊 TTL 路徑');
   else{

@@ -17,6 +17,7 @@
 // 突變測試（外部以 V6224_SAP / V6224_DECKS 指向突變檔重跑）：
 //   M1 拿掉 signal 傳遞、M2 拿掉 AbortError 特判、M3 拿掉 clearTimeout、
 //   M4 逾時改 10 秒（會把實測 12 秒的慢成功切成失敗）、M5 前端逾時 <= 後端 → 都必須紅。
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +66,7 @@ function buildSandbox(iife) {
     setTimeout: (fn, ms) => { const id = ++timerSeq; timers.push({ id, fn, ms }); return id; },
     clearTimeout: (id) => { cleared.push(id); },
     AbortController,
+    ptcgClientIp: globalThis.ptcgClientIp, ptcgCapMap: globalThis.ptcgCapMap, ptcgCapRateMap: globalThis.ptcgCapRateMap,   // v6.773
     console: { log() {}, warn() {}, error() {} },
   };
   vm.createContext(sandbox);

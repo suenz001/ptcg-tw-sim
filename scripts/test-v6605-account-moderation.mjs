@@ -107,7 +107,7 @@ await test('D1 完整補丁啟動可註冊後續錦標賽／好友／公布欄',
   const fs={existsSync:()=>false,readFileSync:()=>'{"cards":[]}'};
   const firebase={apps:[{}],auth:()=>({}),firestore:()=>({collection:()=>({doc:()=>({get:async()=>({exists:false})})})})};
   const timer=()=>({unref(){}});
-  const context={app,db:{collection:()=>coll},rooms:coll,process:{env:{ADMIN_EMAILS:admin.email},hrtime:process.hrtime},Buffer,URL,Map,Set,Date,JSON,Promise,
+  const context={app,db:{collection:()=>coll},rooms:coll,process:{env:{ADMIN_EMAILS:admin.email},hrtime:process.hrtime,on(){},uptime:()=>0},Buffer,URL,Map,Set,Date,JSON,Promise,
     console:{log(){},warn:(...args)=>errors.push(args.join(' ')),error:(...args)=>errors.push(args.join(' '))},
     setTimeout:timer,clearTimeout(){},setInterval:timer,clearInterval(){},
     require:path=>{if(path.endsWith('server-engine.cjs'))return engine;if(path.endsWith('tournament-pool.json'))return{cards:[]};throw Error('stub require '+path);},

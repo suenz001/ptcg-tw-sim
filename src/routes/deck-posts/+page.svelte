@@ -1100,7 +1100,7 @@
     return '玩家分享的寶可夢集換式卡牌牌組，可直接匯入到自己的牌組列表。';
   });
   const seoCanonical = $derived.by(() => {
-    if (openPost) return `https://www.ptcg-tw-sim.com/deck-posts?post=${encodeURIComponent(openPost.id)}`;
+    if (openPost) return `https://www.ptcg-tw-sim.com/api/deck-share/${encodeURIComponent(openPost.id)}`;   // ⭐v6.773 同一篇只認有完整內容的分享頁
     const q = searchQ.trim();
     if (q) return `https://www.ptcg-tw-sim.com/deck-posts?q=${encodeURIComponent(q)}`;
     return 'https://www.ptcg-tw-sim.com/deck-posts';
@@ -1261,7 +1261,7 @@
             <option value="">📊 實戰環境熱門牌組排行（點選篩選）</option>
             {#each metaRows as m (m.archetype)}
               <option value={m.archetype}>
-                📊 {m.archetype}{m.winRate !== null ? ` ｜ 勝率 ${Math.round(m.winRate * 100)}%（${m.games} 場）` : ''}{m.topCuts > 0 ? ` ｜ ${m.topCuts}🏆` : ''}{m.postCount > 0 ? ` ｜ ${m.postCount} 篇` : ''}
+                📊 {m.archetype}{m.winRate !== null && m.games >= 20 ? ` ｜ 勝率 ${Math.round(m.winRate * 100)}%（${m.games} 場）` : ''}{m.topCuts > 0 ? ` ｜ ${m.topCuts}🏆` : ''}{m.postCount > 0 ? ` ｜ ${m.postCount} 篇` : ''}
               </option>
             {/each}
           </select>
@@ -1275,7 +1275,7 @@
               onclick={() => selectMetaArchetype(m.archetype)}
             >
               <span class="meta-arch">{m.archetype}</span>
-              {#if m.winRate !== null}<span class="meta-wr">勝率 {Math.round(m.winRate * 100)}%（{m.games} 場）</span>{/if}
+              {#if m.winRate !== null && m.games >= 20}<span class="meta-wr">勝率 {Math.round(m.winRate * 100)}%（{m.games} 場）</span>{/if}
               {#if m.topCuts > 0}<span class="meta-cut">{m.topCuts}🏆</span>{/if}
               {#if m.postCount > 0}<span class="meta-cnt">{m.postCount} 篇</span>{/if}
             </button>

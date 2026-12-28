@@ -23,6 +23,7 @@
  *
  * Run: node scripts/test-sap153-tourn-deck-validate.mjs
  */
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import { readFileSync, readdirSync, writeFileSync, unlinkSync, readdirSync as rdir, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

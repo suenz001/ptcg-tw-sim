@@ -283,6 +283,8 @@ subprocess.run(['git','-C',REPO,'commit-tree',tree,'-p',BASE], ...)
 
 ## push 前驗證（跑完整 npm test）
 
+⭐ v6.772 起 GitHub 上的測試拆成 4 份同時跑（test (1)～(4)），與 build、deploy 全綠才算過，約 20 分鐘；本機改用 `scripts/run-tests.mjs`，見 `ptcg-full-suite`。以下為較早的說明。
+
 deploy build job = `npm ci → 補裝 rollup/esbuild → anti-pattern-lint → coverage →
 **完整 npm test** → vite build`。本機 `npm run build` **不含** npm test。
 

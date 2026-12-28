@@ -2947,3 +2947,10 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 - 長期記憶只有同一個帳號的 Claude 讀得到 ⇒ 同時匯出成檔案，放站長電腦的 `_handoff/memory/`。
 - 還沒推上 main 的鐵律、skill，`_handoff/` 要放最新副本，並在 `讀我-交接總索引.md` 寫明正本在哪裡。
 - token 可能不夠時，在能告一段落的地方先停：程式存成 commit、進度與提示詞寫完整，不要停在改到一半。
+
+## Rule 103（2026-12-28）：守衛要自己站得住；新增路徑要看會不會撞到「靜默略過」的後處理（v6.772、v6.773）
+
+- **守衛不可以依賴別支測試順便產生的檔案。** v6.772 把 GitHub 測試拆成 4 份後，`test-v6485` 因為別份才會產生 `.svelte-kit/tsconfig.json` 而紅。需要的檔案自己產生，或由流程先產生。
+- **守衛 import 腳本時，腳本不可以順便執行主程式**（v6.773：`seo-prerender-meta.mjs` 一被 import 就改寫 `build/`）⇒ 主程式要判斷自己是不是被直接執行。
+- **建置後處理「格式不同就略過」會無聲失效。** v6.773 新增 `/card/sets/…` 後，離線程式的清單修剪整段略過，檔案從 11KB 變回 248KB，建置照樣成功。新增網址前先搜 `scripts/route-preload.mjs`、`scripts/seo-prerender-meta.mjs`、`src/service-worker.ts` 的路徑樣式，建置後看檔案大小。
+- 補丁最上層新增共用函式時，「把一小段抽出來跑」的舊守衛會找不到 ⇒ import `scripts/lib/v6773-server-globals.mjs`，不要在正式程式加 `typeof` 遷就守衛。

@@ -85,7 +85,14 @@ export default defineConfig(({ mode }) => {
   // eslint-disable-next-line no-console
   console.log('[vite.config] mode=' + mode + ' VITE_BACKEND_MODE=' + (env.VITE_BACKEND_MODE || '(empty)') + ' isOracleMode=' + isOracleMode);
 
-  const plugins = [sveltekit()];
+  const plugins = [sveltekit(), {
+    // v6.773 小片段合併（下方 experimentalMinChunkSize）只給瀏覽器那一份：伺服器那一份會把兩支很小的 +page.server 併成一檔，
+    //   SvelteKit 看到不認得的匯出名稱就中止建置。伺服器那一份只在建置期用，切多碎都不影響玩家。
+    name: 'ssr-no-chunk-merge',
+    configResolved(c) {
+      if (c.build.ssr) for (const o of [c.build.rollupOptions.output].flat()) if (o) delete o.experimentalMinChunkSize;
+    },
+  }];
   if (isOracleMode) {
     plugins.unshift(oracleSwapPlugin());  // 放在第一個確保 enforce:pre 先 run
   }

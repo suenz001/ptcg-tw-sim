@@ -438,7 +438,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // 欄位映射與 v0.4／v1.31 的整批讀取版一字不差
     const data = d.data();
     return {
-      id: d.id, ...data,
+      ...data, id: d.id,   // ⭐v2.37 編號放後面：文件裡自己寫的同名欄位不可以蓋掉真正的編號
       createdAt: tsToMillis(data.createdAt),
       updatedAt: tsToMillis(data.updatedAt),
       repliedAt: tsToMillis(data.repliedAt),
@@ -928,8 +928,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const rooms = snap.docs.map(d => {
         const data = d.data();
         const r = {
-          _id: d.id,
           ...data,
+          _id: d.id,   // ⭐v2.37 同上：文件內容不可以蓋掉房號
           updatedAt: tsToMillis(data.updatedAt),
           createdAt: tsToMillis(data.createdAt),
         };
@@ -1273,6 +1273,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     if (o.excludeAI !== false) q.roomCode = { $type: 'string' };
     if (o.since) q.endedAt = { $gte: o.since };
     if (o.winnerOnly) q.winner = { $in: [0, 1] };
+    q.unverified = { $ne: true };   // ⭐v2.37 查無房間的線上戰績不算（舊紀錄沒有這一欄 ⇒ 照算）
     // ⭐v2.22（站長 2026-12-22：原型統計「把積分賽和一般對戰分開」）積分賽對局的紀錄帶 ranked:true（v1.93 起由結算標記）。沒帶 ranked 的呼叫端輸出不變。
     if (o.ranked === 'only') q.ranked = true;
     else if (o.ranked === 'exclude') q.ranked = { $ne: true };
@@ -1343,9 +1344,22 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const now = Date.now();
       const lag = now - expect;
       expect = now + LAG_TICK_MS;
-      if (lag >= LAG_WARN_MS) console.warn('[loop-lag] ' + new Date(now).toISOString() + ' 事件迴圈卡住約 ' + lag + 'ms');
+      if (lag >= LAG_WARN_MS) {
+        let near = '';
+        try {   // ⭐v2.37 一起印最近的請求與背景工作（不含帳號、信箱、參數）；1 秒以上另外交給告警
+          near = ptcgTraceText(now);
+          if (lag >= 1000) app.locals._ptLagAlert?.(now, lag);
+        } catch (_e) { /* 線索與告警都不影響這一行 */ }
+        console.warn('[loop-lag] ' + new Date(now).toISOString() + ' 事件迴圈卡住約 ' + lag + 'ms' + near);
+      }
     }, LAG_TICK_MS);
     if (t && typeof t.unref === 'function') t.unref();
+    // ⭐v2.37 記憶體回收超過 100ms 也印一行 ⇒ 分得出卡住是回收造成的，還是程式造成的
+    import('node:perf_hooks').then(({ PerformanceObserver }) => {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (e.duration >= 100) console.warn('[gc] ' + new Date().toISOString() + ' 記憶體回收 ' + Math.round(e.duration) + 'ms kind=' + (e.detail && e.detail.kind));
+      }).observe({ entryTypes: ['gc'] });
+    }).catch(() => { /* 沒有就只少這條線索 */ });
   })();
   // <<< v149-loop-lag-log
   // >>> v179-push-yield
@@ -1693,6 +1707,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       }
       arr.push(now);
       mrRateBuckets.set(ip, arr);
+      ptcgCapRateMap(mrRateBuckets, MR_RATE_WINDOW);
       return true;
     }
 
@@ -1851,7 +1866,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     // <<< v6660-verified-profile-win
 
     app.post('/api/match-result', async (req, res) => {
-      const ip = (req.headers['x-forwarded-for'] || req.ip || 'unknown').toString().split(',')[0].trim();
+      const ip = ptcgClientIp(req);
       if (!mrRateLimitCheck(ip)) {
         return res.status(429).json({ error: '請求過於頻繁（每分鐘最多 10 筆）' });
       }
@@ -1904,6 +1919,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         // <<< v193-ranked-record-mark
         let verifiedWin = null;
         // >>> PTCG-MATCH-EMAIL-ENRICH-START (守衛會抽出實跑)
+        let _mrRoomOk = false;
         // 線上紀錄的 Email 取自房間座位，查不到時保留 null。上報及終局核實共用既有房間查詢。
         // v1.28(v6.266): **deckId 併進同一發 findOne**(套牌戰績)。
         //   ⚠⚠ 為什麼一定要走「房間 seat」而不能只靠 payload：/api/match-result 是
@@ -1926,6 +1942,10 @@ import('firebase-admin').then(async ({ default: admin }) => {
               { projection: { 'seats.uid': 1, 'seats.email': 1, 'seats.deckId': 1, status: 1, ...((typeof _rkCand !== 'undefined' && _rkCand) ? { createdAt: 1 } : {}),
                 'gameState.id': 1, 'gameState.phase': 1, 'gameState.winner': 1, 'gameState.turn': 1, 'gameState.winReason': 1 } },
             );
+            // ⭐v2.37 說是線上對戰，但沒有這間房 ⇒ 紀錄照收，標成未核實，不算進公開統計（查詢失敗會跳到 catch，不標）
+            //   （沒有房號的線上紀錄＝錦標賽，本來就不在公開統計裡，不標）
+            if (doc.mode === 'online' && !_rm) doc.unverified = true;
+            _mrRoomOk = !!(_rm && _rm.gameState && _rm.gameState.id === doc._id);   // 房間裡正是這一場 ⇒ 可以清掉別人先送的未核實標記
             if (typeof _rkCand !== 'undefined' && _rkCand) _rkRoomSeen = _rm || null;   // ⭐v1.95 積分賽候選：留下這次讀到的房間給下面核對
             const _st = _rm && Array.isArray(_rm.seats) ? _rm.seats : [];
             if (doc.mode === 'online') {
@@ -1950,6 +1970,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
             vsAI: false, winner: verifiedWin.winner, finalTurn: verifiedWin.finalTurn, winReason: verifiedWin.winReason };
           for (const key of Object.keys(write.$set)) delete doc[key];
         }
+        if (_mrRoomOk) write.$unset = { unverified: '' };   // ⭐v2.37 有人搶先用假房號送過同一場 ⇒ 拿掉那個標記；沒有標記時這是空動作
         // >>> v193-ranked-record-mark-write
         // ⭐v1.93 紀錄可能已由對手先寫入（$setOnInsert 不會再寫）⇒ ranked 走 $set（同一欄位不可同時出現在兩邊）
         //   ⭐v1.95 判準只有一份（v190 區塊的 _rkRecordIsRanked）：用上面戰報那一次讀到的房間核對房間實例與對局 id
@@ -2224,7 +2245,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
       const limit = Math.max(1, parseInt(req.query.limit) || 100); // v0.20: 拿掉 default 300 + cap 1000 — Oracle 無額度限制；client 仍 pagination limit=50
       // 可選 mode filter（線上 only / 本機 only）
-      const matchStage = {};
+      const matchStage = { unverified: { $ne: true } };   // ⭐v2.37
       if (req.query.mode === 'online') matchStage.roomCode = { $type: 'string' };
       else if (req.query.mode === 'local') matchStage.roomCode = null;
       // 可選 since filter
@@ -2330,7 +2351,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //   ?minMatches=N (default 1 — 最少對戰場次，過濾雜訊)
     app.get('/api/admin/stats/players', requireFirebaseAdmin, async (req, res) => {
       if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
-      const baseMatch = {};
+      const baseMatch = { unverified: { $ne: true } };   // ⭐v2.37
       if (req.query.mode === 'online') baseMatch.roomCode = { $type: 'string' };
       else if (req.query.mode === 'local') baseMatch.roomCode = null;
       // v0.17: excludeAI 改用「roomCode 有值 OR vsAI != true」— 線上對戰一律算真人（不可能有 AI 配對）
@@ -2562,7 +2583,8 @@ import('firebase-admin').then(async ({ default: admin }) => {
       //   （臨時有事/斷線等非實力因素，會污染真實卡牌勝率）。
       //   $not + regex：同時保留 winReason 不存在的舊場（不影響歷史資料）。
       // v0.91：離開場改由中央 helper 判定（finalTurn<=2 排除、>=3 納入），不再整類排除
-      Object.assign(baseMatch, { $or: buildCasualCleanFilter({}).$or });
+      const _cf = buildCasualCleanFilter({});
+      Object.assign(baseMatch, { $or: _cf.$or, unverified: _cf.unverified });
       baseMatch.$and = [casualNoShowExcludeClause()];   // v161-noshow-cards：第一回合沒進場不算（站長 2026-10-11「3 一起排出」）
       const minDecks = Math.max(1, parseInt(req.query.minDecks) || 5);
       try {
@@ -2665,7 +2687,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const idSet = String(req.query.ids || '')
         .split(',').map(x => x.trim()).filter(Boolean).slice(0, 50);
       if (idSet.length === 0) return res.status(400).json({ error: 'ids 必填（逗號分隔 cardId）' });
-      const baseMatch = {};
+      const baseMatch = { unverified: { $ne: true } };   // ⭐v2.37
       if (req.query.mode === 'online') baseMatch.roomCode = { $type: 'string' };
       else if (req.query.mode === 'local') baseMatch.roomCode = null;
       const excludeAI = req.query.excludeAI !== 'false';
@@ -4171,7 +4193,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     app.get('/api/deck-stats', async (req, res) => {
       if (typeof db === 'undefined' || !db) return res.status(503).json({ error: 'db not ready' });
-      const ip = (req.headers['x-forwarded-for'] || req.ip || 'unknown').toString().split(',')[0].trim();
+      const ip = ptcgClientIp(req);
       if (!dsRateLimitCheck(ip)) return res.status(429).json({ error: '請求過於頻繁（每分鐘最多 30 次）' });
       const deckId = sanitizeDeckId(req.query && req.query.deckId);
       if (!deckId) return res.status(400).json({ error: 'deckId required' });
@@ -5021,6 +5043,42 @@ import('firebase-admin').then(async ({ default: admin }) => {
 // Cache: 5 分鐘 TTL（同 code 不重複爬官網）
 // Rate-limit: 5 reqs/min per IP（防爬蟲行為，避免被官網封 IP）
 // User-Agent: 偽裝正常瀏覽器
+// >>> v237-shared-helpers
+// ⭐server v2.37（v6.773）整份補丁共用的小工具（最上層的函式，哪一段都叫得到；全部只碰記憶體）。
+/** 玩家真正的 IP。x-forwarded-for 的第一段玩家可以自己填，cf-connecting-ip 由 Cloudflare 覆寫 ⇒ 優先用它（與公布欄 dpIp 同一個判準）。 */
+function ptcgClientIp(req) {
+  const h = (req && req.headers) || {};
+  if (h['cf-connecting-ip']) return String(h['cf-connecting-ip']).trim();
+  return String(h['x-forwarded-for'] || (req && req.ip) || '').split(',')[0].trim() || 'unknown';
+}
+/** 記憶體表的上限：超過 max 才整理，先刪過期的，還是太多才從最舊的刪到八成。isOld(value) 回 true＝過期。 */
+function ptcgCapMap(map, max, isOld) {
+  if (map.size <= max) return;
+  for (const [k, v] of map) if (isOld(v)) map.delete(k);
+  if (map.size <= max) return;
+  const keep = Math.floor(max * 0.8);
+  for (const k of map.keys()) { if (map.size <= keep) break; map.delete(k); }
+}
+/** 限流表的一格是時間陣列：最後一次在 windowMs 之前＝過期。 */
+function ptcgCapRateMap(map, windowMs) {
+  const now = Date.now();
+  ptcgCapMap(map, 5000, (v) => !v.length || now - v[v.length - 1] > windowMs);
+}
+/** 卡頓線索：最近的請求與背景工作各留一小圈，平常只是寫進固定長度的陣列；真的卡住才組成文字。 */
+const _ptTrace = { req: new Array(32), reqN: 0, bg: new Array(8), bgN: 0 };
+function ptcgTraceReq(method, url) { _ptTrace.req[_ptTrace.reqN++ & 31] = [Date.now(), method, url]; }
+function ptcgTraceBg(name) { _ptTrace.bg[_ptTrace.bgN++ & 7] = [Date.now(), name]; }
+/** 路徑只留全小寫英文的段落，其他（房號、代號、帳號、信箱）一律寫成 :id；問號後面整段不要。 */
+function ptcgTracePath(url) {
+  return String(url || '').split('?')[0].split('/').map((s) => (s === '' || /^[a-z][a-z-]{0,31}$/.test(s) ? s : ':id')).join('/').slice(0, 120);
+}
+function ptcgTraceText(now) {
+  const last = (ring, n, k) => { const out = []; for (let i = 1; i <= k && i <= n && i <= ring.length; i++) out.push(ring[(n - i) & (ring.length - 1)]); return out; };
+  const rq = last(_ptTrace.req, _ptTrace.reqN, 5).map((x) => x[1] + ' ' + ptcgTracePath(x[2]) + ' -' + (now - x[0]) + 'ms');
+  const bg = last(_ptTrace.bg, _ptTrace.bgN, 3).map((x) => x[1] + ' -' + (now - x[0]) + 'ms');
+  return ' 最近請求[' + rq.join(', ') + '] 背景[' + bg.join(', ') + ']';
+}
+// <<< v237-shared-helpers
 (function registerTwDeckImport() {
   const DECK_CACHE_TTL = 5 * 60 * 1000;
   const RATE_WINDOW = 60 * 1000;
@@ -5037,6 +5095,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     arr.push(now);
     rateBuckets.set(ip, arr);
+    ptcgCapRateMap(rateBuckets, RATE_WINDOW);
     return true;
   }
 
@@ -5080,7 +5139,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
       return res.status(400).json({ error: '代碼格式錯誤（應為 XXXXXX-XXXXXX-XXXXXX）' });
     }
     // Rate-limit
-    const ip = (req.headers['x-forwarded-for'] || req.ip || 'unknown').toString().split(',')[0].trim();
+    const ip = ptcgClientIp(req);
     if (!rateLimitCheck(ip)) {
       return res.status(429).json({ error: '請求過於頻繁，請稍候再試（每分鐘最多 5 次）' });
     }
@@ -5118,6 +5177,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         return res.status(422).json({ error: 'HTML 解析失敗（可能代碼無效或官網結構變動）' });
       }
       deckCache.set(code, { entries, fetchedAt: Date.now() });
+      ptcgCapMap(deckCache, 500, (v) => Date.now() - v.fetchedAt > DECK_CACHE_TTL);
       const totalCards = entries.reduce((s, e) => s + e.count, 0);
       console.log('[deck-import] ' + code + ' → ' + entries.length + ' 種卡 (' + totalCards + ' 張) from ' + ip);
       res.json({ code, entries, cached: false });
@@ -5179,6 +5239,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     }
     arr.push(now);
     exportRateBuckets.set(ip, arr);
+    ptcgCapRateMap(exportRateBuckets, RATE_HR_WINDOW);
     return { ok: true };
   }
 
@@ -5221,7 +5282,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
   }
 
   app.post('/api/encode-tw-deck', async (req, res) => {
-    const ip = (req.headers['x-forwarded-for'] || req.ip || 'unknown').toString().split(',')[0].trim();
+    const ip = ptcgClientIp(req);
     const rateRes = rateLimitExport(ip);
     if (!rateRes.ok) {
       return res.status(429).json({ error: rateRes.reason });
@@ -6425,7 +6486,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         }
       }
       console.log('[casual-idle] v1.1 已啟動：休閒房盤面無進度逾房主設定（60~300 秒）自動判負，每 30 秒掃一次');
-      setTimeout(() => { sweepCasualIdle(); setInterval(sweepCasualIdle, TICK_MS); }, 20 * 1000);
+      setTimeout(() => { sweepCasualIdle(); setInterval(() => { ptcgTraceBg('casual-idle'); sweepCasualIdle(); }, TICK_MS); }, 20 * 1000);
     })();
     // <<< v147-casual-idle-progress
 
@@ -7161,6 +7222,18 @@ import('firebase-admin').then(async ({ default: admin }) => {
       console.warn('[rooms] delta-put 啟用失敗,略過(不影響服務):', e && e.message);
     }
     // <<< PTCG-DELTA-PUT-BLOCK-END
+
+    // >>> v237-trace-mw
+    // ⭐v2.37 卡頓線索：每個請求只多一次陣列寫入（沒有 I/O、沒有等待）。搬到最前面（框架自己的兩層之後），被其他中介層直接回應的聊天、大廳請求也看得到。
+    try {
+      const _trMw = function _ptcgTraceMw(req, _res, next) { ptcgTraceReq(req.method, req.url); next(); };
+      app.use(_trMw);
+      const st = (app._router && app._router.stack) || (app.router && app.router.stack) || [];
+      const mi = st.map((l) => l && l.handle).lastIndexOf(_trMw), fr = st.findIndex((l) => l && l.name !== 'query' && l.name !== 'expressInit'), ok = mi > 0 && fr >= 0 && fr < mi;
+      if (ok) st.splice(fr, 0, st.splice(mi, 1)[0]);
+      console.log('[trace] request ring (v2.37) hoisted=' + ok);
+    } catch (e) { console.warn('[trace] 啟用失敗,略過(不影響服務):', e && e.message); }
+    // <<< v237-trace-mw
 
     // >>> v225-room-create-fresh
     // ⭐v2.25 建房抽到用過的房號（站長 2026-12-23 回報：積分賽進房看到別人以前的聊天）。
@@ -9499,6 +9572,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const REPLAY_STEPS_MAX_BUFFERS = 200;   // 同時進行中的對局上限（超過就先寫出最久沒動的那一場）。⭐server v1.81：128→200（目標 200 人以上同時參賽＋並行社群賽；每場緩衝在換手時就寫出，通常只有幾格）
     const REPLAY_STEPS_IDLE_FLUSH_MS = 10 * 60 * 1000;   // 某場 10 分鐘沒有新動作（投降／判負／中斷）⇒ 寫出
     const _rsBuf = new Map();   // matchId → { eventId, ap, lastAt, steps: [] }
+    const _rsJobs = new Set();   // 正在壓縮或寫入的回放包
     let _rsLastSweep = 0;
     let _rsZlib = null;
     try { _rsZlib = await import('node:zlib'); } catch (_e) { _rsZlib = null; }
@@ -9514,13 +9588,16 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (!b || !b.steps.length) { _rsBuf.delete(matchId); return Promise.resolve(); }
       const steps = b.steps; b.steps = [];
       if (b.ended) _rsBuf.delete(matchId);
+      ptcgTraceBg('replay-flush');
       let text;
       try { text = JSON.stringify(steps); } catch (_e) { return Promise.resolve(); }
-      return _rsGzip(text).then((gz) => TREPSTEP.insertOne({
+      const _job = _rsGzip(text).then((gz) => TREPSTEP.insertOne({
         _id: matchId + '_s' + steps[0].ver,
         matchId, eventId: b.eventId || null,
         at: steps[0].at, firstVer: steps[0].ver, n: steps.length, gz,
-      })).catch(() => { /* 重複 _id／寫入失敗：回放端退回半回合格 */ });
+      })).catch(() => { /* 重複 _id／寫入失敗：回放端退回半回合格 */ }).then(() => { _rsJobs.delete(_job); });
+      _rsJobs.add(_job);   // ⭐v2.37 寫到一半的也要等（見 ptcgFlushAndExit）
+      return _job;
     }
     function _rsSweep(now) {
       if (now - _rsLastSweep < 60 * 1000) return;
@@ -9553,6 +9630,50 @@ import('firebase-admin').then(async ({ default: admin }) => {
       const state = Object.assign({}, newGs); state.log = [];
       b.steps.push({ turn: newGs.turn || 1, activePlayerIndex: ap, logLen: Array.isArray(newGs.log) ? newGs.log.length : 0, ver: version, at: now, state });
     }
+    // >>> v237-shutdown-and-alert
+    // ⭐v2.37（v6.773）重啟前把記憶體裡還沒寫出的回放寫完再退出。最多等 1.2 秒（pm2 預設 1.6 秒後強制結束）；沒有東西要寫就立刻退出。
+    //   這段時間照常服務，不拒絕連線。第二次收到訊號 ⇒ 直接退出。
+    let _ptClosing = false;
+    function ptcgFlushAndExit() {
+      if (_ptClosing) return process.exit(0);
+      _ptClosing = true;
+      const ids = [..._rsBuf].filter(([, b]) => b && b.steps.length).map(([id]) => id);
+      for (const id of ids) { _rsBuf.get(id).ended = true; tReplayStepsFlush(id); }
+      if (!_rsJobs.size) return process.exit(0);
+      setTimeout(() => process.exit(0), 1200);
+      Promise.allSettled([..._rsJobs]).then(() => process.exit(0));
+    }
+    process.on('SIGINT', ptcgFlushAndExit); process.on('SIGTERM', ptcgFlushAndExit);
+    // ⭐v2.37 主機自己發現異常就推播給管理員：1 分鐘內卡住超過 1 秒兩次、硬碟剩不到 15%。同一種 1 小時最多一次。
+    //   平常只有每小時看一次硬碟剩多少；帳號只在真的要通知時才查。
+    const _ptAlertAt = {};
+    let _ptLagAt = 0;
+    async function ptcgAdminAlert(kind, title, body) {
+      const now = Date.now();
+      if (process.uptime() < 120 || now - (_ptAlertAt[kind] || 0) < 3600000) return false;   // 剛開機兩分鐘內的卡頓是載入造成的，不通知
+      _ptAlertAt[kind] = now;
+      try {
+        const emails = (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, 10);
+        const uids = [];
+        for (const e of emails) { try { uids.push((await TADMIN.auth().getUserByEmail(e)).uid); } catch (_e) { /* 沒註冊的略過 */ } }
+        if (!uids.length) throw new Error('查不到管理員帳號');
+        await sendPushToUids(uids, { title, body, tag: 'ptcg-ops-' + kind });
+      } catch (e) { _ptAlertAt[kind] = now - 3000000; console.warn('[ops-alert] 推播失敗，10 分鐘後可再試:', e && e.message); }
+      return true;
+    }
+    if (app.locals) app.locals._ptLagAlert = (now, lag) => {
+      if (now - _ptLagAt < 60000) void ptcgAdminAlert('lag', '主機連續卡頓', '1 分鐘內卡住兩次，這次約 ' + (lag / 1000).toFixed(1) + ' 秒');
+      _ptLagAt = now;
+    };
+    async function ptcgDiskCheck() {
+      try {
+        const s = await (await import('node:fs/promises')).statfs('/');
+        const pct = Math.floor(s.bavail / s.blocks * 100);
+        if (pct < 15) void ptcgAdminAlert('disk', '主機硬碟快滿了', '剩下約 ' + pct + '%');
+      } catch (_e) { /* 查不到就算了 */ }
+    }
+    { const _t1 = setTimeout(ptcgDiskCheck, 180000), _t2 = setInterval(ptcgDiskCheck, 3600000); if (_t1.unref) _t1.unref(); if (_t2.unref) _t2.unref(); }
+    // <<< v237-shutdown-and-alert
     /** Mongo 讀回來的二進位（bson Binary／Uint8Array／Buffer）→ Buffer。
      *  ⚠ 一律照 byteOffset／byteLength 取（Buffer 常是大塊共用記憶體的一小段；Binary 的 buffer 可能比內容大，要用 value()）。 */
     function _rsToBuf(g) {
@@ -10496,9 +10617,9 @@ import('firebase-admin').then(async ({ default: admin }) => {
     const _seoHtmlEsc = v => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const _seoCardImgUrl = cid => {
       const id = String(cid || '').replace(/[^a-zA-Z0-9_-]/g, '');
-      if (!id) return 'https://www.ptcg-tw-sim.com/og-banner.jpg';
+      if (!id) return 'https://www.ptcg-tw-sim.com/og-image.png';
       const card = TPOOL.get(id);
-      return card && /^https:\/\//.test(String(card.imageUrl || '')) ? String(card.imageUrl) : 'https://www.ptcg-tw-sim.com/og-banner.jpg';
+      return card && /^https:\/\//.test(String(card.imageUrl || '')) ? String(card.imageUrl) : 'https://www.ptcg-tw-sim.com/og-image.png';
     };
 
     const _seoLoadSitemap = _seoSingleFlight(async () => {
@@ -10525,9 +10646,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           if (!pid) continue;
           const ts = Number(p.updatedAt || p.createdAt) || now;
           const dStr = new Date(ts).toISOString().slice(0, 10);
-          const locPost = `https://www.ptcg-tw-sim.com/deck-posts?post=${encodeURIComponent(pid)}`;
           const locShare = `https://www.ptcg-tw-sim.com/api/deck-share/${encodeURIComponent(pid)}`;
-          urls.push(`  <url><loc>${_seoXmlEsc(locPost)}</loc><lastmod>${dStr}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
           urls.push(`  <url><loc>${_seoXmlEsc(locShare)}</loc><lastmod>${dStr}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`);
         }
         const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
@@ -10580,7 +10699,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
           datePublished: new Date(Number(p.createdAt) || Date.now()).toISOString(),
           dateModified: new Date(Number(p.updatedAt || p.createdAt) || Date.now()).toISOString(),
           author: { '@type': 'Person', name: String(p.authorName || '玩家') },
-          mainEntityOfPage: targetUrl,
+          mainEntityOfPage: shareUrl,
         }).replace(/</g, '\\u003c');
         const listItems = entries.map(e => {
           const cid = String((e && e.cardId) || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -10596,7 +10715,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${_seoHtmlEsc(title)}</title>
   <meta name="description" content="${_seoHtmlEsc(desc)}" />
-  <link rel="canonical" href="${_seoHtmlEsc(targetUrl)}" />
+  <link rel="canonical" href="${_seoHtmlEsc(shareUrl)}" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="寶可夢集換式卡牌 台灣線上對戰模擬器" />
   <meta property="og:title" content="${_seoHtmlEsc(title)}" />
@@ -10644,6 +10763,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
     });
 
     const _seoLoadMeta = _seoSingleFlight(async () => {
+        ptcgTraceBg('meta-stats');
         const now = Date.now();
         if (typeof app.locals._buildCasualCleanFilter !== 'function' || typeof app.locals._archetypeEnrichMatchRecords !== 'function') throw new Error('統計尚未就緒');
         const _metaCleanFilter = app.locals._buildCasualCleanFilter({ excludeAI: true, archNoShow: true, winnerOnly: true });
@@ -16091,16 +16211,24 @@ import('firebase-admin').then(async ({ default: admin }) => {
       if (_last >= 0xD800 && _last <= 0xDBFF) cut = LIMIT - 1;   // 高位 surrogate 落在尾端 ⇒ 退一格
       return { s: raw.slice(0, cut), truncated: true, rawLen: raw.length };
     }
+    const _crashWin = { at: 0, n: 0 };
     app.post('/api/tournament/clientdiag', async (req, res) => {
       try {
         const _id = await tournIdentity(req);
         if (_id.error) return res.json({ ok: false });  // 未驗證靜默丟棄,不擋
         const uid = _id.uid, now = Date.now();
+        const _crash = String((req.body && req.body.reason) || '') === 'client-crash';
+        if (_crash && !_id.verified) return res.json({ ok: false });   // ⭐v2.37 當機回報只收登入會員
         const _thKey = uid + '|' + String((req.body && req.body.reason) || '');   // v6.160 per-(uid,reason)
         if (now - (_cdiagThrottle.get(_thKey) || 0) < 60000) return res.json({ ok: true, throttled: true });  // 每種指紋各自 60s
         _cdiagThrottle.set(_thKey, now);
         // key 變細了（uid × reason），上限跟著放大；仍是 FIFO 淘汰最舊的一筆。
         if (_cdiagThrottle.size > 2000) { const k = _cdiagThrottle.keys().next().value; _cdiagThrottle.delete(k); }  // 防 map 無限長大
+        // ⭐v2.37 當機回報全站每分鐘最多收 20 筆（新版有大問題時會同時湧入），超過就不寫
+        if (_crash) {
+          if (now - _crashWin.at >= 60000) { _crashWin.at = now; _crashWin.n = 0; }
+          if (++_crashWin.n > 20) return res.json({ ok: true, throttled: true });
+        }
         const _p = _cdiagPack(req.body);   // v6.184：8KB cap，且把「有沒有被切／原本多長」一起存下來
         // ⭐v6.261 `mode` 由 reason 前綴推導（**伺服器推導，不採信 client 送上來的 mode 欄位**：
         //   reason 本來就決定了分帳，多一個可被偽造的欄位只會多一種對不起來的可能）。
@@ -16648,6 +16776,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         };
         if (fmt === 'swiss-then-cut') { ev.swissRounds = 0; ev.topCut = 0; ev.phase = 'swiss'; }
         await TEVENTS.insertOne(ev);
+        seasonRankInvalidate();   // ⭐v2.37 社群賽主辦次數
         // ⭐v6.276：發起者自動報名同樣可附 deckId（純 additive；規則同 /register）。
         const _sanDid = (app.locals && app.locals._sanitizeDeckId) || null;
         const _deckId = _sanDid ? _sanDid(b.deckId) : null;
@@ -17154,6 +17283,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         if (typeof evLastNickInvalidateV183 === 'function') evLastNickInvalidateV183(null);   // ⭐v1.83 刪除賽事影響很多人 ⇒ 整個清空
         await TMATCH.deleteMany({ eventId: ev._id });
         await TEVENTS.deleteOne({ _id: ev._id });
+        seasonRankInvalidate();   // ⭐v2.37 社群賽主辦次數
         res.json({ ok: true }); // 註：tournamentArchives 永久歸檔不刪
       } catch (e) { res.status(500).json({ error: e.message }); }
     });
@@ -19748,9 +19878,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
       ]).catch(e => { seasonIndexes = null; throw e; });
       await seasonIndexes;
     }
+    // ⭐v2.37 只取 _aggregateArchives／_detectCutPlacements 真的用到的欄位；每批 50 場 ⇒ 批與批之間等資料庫時會讓出事件迴圈，不會一口氣解開整季。
+    //   ⚠ 上面兩支要多讀一個欄位時，這裡一定要一起加（守衛 test-v6773 用新舊兩版同一份資料比對輸出）。
+    const SEASON_ARCHIVE_OPTS = { batchSize: 50, projection: {
+      eventId:1, eventName:1, format:1, communityEvent:1, championUid:1, startedAt:1, createdAt:1, finishedAt:1,
+      'players.uid':1, 'players.email':1, 'players.name':1,
+      'matches.round':1, 'matches.bye':1, 'matches.p1uid':1, 'matches.p2uid':1, 'matches.winnerUid':1, 'matches.status':1,
+    } };
+    const SEASON_RANK_TTL_MS = 30 * 60 * 1000;   // ⭐v2.37 60 秒 → 30 分：賽事歸檔、刪除歸檔、換季、建立或刪除社群賽都會立刻作廢，不必靠時間到
     async function seasonArchivesFor(startAt,endAt) {
       const query = TENG.seasonArchiveQuery(startAt,endAt);
-      const options = {projection:{'players.deckEntries':0}};
+      const options = SEASON_ARCHIVE_OPTS;
       if (startAt===0 || !query.$or) return TARCHIVE.find(query,options).toArray();
       const chunks = [];
       for (let i=0;i<query.$or.length;i++) {
@@ -19773,16 +19911,17 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const window = TENG.seasonWindow(state, selectedSeason);
         const key = state.revision + ':' + window.season.id;
         const cached = seasonRankCache.get(key);
-        if (cached && Date.now()-cached.at < 60000) return res.json(_lbSliceResult(cached.data,_limit));
+        if (cached && Date.now()-cached.at < SEASON_RANK_TTL_MS) return res.json(_lbSliceResult(cached.data,_limit));
         if (seasonRankFlight.has(key)) return res.json(_lbSliceResult(await seasonRankFlight.get(key),_limit));
         if (seasonRankFlight.size >= 8) throw new Error('排行榜更新中，請稍後重試');
         const epoch = seasonRankEpoch;
         const compute = async () => {
+        ptcgTraceBg('season-rank');
         await ensureSeasonIndexes();
         const archives = await seasonArchivesFor(window.season.startAt,window.endAt);
         const all = [..._aggregateArchives(archives).values()];
         const topN = (key, atKey) => all.filter((x) => x[key] > 0).sort((a, b) => (b[key] - a[key]) || ((b[atKey] || 0) - (a[atKey] || 0))).slice(0, _LB_MAX).map((x) => ({ displayName: x.displayName || '（未命名）', count: x[key] }));
-        const commEvents = await TEVENTS.find(TENG.seasonHostQuery(window.season.startAt, window.endAt)).toArray();
+        const commEvents = await TEVENTS.find(TENG.seasonHostQuery(window.season.startAt, window.endAt), { projection: { createdBy: 1, proposerName: 1, createdAt: 1 } }).toArray();
         const hostMap = new Map();
         for (const ev of commEvents) { const e = ev.createdBy; if (!e) continue; if (!hostMap.has(e)) hostMap.set(e, { displayName: ev.proposerName || e, count: 0, last: -1 }); const h = hostMap.get(e); h.count++; if ((ev.createdAt || 0) > h.last) { h.last = ev.createdAt || 0; h.displayName = ev.proposerName || h.displayName; } }
         const communityHost = [...hostMap.values()].sort((a, b) => (b.count - a.count) || ((b.last || 0) - (a.last || 0))).slice(0, _LB_MAX).map((x) => ({ displayName: x.displayName, count: x.count }));
@@ -19803,7 +19942,7 @@ import('firebase-admin').then(async ({ default: admin }) => {
         const id = await tournIdentity(req);
         if (id.error) return res.status(id.code || 401).json({ error: id.error });
         if (!id.email) return res.status(403).json({ error: '需要 email 帳號才能查看個人戰績' });
-        const archives = await TARCHIVE.find({ 'players.email': id.email }, { projection: { 'players.deckEntries': 0 } }).toArray();
+        const archives = await TARCHIVE.find({ 'players.email': id.email }, SEASON_ARCHIVE_OPTS).toArray();
         const s = _aggregateArchives(archives).get(id.email);
         if (!s) return res.json({ email: id.email, displayName: id.name || String(id.email).split('@')[0], championsOfficial: 0, championsCommunity: 0, finals: 0, top4: 0, top8: 0, communityEntered: 0, totalWins: 0, totalLosses: 0, eventsPlayed: 0, events: [] });
         res.json({ email: s.email, displayName: s.displayName || '（未命名）', championsOfficial: s.champOfficial, championsCommunity: s.champCommunity, finals: s.finals, top4: s.top4, top8: s.top8, communityEntered: s.communityEntered, totalWins: s.wins, totalLosses: s.losses, eventsPlayed: s.eventsPlayed, events: s.events.slice().sort((a, b) => (b.date || 0) - (a.date || 0)) });
@@ -20504,14 +20643,22 @@ import('firebase-admin').then(async ({ default: admin }) => {
     //   定期掃(每~5分)刪除，涵蓋所有結束路徑+自動清歷史殘留。賽事歸檔(recordTournamentArchive)在
     //   finish 當下已快照，故刪除 live TMATCH 殘留不影響歷史。
     let _lastStaleMatchSweepAt = 0;
+    let _staleSweepFullAt = 0;   // ⭐v2.37 開機後第一次與之後每天一次掃全部，其他時候只看最近 3 天建立／開賽／截止報名的賽事；都只取編號
     async function sweepFinishedEventLeftoverMatches() {
-      const finished = await TEVENTS.find({ status: 'finished' }).toArray();
+      ptcgTraceBg('stale-sweep');
+      const _since = Date.now() - 3 * 86400000;
+      const _full = Date.now() - _staleSweepFullAt > 86400000;
+      const finished = await TEVENTS.find(!_full
+        ? { status: 'finished', $or: [{ createdAt: { $gte: _since } }, { startedAt: { $gte: _since } }, { registrationCloseAt: { $gte: _since } }] }
+        : { status: 'finished' }, { projection: { _id: 1 } }).toArray();
       if (!finished.length) return;
       const ids = finished.map((e) => e._id);
       const r = await TMATCH.deleteMany({ eventId: { $in: ids }, status: { $ne: 'done' } });
+      if (_full) _staleSweepFullAt = Date.now();
       if (r.deletedCount) console.log('[stale-match-sweep] 清掉已結束賽事殘留的未完成對戰 ' + r.deletedCount + ' 筆');
     }
     async function tournamentSchedulerTick() {
+      ptcgTraceBg('scheduler');
       try {
         const evs = await listOpenEvents();
         for (const ev of evs) {

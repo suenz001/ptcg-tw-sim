@@ -248,7 +248,7 @@ if (hasBaseCommit(ROOT, BASE_SHA)) {
     const BS = await judgeServer(bs.out.replace(/\r\n/g, '\n')), BSJ = JS(BS);
     const BA = judgeAdmin(ba.out.replace(/\r\n/g, '\n'));
     ok('★★★[Z1] 零回歸：總覽其他 facet（總場次、時長、回合、勝因…）與 v1.60 逐字相同', !!HS.otherFacets && HS.otherFacets === BS.otherFacets);
-    ok('★★★[Z2] 零回歸：卡片勝率的 $match 除了新增的 $and 之外與 v1.60 相同', !!HS.Wrest && HS.Wrest === BS.Wrest, JSON.stringify({ H: HS.Wrest, B: BS.Wrest }));
+    ok('★★★[Z2] 零回歸：卡片勝率的 $match 除了新增的 $and 之外與 v1.60 相同', !!HS.Wrest && HS.Wrest.replace(',"unverified":{"$ne":true}', '') === BS.Wrest /* v6.773（Rule 40）多排除查無房間的紀錄，其餘不變 */, JSON.stringify({ H: HS.Wrest, B: BS.Wrest }));
     ok('★★★[H1] v1.60／admin v1.81：O、W、A1、A2、A3 逐條紅（而且伺服器端不是例外）',
       !BS.err && !BSJ.O && !BSJ.W && !BA.A1 && !BA.A2 && !BA.A3, JSON.stringify({ BS, BA }));
   } else shallowSkip('admin-v182 H', '讀不到 BASE blob');

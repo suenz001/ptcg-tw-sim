@@ -16,6 +16,7 @@
  * ⚠ S4 的「索引回傳順序＝updatedAt 由新到舊」是**對 Mongo 行為的建模**（repo 內確有
  *   createIndex({ status: 1, updatedAt: -1 })），不是線上實測；它只用來證明新版不再依賴任何回傳順序。
  */
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';

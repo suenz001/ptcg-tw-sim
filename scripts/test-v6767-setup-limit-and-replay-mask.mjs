@@ -2,6 +2,7 @@
 // v6.767 守衛（server v2.35／admin v2.06）：積分賽開局準備有總時間上限；錦標賽回放伺服器端遮蔽、四個開關；併入 v6.765 複審三項。
 //   站長 2026-12-26：「有人故意拖不放置寶可夢那麼我投降離開又會扣我的積分不公平」「同意 都要做成可以由 admin調整」。
 //   A 伺服器掃描（真的 currentActorSeat）　B 結算　C 畫面倒數　D 錦標賽回放遮蔽　E 開關　F 季末與解除保留　Y HEAD-FAIL　Z 突變
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { gzipSync, gunzip, gunzipSync, gzip } from 'node:zlib';
 import { readFileSync } from 'node:fs';

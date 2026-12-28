@@ -169,6 +169,17 @@
     <section class="sec"><h2>卡片敘述</h2><p>{card.rulesText}</p></section>
   {/if}
 
+  <!-- ⭐v6.773 同名卡、進化前後、同包前後張（建置期算好）；沒有內容的那一列不顯示 -->
+  {#if data.links}
+    {@const L = data.links}
+    <nav class="rel" aria-label="相關卡牌">
+      {#each [['進化前', L.from], ['進化後', L.to], ['同名卡', L.same]] as const as [label, list]}
+        {#if list.length}<p><b>{label}</b>{#each list as c}<a href="{base}/card/{c.id}/">{label === '同名卡' ? c.no : c.name}</a>{/each}</p>{/if}
+      {/each}
+      {#if L.prev || L.next}<p><b>同卡包</b>{#if L.prev}<a href="{base}/card/{L.prev.id}/">‹ {L.prev.name}</a>{/if}{#if L.next}<a href="{base}/card/{L.next.id}/">{L.next.name} ›</a>{/if}<a href="{base}/card/sets/{card.setCode}/">目錄</a></p>{/if}
+    </nav>
+  {/if}
+
   <nav class="links">
     <a href="{base}/cards?set={card.setCode}">← 「{card.setCode}」全部卡牌</a>
     <a href="{base}/deck-posts?q={encodeURIComponent(card.name)}">🔍 用「{card.name}」的公開牌組</a>
@@ -195,6 +206,10 @@
   .block p { margin: 6px 0 0; font-size: 14px; color: #333; }
   .cost { font-size: 12px; background: #eceaf3; border-radius: 4px; padding: 1px 6px; color: #555; }
   .dmg { margin-left: auto; font-weight: 800; color: #c0392b; }
+  .rel { margin-top: 22px; font-size: 14px; }
+  .rel p { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 8px; }
+  .rel b { flex: 0 0 4em; color: #666; font-weight: 600; }
+  .rel a { padding: 9px 12px; border-radius: 8px; background: #f7f7f9; color: #c0392b; text-decoration: none; }
   .links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 26px; font-size: 14px; }
   .links a { flex: 1 1 14rem; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 12px; border: 1px solid currentColor; border-radius: 10px; color: #c0392b; text-decoration: none; }
   .foot { margin-top: 18px; font-size: 12px; color: #666; text-align: center; }   /* ⭐v6.468 #999 對比 2.6 太淡 */
@@ -244,6 +259,8 @@
     .dmg { color: var(--ui-danger); }   /* ⭐v6.512 原 #e0533f 在淺色底只有 2.7 */
     .foot { color: var(--ui-text-muted); }
     .foot a { color: var(--ui-link); }
+    .rel b { color: var(--ui-text-muted); }
+    .rel a { background: var(--ui-bg-elev); color: var(--ui-link); }
   }
   /* >>> v6498-mobile-dark */
   /* ⭐v6.504 全站版面統一（站長選「以電腦版現有綠色系為基準」）：本區塊的條件從「手機＋深色」放寬成「手機（不分深淺）」，
@@ -273,6 +290,8 @@
   :global(html:not([data-ui-wide])) .dmg { color: var(--ui-danger); }
   :global(html:not([data-ui-wide])) .foot { color: var(--ui-text-muted); }
   :global(html:not([data-ui-wide])) .foot a { color: var(--ui-link); }
+  :global(html:not([data-ui-wide])) .rel b { color: var(--ui-text-muted); }
+  :global(html:not([data-ui-wide])) .rel a { background: var(--ui-bg-sunken); color: var(--ui-link); }
   /* <<< v6498-mobile-dark */
   /* ⭐v6.618 手機版：①頁首讓開 iPhone 動態島／瀏海（加到主畫面開啟時內容會延伸到狀態列底下）；
      ②右上角 ✕ 固定在畫面上（往下捲也按得到），樣式與卡牌資料庫的卡片視窗 ✕ 相同（2.8rem 圓鈕、主題底色、陰影）。

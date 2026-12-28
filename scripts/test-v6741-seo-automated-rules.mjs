@@ -6,7 +6,7 @@
  *   未明確寫出「全自動規則引擎／自動結算」。本守衛確保：
  *   A1 src/app.html 的 meta description、og:description、twitter:description、noscript 明確說明全自動規則引擎且區隔非手動沙盒，且 <title> 與 ROUTE_TITLES[''] 逐字一致
  *   A2 src/app.html 內所有 application/ld+json 皆為合法 JSON，包含 WebApplication（含 featureList）與 FAQPage（含手動／半自動沙盒 vs 全自動規則問答）
- *   A3 scripts/seo-prerender-meta.mjs 與 src/app.html 逐字同步：cards／decks／tournament 皆 changed=10，卡片頁樣本 changed=4
+ *   A3 scripts/seo-prerender-meta.mjs 與 src/app.html 逐字同步：cards／decks／tournament 皆 changed=10，卡片頁樣本 changed=9（v6.773 起）
  *   A4 static/llms.txt 存在，含全自動規則引擎定位與全部主要路由網址
  *   A5 src/service-worker.ts 單行 CRAWLER_ONLY 排除 /llms.txt 與 /ptcg-tw-sim/llms.txt，且不誤殺 app 資源
  *   A6 static/sitemap.xml 的 / 與 /game lastmod 更新至 2026-12-21
@@ -133,12 +133,12 @@ try {
   selftestCode = e.status || 1;
   selftestOut = String(e.stdout || '') + String(e.stderr || '');
 }
-ok('A3 seo-prerender-meta --selftest 通過且 cards/decks/tournament 皆 changed=10、card changed=4',
+ok('A3 seo-prerender-meta --selftest 通過且 cards/decks/tournament 皆 changed=10、card changed=9',
   selftestCode === 0
   && /route cards: changed=10 OK/.test(selftestOut)
   && /route decks: changed=10 OK/.test(selftestOut)
   && /route tournament: changed=10 OK/.test(selftestOut)
-  && /card: changed=4 OK/.test(selftestOut),
+  && /card: changed=9 OK/.test(selftestOut),   // ⭐v6.773 原本 4 項取代，另外拿掉首頁版的標題、canonical、分享標題、說明、分享說明 5 項
   selftestOut.trim().replace(/\r?\n/g, ' | '));
 
 const llmsPath = join(ROOT, 'static/llms.txt');

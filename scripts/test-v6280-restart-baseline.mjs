@@ -549,8 +549,9 @@ T('F6 ⭐ vis 帶得出來（分辨「分頁在背景」這一類成因）', () 
 T('F7 ⭐⭐⭐ 零額外請求：整份 +page.svelte 的診斷送出點數量必須不變', () => {
   // 送出的**唯一**出口是 _tPostClientDiag；它的呼叫點只能有 1 個（在 _casualDiagSend 裡）。
   const post = (PAGE.match(/_tPostClientDiag\(/g) || []).length;
-  assert.strictEqual(post, 3,
-    '_tPostClientDiag 應恰為「1 個定義 ＋ 2 個呼叫（錦標賽批／休閒批）」，實際 ' + post
+  // ⭐v6.773（Rule 40）多一個呼叫：對戰畫面當機時的回報（平常一次都不會打；每分頁最多 3 次，test-v6773 D3 守）。仍走同一個出口。
+  assert.strictEqual(post, 4,
+    '_tPostClientDiag 應恰為「1 個定義 ＋ 3 個呼叫（錦標賽批／休閒批／當機回報）」，實際 ' + post
     + ' —— 數字變了代表多（或少）了一個送出點，本版明令零額外請求');
   // 本版沒有新增任何 _tSendClientDiag 呼叫點（v6.279 有 9 個：定義 1 ＋ 呼叫 8）。
   const send = (PAGE.match(/_tSendClientDiag\(/g) || []).length;

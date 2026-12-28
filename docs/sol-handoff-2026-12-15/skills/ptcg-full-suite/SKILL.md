@@ -227,6 +227,12 @@ PATH=/tmp/shim:$PATH node scripts/test-vXXXX.mjs  # nogit：條數與 exit 都�
 
 ---
 
+## CI 現況（v6.772 起，與下面舊段落不同時以這裡為準）
+
+- `Deploy to GitHub Pages`＝build、test (1)～(4)、deploy，六個都綠才算過，約 20 分鐘。測試由 `scripts/ci-shard.mjs` 依 `scripts/lib/ci-durations.json` 分成 4 份同時跑；聯集一定等於整條鏈。
+- 每一份各自先跑 `svelte-kit sync`；守衛不可以依賴別支測試順便產生的檔案（Rule 103）。
+- 站長電腦（Windows）全套約 55 分，只有 `test-v6740`、`test-v6721`、`test-v6735` 是那台電腦的環境紅；GitHub 上是綠的。
+
 ## CI 的真實保護面（現況）
 
 - `deploy.yml` 的 `actions/checkout@v4` 現在是 **`fetch-depth: 0`（完整 clone）** ——

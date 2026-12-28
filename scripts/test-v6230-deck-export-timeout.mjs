@@ -22,6 +22,7 @@
 //   M1 拿掉第二段的 signal、M2 拿掉 AbortError 特判、M3 拿掉 finally 的 clearTimeout、
 //   M4 單段逾時改 10 秒（會把實測 12 秒級的慢成功切成失敗）、
 //   M5 前端逾時 ≤ 後端總預算、M6 總預算改到 60 秒以上（超過前端逾時 55s）或 40 秒以下。
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +68,7 @@ function buildSandbox(iife, fakeDate) {
     setTimeout: (fn, ms) => { const id = ++timerSeq; timers.push({ id, fn, ms }); return id; },
     clearTimeout: (id) => { cleared.push(id); },
     AbortController,
+    ptcgClientIp: globalThis.ptcgClientIp, ptcgCapMap: globalThis.ptcgCapMap, ptcgCapRateMap: globalThis.ptcgCapRateMap,   // v6.773
     URLSearchParams,
     console: { log() {}, warn() {}, error() {} },
   };

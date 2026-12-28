@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // v6.757 守衛（伺服器 v2.28）：回放勝敗跟著真正的結果、牌組戰績分三種、iOS 鍵盤收起後底部選單卡在中間。
 //   R 回放重存　S 用計分結果更正　D 牌組戰績　V iOS 可視範圍　Y HEAD-FAIL　Z 突變
+import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
