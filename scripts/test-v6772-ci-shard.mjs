@@ -22,7 +22,9 @@ t('C 看不懂的步驟 ⇒ 直接失敗，不可以靜默少跑', () => { asser
 t('D 有一支紅 ⇒ 整份紅，而且後面的照跑', () => { const ran = []; const bad = runShard(['a', 'b', 'c'], (s) => { ran.push(s); return s === 'b' ? 1 : 0; }, () => {}); assert.deepEqual(ran, ['a', 'b', 'c']); assert.deepEqual(bad, ['b']); assert.deepEqual(runShard(['a'], () => 'SIGKILL', () => {}), ['a']); });
 t('E deploy.yml：矩陣份數和指令一致、deploy 要等 test 全綠', () => {
   const y = normEol(readFileSync(join(ROOT, '.github/workflows/deploy.yml'), 'utf8')).replace(/^\s*#.*$/gm, ''), job = y.slice(y.indexOf('\n  test:'), y.indexOf('\n  build:'));
-  assert.match(job, /shard: \[1, 2, 3, 4\]/); assert.match(job, /run: node scripts\/ci-shard\.mjs \$\{\{ matrix\.shard \}\} 4\n/); assert.match(job, /playwright install --with-deps chromium-headless-shell/); assert.ok(!/continue-on-error|\n\s+if:/.test(job)); assert.match(y, /\n  deploy:\n    needs: \[build, test\]/);
+  assert.match(job, /shard: \[1, 2, 3, 4\]/); assert.match(job, /run: node scripts\/ci-shard\.mjs \$\{\{ matrix\.shard \}\} 4\n/);
+  const at = ['npm ci', 'npx svelte-kit sync', 'node scripts/ci-shard.mjs '].map((c) => job.indexOf('run: ' + c)); assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], '每一份都要先 svelte-kit sync，否則 $lib 解析不到');
+  assert.match(job, /playwright install --with-deps chromium-headless-shell/); assert.ok(!/continue-on-error|\n\s+if:/.test(job)); assert.match(y, /\n  deploy:\n    needs: \[build, test\]/);
 });
 console.log(`=== v6.772（CI 分片）：${pass} PASS / ${fail} FAIL ===`);
 process.exit(fail ? 1 : 0);

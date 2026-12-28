@@ -67,6 +67,9 @@ jobs:
       #   test-pw-gate 的 B0 是掃 deploy.yml 找那兩行，雖然它會先剝 `#` 註解，
       #   但 mutcheck 的 M4b 會把「剝註解」這一步拿掉來驗證 B0 不是假綠；
       #   註解裡只要有那個字面，M4b 就會連 B0 一起弄紅。（v6.409 當場踩到。）
+      # 守衛用 esbuild 打包 src 時，$lib 靠 .svelte-kit/tsconfig.json 解析，那是 svelte-kit sync 產生的。
+      #   以前一條龍跑，前面的 test-v6394 會順便產生；拆成 4 份後不一定同一份 ⇒ 每一份自己先做（run-tests.mjs 的沙盒也是這樣）。
+      - run: npx svelte-kit sync
       - name: Run regression tests (shard)
         run: node scripts/ci-shard.mjs ${{ matrix.shard }} 4
 
