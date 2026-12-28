@@ -14,7 +14,7 @@ export function coverUrl(url: string | undefined | null): string {
     const thumb = cardThumb(card ? `https://asia.pokemon-card.com/tw/card-img/${card}.png` : url);
     return isCardThumb(thumb) ? thumb : url;
   }
-  return `${base}/${url}`;
+  return `${base}/${url.replace(/\.png$/, '.webp')}`;   // v6.772 站內封面改用 400px WebP（scripts/gen-covers.py；原檔 7.1MB → 0.7MB）
 }
 
 /** 「出自於卡包」卡片需要的卡包摘要欄位（index.json 的子集） */

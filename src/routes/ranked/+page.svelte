@@ -166,11 +166,10 @@
       {/if}
       {#if wide || tab === 'me'}
         <div class="col">
+          {#if loggedIn}
           <section class="card" aria-label="我的積分">
             <h2>📊 我的積分</h2>
-            {#if !loggedIn}
-              <p class="rk-muted">登入帳號後就能查看自己的積分與最近的對戰紀錄。</p>
-            {:else if !status || status.seasonError}
+            {#if !status || status.seasonError}
               <p class="rk-muted">暫時讀不到自己的積分，請稍後再試。</p>
             {:else if !status.season}
               <p class="rk-muted">目前沒有進行中的賽季。</p>
@@ -219,6 +218,7 @@
               </p>
             {/if}
           </section>
+          {/if}
 
           {#if status?.reward && (rankedRewardRule(status.reward.site, status.reward.minSite) || rankedRewardRule(status.reward.comm, status.reward.minComm))}
             <!-- ⭐v6.746 錦標賽名次獎勵積分 -->

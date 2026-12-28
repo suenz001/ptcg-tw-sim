@@ -70,6 +70,8 @@
     onafteract,
     /** 點選好友查看個人名片：null／undefined ⇒ 不顯示「🪪 名片」鈕。 */
     onprofile,
+    /** 未登入時的「登入」按鈕要做什麼；沒給就不顯示按鈕（v6.772）。 */
+    onlogin = null,
   }: {
     embedded?: boolean;
     head?: Snippet;
@@ -82,6 +84,7 @@
     joinBlockedMsg?: string;
     onafteract?: ((fid: string) => void) | null;
     onprofile?: ((r: FriendRow) => void) | null;
+    onlogin?: (() => void) | null;
   } = $props();
 
   let firebaseUser = $state<User | null>(null);
@@ -292,9 +295,8 @@
     <p class="empty">載入中…</p>
   {:else if !canUse}
     <!-- 匿名玩家：明講，不做半死的按鈕（後端對匿名一律 401） -->
-    <p class="notice">
-      好友功能需要以 <b>email 帳號</b>登入才能使用。請先從帳號選單（網頁版右上角、手機版底部選單最右邊）建立帳號或登入，再回到這裡。
-    </p>
+    <p class="notice">好友功能要用 <b>email 帳號</b>登入才能使用。</p>
+    {#if onlogin}<button type="button" class="fr-login" onclick={onlogin}>登入</button>{/if}
   {:else if failKind === 'unsupported'}
     <!-- 伺服器還沒部署到有好友功能的版本（或這裡是沒有伺服器端的測試站） -->
     <p class="notice">{failMsg} 好友功能只在正式站 <a href="https://www.ptcg-tw-sim.com/friends">www.ptcg-tw-sim.com</a> 提供，且需等伺服器更新後才會開放。</p>
@@ -558,6 +560,7 @@
   .hint { font-size: .8rem; color: var(--fr-dim); line-height: 1.5; margin: 4px 0 8px; }
   .notice { background: var(--fr-card-bg); border: 1px solid var(--fr-card-bd); border-radius: 8px; padding: 12px 14px; font-size: .9rem; line-height: 1.6; color: var(--fr-label); }
   .notice a { color: var(--fr-gold); }
+  .fr-login { display: block; width: 100%; max-width: 20rem; min-height: 48px; margin: 14px auto 0; border: 0; border-radius: 12px; background: var(--ui-accent); color: var(--ui-accent-contrast); font: inherit; font-weight: 700; cursor: pointer; }
   .error { color: var(--fr-danger); font-size: .9rem; }
   .ok { color: var(--fr-ok); font-size: .9rem; }
   .warn { color: var(--fr-gold); font-size: .85rem; line-height: 1.5; }

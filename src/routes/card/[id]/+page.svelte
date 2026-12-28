@@ -170,9 +170,9 @@
   {/if}
 
   <nav class="links">
-    <a href="{base}/cards?set={card.setCode}">← 在卡牌資料庫查看「{card.setCode}」全部卡牌</a>
-    <a href="{base}/deck-posts?q={encodeURIComponent(card.name)}">🔍 查看投入「{card.name}」的公開牌組與實戰復盤</a>
-    <a href="{base}/decks">前往牌組編輯器 →</a>
+    <a href="{base}/cards?set={card.setCode}">← 「{card.setCode}」全部卡牌</a>
+    <a href="{base}/deck-posts?q={encodeURIComponent(card.name)}">🔍 用「{card.name}」的公開牌組</a>
+    <a href="{base}/decks">🧩 牌組編輯器 →</a>
   </nav>
   <p class="foot">PTCG 卡牌資料庫 ｜ <a href="{base}/">ptcg-tw-sim</a> — 寶可夢集換式卡牌中文模擬器與卡牌查詢</p>
 </main>
@@ -195,8 +195,8 @@
   .block p { margin: 6px 0 0; font-size: 14px; color: #333; }
   .cost { font-size: 12px; background: #eceaf3; border-radius: 4px; padding: 1px 6px; color: #555; }
   .dmg { margin-left: auto; font-weight: 800; color: #c0392b; }
-  .links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 26px; font-size: 14px; }
-  .links a { color: #c0392b; text-decoration: none; }
+  .links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 26px; font-size: 14px; }
+  .links a { flex: 1 1 14rem; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 12px; border: 1px solid currentColor; border-radius: 10px; color: #c0392b; text-decoration: none; }
   .foot { margin-top: 18px; font-size: 12px; color: #666; text-align: center; }   /* ⭐v6.468 #999 對比 2.6 太淡 */
   .foot a { color: #555; }
 

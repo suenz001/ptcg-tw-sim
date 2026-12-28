@@ -11,7 +11,9 @@ export async function postListBundle(root, source) {
   const end = source.indexOf('    {/if}\n  {/if}\n</main>', start);
   if (start < 0 || end < start) throw new Error('公布欄產品區塊定位失敗');
   const funcs = ['fetchList', 'changeSort', 'toggleTournamentOnly', 'goPage', 'onSearchInput', 'clearSearch', 'fmtDate', ...(source.includes('function toggleOfficialOnly(') ? ['toggleOfficialOnly'] : [])];   // ⭐v6.754 網站官方篩選
+  const imports = source.includes("from '$lib/deck-posts/note-source'") ? "import { splitNoteSource } from '$lib/deck-posts/note-source';" : '';   // v6.772 備註的「來源：網址」
   const script = `<script lang="ts">
+    ${imports}
     let posts=$state<any[]>([]),total=$state(0),page=$state(1); const pageSize=20;
     let sort=$state<'new'|'likes'|'downloads'|'comments'|'replays'>('new');
     let tournamentOnly=$state(false),officialOnly=$state(false),officialSupported=$state(false),replayStatsSupported=$state(false);

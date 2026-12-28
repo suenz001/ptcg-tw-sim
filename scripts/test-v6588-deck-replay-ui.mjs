@@ -12,6 +12,7 @@ import { postListBundle, openingBundle, fixtureHtml, measureOpening } from './li
 import { revertAdminV173 as _revertAdminV173 } from './lib/sap-revert-admin-v173.mjs';
 import { revertAdminV174 } from './lib/sap-revert-admin-v174.mjs';   // ⭐v6.601（server v1.74，Rule 40）：我的錦標賽對戰回傳 result（行為由 test-v6601 守）
 const revertAdminV173 = (s) => _revertAdminV173(revertAdminV174(s));   // 鏈又長一節（既有呼叫點一個字都不必改）
+import { revertV6772IfPresent } from './lib/revert-v6772-ui-and-chunks.mjs';   // v6.772 測抽多了「每張卡的機率」
 import { revertV173 } from './lib/tourn-revert-v6724.mjs';
 import { revertAdminV172 } from './lib/sap-revert-admin-v172.mjs';
 import { revertAdminV171 } from './lib/sap-revert-admin-v171.mjs';
@@ -59,7 +60,7 @@ const disconnected=wholeTexts.map((s,i)=>i===0?s.replaceAll('revertAdminV171(','
 ok('D5 接線負對照：任一支漏掉最外層便紅',!connected(disconnected));
 ok('卡背：沿用已核對官方位元組', sha(asset) === '37a4df719ed9134a4652c639fea545f549c6cce40647ad5d82909be02a6afeb3');
 ok('卡背：使用 Vite 相對資源', opening.includes("url('../assets/pokemon-card-back.jpg')"));
-ok('卡背：測抽 script、markup 與原版完全相同', !baseOpening || opening.slice(0, opening.indexOf('<style>')) === baseOpening.slice(0, baseOpening.indexOf('<style>')));
+ok('卡背：測抽 script、markup 與原版完全相同', !baseOpening || revertV6772IfPresent('src/lib/decks/OpeningHandSim.svelte', opening).split('<style>')[0] === baseOpening.slice(0, baseOpening.indexOf('<style>')));
 
 function dataSet() {
   const deckPosts = Array.from({ length: 27 }, (_, i) => ({
@@ -202,18 +203,21 @@ if (browser) {
       ok('H BASE 列表缺新按鈕與計數', !(await page.locator('.replay-stat').count())&&!(await page.getByRole('button',{name:'最多對戰',exact:true}).count()));
     }
     const openingJs = await openingBundle(ROOT,opening,asset);
+    // v6.772 獎賞卡下面多了「每張卡的機率」那一行 ⇒ 桌機的按鈕列往下移；桌機的版位比退回 v6.772 之前的內容，手機直接比現在這一版，其他（卡背、翻牌、重抽）照舊看現在這一版
+    const plainOpeningJs = await openingBundle(ROOT,revertV6772IfPresent(OPEN, opening),asset);
     const oldOpeningJs = baseOpening ? await openingBundle(ROOT,baseOpening,asset) : null;
     const cards=[];for(const name of readdirSync(join(PRODUCT,'static/cards'))) { if(!name.endsWith('.json')||name==='index.json')continue;const list=JSON.parse(read('static/cards/'+name));if(Array.isArray(list))cards.push(...list);if(cards.some(c=>c.supertype==='Pokemon'&&c.subtype==='Basic'))break; }
     const card=cards.find(c=>c.supertype==='Pokemon'&&c.subtype==='Basic'); if(!card)throw new Error('實際基礎卡夾具不足');
+    await page.route(/^https?:/,r=>r.fulfill({contentType:'image/jpeg',body:asset}));   // 外部卡圖一律給固定的圖：抓不到時破圖框高度差 2～4px，版位比對會時紅時綠
     async function showOpening(js,width,theme='light') {
       await page.setViewportSize({width,height:900});await page.setContent(fixtureHtml(layout,width,theme));
       await page.evaluate(c=>{window.fixtureEntries=[{card:c,count:60}];},card);await page.addScriptTag({content:js});await page.locator('.ohs-back').first().waitFor({state:'attached'});
       return measureOpening(page);
     }
     for(const width of [320,390,430,1280])for(const theme of ['light','dark']) {
-      const before=oldOpeningJs?await showOpening(oldOpeningJs,width,theme):null;const after=await showOpening(openingJs,width,theme);
+      const before=oldOpeningJs?await showOpening(oldOpeningJs,width,theme):null;const plain=before?await showOpening(plainOpeningJs,width,theme):null;const after=await showOpening(openingJs,width,theme);
       ok(`O ${width} ${theme} 六張官方卡背且未揭露卡名`,after.official&&after.hiddenNames&&!after.overflow);
-      if(before){ok(`H ${width} ${theme} 舊版不是官方卡背`,!before.official);ok(`O ${width} ${theme} 卡片／固定按鈕幾何不變`,equal(before.geometry,after.geometry));}
+      if(before){ok(`H ${width} ${theme} 舊版不是官方卡背`,!before.official);ok(`O ${width} ${theme} 卡片／固定按鈕幾何不變`,equal(before.geometry,(width<1024?after:plain).geometry));}
       if(process.env.V6588_ARTIFACT_DIR&&[390,1280].includes(width))await page.screenshot({path:join(process.env.V6588_ARTIFACT_DIR,`opening-${width}-${theme}.png`)});
       await page.getByRole('button',{name:'翻開看看',exact:true}).click();
       ok(`O ${width} ${theme} 翻開顯示六張真卡面、無卡背`,await page.locator('.ohs-prizes img').count()===6&&await page.locator('.ohs-back').count()===0);

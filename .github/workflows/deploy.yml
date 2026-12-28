@@ -15,7 +15,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # ⭐v6.772 守衛分成 4 份同時跑（原本一條龍約 57 分鐘）。每一份都是完整環境；四份的聯集＝package.json 的 npm test 整條鏈
+  #   （scripts/ci-shard.mjs，守衛 test-v6772-ci-shard）。任何一份紅了，deploy 都不會跑。
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     steps:
       # fetch-depth: 0 ＝ 完整 clone。
@@ -52,10 +58,6 @@ jobs:
           restore-keys: ms-playwright-${{ runner.os }}-
       - name: Install chromium-headless-shell
         run: npx playwright install --with-deps chromium-headless-shell
-      - name: Anti-pattern lint (反模式靜態檢查)
-        run: node scripts/anti-pattern-lint.mjs
-      - name: Coverage report (未實裝/靜默失效卡牌, 資訊性非 gating)
-        run: node scripts/coverage-unimplemented.mjs
       # ⭐v6.409：Playwright 過渡期已收尾（兩個平台都實測全綠，依據寫在 scripts/lib/pw.mjs 檔頭）。
       #   這裡原本有兩行過渡期用的 env（把 PW 模式壓成關閉、並放行 ENV-SKIP），
       #   以及下面一個不擋 deploy 的獨立 step；三者連同 pw.mjs 的預設一起改掉了。
@@ -65,8 +67,37 @@ jobs:
       #   test-pw-gate 的 B0 是掃 deploy.yml 找那兩行，雖然它會先剝 `#` 註解，
       #   但 mutcheck 的 M4b 會把「剝註解」這一步拿掉來驗證 B0 不是假綠；
       #   註解裡只要有那個字面，M4b 就會連 B0 一起弄紅。（v6.409 當場踩到。）
-      - name: Run engine regression tests
-        run: npm test
+      - name: Run regression tests (shard)
+        run: node scripts/ci-shard.mjs ${{ matrix.shard }} 4
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 ＝ 完整 clone。
+      # 預設的 fetch-depth: 1（淺複製）會讓「讀歷史 blob」的守衛在 CI 上拿不到 BASE commit，
+      # 於是整段 HEAD-FAIL 斷言被靜默跳過 —— 最惡劣的寫法是 `catch { console.log(); return; }`，
+      # 條數不變、無 SKIP 字樣、整體綠燈，那條斷言在 CI 上從來沒有在守（test-v6263 的調查）。
+      # 現在 scripts/lib/base-blob.mjs 已經把「讀歷史」收斂成單一入口並會印 SHALLOW-SKIP，
+      # 而完整歷史下整條 chain 實測全綠（沙盒共用主樹物件庫＝完整歷史，736/736 全綠），
+      # 所以把它打開，讓那批守衛在 CI 上真的跑。
+      # ⚠ 改這裡要同步改 test-v6263 的 ⑥（它把現況釘住，讓這個改動必須是刻意的）。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      # npm#4828 workaround：npm ci 有時漏裝 rollup 平台 optional binary → vite build 快速 fail。
+      # ⭐v6.672：只在缺的時候照 lock 版本補裝，並驗證 node_modules 頂層版本全部等於 lock。
+      #   原本的 `npm install … --no-package-lock` 會忽略 lock 重算整棵樹（實測換掉 198 個套件），
+      #   2026-11-25 svelte 5.59 上架後讓守衛在 CI 紅、而且 CI 建置的根本不是 lock 釘住的版本。
+      - run: node scripts/ci-ensure-platform-binaries.mjs
+      - name: Anti-pattern lint (反模式靜態檢查)
+        run: node scripts/anti-pattern-lint.mjs
+      - name: Coverage report (未實裝/靜默失效卡牌, 資訊性非 gating)
+        run: node scripts/coverage-unimplemented.mjs
       - name: Build SvelteKit app
         run: npm run build
         env:
@@ -80,7 +111,7 @@ jobs:
           path: build/
 
   deploy:
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -59,6 +59,24 @@ export function cardDataHashes(root = __dirname) {
   return out;
 }
 
+// v6.772 對戰引擎＋卡片效果獨立成一個檔：沒動引擎的版本，檔名（內容雜湊）不變 ⇒ 玩家更新時不用重抓那 1.5MB。
+//   BATTLE_SHARED＝引擎和其他頁（卡牌、牌組…）都用到的模組，要另放一檔，否則其他頁會被迫載入整包引擎。
+//   清單由 scripts/test-v6772-ui-and-chunks.mjs 用實際的匯入關係核對，多了少了都會紅。
+export const BATTLE_SHARED = ['cards/energy', 'cards/visibility', 'decks/cardIdMigration', 'game/selection-filter', 'game/types'];
+//   LAYOUT_SHARED＝引擎和每一頁（含首頁）的版型都用到的。只放零匯入的小模組：放了會匯入 svelte 的，整包執行環境會被拉進來，
+//   之後畫面一改、這檔的檔名就變，引擎（匯入這檔）也跟著變，玩家又要重抓。
+export const LAYOUT_SHARED = ['game/modal-slots', 'game/server-clock'];
+export function battleChunks(id) {
+  // 每頁都要的兩樣固定位置；不固定的話會被切碎、併進牌組儲存那一檔，首頁就多載好幾檔（≤12，test-v6474 E0）
+  if (id.includes('vite/preload-helper')) return 'layout-shared';
+  if (/[\\/]node_modules[\\/]svelte[\\/]/.test(id)) return 'svelte';
+  const [, f] = id.split('?')[0].replaceAll('\\', '/').replace(/\.ts$/, '').split('/src/lib/');
+  if (!f || !id.split('?')[0].endsWith('.ts')) return undefined;
+  if (LAYOUT_SHARED.includes(f)) return 'layout-shared';
+  if (BATTLE_SHARED.includes(f)) return 'battle-shared';
+  return f === 'game/engine' || f === 'game/effects' || f.startsWith('game/effects/') ? 'battle-engine' : undefined;
+}
+
 export default defineConfig(({ mode }) => {
   // loadEnv 才能讀 .env.local（v4.66 修這層）
   const env = loadEnv(mode, process.cwd(), '');
@@ -80,6 +98,6 @@ export default defineConfig(({ mode }) => {
     plugins,
     define: { __CARD_DATA_HASHES__: JSON.stringify(cardDataHashes()) },
     // v6.656：依 Rollup 的原始碼估算大小合併小型共用片段，保留首頁 ≤12 個預載的預算。
-    build: { rollupOptions: { output: { experimentalMinChunkSize: 3000 } } },
+    build: { rollupOptions: { output: { experimentalMinChunkSize: 3000, manualChunks: battleChunks } } },
   };
 });

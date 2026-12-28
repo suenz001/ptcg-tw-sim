@@ -293,7 +293,9 @@ console.log('\n⑥ CI 設定：checkout 的 fetch-depth 現況必須與本檔宣
       !!declaredDepth && declaredDepth[1] === '0', declaredDepth ? declaredDepth[0] : '（沒有指定 ⇒ 又退回淺複製了）');
   chk('⚠ 現況（v6.263 宣告）：iron-rules-audit 是 continue-on-error ⇒ 不擋 deploy',
       /continue-on-error:\s*true/.test(aud));
-  chk('  └ 正對照：deploy.yml 真的有跑完整 npm test（唯一真正的保護）', /run:\s*npm test/.test(dep));
+  // v6.772：npm test 改成 4 份同時跑（scripts/ci-shard.mjs；四份聯集＝整條鏈由 test-v6772-ci-shard 守）
+  const testJob = dep.slice(dep.indexOf('\n  test:'), dep.indexOf('\n  build:'));
+  chk('  └ 正對照：deploy.yml 真的有跑完整守衛鏈，紅了會擋 deploy（唯一真正的保護）', /run: node scripts\/ci-shard\.mjs \$\{\{ matrix\.shard \}\} 4/.test(testJob) && /fetch-depth: 0/.test(testJob) && !/continue-on-error/.test(testJob.replace(/^\s*#.*$/gm, '')) && /needs: \[build, test\]/.test(dep));
 }
 
 console.log(`\n[v6263-shallow-clone-ci-guards] PASS ${n - bad} / FAIL ${bad}`);

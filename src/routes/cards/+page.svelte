@@ -538,6 +538,7 @@
   </title>
 </svelte:head>
 
+<main style="display:contents">
 {#if data.mode === 'index'}
   <!-- ═══════════════════════ Set picker ═══════════════════════ -->
   {@const markGroups = orderSetsForPicker(data.sets)}
@@ -557,24 +558,14 @@
   <!-- ⭐v6.507 全站頁首統一（PageHeader 共用元件） -->
   <PageHeader title="🃏 卡牌資料庫" sub={`${STANDARD_SETS.length} 個標準卡包 · 共 ${STANDARD_CARD_COUNT} 張卡（標準賽 ${MARKS_LABEL} 標，繁體中文）`} cls="cards-ph" />
 
-  <!-- ═══════════════ ALL (virtual aggregator) ═══════════════ -->
   {@const totalAllCards = STANDARD_CARD_COUNT}
-  <div class="markSection">
-    <h2 class="markHeader">
-      <span class="markBadge mark-ALL">★</span>
-      <span>全部 · 合併 {MARKS_LABEL} 所有卡包</span>
-    </h2>
-    <div class="setGrid">
-      <a class="setTile setTileAll" href="{base}/cards?set=ALL">
-        <img src="{base}/covers/ALL.svg" alt="全部卡牌" loading="lazy" />
-        <div class="setInfo">
-          <div class="setCode">ALL</div>
-          <div class="setName">全部 {MARKS_LABEL} 卡牌</div>
-          <div class="setCount">{totalAllCards} 張</div>
-        </div>
-      </a>
-    </div>
-  </div>
+  <!-- ⭐v6.772 第一列就是搜尋：送出後到「全部卡牌」並帶上關鍵字（/cards?set=ALL&q=…） -->
+  <form class="allSearch" action="{base}/cards" method="get" role="search">
+    <input type="hidden" name="set" value="ALL" />
+    <input type="search" name="q" placeholder="搜尋卡名、招式、特性" aria-label="搜尋全部卡牌" />
+    <button type="submit">搜尋</button>
+    <a href="{base}/cards?set=ALL">看全部 {totalAllCards} 張</a>
+  </form>
 
   {#each markGroups as [mark, sets] (mark)}
     <div class="markSection">
@@ -964,6 +955,7 @@
     </div>
   {/if}
 {/if}
+</main>
 
 <style>
   /* >>> v6586-cards-pagination-css */
@@ -1099,9 +1091,6 @@
   .mark-H { background: #2563eb; }   /* ⭐v6.512 白字對比 ≥ 4.5（原 #3b82f6／#8b5cf6 是 3.7／4.2；J 的橘黃底白字只有 2.2 ⇒ 深字） */
   .mark-I { background: #7c3aed; }
   .mark-J { background: #f59e0b; color: #1a1a1a; }
-  .mark-ALL {
-    background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 55%, #f59e0b 100%);
-  }
   /* v4.77 日版搶先 M5 — 紅橘漸層 + 內含 M 文字（不是徽章樣式，這裡是 1.6em 寬度容器） */
   .mark-M5 {
     background: linear-gradient(135deg, #dc2626 0%, #f59e0b 100%);
@@ -1110,21 +1099,6 @@
   }
 
   /* Highlight the ALL aggregator tile so it stands out from real packs */
-  .setTileAll {
-    border-color: transparent;
-    background:
-      linear-gradient(#fff, #fff) padding-box,
-      linear-gradient(135deg, #3b82f6, #8b5cf6, #f59e0b) border-box;
-    border: 2px solid transparent;
-  }
-  .setTileAll:hover {
-    box-shadow: 0 6px 18px rgba(139, 92, 246, 0.25);
-    border-color: transparent;
-  }
-  .setTileAll .setCode {
-    color: #6d28d9;
-    font-weight: 700;
-  }
 
   /* ── Single-set browser ── */
   .controls {
@@ -1809,13 +1783,6 @@
     .setTile:hover { border-color: var(--ui-accent); box-shadow: var(--ui-shadow-hover); }
     .setTile img { background: var(--ui-bg-sunken); border-radius: 8px; }
     .setCode, .setCount, .setDate { color: var(--ui-text-muted); }
-    .setTileAll {
-      background:
-        linear-gradient(var(--ui-bg-elev), var(--ui-bg-elev)) padding-box,
-        linear-gradient(135deg, #3b82f6, #8b5cf6, #f59e0b) border-box;
-      border: 2px solid transparent;
-    }
-    .setTileAll .setCode { color: var(--ui-violet); }   /* ⭐v6.512 原 #8b5cf6 在深色底只有 2.3、淺色底 3.7 */
 
     /* 卡片列表：搜尋與篩選收進一張面板 */
     .controls {
@@ -1930,9 +1897,6 @@
   :global(html:not([data-ui-wide])) .setCode,
   :global(html:not([data-ui-wide])) .setCount,
   :global(html:not([data-ui-wide])) .setDate { color: var(--ui-text-muted); }
-  :global(html:not([data-ui-wide])) .setTileAll { background: linear-gradient(var(--ui-bg-elev), var(--ui-bg-elev)) padding-box,
-        linear-gradient(135deg, #3b82f6, #8b5cf6, #f59e0b) border-box; border-color: transparent; }
-  :global(html:not([data-ui-wide])) .setTileAll .setCode { color: var(--ui-violet); }   /* ⭐v6.512 */
   :global(html:not([data-ui-wide])) .controls { background: var(--ui-bg-elev); border-color: var(--ui-border); box-shadow: var(--ui-shadow); }
   :global(html:not([data-ui-wide])) input[type='search'],
   :global(html:not([data-ui-wide])) .modeSelect { background: var(--ui-input-bg); color: var(--ui-text); border-color: var(--ui-border); }
@@ -2018,4 +1982,10 @@
   .controls .filter-options { display: flex; flex-wrap: wrap; gap: .35rem; min-width: 0; }
   .controls .filter-options .filter { min-height: 36px; min-width: 36px; box-sizing: border-box; }
   /* <<< v6656-aligned-filter-rows */
+  /* v6.772 卡包列表最上面的搜尋列（顏色用 --ui-*，深淺主題共用） */
+  .allSearch { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; width: calc(100% - 2rem); max-width: 1200px; box-sizing: border-box; margin: 0 auto 1.2rem; padding: .8rem 1rem; background: var(--ui-bg-elev); border: 1px solid var(--ui-border); border-radius: 14px; }
+  @media (max-width: 1023px) { .allSearch { width: calc(100% - 24px); } }
+  .allSearch input[type='search'] { flex: 1 1 16rem; min-width: 0; min-height: 44px; font-size: 16px; }
+  .allSearch button { min-height: 44px; padding: 0 1.2rem; border: 0; border-radius: 8px; background: var(--ui-accent); color: var(--ui-accent-contrast); font: inherit; font-weight: 700; cursor: pointer; }
+  .allSearch a { min-height: 44px; display: inline-flex; align-items: center; color: var(--ui-link); font-weight: 600; }
 </style>

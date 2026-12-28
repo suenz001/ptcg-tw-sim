@@ -38,7 +38,6 @@
     box-shadow: var(--ui-shadow-hover);
   }
   :global(html:not([data-battle-view]) body .lobby .mode-card.mode-card.mode-card .mode-title) { color: var(--ui-text); }
-  :global(html:not([data-battle-view]) body .lobby .mode-card.mode-card.mode-card .mode-desc) { color: var(--ui-text-muted); }
 
   /* ⭐v6.506 全站版面統一 第 3 步：大廳的主要／次要按鈕與輸入框比照其他頁（綠色主色、白底框線輸入框）。
      選擇器同樣加 body 與重複類別，蓋過 v6.477 產生器的淺色規則。 */
@@ -64,7 +63,6 @@
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .mode-card.mode-card.mode-card) { min-height: 200px; justify-content: center; padding: 28px 24px; }
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .mode-card .mode-icon) { font-size: 3rem; }
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .mode-card .mode-title) { font-size: 1.25rem; }
-  :global(html:not([data-battle-view])[data-ui-wide] body .lobby .mode-card .mode-desc) { font-size: 0.95rem; }
   /* 本機對戰：兩張玩家卡片等寬吃滿 */
   :global(html:not([data-battle-view])[data-ui-wide] body .lobby .player-setup) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 24px; align-items: stretch; }
   /* 線上大廳（尚未進房） */

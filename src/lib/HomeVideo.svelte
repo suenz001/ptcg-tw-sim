@@ -86,7 +86,6 @@
       <p class="hv-title">{title}</p>
     {/if}
     <p class="hv-hint">
-      按下播放鍵才會載入 YouTube 播放器・
       <a href={watchUrl} target="_blank" rel="noopener noreferrer">在 YouTube 開啟</a>
     </p>
   </section>

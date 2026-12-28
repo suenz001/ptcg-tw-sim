@@ -77,6 +77,14 @@ export function injectPreload(html, { js }) {
   return { html: html.replace('</head>', block + '</head>'), added: tags.length };
 }
 
+/** ⭐v6.772 service-worker.js 裡約 1 萬個「/card/…」預渲染路徑只會被 IS_CARD_PAGE 濾掉、從來沒用到 ⇒ 建置後拿掉（246KB → 約 30KB）。其他字串一個都不動。 */
+export function trimServiceWorker(src) {
+  const paths = [...src.matchAll(/[A-Za-z_$][\w$]*\+"(\/card\/[^"]*)"/g)].map((m) => m[1]);
+  if (paths.length < 100 || !paths.every((p) => /^\/card\/[^/"]+\/(__data\.json)?$/.test(p))) return { src, removed: 0 };   // 格式和預期不同 ⇒ 不動
+  const out = src.replace(/,[A-Za-z_$][\w$]*\+"\/card\/[^"]*"/g, '');
+  return { src: out, removed: paths.length - (out.match(/\+"\/card\/[^"]*"/g) ?? []).length };
+}
+
 export function run({ out = OUT, kit = KIT, log = console.log } = {}) {
   const manifestPath = join(kit, 'output/client/.vite/manifest.json');
   const nodesDir = join(kit, 'generated/client-optimized/nodes');
@@ -102,6 +110,10 @@ export function run({ out = OUT, kit = KIT, log = console.log } = {}) {
       done++;
     } catch (e) { log(`[route-preload] ${file} 失敗，略過：${e.message}`); }
   }
+  try {
+    const sw = join(out, 'service-worker.js');
+    if (existsSync(sw)) { const r = trimServiceWorker(readFileSync(sw, 'utf8')); if (r.removed) writeFileSync(sw, r.src); log(`[route-preload] service-worker.js：拿掉 ${r.removed} 個卡片頁路徑`); }
+  } catch (e) { log('[route-preload] service-worker.js 失敗，略過：' + e.message); }
   return { done };
 }
 

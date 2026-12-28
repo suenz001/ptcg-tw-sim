@@ -207,6 +207,9 @@
     margin: 0;
     background: #f4f4f6;
   }
+  /* v6.772 沒指定字型的地方（積分賽、卡片詳情…）在 iPhone 會變成襯線字 ⇒ 給全站一個底；牌桌畫面不動。:where 不加權重，各頁自己的設定照舊優先 */
+  :global(:where(html:not([data-battle-view])) body) { font-family: system-ui, -apple-system, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif; }
+  :global(:where(html:not([data-battle-view]) :is(button, input, select, textarea))) { font-family: inherit; }
 
   /* ⭐⭐⭐ v6.187 全站「安全區」單一來源 —— iPhone 動態島 / 瀏海 / home indicator。
      背景：app.html 的 viewport meta 帶 viewport-fit=cover，且 apple-mobile-web-app-capable=yes

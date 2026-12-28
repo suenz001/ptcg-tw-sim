@@ -201,5 +201,17 @@ export function mergeLogRows(rows: readonly LogViewRow[]): { key: number; row: L
   return out;
 }
 
+/** ⭐v6.772 整份紀錄變成純文字（設定裡的「複製對戰紀錄」）。只放雙方都看得到的內容：列要用 viewer＝null 建。 */
+export function logPlainText(rows: readonly LogViewRow[]): string {
+  const out: string[] = [];
+  for (const { row: r } of mergeLogRows(rows)) {
+    if (r.kind === 'turn') { out.push('', `第 ${r.turn} 回合　${r.who}`); continue; }
+    const who = r.who ? r.who + ' ' : '';
+    if (r.head) out.push(who + strip(r.head));
+    r.res.forEach((t, i) => out.push('　・' + (!r.head && i === 0 ? who : '') + strip(t)));
+  }
+  return out.join('\n').trim();
+}
+
 /** 單獨一句（回放摘要列）：改用詞、去掉開頭的玩家名字。 */
 export function logLineText(message: string, names: WordingNames): string { return strip(officialWording(message, names)); }

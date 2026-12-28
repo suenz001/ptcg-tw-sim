@@ -6,7 +6,7 @@
   import { pageScrollLock } from '$lib/page-scroll-lock';
   import { retryImg } from '$lib/img-retry';
   import { cardThumb } from '$lib/cards/thumb';
-  import { expandDeck, dealOpening, drawOne, classifyOpening, basicInOpeningProb, isBasicOf, type SimState } from '$lib/decks/opening-hand';
+  import { expandDeck, dealOpening, drawOne, classifyOpening, basicInOpeningProb, isBasicOf, cardOdds, type SimState } from '$lib/decks/opening-hand';
 
   // ⚠ props 不給預設值（Svelte 執行期會為預設值多拆一個 chunk）
   let { entries, onclose } = $props<{ entries: { card: Card; count: number }[]; onclose: () => void }>();
@@ -22,6 +22,8 @@
   function draw() { st = drawOne(st); }
   deal();
 
+  let showOdds = $state(false);
+  const odds = $derived(showOdds ? cardOdds(deck) : []);
   const kind = $derived(classifyOpening(st.hand.slice(0, 7)));
   const pct = (x: number) => (x * 100).toFixed(1) + '%';
 </script>
@@ -70,6 +72,14 @@
       {/each}
     </div>
 
+    <h4 class="ohs-h">每張卡的機率 <button class="ohs-link" aria-expanded={showOdds} onclick={() => (showOdds = !showOdds)}>{showOdds ? '收起' : '打開'}</button></h4>
+    {#if showOdds}
+      <table class="ohs-odds">
+        <thead><tr><th>卡名</th><th>張數</th><th>起手有</th><th>獎賞卡有</th></tr></thead>
+        <tbody>{#each odds as o (o.name)}<tr><td>{o.name}</td><td>{o.count}</td><td>{pct(o.hand)}</td><td>{pct(o.prize)}</td></tr>{/each}</tbody>
+      </table>
+    {/if}
+
     </div>
 
     <div class="ohs-actions">
@@ -105,6 +115,9 @@
   .ohs-card.basic img { outline: 3px solid #3dbb7a; outline-offset: -1px; }
   .ohs-card.drawn img { outline: 3px dashed #f59e0b; outline-offset: -1px; }
   .ohs-card figcaption { font-size: 0.72rem; line-height: 1.25; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ohs-odds { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .ohs-odds th, .ohs-odds td { padding: .35rem .4rem; text-align: right; border-bottom: 1px solid var(--ui-border, #ddd); white-space: nowrap; }
+  .ohs-odds th:first-child, .ohs-odds td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .ohs-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
   .ohs-btn { padding: 0.55rem 1rem; border-radius: 8px; border: 1px solid var(--ui-border, #ccc); background: var(--ui-bg-sunken, #f4f4f4); color: inherit; font: inherit; font-size: 0.92rem; cursor: pointer; }
   .ohs-btn.primary { background: #3dbb7a; border-color: #3dbb7a; color: #fff; font-weight: 700; }

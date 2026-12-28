@@ -18,7 +18,7 @@
   }
 
   import "$lib/game/card-back.css";
-  import { buildLogView, buildLogNames, logLineText, type LogViewEntry } from '$lib/game/log_view';   // ⭐v6.758 對戰紀錄：時間軸排版＋官方用詞
+  import { buildLogView, buildLogNames, logLineText, logPlainText, type LogViewEntry } from '$lib/game/log_view';   // ⭐v6.758 對戰紀錄：時間軸排版＋官方用詞
   import LogRow from '$lib/game/LogRow.svelte';
   import { statusIcon, statusLabel, statusSlots } from '$lib/game/status-display';   // ⭐v6.556 特殊狀態圖示與官方用詞的唯一出口
   import { retryImg } from '$lib/img-retry';
@@ -2015,13 +2015,24 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const _lastMyName = (() => { try { return typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastMyName') ?? '') : ''; } catch { return ''; } })();
   const _lastRoomName = (() => { try { return typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastRoomName') ?? '') : ''; } catch { return ''; } })();
   let myName      = $state(_lastMyName);
+  /** v6.772 訪客名稱：確定沒登入、又沒填過名稱才給 ⇒ 大廳的按鈕直接能按。只放記憶體、不存檔（積分賽頁讀同一格存檔，不可以把它帶進登入帳號）。 */
+  let guestName = '';
+  function useGuestName(anon: boolean) {
+    if (!anon) { if (guestName && myName === guestName) myName = ''; guestName = ''; return; }
+    try { guestName ||= sessionStorage.getItem('ptcg-tw-sim:guestName') ?? ''; } catch { /* 隱私模式 */ }   // 同一個分頁重新整理後名稱不變
+    guestName ||= '訪客' + String(1000 + Math.floor(Math.random() * 9000));
+    try { sessionStorage.setItem('ptcg-tw-sim:guestName', guestName); } catch { /* 同上 */ }
+    if (!myName.trim()) myName = guestName;
+  }
   let myDeckId    = $state('');           // 在房間內選牌組用
+  // 訪客當場綁定 Google 時 onAuthStateChanged 不一定會再叫一次 ⇒ 看登入狀態，變成會員就收掉訪客名稱
+  $effect(() => { if (firebaseUser && !isAnonymous) untrack(() => useGuestName(false)); });
   let roomNameInput = $state(_lastRoomName);  // v5.311: 預設沿用上次房間名
   // v5.311: 自動把當前玩家名/房間名持久化 (玩家編輯後立刻存, 不需點按鈕)
   $effect(() => {
     if (typeof localStorage === 'undefined') return;
     try {
-      if (myName) localStorage.setItem('ptcg-tw-sim:lastMyName', myName);
+      if (myName && !guestName.includes(myName)) localStorage.setItem('ptcg-tw-sim:lastMyName', myName);   // 逐字刪訪客名稱時的殘字也不存
       if (roomNameInput) localStorage.setItem('ptcg-tw-sim:lastRoomName', roomNameInput);
     } catch { /* localStorage 滿 / 隱私模式 — 略過 */ }
   });
@@ -2348,6 +2359,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ⭐v6.526：pending 宣告的「選得到但不受效果影響」目標（目前只有大力捕捉器）——選擇視窗用來標示
   const selImmuneIids = $derived(new Set<string>(Array.isArray(pendingSelection?.params?.immuneIids) ? (pendingSelection!.params!.immuneIids as string[]) : []));
   let openRooms = $state<Room[]>([]);
+  let openRoomsReady = $state(false);   // v6.772 第一次讀到之前不說「沒有房間」
   let openRoomsErr = $state('');
   // >>> v6525-my-old-rooms
   // ⭐v6.525「你之前的房間」：①同一個瀏覽器（大廳未過濾原始列表裡有我的 uid）②登入玩家（伺服器用 email 找）。
@@ -3772,6 +3784,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
 
   // ⭐v6.735 站長 2026-12-19：結算視窗的「匯出 log（.txt／.json）」拿掉（復盤檔已涵蓋完整對戰紀錄，可在「開始對戰 → 🎞️ 復盤」逐步回看）。
+
+  // v6.772 設定裡的「複製對戰紀錄」：只複製雙方都看得到的內容（自己抽到什麼不會跟著貼出去）
+  let logCopied = $state('');
+  async function copyBattleLog() {
+    try { await navigator.clipboard.writeText(logPlainText(buildLogView(logShown, null, logNames))); logCopied = '✅ 已複製'; }
+    catch { logCopied = '⚠️ 這個瀏覽器不給複製'; }
+    setTimeout(() => { logCopied = ''; }, 2500);
+  }
 
   function openZoom(cardId: string, inst: CardInstance | null = null) {
     const c = pool.get(cardId);
@@ -5452,6 +5472,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       cmAccountCheck(u?.uid ?? '');   // ⭐v6.752
       firebaseUser = u;
       if (u) authInitializing = false;
+      if (u && !u.isAnonymous) useGuestName(false);   // v6.772 先收掉訪客名稱再回房間
       void rkReturnToUnfinished(!u || u.isAnonymous);   // ⭐v6.751 從積分賽頁按「回到那一場對戰」
       if (u) rkResumeHandoff(u.isAnonymous ? '' : u.uid);   // ⭐v6.747 積分賽頁配對成功 ⇒ 接手建房／進房（牌組由交接資料帶來，不等下面的雲端同步）
       tAuthResolved = true;   // ⭐v6.509 第一次收到登入狀態（含「沒登入」）⇒ 錦標賽才決定要不要顯示登入表單
@@ -5486,6 +5507,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         finally { authInitializing = false; }
         return;
       }
+      useGuestName(u.isAnonymous);   // v6.772
       // v4.925：跟著 user 變化同步雲端牌組（修「換帳號後仍顯示舊牌組」bug）。
       //   邏輯跟 decks/+page.svelte:409+ 同套：cloud + local merge by updatedAt。
       //   匿名 user 沒雲端帳號 → 只讀 localStorage。
@@ -5712,6 +5734,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     try {
       const credential = EmailAuthProvider.credential(authEmail, authPassword);
       await linkWithCredential(auth.currentUser!, credential);
+      googleAuthRevision.update((v) => v + 1);   // 綁定不會再通知登入狀態 ⇒ 和牌組頁一樣自己通知
       showAuthModal = false;
     } catch (e: any) {
       authError = friendlyAuthError(e.code);
@@ -5826,7 +5849,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       openRoomsErr = '';
       unsubOpenRooms = subscribeOpenRooms(
         (rooms, raw) => {
-          openRooms = rooms; openRoomsErr = '';
+          openRooms = rooms; openRoomsErr = ''; openRoomsReady = true;
           // v6.525：自己的房不套「給別人看」的過濾（死房／過久／私密房），從未過濾的原始列表找
           if (raw) { _openRoomsRaw = raw; myOldRoomsByUid = myRoomsFromList(raw, myUid); }
           inviteRooms = raw ?? rooms;   // v6.726 邀請進房：私密房也要找得到 ⇒ 用未過濾的列表
@@ -12233,9 +12256,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // v2.272：發送聊天訊息
   async function handleSendMessage() {
     const text = chatInput.trim();
-    if (!text || !roomCode || !myName.trim()) return;
+    if (!text || !roomCode) return;
     try {
-      await sendMessage(roomCode, myName.trim(), text);
+      await sendMessage(roomCode, myName.trim() || roomData?.seats[mySeatIdx]?.name || '玩家', text);
       chatInput = '';
     } catch (e: any) {
       onlineError = e.message ?? '訊息傳送失敗';
@@ -12491,6 +12514,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     }
     if (type === 'modal-choice') {
       const label = pendingSelection?.params?.label as string | undefined;
+      if (label && /[？?]$/.test(label)) return label;   // v6.772 本身就是問句（先處理哪一項？）⇒ 不再接「：選擇效果」
       return label ? `${label}：選擇效果` : '選擇效果';
     }
     if (type === 'reorder-deck-top') return '排序牌庫上方';
@@ -13704,18 +13728,16 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <!-- ─── 模式選擇 ─── -->
   <main class="lobby">
     <!-- ⭐v6.507 全站頁首統一：標題 → 副標（v6.733 帳號列搬到全站帳號區塊） -->
-    <PageHeader title="⚔️ 開始對戰" sub="選擇對戰方式" />
+    <PageHeader title="⚔️ 開始對戰" />
     {#if !poolReady}<p class="muted">載入卡池中…</p>{/if}
     <div class="mode-cards">
       <button class="mode-card" onclick={() => mode='local'} disabled={!poolReady || replayLoading}>
-        <div class="mode-icon">🖥️</div>
-        <div class="mode-title">本機雙人對戰</div>
-        <div class="mode-desc">同一台裝置輪流操作，或和 AI 練習</div>
+        <div class="mode-icon">🤖</div>
+        <div class="mode-title">AI 練習・同機雙人</div>
       </button>
       <button class="mode-card online" onclick={onClickOnlineMode} disabled={!poolReady || replayLoading}>
         <div class="mode-icon">🌐</div>
         <div class="mode-title">線上連線對戰</div>
-        <div class="mode-desc">各自裝置，即時對戰</div>
       </button>
     </div>
     <!-- ⭐v6.563 站長：拿掉「復盤」卡，開始對戰頁直接列出最近的對戰（只留本機／線上兩個按鈕） -->
@@ -13723,7 +13745,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <section class="replay-lobby">
         <h3>🎞️ 最近的對戰復盤 <label class="btn-secondary replay-import small">📂 匯入復盤檔<input type="file" accept=".ptcgreplay,.json,application/json,application/octet-stream" onchange={onReplayFileChosen} hidden /></label></h3>
         {#if replayLobbyMsg}<p class="replay-msg">{replayLobbyMsg}</p>{/if}
-        <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.online} onclick={() => toggleReplayFold('online')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.online ? '▾' : '▸'}</span>🌐 線上連線對戰<span class="muted replay-hint">（存在這台裝置，最近 {MAX_SAVED_REPLAYS} 場{replayFold.online ? '' : '・目前 ' + replayList.length + ' 場'}）</span></button></h4>
+        <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.online} onclick={() => toggleReplayFold('online')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.online ? '▾' : '▸'}</span>🌐 線上連線對戰<span class="muted replay-hint">（{replayList.length} 場）</span></button></h4>
         {#if !replayFold.online}
           <!-- 收合中 -->
         {:else if replayList.length === 0}
@@ -13744,7 +13766,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           </ul>
         {/if}
         {#if myTournMatches}
-          <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.tourn} onclick={() => toggleReplayFold('tourn')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.tourn ? '▾' : '▸'}</span>🏆 我的錦標賽對戰<span class="muted replay-hint">（最近 10 場，跟著帳號{replayFold.tourn || myTournMatches.needLogin ? '' : '・目前 ' + myTournMatches.matches.length + ' 場'}）</span></button></h4>
+          <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.tourn} onclick={() => toggleReplayFold('tourn')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.tourn ? '▾' : '▸'}</span>🏆 我的錦標賽對戰<span class="muted replay-hint">{myTournMatches.needLogin ? '' : `（${myTournMatches.matches.length} 場）`}</span></button></h4>
           {#if !replayFold.tourn}
             <!-- 收合中 -->
           {:else if myTournMatches.needLogin}
@@ -13771,7 +13793,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <!-- ─── 本機 Lobby ─── -->
   <main class="lobby">
     <!-- ⭐v6.507 全站頁首統一：「← 返回」放右上捷徑 -->
-    <PageHeader title="🖥️ 本機雙人對戰" sub="遊戲開始時會擲硬幣決定先後手">
+    <PageHeader title={aiPlayerIndex === 1 ? '🤖 和 AI 對戰' : '🖥️ 本機雙人對戰'}>
       {#snippet actions()}<button class="back-btn" onclick={() => mode=null}>← 返回</button>{/snippet}
     </PageHeader>
     <!-- v5.051: 移除預組 toggle — Android Chrome select bug 改永遠顯示 -->
@@ -13875,7 +13897,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <!-- v2.276：'room' step 不顯示返回鈕（避免使用者跳離但沒呼叫 leaveRoom，造成空房殘留）；
          在房間內要走右上「離開房間」按鈕（onclick=leaveOnlineGame）才會清座位 -->
     <!-- ⭐v6.507 全站頁首統一：「← 返回」放右上捷徑（在房間裡不顯示，理由同上） -->
-    <PageHeader title="🌐 線上連線對戰" sub="建立或加入房間，與其他玩家即時對戰">
+    <PageHeader title="🌐 線上連線對戰">
       {#snippet actions()}
         {#if onlineStep !== 'room'}
           <button class="back-btn" onclick={() => { mode=null; onlineStep='join'; showCreateForm=false; onlineError=''; }}>← 返回</button>
@@ -13913,7 +13935,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <div class="online-form lobby-unified">
         <label class="name-row">
           <span class="name-label">玩家名稱</span>
-          <input class="name-input" placeholder="輸入你的名稱" aria-label="你的名稱" bind:value={myName} />
+          <input class="name-input" placeholder="輸入你的名稱" aria-label="你的名稱" bind:value={myName} onblur={() => { if (guestName && !myName.trim()) myName = guestName; }} />
         </label>
 
         <!-- ⭐v6.645 自動配對（標準賽）：只有正式站（有連線對戰伺服器）才顯示；限定登入玩家 -->
@@ -13933,7 +13955,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <span class="cri-icon">⚡</span>
                 <span class="cri-text">
                   <span class="cri-title">自動配對（標準賽）</span>
-                  <span class="cri-sub">選好牌組就幫你找對手，雙方接受後自動開房對戰（限登入玩家）</span>
                 </span>
                 <span class="cri-chevron">▾</span>
               </button>
@@ -13995,7 +14016,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
               <span class="cri-icon">🏠</span>
               <span class="cri-text">
                 <span class="cri-title">建立新房間</span>
-                <span class="cri-sub">產生房號等對手加入（可選練習 / 私密房）</span>
               </span>
               <span class="cri-chevron">▾</span>
             </button>
@@ -14038,18 +14058,17 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <button class="btn-sm primary mor-act" onclick={() => handleReturnToOldRoom(r)} disabled={onlineLoading || !myName.trim()}>回到房間</button>
               </div>
             {/each}
-            <p class="mor-hint">也可以直接開新房間；開新房時，這個瀏覽器裡已經沒在用、還沒開打的舊房會自動關掉，別人就不會進去空等。</p>
           </div>
         {/if}
 
         <!-- v3.992 公開房間列表：分兩區（等待中可加入 + 對戰中可觀戰）-->
         <div class="open-rooms-section">
-          <h3>🌐 等待中的房間（{lobbyRooms.length}）</h3>
+          <h3>🌐 等待中的房間{#if openRoomsReady}（{lobbyRooms.length}）{/if}</h3>
           {#if openRoomsErr}
             <p class="warn small">⚠️ {openRoomsErr}</p>
           {/if}
           {#if lobbyRooms.length === 0 && !openRoomsErr}
-            <p class="muted small">目前沒有等待中的房間</p>
+            <p class="muted small">{openRoomsReady ? '目前沒有等待中的房間' : '⏳ 讀取中…'}</p>
           {:else if lobbyRooms.length > 0}
             <ul class="open-room-list">
               {#each lobbyRooms as r (r.roomId)}
@@ -14072,7 +14091,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     <span class="or-age">· {fmtRoomAge(r.createdAt)}</span>
                     <span class="or-code">房號 {r.roomId}</span>
                   </div>
-                  {#if !myName.trim()}<div class="or-hint">↑ 請先在上方填寫玩家名稱才能加入</div>{/if}
                   <!-- ⚠ 等待中的房間永遠不顯示任何牌組／場面資訊：雙方已選牌組但還沒開打，
                        先看到對方牌組再決定要不要加入＝牌組狙擊。場面預覽只掛在下面的「對戰中」區。 -->
                 </li>
@@ -14083,9 +14101,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
         <!-- v3.992 對戰中可觀戰房間 -->
         <div class="open-rooms-section">
-          <h3>👁 對戰中的房間（{playingRooms.length}）</h3>
+          <h3>👁 對戰中的房間{#if openRoomsReady}（{playingRooms.length}）{/if}</h3>
           {#if playingRooms.length === 0}
-            <p class="muted small">目前無進行中且開放觀戰的房間。</p>
+            <p class="muted small">{openRoomsReady ? '目前無進行中且開放觀戰的房間。' : openRoomsErr ? '讀取失敗' : '⏳ 讀取中…'}</p>
           {:else}
             <ul class="open-room-list playing-list">
               {#each playingRooms as r (r.roomId)}
@@ -14112,7 +14130,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     </span>
                     <span class="or-code">房號 {r.roomId}</span>
                   </div>
-                  {#if !myName.trim()}<div class="or-hint">↑ 請先在上方填寫玩家名稱才能觀戰</div>{/if}
                 </li>
               {/each}
             </ul>
@@ -14668,8 +14685,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <a href="{base}/" class="small-back">← 首頁</a>
     {/if}
     <span class="turn-info">
-      回合 {game.turn}　<strong>{activePlayer?.name}</strong> 行動中
-      {#if game.isFirstTurn && aIdx === game.firstPlayerIdx}<span class="hint">（先手第1回合不能攻擊 / 進化 / 用支援者）</span>{/if}
+      回合 {game.turn}　{#if game.phase !== 'setup'}<strong>{activePlayer?.name}</strong> 行動中{/if}
+      {#if game.phase !== 'setup' && game.isFirstTurn && aIdx === game.firstPlayerIdx}<span class="hint">（先手第1回合不能攻擊 / 進化 / 用支援者）</span>{/if}
     </span>
     <span class="hand-counts" title="雙方手牌張數（手牌內容仍為隱私，僅顯示張數）">
       {#each game.players as pl, pi}
@@ -14680,7 +14697,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       {/each}
     </span>
     <span class="phase-tag">
-      {#if game.turnPhase === 'draw'}📥 抽牌
+      {#if game.phase === 'setup'}🎴 設置
+      {:else if game.turnPhase === 'draw'}📥 抽牌
       {:else if game.turnPhase === 'main'}🎮 主階段
       {:else}⏭ 回合結束{/if}
     </span>
@@ -15040,7 +15058,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             {#if !myPlayer?.active}
               <div class="alert info-alert">🃏 從手牌拖出 1 隻基礎寶可夢到戰鬥場</div>
             {:else}
-              <div class="alert info-alert">✅ 可加入備戰（最多 5 隻） · 準備完成後點下方按鈕</div>
+              <div class="alert info-alert">✅ 可加入備戰（最多 5 隻）</div>
             {/if}
           {/if}
         {/if}
@@ -17735,6 +17753,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           </div>
         </details>
         {/if}
+        {#if game}<button type="button" class="toggle-btn" style="width:100%" aria-live="polite" onclick={copyBattleLog}>{logCopied || '📋 複製對戰紀錄'}</button>{/if}
         <KbdShortcutsSetting />
       </div>
     </div>
@@ -18910,7 +18929,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .mode-card.online:hover:not(:disabled){ background:#2a3a5a; border-color:#6a7aaa; }
   .mode-icon{ font-size:2.2rem; }
   .mode-title{ font-size:1.05rem; font-weight:700; color:#fff; }
-  .mode-desc{ font-size:0.82rem; color:#aaa; text-align:center; }
   .mode-badge{ position:absolute; top:0.6rem; right:0.6rem; background:#2a5aaa; color:#adf; font-size:0.65rem; font-weight:700; padding:0.15rem 0.4rem; border-radius:10px; }
 
   /* 本機 Lobby */
@@ -18961,7 +18979,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .mor-code{ color:#c8d8ff; font-size:.8rem; }
   .mor-st{ color:#ffd27a; font-size:.8rem; }
   .mor-act{ margin-left:auto; }
-  .mor-hint{ margin:.4rem 0 0; color:#b8c8a8; font-size:.78rem; }
   .open-rooms-section h3{ margin:0 0 .5rem; font-size:.95rem; color:#aaffcc; }
   .small{ font-size:.8rem; }
   /* v6.114 大廳房間列改「卡片式多行」：原本一列硬塞 6 個元素、單行 flex 又沒有 flex-wrap，
@@ -18973,7 +18990,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .or-main{ display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
   .or-meta{ display:flex; align-items:center; gap:.45rem; flex-wrap:wrap; font-size:.8rem; color:#9a9a9a; }
   .or-act{ margin-left:auto; }
-  .or-hint{ font-size:.75rem; color:#e0b060; }
   .or-host{ flex:1; min-width:6rem; font-weight:600; color:#f0f0f0; word-break:break-word; }
   .or-code{ font-family:monospace; letter-spacing:.15em; color:#aaf; font-size:.85rem; }
   /* v6.115 牌組原型標籤（名稱來自伺服器比對 admin 的「牌組原型」規則） */
@@ -21638,7 +21654,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .sel-grp-chip.sel-grp-full{ border-color:#5aa86a; color:#9be0a8; }
   .sel-zoom{ position:absolute; top:.2rem; right:.2rem; z-index:2; background:rgba(0,0,0,.72); border:1px solid #6aaa6a; color:#cfc; font-size:.7rem; line-height:1; padding:.18rem .32rem; border-radius:4px; cursor:pointer; }
   .sel-zoom:hover{ background:rgba(74,138,74,.9); color:#fff; }
-  .sel-card img{ width:64px; border-radius:3px; }
+  /* v6.772 先固定卡片比例：圖還沒到時格子不塌、圖一到版面不會往下推（避免點錯牌） */
+  .sel-card img{ width:64px; border-radius:3px; aspect-ratio:868 / 1212; height:auto; object-fit:cover; background:#1d2330; }
   /* v6.091「傳說」兩張合一競技場：picker 選擇盤 / 棄牌區也裁半（與手牌一致）。
      ⚠ aspect-ratio 不能省（v6.087 教訓）：.sel-card img 只設 width 時，img 框比例＝圖片比例
      → object-fit:cover 永遠不會裁 → 半裁靜默失效。對 .sel-grid-energy 的 88px 寬同樣成立。 */
@@ -23494,7 +23511,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .mode-card.online { border-color: #7384b7; }
     :global(html[data-theme='light']:not([data-battle-view])) .mode-card.online:hover:not(:disabled) { background: #e8eaef; border-color: #9faaca; }
     :global(html[data-theme='light']:not([data-battle-view])) .mode-title { color: #000000; }
-    :global(html[data-theme='light']:not([data-battle-view])) .mode-desc { color: #555555; }
     :global(html[data-theme='light']:not([data-battle-view])) .setup-card { background: #eff1ef; border: 1px solid #a4c6a4; }
     :global(html[data-theme='light']:not([data-battle-view])) .setup-card h2 { color: #005500; }
     :global(html[data-theme='light']:not([data-battle-view])) .name-input, :global(html[data-theme='light']:not([data-battle-view])) .setup-card select { border: 1px solid #94b694; background: #f4f6f4; color: #0f0f0f; }
@@ -23508,11 +23524,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .mor-name { color: #0f0f0f; }
     :global(html[data-theme='light']:not([data-battle-view])) .mor-code { color: #001037; }
     :global(html[data-theme='light']:not([data-battle-view])) .mor-st { color: #7b5100; }
-    :global(html[data-theme='light']:not([data-battle-view])) .mor-hint { color: #475836; }
     :global(html[data-theme='light']:not([data-battle-view])) .open-rooms-section h3 { color: #005522; }
     :global(html[data-theme='light']:not([data-battle-view])) .open-room-row { background: #f4f6f4; border: 1px solid #a4c6a4; }
     :global(html[data-theme='light']:not([data-battle-view])) .or-meta { color: #5b5b5b; }
-    :global(html[data-theme='light']:not([data-battle-view])) .or-hint { color: #7b5515; }
     :global(html[data-theme='light']:not([data-battle-view])) .or-host { color: #0f0f0f; }
     :global(html[data-theme='light']:not([data-battle-view])) .or-code { color: #000055; }
     :global(html[data-theme='light']:not([data-battle-view])) .or-arch { color: #765400; }

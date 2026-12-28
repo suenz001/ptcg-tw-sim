@@ -20,6 +20,7 @@
   import type { Card } from '$lib/cards/types';
   import { loadDeckSets, buildCardIndex } from '$lib/cards/pool';
   // >>> v6594-deck-post-thumbs
+  import { splitNoteSource } from '$lib/deck-posts/note-source';
   import { cardThumb } from '$lib/cards/thumb';   // ⭐v6.594 明細縮圖（全站單一來源；後台切官方原圖時照政策走原圖）
   import { retryImg } from '$lib/img-retry';     // ⭐v6.594 縮圖失敗立刻改官方原圖；最後還是失敗 ⇒ 全站共用的「暗框＋卡名」外觀（不換卡背）
   import DeckImageGrid from '$lib/deck-posts/DeckImageGrid.svelte';
@@ -1226,8 +1227,8 @@
                       <button class="small" onclick={cancelEdit}>取消</button>
                     </div>
                   </div>
-                {:else if p.notes}
-                  <p class="notes">{p.notes}</p>
+                {:else if p.notes && splitNoteSource(p.notes).text}
+                  <p class="notes">{splitNoteSource(p.notes).text}</p>
                 {/if}
               </div>
             </li>
@@ -1260,7 +1261,7 @@
             <option value="">📊 實戰環境熱門牌組排行（點選篩選）</option>
             {#each metaRows as m (m.archetype)}
               <option value={m.archetype}>
-                📊 {m.archetype}{m.winRate !== null ? ` ｜ 勝率 ${Math.round(m.winRate * 100)}%` : ''}{m.topCuts > 0 ? ` ｜ ${m.topCuts}🏆` : ''}{m.postCount > 0 ? ` ｜ ${m.postCount} 篇` : ''}
+                📊 {m.archetype}{m.winRate !== null ? ` ｜ 勝率 ${Math.round(m.winRate * 100)}%（${m.games} 場）` : ''}{m.topCuts > 0 ? ` ｜ ${m.topCuts}🏆` : ''}{m.postCount > 0 ? ` ｜ ${m.postCount} 篇` : ''}
               </option>
             {/each}
           </select>
@@ -1274,7 +1275,7 @@
               onclick={() => selectMetaArchetype(m.archetype)}
             >
               <span class="meta-arch">{m.archetype}</span>
-              {#if m.winRate !== null}<span class="meta-wr">勝率 {Math.round(m.winRate * 100)}%</span>{/if}
+              {#if m.winRate !== null}<span class="meta-wr">勝率 {Math.round(m.winRate * 100)}%（{m.games} 場）</span>{/if}
               {#if m.topCuts > 0}<span class="meta-cut">{m.topCuts}🏆</span>{/if}
               {#if m.postCount > 0}<span class="meta-cnt">{m.postCount} 篇</span>{/if}
             </button>
@@ -1362,8 +1363,8 @@
                     {#if replayStatsSupported}<span class="stat replay-stat" title="這副牌組附加的對戰紀錄數" aria-label={'對戰紀錄：' + (p.replayCount ?? 0) + ' 場'}>📼 {p.replayCount ?? 0}</span>{/if}
                   </span>
                 </div>
-                {#if p.notes}
-                  <p class="notes">{p.notes}</p>
+                {#if p.notes && splitNoteSource(p.notes).text}
+                  <p class="notes">{splitNoteSource(p.notes).text}</p>
                 {/if}
               </div>
             </button>
@@ -1411,7 +1412,8 @@
           {/if}
         </div>
         {#if openPost.notes}
-          <p class="notes-full">{openPost.notes}</p>
+          {@const src = splitNoteSource(openPost.notes)}
+          <p class="notes-full">{src.text}{#if src.url}&nbsp;<a href={src.url} target="_blank" rel="noopener noreferrer nofollow">來源 ↗</a>{/if}</p>
         {/if}
 
         {#if detailMissing.length > 0}
@@ -1998,7 +2000,8 @@
     }
     .to-decks { margin-left: 0; }
     .sorts button { min-height: 44px; }
-    .filter { min-height: 32px; }
+    .filter { min-height: 40px; }
+    .filter input { width: 20px; height: 20px; }
   }
 
   /* ⭐v6.468（全站 audit）：「← 首頁」只有 16～21px 高，手機上很難點。用 padding＋等量負 margin 放大可點範圍，
@@ -2166,7 +2169,8 @@
   .dpz-nav button:disabled { opacity: .4; cursor: default; }
   .dpz-nav .dpz-close { background: var(--ui-chip-active-bg, #236447); color: var(--ui-chip-active-text, #fff); border-color: var(--ui-chip-active-bg, #236447); font-weight: 600; }
   /* <<< v6594-deck-post-thumbs-css */
-  .author-card-trig { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; border-radius: 5px; cursor: pointer; font-size: .78rem; opacity: .88; flex-shrink: 0; }
+  .author-card-trig { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; border-radius: 5px; cursor: pointer; font-size: .78rem; opacity: .88; flex-shrink: 0; }
+  .author-card-trig::after { content: ''; position: absolute; inset: -11px -8px; }   /* 可點範圍約 40px，外觀不變 */
   .author-card-trig:hover { background: rgba(128,128,128,.2); opacity: 1; }
   .author-card-btn { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--ui-border, rgba(128,128,128,.35)); background: transparent; color: inherit; font: inherit; font-size: .74rem; cursor: pointer; }
   .author-card-btn:hover { background: rgba(128,128,128,.16); }

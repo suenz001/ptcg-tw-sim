@@ -71,7 +71,9 @@ T('⭐⭐⭐ 全頁不得出現 {@html}（notes / deckName / authorName 都是�
 
 T('⭐ 玩家輸入的三個欄位都以純文字插值渲染', () => {
   for (const f of ['notes', 'deckName', 'authorName']) {
-    ok(new RegExp('\\{(openPost\\.|p\\.)' + f + '\\}').test(P), f + ' 沒有以純插值渲染（或根本沒顯示）');
+    // v6.772 notes 先經過 splitNoteSource（只拆掉句尾的「來源：網址」），輸出仍是純文字插值；拆法由 test-v6772-ui K 鎖
+    const viaSplit = f === 'notes' && /\{splitNoteSource\(p\.notes\)\.text\}/.test(P) && /\{@const src = splitNoteSource\(openPost\.notes\)\}\s*<p class="notes-full">\{src\.text\}/.test(P);
+    ok(viaSplit || new RegExp('\\{(openPost\\.|p\\.)' + f + '\\}').test(P), f + ' 沒有以純插值渲染（或根本沒顯示）');
   }
 });
 

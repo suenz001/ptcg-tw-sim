@@ -536,6 +536,9 @@
     [favoritesOnly, setFilter !== '', selectedRarity !== 'all', selectedAbility !== 'all'],
   ));
   const showFilters = $derived(!narrowView.current || filtersOpen);
+  /** ⭐v6.772 桌機平常只露出「分類、屬性」兩列，其他收在「更多篩選」（第一張卡才看得到）；手機照舊一次全開。條件收起來照樣生效，按鈕上有數字。 */
+  const showMoreFilters = $derived(filtersOpen);
+  const moreFilterCount = $derived(activeFilterCount - selectedCategories.size - selectedTypes.size);
   // <<< v6497-mobile-filter-fold
   // ⚠⚠ 這一頁**不可以**新增 `$effect`／`onMount`／計時器／fetch ——
   //   v6.267 D0、v6.271、v6.277 C6 三支效能守衛都把「/decks 的載入路徑只有 $state 初始化」
@@ -2612,6 +2615,7 @@
           {/each}
           </div>
         </div>
+        {#if showMoreFilters}
         <div class="pk-chip-row" role="group" aria-label="標籤">
           <span class="pk-label">標籤：</span>
           <div class="pk-options">
@@ -2623,6 +2627,7 @@
           {/each}
           </div>
         </div>
+        {/if}
         <div class="pk-chip-row" role="group" aria-label="屬性">
           <span class="pk-label">屬性：</span>
           <div class="pk-options">
@@ -2636,6 +2641,11 @@
           {/each}
           </div>
         </div>
+        {#if !narrowView.current}
+          <button type="button" class="pk-more-toggle" class:has-active={moreFilterCount > 0}
+            aria-expanded={filtersOpen} onclick={() => (filtersOpen = !filtersOpen)}>{filterToggleLabel(moreFilterCount, filtersOpen).replace('篩選', '更多篩選')}</button>
+        {/if}
+        {#if showMoreFilters}
         <div class="pk-chip-row" role="group" aria-label="階段">
           <span class="pk-label">階段：</span>
           <div class="pk-options">
@@ -2687,13 +2697,14 @@
           </select>
           </div>
         </div>
+        {/if}
         {/if}<!-- v6497-mobile-filter-toggle -->
       </div>
 
       {#if !poolReady}
         <p class="muted">正在載入卡池…</p>
       {:else}
-        <p class="muted">符合 {filteredPool.length} 張</p>
+        <p class="muted">{#if activeFilterCount > 0 || search.trim()}符合 {filteredPool.length} 張{/if}</p>
         <ul class="picker-list">
           {#each filteredPool.slice(0, 120) as card (card.id)}
             <li class:previewing={pickerPreview?.id === card.id}>
@@ -5025,4 +5036,9 @@
   /* 共用篩選列在卡牌資料庫使用橫向 flex。編輯器直排時，依內容決定區塊高度。 */
   .pk-filters > :global(.trait-filters),
   .pk-filters > :global(.cost-filters) { flex-basis: auto; }
+  /* ⭐v6.772 桌機「更多篩選」 */
+  @media (min-width: 601px) {
+    .pk-more-toggle { align-self: flex-start; min-height: 34px; padding: 0 .9rem; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-bg-elev); color: var(--ui-text); font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
+    .pk-more-toggle.has-active { border-color: var(--ui-accent); color: var(--ui-link); background: var(--ui-accent-soft); }
+  }
 </style>

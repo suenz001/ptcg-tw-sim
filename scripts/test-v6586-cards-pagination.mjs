@@ -203,11 +203,11 @@ async function summary(variant, width = 390, allPages = false) {
       await open(p, variant, '&q=ex&page=2');
       const searched = await keys(p);
       await p.getByRole('link', { name: '← 卡包列表', exact: true }).click();
-      await p.locator('.setTileAll').waitFor();
-      await p.locator('.setTileAll').click();
+      await p.locator('.setTileAll, .allSearch a').waitFor();
+      await p.locator('.setTileAll, .allSearch a').click();
       await p.locator('.cardBtn').first().waitFor();
       await p.waitForTimeout(350);
-      await p.goBack(); await p.locator('.setTileAll').waitFor();
+      await p.goBack(); await p.locator('.setTileAll, .allSearch a').waitFor();
       await p.goBack(); await p.locator('.cardBtn').first().waitFor();
       // 等 URL 寫回的 debounce 結束，避免仍停留舊 URL 時讀出假陽性。
       await p.waitForTimeout(350);

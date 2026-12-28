@@ -84,6 +84,33 @@ export function basicInOpeningProb(N: number, B: number, hand = OPENING_HAND): n
   return 1 - comb(N - B, h) / comb(N, h);
 }
 
+/** ⭐v6.772 每一種卡（同名算一種）「起手至少 1 張」「獎賞卡裡至少 1 張」的機率。
+ *  起手沒有能放戰鬥場的寶可夢要重抽 ⇒ 兩個都是「留下來的那一副起手」的條件機率：
+ *  N＝牌組、S＝能放戰鬥場的張數、c＝這種卡張數。test-v6772-ui 用實際洗牌核對。 */
+export interface CardOdds { name: string; count: number; hand: number; prize: number }
+export function cardOdds(deck: readonly SimCard[]): CardOdds[] {
+  const N = deck.length, H = OPENING_HAND, Z = PRIZE_COUNT;
+  if (N < H + Z) return [];
+  const by = new Map<string, { count: number; start: number }>();
+  for (const { card } of deck) {
+    const g = by.get(card.name) ?? { count: 0, start: 0 };
+    g.count += 1; if (canStartActive(card)) g.start += 1;
+    by.set(card.name, g);
+  }
+  const S = [...by.values()].reduce((n, g) => n + g.start, 0);
+  const keep = comb(N, H) - comb(N - S, H);   // 不用重抽的起手有幾種
+  if (keep <= 0) return [];
+  return [...by].map(([name, { count: c, start: s }]) => {
+    // 起手沒有它、但有別的能放戰鬥場
+    const handNone = comb(N - c, H) - comb(N - c - (S - s), H);
+    // 獎賞卡沒有它（不管起手）－ 其中起手要重抽的
+    let redo = 0; const rest = N - S, own = c - s;   // rest＝不能放戰鬥場的張數、own＝其中這種卡
+    for (let j = 0; j <= Math.min(own, H); j++) redo += comb(own, j) * comb(rest - own, H - j) * comb(N - H - (c - j), Z);
+    const prizeNone = comb(N - c, Z) * comb(N - Z, H) - redo;
+    return { name, count: c, hand: 1 - handNone / keep, prize: 1 - prizeNone / (keep * comb(N - H, Z)) };
+  });
+}
+
 /** 這張卡是不是基礎寶可夢（畫面標示用；直接呼叫中央述詞）。 */
 export function isBasicOf(card: Card | undefined): boolean {
   return isBasicPokemonCard(card);

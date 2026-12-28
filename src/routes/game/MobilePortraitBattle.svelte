@@ -1402,6 +1402,12 @@
      放不下時由左邊的文字與標籤自己縮（省略）。 */
   .mp-top { white-space: nowrap; overflow: hidden; }
   .mp-end-btn, .mp-icon-btn { flex-shrink: 0; }
+  /* v6.772 按鈕外觀不變，可以點的範圍往下延伸到計時器那一列（計時器沒有可點的東西），高度約 40px */
+  @supports (overflow-x: clip) {
+    .mp > .mp-top { overflow-x: clip; overflow-y: visible; z-index: 2; }
+    .mp-end-btn, .mp-icon-btn { position: relative; }
+    .mp-end-btn::after, .mp-icon-btn::after { content: ''; position: absolute; inset: -5px -2px -17px; }
+  }
   .mp-turn-text, .mp-phase, .mp-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mp-phase { min-width: 1.6em; }   /* 複審 P3-2：至少保住 🟢／🔴 圖示（它也是「重新同步」的點擊目標） */
   .mp-tag { flex-shrink: 3; }       /* 放不下時先縮標籤、再縮回合文字 */

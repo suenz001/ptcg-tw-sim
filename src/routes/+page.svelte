@@ -382,7 +382,6 @@
         </button>
       </div>
       <p class="subtitle">免費線上・寶可夢集換式卡牌對戰模擬器 ｜ Pokémon TCG Simulator</p>
-      <p class="tagline">Deck building testing and card database 牌組構築測試與卡牌資料庫</p>
     </div>
   </div>
 
@@ -446,10 +445,8 @@
     <div class="community-card">
       <div class="qr-block">
         <img src="{base}/line-group-qr.png" alt="LINE 群組邀請 QR Code" class="qr-image" />
-        <span class="qr-caption">掃描 QR Code</span>
       </div>
       <div class="link-block">
-        <p class="link-label">或點擊連結直接加入：</p>
         <a class="line-button"
            href="https://line.me/ti/g2/UyxBE5oRISqn-Df0t-pmxgGRiOJ-ewkXgzNlIw?utm_source=invitation&utm_medium=link_copy&utm_campaign=default"
            target="_blank"
@@ -457,7 +454,6 @@
           <span class="line-icon">LINE</span>
           <span>加入 PTCG 演練群組 →</span>
         </a>
-        <p class="community-hint">（免費・隨時可退出・歡迎所有玩家）</p>
       </div>
     </div>
   </section>
@@ -566,7 +562,8 @@
   {/if}
 
   <footer class="disclaimer">
-    <h3 class="disclaimer-title">本站使用須知與免責聲明</h3>
+    <details>
+    <summary class="disclaimer-title">本站使用須知與免責聲明</summary>
     <p>本網站（以下簡稱「本站」）為非官方、非營利之寶可夢集換式卡牌遊戲（PTCG）愛好者社群交流與規則演練工具。</p>
 
     <h4 class="disclaimer-section">推廣與教育性質</h4>
@@ -583,6 +580,7 @@
 
     <h4 class="disclaimer-section">權利人聯絡管道</h4>
     <p>若版權方或相關權利人認為本站之運作有任何不妥之處，或認為特定內容侵害了您的權益，請隨時 <button class="link-btn" onclick={() => showFeedbackModal = true}>點此提交意見</button> 告知。我們將抱持最高誠意，全力配合進行內容修正、移除或關閉相關功能。</p>
+    </details>
   </footer>
 </main>
 
@@ -631,10 +629,6 @@
     color: #444;
     margin: 0 0 0.35rem;
     letter-spacing: 0.5px;
-  }
-  .tagline {
-    color: #666;
-    margin-top: 0;
   }
   section {
     margin-top: 1.5rem;
@@ -828,10 +822,14 @@
     line-height: 1.7;
     color: #666;   /* ⭐v6.468 #888 對 #f4f4f6 對比只有 3.2（小字要 4.5 以上） */
   }
+  .disclaimer details, .disclaimer details[open],
+  :global(html:not([data-ui-wide])) .disclaimer details, :global(html:not([data-ui-wide])) .disclaimer details[open] { border: 0; background: none; }   /* 不吃上面更新紀錄用的外框與底色 */
+  .disclaimer summary { padding-left: 0; }
   .disclaimer p {
     margin: 0.3rem 0;
   }
   .disclaimer-title {
+    cursor: pointer;
     font-size: 1rem;
     font-weight: 700;
     color: #555;
@@ -1048,24 +1046,15 @@
     display: block;
     image-rendering: pixelated;
   }
-  .qr-caption {
-    font-size: 0.78rem;
-    color: #555;
-  }
   .link-block {
     flex: 1;
     min-width: 200px;
-  }
-  .link-label {
-    margin: 0 0 0.6rem 0;
-    color: #2c4a2c;
-    font-size: 0.95rem;
   }
   .line-button {
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    background: #06C755;
+    background: #047a3a;   /* v6.772 白字對比 5.4（原本 #06C755 只有 2.3） */
     color: #fff !important;
     padding: 0.7rem 1.2rem;
     border-radius: 8px;
@@ -1076,7 +1065,7 @@
     box-shadow: 0 2px 6px rgba(6,199,85,0.25);
   }
   .line-button:hover {
-    background: #05a847;
+    background: #03642f;
     transform: translateY(-1px);
   }
   .line-icon {
@@ -1087,11 +1076,6 @@
     padding: 0.15rem 0.45rem;
     border-radius: 4px;
     letter-spacing: 0.05em;
-  }
-  .community-hint {
-    margin: 0.6rem 0 0 0;
-    font-size: 0.78rem;
-    color: #5a7a5a;
   }
   @media (max-width: 480px) {
     .community-card {
@@ -1116,9 +1100,10 @@
   .hm-hero-text { min-width: 0; }
   .hm-hero-text h1 { margin: 0 0 .4rem; font-size: 1.7rem; line-height: 1.25; }
   .hm-hero-text .subtitle { margin: 0 0 .3rem; }
-  .hm-hero-text .tagline { margin: 0; }
 
   /* 更新鈕在版本號旁邊（放不下就換到下一行）：玩家一進站在最上面就按得到 */
+  /* 手機看不到自己螢幕上的 QR Code ⇒ 只留加入按鈕 */
+  @media (max-width: 1023px) { .qr-block { display: none; } }
   .hm-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-bottom: .4rem; }
   .hm-title-row h1 { margin-bottom: 0; }
   .hm-refresh-top { flex-shrink: 0; white-space: nowrap; display: inline-flex; align-items: center; }
@@ -1310,7 +1295,6 @@
     .hm-refresh-top { display: none; }   /* ⭐v6.751（站長）網頁版的更新鈕在最上方標題列的版本號旁邊（每一頁都有）⇒ 首頁不重複放；手機沒有標題列，照舊在這裡 */
     .hm-hero-text h1 { font-size: 1.9rem; color: var(--ui-text); letter-spacing: 0.5px; }
     .subtitle { color: var(--ui-text); opacity: 0.88; }
-    .tagline { color: var(--ui-text-muted); }
     .version {
       background: var(--ui-accent-soft);
       color: var(--ui-link);
@@ -1386,10 +1370,8 @@
     main > :global(.hv-section) :global(.hv-hint a) { color: var(--ui-link); }
 
     /* ── 玩家社群（左欄，寬度夠 ⇒ QR 與按鈕維持橫排）── */
-    .community-desc, .link-label { color: var(--ui-text); }
-    .community-hint { color: var(--ui-text-muted); }
+    .community-desc { color: var(--ui-text); }
     .qr-block { background: #fff; }              /* ⚠ 深色主題 QR 底也必須是白的，否則掃不到 */
-    .qr-caption { color: #555; }
 
     /* ── 版本更新記錄 ── */
     .changelog-outer > summary h2::before { color: var(--ui-text-muted); }
@@ -1454,7 +1436,6 @@
   :global(html:not([data-ui-wide])) .hm-logo { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
   :global(html:not([data-ui-wide])) .hm-hero-text h1 { color: var(--ui-text); }
   :global(html:not([data-ui-wide])) .subtitle { color: var(--ui-text); }
-  :global(html:not([data-ui-wide])) .tagline { color: var(--ui-text-muted); }
   :global(html:not([data-ui-wide])) .version { background: var(--ui-accent-soft); color: var(--ui-link); border-color: var(--ui-border); }
   :global(html:not([data-ui-wide])) .hard-refresh-btn { background: var(--ui-bg-elev); color: var(--ui-text); border-color: var(--ui-border); }
   :global(html:not([data-ui-wide])) .hard-refresh-btn:hover { background: var(--ui-accent-soft); border-color: var(--ui-accent); color: var(--ui-text); }
@@ -1490,11 +1471,8 @@
   :global(html:not([data-ui-wide])) main > :global(.hv-section) :global(.hv-title) { color: var(--ui-text); }
   :global(html:not([data-ui-wide])) main > :global(.hv-section) :global(.hv-hint) { color: var(--ui-text-muted); }
   :global(html:not([data-ui-wide])) main > :global(.hv-section) :global(.hv-hint a) { color: var(--ui-link); }
-  :global(html:not([data-ui-wide])) .community-desc,
-  :global(html:not([data-ui-wide])) .link-label { color: var(--ui-text); }
-  :global(html:not([data-ui-wide])) .community-hint { color: var(--ui-text-muted); }
+  :global(html:not([data-ui-wide])) .community-desc { color: var(--ui-text); }
   :global(html:not([data-ui-wide])) .qr-block { background: #fff; }
-  :global(html:not([data-ui-wide])) .qr-caption { color: #555; }
   :global(html:not([data-ui-wide])) .changelog-outer > summary h2::before { color: var(--ui-text-muted); }
   :global(html:not([data-ui-wide])) details { background: var(--ui-bg-elev); border-color: var(--ui-border); }
   :global(html:not([data-ui-wide])) details[open] { background: var(--ui-accent-soft); border-color: var(--ui-accent); }

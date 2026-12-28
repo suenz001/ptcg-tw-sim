@@ -615,7 +615,7 @@ else await t('E1 名片編輯器：外框送出的是呼叫當下的選擇；等
 });
 await t('E2 積分賽頁：狀態與排行榜都讀不到 ⇒ 顯示「連不上」與重新讀取，不說「還沒有開放」', () => {
   assert.ok(PAGE.includes('const offline = $derived(!status && !board);'));
-  assert.ok(PAGE.includes('{:else if !status || status.seasonError}\n              <p class="rk-muted">暫時讀不到自己的積分'), '伺服器讀不到賽季 ⇒「我的積分」說讀不到，不說沒有賽季');
+  assert.ok(PAGE.includes('{#if !status || status.seasonError}\n              <p class="rk-muted">暫時讀不到自己的積分'), '伺服器讀不到賽季 ⇒「我的積分」說讀不到，不說沒有賽季');
   const a = PAGE.indexOf('{:else if offline}'), b = PAGE.indexOf('{:else if !visible}');
   assert.ok(a > 0 && b > a, '連線失敗要排在「還沒有開放」之前判斷');
   assert.ok(PAGE.slice(a, b).includes('onclick={() => { void load(loggedIn); }}'), '要有重新讀取');
