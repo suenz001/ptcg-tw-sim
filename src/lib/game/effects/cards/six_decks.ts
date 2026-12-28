@@ -23,10 +23,11 @@ import { recruitBasicToBenchPost } from '../../effects';  // v6.067 呼朋引伴
 import { applyHandAttachReactions } from './v3000_g3_wave2';
 import type { PlayerState, GameState, CardInstance } from '../../types';
 import { canApplyEffectToTarget } from '../../defense';
-import { isImmuneToOppTrainer as _v6532ImmuneOppTrainer } from './v3060_deferred_wave_b';   // ⭐v6.532 高溫燃燒器
 import { isBasicPokemonCard } from '../../engine';  // v5.270: 毒電嬰呼朋引伴 pre-scan basic
 import { isPokemonExCard } from '../../selection-filter';  // ⭐v6.403 中央述詞直接取自 leaf
 import type { Card } from '$lib/cards/types';
+import { regTrainerTargetOptions } from '../../trainer-target-registry';   // ⭐v6.771 選對手目標的物品／支援者（登記）
+import { immuneToOppTrainerKind, trainerTargets } from '../swap-immune';   // ⭐v6.771 免疫目標：可以選、沒有效果（唯一一份）
 import { regPre, regPost, regA, reg, regR, regG, addLog, addPrivateLog, drawCards, withPending, updatePlayer, applyBenchPlaceSideEffects, ATTACK_PRE, ATTACK_POST, ATTACK_PRE_DISCARD_CHOICE, discardActiveStadium, shuffle, getOwnBenchLimit,
   fireOnHandEnergyAttached, // v5.539 從手牌附能後觸發對手附能被動
   rejectAbilityUse,         // ⭐v6.181 中央「拒絕出口」
@@ -687,7 +688,6 @@ regR('n-pp-attach', (state, aIdx, selectedPokeIids, params, pool) => {
 // 'BasicDarknessEnergy' / 'DarknessOwn' → UI 既顯示非惡能量、又卡在無法附加。全部改成
 // engine 原生支援的 filter / pending type。
 regG('阿杏的秘招', (st, idx, pool) => {
-  if (st.players[idx].deck.length === 0) return false;
   const allMy = [...(st.players[idx].active ? [st.players[idx].active!] : []), ...st.players[idx].bench];
   return allMy.some(pk => fieldPokemonHasType(st, idx, pk, pool, 'Darkness'));   // ⭐v6.702
 });
@@ -831,24 +831,32 @@ regR('taragun-to-hand', (state, aIdx, selectedIids, _params, pool) => {
 //   resolver 根據 option.id prefix（tool:/energy:/stadium）分派丟棄動作。
 // v2.257：AI heuristic 加在 ai.ts modal-choice case（effectKey='heat-burner-pick' 分流），
 //   優先順序：對手戰鬥位特殊能量 > 備戰位特殊能量 > 場地卡 > 戰鬥位 Tool > 備戰位 Tool。
+// ⭐v6.771（站長 2026-12-27 判定第 33 題，取代 v6.532）：緊張感／融合為雪的寶可夢身上的道具與特殊能量可以選、丟不掉；
+//   只剩牠們時也可以使用。候選（選項 id）、免疫、可不可以用、AI 全部問這一份。
+regTrainerTargetOptions('高溫燃燒器', 'item', (st, idx, pool) => {
+  const opp = st.players[(1 - idx) as 0 | 1];
+  const validIids: string[] = [], immuneIids: string[] = [];
+  for (const inst of [...(opp.active ? [opp.active] : []), ...opp.bench]) {
+    const ids = [
+      ...(inst.toolAttached ? [`tool:${inst.iid}`] : []),
+      ...inst.energyAttached.filter(e => {
+        const ec = pool.get(e.cardId);
+        return ec?.supertype === 'Energy' && ec?.subtype !== 'Basic';
+      }).map(e => `energy:${inst.iid}:${e.iid}`),
+    ];
+    validIids.push(...ids);
+    if (ids.length > 0 && immuneToOppTrainerKind(st, idx, inst, pool, 'item')) immuneIids.push(...ids);
+  }
+  if (st.activeStadium) validIids.push('stadium');
+  return { validIids, immuneIids };
+});
 regG('高溫燃燒器', (st, idx, pool) => {
   const hasFire = st.players[idx].hand.some(c => {
     const card = pool.get(c.cardId);
     return card?.supertype === 'Energy' && card?.subtype === 'Basic' && /【火】/.test(card.name);
   });
-  if (!hasFire) return false;
-  // 也要對手場上有可敲對象，否則整張牌無意義
-  const dIdx = (1 - idx) as 0 | 1;
-  // ⭐v6.532：緊張感／融合為雪的寶可夢身上的道具與特殊能量不是合法目標
-  const oppAll = [...(st.players[dIdx].active ? [st.players[dIdx].active!] : []), ...st.players[dIdx].bench]
-    .filter(p => !_v6532ImmuneOppTrainer(st, dIdx, p, pool));
-  const hasTargetTool = oppAll.some(p => p.toolAttached);
-  const hasTargetSpecialE = oppAll.some(p => p.energyAttached.some(e => {
-    const ec = pool.get(e.cardId);
-    return ec?.supertype === 'Energy' && ec?.subtype !== 'Basic';
-  }));
-  const hasStadium = !!st.activeStadium;
-  return hasTargetTool || hasTargetSpecialE || hasStadium;
+  // 也要對手場上（或競技場）有東西可選，否則整張牌無意義
+  return hasFire && trainerTargets('高溫燃燒器', st, idx, pool).validIids.length > 0;
 });
 reg('高溫燃燒器', (st, idx, pool) => {
   const fireIdx = st.players[idx].hand.findIndex(c => {
@@ -872,9 +880,9 @@ reg('高溫燃燒器', (st, idx, pool) => {
   if (dp.active) oppAll.push({ inst: dp.active, pos: 'active' });
   for (const b of dp.bench) oppAll.push({ inst: b, pos: 'bench' });
 
+  const t = trainerTargets('高溫燃燒器', st, idx, pool);
   const options: { id: string; text: string }[] = [];
   for (const { inst, pos } of oppAll) {
-    if (_v6532ImmuneOppTrainer(st, dIdx, inst, pool)) continue;   // ⭐v6.532 緊張感／融合為雪
     const ownerName = pool.get(inst.cardId)?.name ?? '?';
     const posLabel = pos === 'active' ? '戰鬥' : '備戰';
     if (inst.toolAttached) {
@@ -897,13 +905,14 @@ reg('高溫燃燒器', (st, idx, pool) => {
     return addLog(st, '高溫燃燒器：對手場上無可丟棄的 Tool/特殊能量/Stadium', idx);
   }
 
+  for (const o of options) if (t.immuneIids.includes(o.id)) o.text += '（🛡 不受影響）';   // ⭐v6.771
   st = addLog(st, '高溫燃燒器：從對手場上選 1 張 Tool/特殊能量/Stadium 丟棄', idx);
   return withPending(st, {
     type: 'modal-choice',
     actorIdx: idx, sourcePlayerIdx: idx,
     minCount: 1, maxCount: 1,
     effectKey: 'heat-burner-pick',
-    params: { label: '高溫燃燒器', options },
+    params: { label: '高溫燃燒器', options, immuneIids: t.immuneIids },
   });
 });
 regR('heat-burner-pick', (state, aIdx, iids, _params, pool) => {
@@ -911,6 +920,11 @@ regR('heat-burner-pick', (state, aIdx, iids, _params, pool) => {
   const choice = iids[0];
   const dIdx = (1 - aIdx) as 0 | 1;
   let s = state;
+  // ⭐v6.771：免疫的寶可夢身上的東西 ⇒ 丟不掉
+  if (trainerTargets('高溫燃燒器', s, aIdx, pool).immuneIids.includes(choice)) {
+    const host = [s.players[dIdx].active, ...s.players[dIdx].bench].find(c => c?.iid === choice.split(':')[1]);
+    return addLog(s, `高溫燃燒器：${pool.get(host?.cardId ?? '')?.name ?? '?'} 不受對手物品卡的效果影響，不會被丟棄`, aIdx);
+  }
   const players = [...s.players] as [PlayerState, PlayerState];
 
   if (choice === 'stadium') {
@@ -982,7 +996,6 @@ regR('heat-burner-pick', (state, aIdx, iids, _params, pool) => {
 
 // 完全體攪拌器（Item ACE SPEC）— 從牌庫選 ≤5 張丟棄 + 重洗
 // v2.226 加 regG：牌庫為空時不可打出
-regG('完全體攪拌器', (st, idx) => st.players[idx].deck.length > 0);
 reg('完全體攪拌器', (st, idx) => {
   if (st.players[idx].deck.length === 0) return addLog(st, '完全體攪拌器：牌庫為空', idx);
   st = addLog(st, '完全體攪拌器：從牌庫任意選擇最多 5 張丟棄並重洗', idx);

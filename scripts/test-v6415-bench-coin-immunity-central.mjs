@@ -204,11 +204,13 @@ const blockOf = (anchor, len = 7000) => {
   assert.ok(i >= 0, 'anchor 失效：' + anchor);
   return EFF.slice(i, i + len);
 };
-T('C1. ⭐⭐⭐ `passiveCoinImmunity` 全站**恰好一個**呼叫點（中央閘）', () => {
+T('C1. ⭐⭐⭐ `passiveCoinImmunity` 全站**恰好兩個**呼叫點（對手側中央閘＋自己側唯一入口）', () => {
   const calls = (EFF.match(/passiveCoinImmunity\(/g) || []).length;
-  // 定義本身也會命中一次 ⇒ 定義 1 + 呼叫 1 = 2
-  assert.strictEqual(calls, 2,
-    `passiveCoinImmunity 出現 ${calls} 次（應為「定義 1 ＋ 中央閘呼叫 1」）—— 又有人自己擲幣了`);
+  // ⭐v6.771（Rule 40；站長 2026-12-27 判定第 5 題）：自己的招式打到自己備戰也要擲幣 ⇒ 多一個呼叫點，只能在 dealAttackDamageToOwnPokemon。
+  // 定義本身也會命中一次 ⇒ 定義 1 + 呼叫 2 = 3
+  assert.strictEqual(calls, 3,
+    `passiveCoinImmunity 出現 ${calls} 次（應為「定義 1 ＋ 中央閘 1 ＋ 自己側入口 1」）—— 又有人自己擲幣了`);
+  assert.ok(/passiveCoinImmunity\(/.test(blockOf('export function dealAttackDamageToOwnPokemon(', 3000)), '自己側入口裡沒有擲幣層');
   const g = blockOf('export function resolveMultiTargetDamageGuard', 3000);
   assert.ok(/passiveCoinImmunity\(/.test(g), '中央閘裡沒有擲幣層 ⇒ 那唯一的呼叫點跑到別的地方了');
 });

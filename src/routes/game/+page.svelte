@@ -209,7 +209,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { energySelectionValid } from '$lib/game/energy-selection';
   import { validateOpponentEnergyReturn } from '$lib/game/effects';  // v6.686 活躍寶可夢能量放回
   import { fixedAttackEnergyDiscard } from '$lib/game/effects/_shared';
-  import { ATTACK_PRE_DISCARD_CHOICE, type PreDiscardSpec, PASSIVE_STADIUMS, getEnergyDiscardUnits, effectivePreDiscardMin, preDiscardOptInThreshold, ABILITY_RETREAT_MOD, SPECIAL_ENERGY_RETREAT_MOD, TOOL_BOTH_SIDES_RETREAT_PLUS, energyProvidesType, preDiscardEnergyEligible, OPTIN_NO_PAYMENT, damageCounterCount, stampClientVersion, isAllPowerSoulBlocked } from '$lib/game/effects'; // v5.992 若希望 opt-in sentinel / ⭐v6.349 preDiscardEnergyEligible
+  import { ATTACK_PRE_DISCARD_CHOICE, preAttackChoiceSpec, type PreDiscardSpec, PASSIVE_STADIUMS, getEnergyDiscardUnits, effectivePreDiscardMin, preDiscardOptInThreshold, ABILITY_RETREAT_MOD, SPECIAL_ENERGY_RETREAT_MOD, TOOL_BOTH_SIDES_RETREAT_PLUS, energyProvidesType, preDiscardEnergyEligible, OPTIN_NO_PAYMENT, damageCounterCount, stampClientVersion, isAllPowerSoulBlocked } from '$lib/game/effects'; // v5.992 若希望 opt-in sentinel / ⭐v6.349 preDiscardEnergyEligible
   import { JAMMING_TOWER_STADIUMS } from '$lib/game/effects/cards/stadiums';
   import { ENERGY_LABEL, ENERGY_COLOR } from '$lib/cards/energy';
   import type { EnergyType } from '$lib/cards/types';
@@ -334,6 +334,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   // ⭐v6.233 預估傷害（只在休閒對戰）——計算全部收斂在 damage-estimate.ts，
   //   手機直式（MobilePortraitBattle）與桌機（本檔）兩套 UI 各自渲染，**但只有這一份計算**。
   import { estimateAllAttacks, estimateShortText, hasEstimateToShow, warnEstimateOnce, type DamageEstimate } from '$lib/game/damage-estimate';
+  import { stadiumDeckUsable } from '$lib/game/usable-gates';   // ⭐v6.771
 
   // ── 卡池 ────────────────────────────────────────────────────────────────────
   let pool = $state<Map<string, Card>>(new Map());
@@ -4524,6 +4525,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     !!game.activeStadium && !game.pendingSelection &&
     !(game.stadiumUsedThisTurn ?? [false,false])[myIdx] &&
     !(stadiumCard && PASSIVE_STADIUMS.has(stadiumCard.name)) &&
+    stadiumDeckUsable(game, myIdx, stadiumCard?.name) &&   // ⭐v6.771 牌庫 0 張不能使用的競技場（與引擎同一份）
     // v5.212：祭典樂舞 pending 期間禁用場地卡
     !(game.festivalDancePendingSecondAttack && game.festivalDancePendingSecondAttack.idx === myIdx)
   );
@@ -9113,7 +9115,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   選擇視窗等引擎通過後由下方的 $effect 再打開（重新整理頁面也會接回來）。不需要擲幣或不用選擇的招式流程不變。
     {
       const _k = `${sourceCardName}|${atk.name}`;
-      const _needsChoice = isCopyAttackKey(_k) || !!ATTACK_PRE_DISCARD_CHOICE.get(_k);
+      const _needsChoice = isCopyAttackKey(_k) || !!preAttackChoiceSpec(_k, game, game.activePlayerIndex, pool);
       if (uiAttackStep(game, activePlayer.active, attackIndex, _needsChoice) === 'gate') {
         dispatch({ type: 'ATTACK', attackIndex, _gateOnly: true });
         return;
@@ -9135,7 +9137,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       return;
     }
     const key = `${sourceCardName}|${atk.name}`;
-    const spec = ATTACK_PRE_DISCARD_CHOICE.get(key);
+    const spec = preAttackChoiceSpec(key, game, game.activePlayerIndex, pool);   // ⭐v6.771 手牌不夠丟就不問（花切舞）
     if (!spec) {
       dispatch(GameActions.attack(attackIndex));
       return;
@@ -9291,7 +9293,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function finishBorrowChain(srcAttackIndex: number, chain: CopyChoice[], terminalKey: string) {
     const head = chain[0];
     const rest = chain.slice(1);
-    const spec = terminalKey ? ATTACK_PRE_DISCARD_CHOICE.get(terminalKey) : undefined;
+    const spec = terminalKey && game ? preAttackChoiceSpec(terminalKey, game, game.activePlayerIndex, pool) : undefined;
     if (spec && head) {
       const atkName = terminalKey.slice(terminalKey.indexOf('|') + 1);
       const borrowerActive = game?.players[myIdx].active ?? null;

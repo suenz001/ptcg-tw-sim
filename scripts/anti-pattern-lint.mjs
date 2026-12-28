@@ -275,7 +275,7 @@ const H_MUT = [
   ['施狀態',           /\.(?:status|secondaryStatus|tertiaryStatus)\s*=(?!=)/],
 ];
 // ⭐v6.672：isImmuneToOppAbilityEffect＝defense.ts「不受對手特性效果影響」的唯一判準（內部就是 canApplyEffectToTarget(kind='ability-effect')）
-const H_GUARD = /canApplyEffectToTarget|canApplyAttackEffectToTarget|oppPokemonImmuneToAttackEffect|forceOppSwap|oppSwapDmgPost|applyStatusToOppActive|applyDamageToAllOpp|dealAttackDamageToTarget|koTargetByAttackEffect|clearActiveEffects|toBareCard|isImmuneToOppSupporter|isImmuneToOppAbilityEffect|resolveBenchGuard|_gustImmune|opp-mut-ok/;
+const H_GUARD = /immuneTargetPick|canApplyEffectToTarget|canApplyAttackEffectToTarget|oppPokemonImmuneToAttackEffect|forceOppSwap|oppSwapDmgPost|applyStatusToOppActive|applyDamageToAllOpp|dealAttackDamageToTarget|koTargetByAttackEffect|clearActiveEffects|toBareCard|isImmuneToOppSupporter|isImmuneToOppAbilityEffect|resolveBenchGuard|_gustImmune|opp-mut-ok/;
 /**
  * ⭐⭐⭐ v6.262 Check H 強化：**兩段式 picker 的 stage-2 不該被無條件豁免，也不該被無條件開罰。**
  *
@@ -334,8 +334,6 @@ function enclosingFnName(lines, fs) {
  * ⚠ 下面有「死條目」斷言：修掉之後忘了從清單移除 → 直接紅。
  */
 const H_OBJLIT_PENDING = new Set([
-  'src/lib/game/effects/cards/items_misc.ts::crush-hammer-discard',
-  'src/lib/game/effects/cards/items_misc.ts::lazy-tail-grass-pick-energy',
   'src/lib/game/effects/cards/m5_preview.ts::m5-bastiodon-shatter',
   'src/lib/game/effects/cards/m5_preview.ts::m5-warlord-destroy-headbutt',
   'src/lib/game/effects/cards/v169_supporters.ts::fortu-script',

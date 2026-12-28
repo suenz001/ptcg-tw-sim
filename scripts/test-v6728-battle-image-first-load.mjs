@@ -196,7 +196,7 @@ if (base.ok && baseBoard.ok) {
 } else shallowSkip('v6.728 首輪卡圖 HEAD-FAIL');
 
 for (const [name, from, to] of [
-  ['errorUsesSmallImage', 'if (noted && prioritiseThumbnail())', 'if (false && noted && prioritiseThumbnail())'],
+  ['errorUsesSmallImage', 'if (noted && prioritiseThumbnail() &&', 'if (false && noted && prioritiseThumbnail() &&'],
   ['proxyErrorChangesSource', '(n === 2 && !battleArt)', 'n === 2'],
   ['fallsBackEarly', 'firstBattleImage ? BATTLE_THUMB_STALL_MS : STALL_MS', 'STALL_MS'],
   ['progressCannotDelayForever', 'firstBattleImage ? BATTLE_THUMB_MAX_STALL_MS : MAX_STALL_MS', 'MAX_STALL_MS'],

@@ -6,6 +6,7 @@
  * ⚠ 傷害以卡面為準：純數字的交給引擎讀卡面；「N+」「N×」「N-」要改寫傷害的才寫 regPre。
  */
 
+import { selfSwapThenPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import {
   regPost, regPre, regR, addLog, withPending, updatePlayer, shuffle, joinCardNames,
   countSpecialConditions, mandatoryTargetCount, getAllAttachedTools, ATTACK_PRE_DISCARD_CHOICE,
@@ -14,7 +15,7 @@ import {
 import {
   countOwnPokemon, hitBenchAllForCard, dealAttackDamageToTarget, discardStadiumPost,
   registerHandRevealAttack, registerSelfDiscardMultiply, returnOpponentEnergyUnitsPost,
-  selfSwapPost, snipeOneOppBenchPost, preDiscardEnergyEligible, queueAttackEnergyPayment,
+  snipeOneOppBenchPost, preDiscardEnergyEligible, queueAttackEnergyPayment,
 } from '../../effects';
 import { computeActiveRetreatCostFor, getEffectiveHP, isBasicEnergyOfType } from '../../engine';
 import { isBasicPokemonCard, isBasicPokemonOnField, isMegaExCard } from '../../selection-filter';
@@ -328,7 +329,8 @@ regPost('拖拖蚓|潛入補給', (state, aIdx, pool) => {
   const me = state.players[aIdx].active;
   if (!me) return state;
   const selfIid = me.iid;
-  let s = selfSwapPost('潛入補給')(state, aIdx, pool);
+  // ⭐v6.771：沒有互換 ⇒「然後」之後不附能（Q[1414]）
+  return selfSwapThenPost('潛入補給', (s) => {
   const cand = s.players[aIdx].discard.filter(c => {
     return isBasicEnergyOfType(pool.get(c.cardId), 'Metal');   // 中央述詞（基本能量 pokemonType 恆 null，不可直讀）
   });
@@ -339,6 +341,7 @@ regPost('拖拖蚓|潛入補給', (state, aIdx, pool) => {
     effectKey: 'v158-energy-chain-start',
     params: { label: '潛入補給', source: 'discard', scope: 'any-own', targetIids: [selfIid], validIids: cand.map(c => c.iid) },
   });
+  })(state, aIdx, pool);
 });
 
 // 068 老翁龍｜力量氣息 30：從自己的牌庫選擇1張基本能量卡，附於自己的【龍】寶可夢身上。並且重洗牌庫。

@@ -49,7 +49,7 @@ T('m5_preview 顯示字串名一律官方(無 legacy 殘留)', () => {
 
 // (2) BENCH_FILL 必含 M5 純放備戰招式官方名
 T('engine BENCH_FILL 含 M5 官方放備戰招式名', () => {
-  const eng = readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8');
+  const eng = readFileSync(join(ROOT, 'src/lib/game/effects/_shared.ts'), 'utf8');   // ⭐v6.771 清單從 engine.ts 搬來
   for (const n of ['呼朋引伴', '亮光增長', '親送挑戰']) {
     assert.ok(eng.includes(`'${n}',`), `BENCH_FILL 缺官方名「${n}」`);
   }

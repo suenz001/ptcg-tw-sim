@@ -146,7 +146,7 @@ if (hasBaseCommit(ROOT, BASE_SHA)) {
 } else shallowSkip('v6464 H1', '需要 v6.463 commit');
 
 console.log('\n【突變】');
-const M1 = RETRY.replace('failedThumb ? 0 : BACKOFF_MS', 'failedThumb ? BACKOFF_MS[0] : BACKOFF_MS');
+const M1 = RETRY.replace('failedThumb && !officialImagesDown() ? 0 : BACKOFF_MS', 'failedThumb ? BACKOFF_MS[0] : BACKOFF_MS');
 ok('[M1 自驗] 突變有套上', M1 !== RETRY);
 if (M1 !== RETRY) { const m = await behave(M1); ok('★★[M1] 拿掉縮圖失敗的 0 延遲 ⇒ D1 必紅', m.d1Delay !== 0, JSON.stringify(m)); }
 const M2 = PY.replace("card-img/((?:tw|hk)\\d+)", "card-img/((?:tw)\\d+)").replace('(tw|hk)/card-img', '(tw)/card-img');

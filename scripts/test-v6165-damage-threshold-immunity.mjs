@@ -264,7 +264,8 @@ T('全站每條自跑傷害迴圈都接上 passiveImmunityByDamageAmount（含 b
     //   ⇒ 這兩支函式內的錨點排除，改由下一條接線斷言確認「對手分支已委派中央」。
     const code = stripComments(normEol(readFileSync(join(ROOT, f), 'utf8')));
     const selfOnly = [];
-    for (const a of ['function hitBenchAll(', "regR('bench-hit-N'"]) {
+    // ⭐v6.771（Rule 40；站長 2026-12-27 判定第 5 題）：打自己備戰的迴圈收斂成 dealAttackDamageToOwnPokemon，意圖不變（鐵壁硬殼寫「對手的」）。
+    for (const a of ['function hitBenchAll(', "regR('bench-hit-N'", 'function dealAttackDamageToOwnPokemon(']) {
       const i = code.indexOf(a);
       if (i < 0) continue;
       const j = code.indexOf('\n}', i);

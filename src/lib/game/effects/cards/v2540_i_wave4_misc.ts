@@ -14,6 +14,7 @@
  * 共 35 張 I 標寶可夢招式 effect 實裝
  */
 
+import { selfSwapPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import type { CardInstance, PlayerState } from '../../types';
 import {
   regPre, regPost,
@@ -105,24 +106,8 @@ function snipeAnyOppPost(amount: number, label: string): AttackPostFn {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// helper I: 自身換場（復用既有 'self-swap-active-bench' resolver）
+// helper I: 自身換場 ⇒ ⭐v6.771 改用中央 selfSwapPost（換上場後會詢問上場時特性）
 // ══════════════════════════════════════════════════════════════════════════════
-function selfSwapPost(label: string): AttackPostFn {
-  return (state, aIdx, _pool) => {
-    const p = state.players[aIdx];
-    if (p.bench.length === 0) {
-      return addLog(state, `${label}：備戰區無寶可夢可互換`, aIdx);
-    }
-    const s = addLog(state, `${label}：選 1 隻備戰寶可夢與戰鬥場互換`, aIdx);
-    return withPending(s, {
-      type: 'bench-choose',
-      actorIdx: aIdx, sourcePlayerIdx: aIdx,
-      minCount: 0, maxCount: 1,
-      effectKey: 'self-swap-active-bench',
-      params: { label },
-    });
-  };
-}
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 1. A 擲 1 次硬幣 +N（11 張）

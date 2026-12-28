@@ -57,7 +57,7 @@
 
 import type { CardInstance, GameState } from '../../types';
 import type { Card } from '$lib/cards/types';
-import { regR, updatePlayer, addLog, withPending, fireOnHandEnergyAttached } from '../_shared';  // v5.464：潛者捕捉確認選單 resolver；⭐v6.540 從手牌附能的反應順序
+import { regR, updatePlayer, addLog, withPending, fireOnHandEnergyAttached, fireSpecialEnergyOnHandAttach } from '../_shared';  // v5.464：潛者捕捉確認選單 resolver；⭐v6.540 從手牌附能的反應順序
 // ⭐ v6.196：特性生效性中央述詞（取代本檔原本的 local hasAbilityOnSide/hasAbilityOnActive）
 import {
   hasAbilityOnSide,
@@ -167,8 +167,20 @@ export function isBasicWaterEnergy(cardId: string, pool: Map<string, Card>): boo
 //   是(yes)→ held 基本水能量放回手牌 / 否(no)→ 進棄牌堆。held 能量存於 pending params.heldEnergy。
 regR('diver-catch-confirm', (state, idx, iids, params) => {
   const choice = (iids ?? [])[0];
-  const held = (params?.heldEnergy as CardInstance[] | undefined) ?? [];
   const koName = (params?.koName as string | undefined) ?? '?';
+  // >>> v6771-diver-from-discard
+  // ⭐v6.771 與沉重接力棒排過順序的那一種：能量已在棄牌區，只記 iid（剩下的才放回手牌）
+  if (Array.isArray(params?.heldIids)) {
+    const ids = params.heldIids as string[];
+    const back = state.players[idx].discard.filter(c => ids.includes(c.iid));
+    if (choice !== 'yes' || back.length === 0) {
+      return addLog(state, `「潛者捕捉」：選擇不回手 → ${back.length} 張「基本【水】能量」留在棄牌區`, idx);
+    }
+    return updatePlayer(addLog(state, `「潛者捕捉」：將 ${koName} 身上的「基本【水】能量」${back.length} 張放回手牌`, idx),
+      idx, p => ({ ...p, hand: [...p.hand, ...back], discard: p.discard.filter(c => !ids.includes(c.iid)) }));
+  }
+  // <<< v6771-diver-from-discard
+  const held = (params?.heldEnergy as CardInstance[] | undefined) ?? [];
   if (held.length === 0) return state;
   if (choice === 'yes') {
     return updatePlayer(
@@ -397,6 +409,7 @@ export function applyHandAttachReactions(
   state: GameState, attacherIdx: 0 | 1, targetIid: string, pool: Map<string, Card>, n: number = 1,
   opts?: { ask?: boolean },
 ): GameState {
+  state = fireSpecialEnergyOnHandAttach(state, attacherIdx, targetIid, pool, n);   // ⭐v6.771 特殊能量「從手牌附於…時」（第 3 題）
   const cmp = handAttachOrderOutcomes(state, attacherIdx, targetIid, pool, n);
   if (!cmp) return fireOnHandEnergyAttached(state, attacherIdx, targetIid, pool, n);
   if (!cmp.differ) return _handAttachRun(state, attacherIdx, targetIid, pool, n, 'heal-first');

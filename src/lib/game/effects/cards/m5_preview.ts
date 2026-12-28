@@ -48,6 +48,7 @@
 import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { attackEnergySurplus } from '../../engine';   // ⭐v6.530「比所需能量多 N 個」唯一判準
 import { recruitNamedToBenchPost } from '../../effects'; // v6.069 收斂：牌庫指名放備戰
+import { selfSwapPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import { setSelfDamageBonusPendingPost } from '../../effects';   // ⭐v6.414 下回合加傷／覆寫的唯一寫入點
 import { hostHasEnergyType } from '../../effects'; // ⭐v6.398「身上附有【X】能量卡」中央 host-aware 述詞
 import { damageCounterCount } from '../_shared'; // ⭐v6.399 指示物個數：全站唯一一份判準
@@ -115,9 +116,11 @@ import { totalEnergyUnits, computeActiveRetreatCostFor, isFossilItemCard } from 
 import { isRulePokemon } from '../../selection-filter';   // ⭐v6.404 卡面「擁有規則的寶可夢」中央述詞（leaf）
 import type { CardInstance, GameState, PlayerState } from '../../types';  // v5.203 hotfix: type-only import（v5.326 補 PlayerState）
 import type { Card } from '$lib/cards/types';  // v5.204 hotfix: Card 從 cards/types 而非 game/types
+import { regTrainerTargets } from '../../trainer-target-registry';   // ⭐v6.771 選對手目標的物品／支援者（登記）
+import { immuneTargetPick, trainerTargets, trainerTargetParams } from '../swap-immune';   // ⭐v6.771 免疫目標：可以選、沒有效果（唯一一份）
 import { canApplyEffectToTarget } from '../../defense';
+import { isImmuneToOppTrainer } from './v3060_deferred_wave_b';   // ⭐v6.771 緊張感／融合為雪
 // ⭐⭐⭐ v6.262 鏽蝕組手下漏免疫：支援者效果目標免疫過濾（含陳舊的鰭之化石｜鰭之守護）
-import { isImmuneToOppSupporter } from './v3080_deferred_wave_c';
 
 // ── M5 helper: 自傷（這隻寶可夢也受到 N 傷害）─────────────────────────
 // 引擎沒有現成的 selfDamagePost helper（v2380 之前用 inline pattern）
@@ -753,33 +756,7 @@ regPre('鍬農炮蟲|終極磁軌炮', (state, aIdx, pool) => {
 
 // ── D5. 超級捷拉奧拉ex|介秒迴轉 — 150 + 自身與備戰互換 picker ─
 //   卡面：「將這隻寶可夢與備戰寶可夢互換。」
-regPost('超級捷拉奧拉ex|介秒迴轉', (state, aIdx) => {
-  const p = state.players[aIdx];
-  if (p.bench.length === 0) return addLog(state, '介秒迴轉：備戰區無寶可夢可換', aIdx);
-  return withPending(addLog(state, '介秒迴轉：選 1 隻備戰寶可夢與戰鬥寶可夢互換', aIdx), {
-    type: 'bench-choose',
-    actorIdx: aIdx, sourcePlayerIdx: aIdx,
-    minCount: 1, maxCount: 1,
-    effectKey: 'm5-zeraora-teleport',
-  });
-});
-regR('m5-zeraora-teleport', (state, aIdx, iids) => {
-  if (iids.length === 0) return state;
-  const targetIid = iids[0];
-  return updatePlayer(
-    addLog(state, '介秒迴轉：戰鬥寶可夢與備戰寶可夢互換完成', aIdx),
-    aIdx, p => {
-      const benchIdx = p.bench.findIndex(b => b.iid === targetIid);
-      if (benchIdx < 0 || !p.active) return p;
-      const oldActive = p.active;
-      // v4.978：set movedToActiveThisTurn — 振翅高飛/潔淨支援/金屬之路 等特性 gate 需要
-      const newActive = { ...p.bench[benchIdx], movedToActiveThisTurn: true };
-      const newBench = [...p.bench];
-      newBench[benchIdx] = clearActiveEffects(oldActive);  // v5.527：收斂中央(原 m5ClearTurnFlags 漏清 v5.443 後新鎖)
-      return { ...p, active: newActive, bench: newBench };
-    },
-  );
-});
+regPost('超級捷拉奧拉ex|介秒迴轉', selfSwapPost('介秒迴轉'));   // ⭐v6.771 自我互換走中央（換上場後會詢問上場時特性）
 
 // ── E1. 金魚王|水流射擊 — 對對手 1 隻寶可夢 × 自身能量數 × 30 (bench 不計弱抗) ─
 //   卡面：「對對手 1 隻寶可夢，造成這隻寶可夢身上附加的能量數 × 30 點傷害。
@@ -1345,6 +1322,11 @@ reg('暗黑鈴', (st, idx, pool) => {
       s = addLog(s, `暗黑鈴：${name} 是【惡】屬性寶可夢，免疫【混亂】效果`, idx);
       continue;
     }
+    // ⭐v6.771 緊張感／融合為雪「對手從手牌使出物品卡…不會受到那個效果的影響」⇒ 不混亂；能不能使用照舊（與危險光線同）
+    if (side !== idx && isImmuneToOppTrainer(s, side, player.active, pool)) {
+      s = addLog(s, `暗黑鈴：${name} 不受對手物品卡的效果影響`, idx);
+      continue;
+    }
     // v4.965: 對齊 statusPost 的混亂 immune checks
     if (isConfusionImmune(s, side, player.active, pool)) {
       s = addLog(s, `暗黑鈴：${name}｜憨憨臉：免疫【混亂】`, idx);
@@ -1376,20 +1358,13 @@ reg('暗黑鈴', (st, idx, pool) => {
 //   ＝對「那隻寶可夢」下的效果 ⇒ 必須過 supporter 免疫過濾，與同機制的
 //   「可怕的哥哥」（creepyBroIsCandidate）完全對齊。v6.261 以前這裡只判
 //   `energyAttached.length > 0`，於是陳舊的鰭之化石是唯一候選時仍被丟掉能量。
-function rustHenchmanIsCandidate(
-  st: GameState, dIdx: 0 | 1, pk: CardInstance, pool: Map<string, Card>,
-): boolean {
-  if (isImmuneToOppSupporter(st, dIdx, pk, pool)) return false;
-  return (pk.energyAttached?.length ?? 0) > 0;
-}
+//   ⭐v6.771（站長 2026-12-27 判定第 33 題，同改造之錘）：不受支援者影響的寶可夢可以選、丟不掉；只剩牠們時也可以使用
+regTrainerTargets('鏽蝕組手下', 'supporter', 'field', pk => (pk.energyAttached?.length ?? 0) > 0);
 regG('鏽蝕組手下', (st, idx, pool) => {
   const attackKO = st.oppAttackKOdMeInLastOppTurn?.[idx] ?? 0;
   const abilityKO = st.oppAbilityKOdMeInLastOppTurn?.[idx] ?? 0;
   if ((attackKO + abilityKO) <= 0) return false;
-  const dIdx = (1 - idx) as 0 | 1;
-  const opp = st.players[dIdx];
-  const all = [...(opp.active ? [opp.active] : []), ...opp.bench];
-  return all.some(pk => rustHenchmanIsCandidate(st, dIdx, pk, pool));
+  return trainerTargets('鏽蝕組手下', st, idx, pool).validIids.length > 0;
 });
 reg('鏽蝕組手下', (st, idx, pool) => {
   // v5.228 gate — 上個對手回合自己無寶可夢 KO → 不能用
@@ -1399,17 +1374,9 @@ reg('鏽蝕組手下', (st, idx, pool) => {
     return addLog(st, '鏽蝕組手下：上個對手回合自己的寶可夢未昏厥，不能使用', idx);
   }
   const dIdx = (1 - idx) as 0 | 1;
-  const opp = st.players[dIdx];
-  const allOpp: import('../../types').CardInstance[] = [
-    ...(opp.active ? [opp.active] : []),
-    ...opp.bench,
-  ];
-  // v6.262：與 regG 共用 rustHenchmanIsCandidate（含 supporter 免疫過濾）
-  const candidates = allOpp.filter(c => rustHenchmanIsCandidate(st, dIdx, c, pool));
-  if (candidates.length === 0) {
-    return addLog(st, '鏽蝕組手下：對手場上無可指定的附能寶可夢（化石/緊張感/融合為雪/廣域堡壘 免疫）', idx);
-  }
-  const validIids = candidates.map(c => c.iid);
+  // v6.262：與 regG 共用同一份候選（⭐v6.771 中央 trainerTargets）
+  const t = trainerTargets('鏽蝕組手下', st, idx, pool);
+  if (t.validIids.length === 0) return addLog(st, '鏽蝕組手下：對手場上沒有附有能量的寶可夢', idx);
   return withPending(
     addLog(st, `鏽蝕組手下：選對手 1 隻附能寶可夢`, idx),
     {
@@ -1417,12 +1384,14 @@ reg('鏽蝕組手下', (st, idx, pool) => {
       actorIdx: idx, sourcePlayerIdx: dIdx,
       minCount: 1, maxCount: 1,
       effectKey: 'm5-trainer-rust-henchman',
-      params: { includeActive: true, validIids },
+      params: { includeActive: true, ...trainerTargetParams('鏽蝕組手下', t) },
     },
   );
 });
-regR('m5-trainer-rust-henchman', (state, aIdx, iids) => {
+regR('m5-trainer-rust-henchman', (state, aIdx, iids, params, pool) => {
   if (iids.length === 0) return state;
+  const _imm = immuneTargetPick(state, aIdx, iids, params, pool, '鏽蝕組手下', '能量不會被丟棄');   // ⭐v6.771
+  if (_imm) return _imm;
   const dIdx = (1 - aIdx) as 0 | 1;
   const targetIid = iids[0];
   // 第 2 階段：picker 對手場該寶可夢的 1 個能量丟棄
@@ -1485,7 +1454,6 @@ regR('m5-trainer-rust-henchman-pick-energy', (state, aIdx, iids, params) => {
 //     就不能使用，不讓玩家誤按而只吃到代價。
 // 卡面：「若使用了這張卡，則自己的回合結束。從自己的牌庫選擇最多4張『基本【水】能量』卡，
 //        附於自己的1隻寶可夢身上。」→ 牌庫空＝附不到能量，只剩「回合直接結束」的代價。
-regG('小霞的朝氣', (st, idx) => st.players[idx].deck.length > 0);
 reg('小霞的朝氣', (st, idx) => {
   const p = st.players[idx];
   if (p.deck.length === 0) {

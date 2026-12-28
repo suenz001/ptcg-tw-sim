@@ -10,7 +10,7 @@
 
 import { attackGateMatches, attackGateAllows, attackNeedsGateFlip } from './attack-gate';   // ⭐v6.595 出招前擲幣判定與兩步出招
 import { promoteWaitSeat } from './modal-slots';   // ⭐v6.539 雙方同時補位的順序（leaf，唯一判準）
-import { quickRhythmUsable, bigWingUsable, toolAttackUsableBy } from './usable-gates'; // ⭐v6.528 快節奏／大飛翅 gate 唯一判準（leaf）
+import { quickRhythmUsable, bigWingUsable, toolAttackUsableBy, abilityDeckUsable, stadiumDeckUsable } from './usable-gates'; // ⭐v6.528 快節奏／大飛翅 gate 唯一判準（leaf）
 import { ancientKey, isPlayerLevelAttackOnCooldown } from './player-attack-cooldown';   // ⭐v6.435 leaf（玩家層級冷卻唯一判準）
 import { modalChoicePayloadValid, selectionAllowsCancel } from './selection-ui';   // >>> v6331-modal-choice-payload-import（v6.523 加 selectionAllowsCancel）
 import type { Card, EnergyType, Attack } from '$lib/cards/types';
@@ -35,7 +35,7 @@ import {
   PASSIVE_DAMAGE_REDUCE_BY_ATTACKER, PASSIVE_COIN_AVOID, PASSIVE_KO_RETALIATION, PASSIVE_ON_KO,
   koVictimAbilityPrizeAdjust,  // ⭐v6.259 被 KO 者自身特性的獎賞張數修正（願增猿ex｜鬆口氣）
   koDefenderSidePrizeModifiers, koPrizeFormulaLog,  // ⭐v6.471 KO 獎賞防守方側修正中央管線（張數與 log 同一份資料）
-  PASSIVE_ON_DAMAGED, PASSIVE_PREVENT_PRIZE, PASSIVE_ATTACKER_BUFF,
+  PASSIVE_ON_DAMAGED, ON_DAMAGED_TOUCH, PASSIVE_PREVENT_PRIZE, PASSIVE_ATTACKER_BUFF,
   // >>> v6407-engine-imports
   flushAttackEnergyPayment,                   // ⭐⭐⭐v6.407 自身能量付出：登記後的單點執行
   // <<< v6407-engine-imports
@@ -63,7 +63,6 @@ import {
   ABILITY_RETREAT_MOD,
   FREE_RETREAT_BASIC_ABILITY_NAMES,  // v6.070 天空徑線/棉花搬運（撤退費歸零・【基礎】限定）
   BENCH_PLACE_TRIGGERS, JAMMING_TOWER_STADIUMS, ROCKET_WATCHTOWER_STADIUMS, BENCH_PROTECTION_STADIUMS,
-  SPECIAL_ENERGY_ATTACH,
   SPECIAL_ENERGY_HP_BONUS, SPECIAL_ENERGY_RETREAT_MOD,
   SPECIAL_ENERGY_STATUS_IMMUNE, SPECIAL_ENERGY_ON_DAMAGED,
   OPP_ENERGY_ATTACH_PASSIVE,
@@ -541,7 +540,7 @@ function takeSpecificPrizes(
 
   const takenNames = taken.map(c => cardLink(c.iid, getCard(c.cardId, pool).name)).join('、');
   const newState: GameState = addPrivateLog(
-    { ...state, players: newPlayers2, pendingPrizes: newPP },
+    noteBlindKoPrizeTaken({ ...state, players: newPlayers2, pendingPrizes: newPP }, ownerIdx, taken.length, pool),   // ⭐v6.771
     `${taker.name} 取得了 ${taken.length} 張獎賞卡：${takenNames}（剩餘 ${taker.prizes.length} 張）`,
     `${taker.name} 取得了 ${taken.length} 張獎賞卡（剩餘 ${taker.prizes.length} 張）`,
     ownerIdx
@@ -1087,9 +1086,9 @@ export function isFossilItemCard(card: Card | undefined): boolean {
 
 // v2.35：進化同名比對（PTCG 規則：ex 和非 ex 同名卡是同一進化階級）
 // helper 定義在 effects/_shared.ts；engine / effects 兩邊共用一份。
-import { sameEvoName, canEvolveOnto, recordOppKO, isAbilityBlockedByOakEye, getAllAttachedTools, reconcileMultiToolRelay , cardLink, addPrivateLog, addToolDiscardLog, hasStatusInAnySlot, resolveInfiniteShadowKo, toBareCard, ATTACK_AFTER_KO } from './effects/_shared'; // v5.842 跨三槽狀態讀取
+import { sameEvoName, canEvolveOnto, recordOppKO, isAbilityBlockedByOakEye, getAllAttachedTools, reconcileMultiToolRelay , cardLink, addPrivateLog, addToolDiscardLog, hasStatusInAnySlot, resolveInfiniteShadowKo, toBareCard, ATTACK_AFTER_KO, getAttackPost } from './effects/_shared'; // v5.842 跨三槽狀態讀取
 import { migrateCardId } from '../decks/cardIdMigration'; // v5.336：對戰咽喉點再 migrate 舊 M5 jp id
-import { addPendingPrize, getPendingPrize, hasAnyPendingPrize, getAbilityFn, hasAbilityFn, discardIllegalRocketEnergy, updatePlayer } from './effects/_shared';
+import { addPendingPrize, noteBlindKoPrizeTaken, getPendingPrize, hasAnyPendingPrize, getAbilityFn, hasAbilityFn, discardIllegalRocketEnergy, updatePlayer } from './effects/_shared';
 import { withAttackDamageTaken, withPending } from './effects/_shared';
 // >>> v6684-energy-selection-import
 import { runAttackPreWithEnergySelection } from './effects/_shared';
@@ -1133,7 +1132,7 @@ import { firePassiveOnKoAfterPrize, drainOnKoAfterPrize } from './effects';
 // ⭐v6.361 站長裁定 D-10：把「已判出的終局」暫時收回，讓 on-KO 特性先結算完再重判（含平手）。
 import { liftEndgameForOnKoV6361, requestEndgameVerdictV6361 } from './effects';
 import { koTargetAfterAttackDamage, koAttackerAfterRetaliation } from './effects';
-import { blindKoNoPrizeNote, markBlindKoNoPrize } from './effects';   // ⭐v6.672 九尾｜障眼法（任何原因昏厥都擋，唯一判準）
+import { blindKoNoPrizeNote, markBlindKoNoPrize, arrangeKoEnergyOrder, blindKoHolderEffective, markAncientEnergyUsed, holdBlindKoPrize, holdBlindKoVerdict, settleBlindKoPrizes, koPrizeLogText, attackerKoBonusPrizes } from './effects';   // ⭐v6.672 九尾｜障眼法（任何原因昏厥都擋，唯一判準）
 import { miracleKissOnActiveFaint } from './effects';   // ⭐v6.493 奇跡之吻唯一入口（任何原因的戰鬥寶可夢昏厥）   // ⭐v6.490 備戰昏厥共用（受害者被效果換到備戰區後才昏厥）
 import { isManuallyActivatableAbilityText } from './ability-activation';   // ⭐v6.489 被動特性不給按鈕
 // <<< v6361-lift-import
@@ -1218,7 +1217,7 @@ import { asOfDeclarationHolderIids as _v6376HolderIids } from './as-of-declarati
 // v3.05 Deferred Wave A — 自身寶可夢從戰鬥場回備戰時觸發類（ON_RETREAT_TO_BENCH）
 //   ON_RETREAT_TO_BENCH_ABILITIES：白名單 Set，列出有此觸發機制的特性名（卡面文義「從戰鬥場回到備戰區時，可使用 1 次」）
 //   askUseRetreatToBenchAbility：開 modal-choice 詢問玩家是否使用該特性（仿 askUsePlayAbility）
-import { ON_RETREAT_TO_BENCH_ABILITIES, isBenchProtected, applyStatusToOppActive } from './effects';
+import { ON_RETREAT_TO_BENCH_ABILITIES, retreatToBenchAbilityReady, isBenchProtected, applyStatusToOppActive } from './effects';
 import { askUseRetreatToBenchAbility } from './effects/cards/v3050_deferred_wave_a';
 // v5.243：tryPromptPromoteActive 從 _shared.ts (leaf) 經 effects.ts re-export
 import { tryPromptPromoteActive, isPromoteTriggerAbility, coinAbilityHeadsHasTarget } from './effects';
@@ -3409,13 +3408,13 @@ function flushDiverCatchQueue(state: GameState, pool: Map<string, Card>): GameSt
  *   這讓「系統擊倒檢查」回歸它真正的意義，之後看到它就代表**真的有東西沒收斂**。
  */
 function koSweepLogLine(
-  inst: CardInstance, name: string, where: '戰鬥場' | '備戰位', hp: number, prizes: number,
+  inst: CardInstance, name: string, where: '戰鬥場' | '備戰位', hp: number, prizes: number, held = false,
 ): string {
   const who = `${cardLink(inst.iid, name)}`;
   if (inst._faintReason) {
-    return `${inst._faintReason}：${who} 昏厥！（${where}）對手獲得 ${prizes} 張獎賞卡`;
+    return `${inst._faintReason}：${who} 昏厥！（${where}）${held ? koPrizeLogText(0, true) : `對手獲得 ${prizes} 張獎賞卡`}`;
   }
-  return `⚠️ 系統昏厥檢查：${who} 昏厥（${where}，傷害 ${inst.damage} ≥ HP ${hp}）+${prizes} 張獎賞卡`;
+  return `⚠️ 系統昏厥檢查：${who} 昏厥（${where}，傷害 ${inst.damage} ≥ HP ${hp}）${koPrizeLogText(prizes, held)}`;
 }
 
 // >>> v6490-ko-after-attack-effects
@@ -3582,39 +3581,10 @@ function resolveAttackActiveKo(
   // Wave 39：蝶結萌虻｜多餘花粉 — 跨回合獎賞加成
   const deferredBonus = (updatedActive.deferredPrizeBonusThisTurn && updatedActive.deferredPrizeBonusThisTurn > 0)
     ? updatedActive.deferredPrizeBonusThisTurn : 0;
-  // Wave 43：白蕾雅 — 本回合，攻擊方使用「太晶」寶可夢招式 KO 對手戰鬥位 → +1 獎賞卡。
-  // 條件：aIdx 玩家本回合有 teraKoBonusPrizeThisTurn 旗標，且攻擊方 active 為太晶寶可夢。
-  // v2.48：scraper 把太晶從 attacks[] 抽出，改查 card.tags 欄位。
-  let whiteLilyBonus = 0;
-  if (newState.players[aIdx].teraKoBonusPrizeThisTurn) {
-    const atkActive = _v6490AtkInst(newState);
-    const atkCard = atkActive ? pool.get(atkActive.cardId) : null;
-    const isTera = !!atkCard?.tags?.includes('太晶');
-    if (isTera) whiteLilyBonus = 1;
-  }
-  // v2.185：巴貝娜與荷蓮娜 — 本回合，攻擊方「N 的」寶可夢招式 KO 對手戰鬥位 → +3 獎賞卡。
-  let bagonElenaBonus = 0;
-  if (newState.players[aIdx].bagonElenaThisTurn) {
-    const atkActive = _v6490AtkInst(newState);
-    const atkCard = atkActive ? pool.get(atkActive.cardId) : null;
-    if (atkCard?.name?.startsWith('N的')) bagonElenaBonus = 3;
-  }
-  // v2.93a：三首惡龍ex｜貪婪食客 — 若招式 KO 對手【基礎】寶可夢 → +1 獎賞卡
-  // 卡面：「若對手的【基礎】寶可夢因這隻寶可夢使用的招式的傷害而【昏厥】了，則多獲得 1 張獎賞卡。」
-  // 條件：attacker 必須是擁有「貪婪食客」特性的寶可夢（即場上 active 為三首惡龍ex）；
-  //       且被 KO 的對手寶可夢 subtype === 'Basic'。
-  let greedyGourmetBonus = 0;
-  const atkActiveGG = _v6490AtkInst(newState);
-  const atkCardGG = atkActiveGG ? pool.get(atkActiveGG.cardId) : null;
-  // v5.483：原 subtype==='Basic' 對「基礎 ex」(如喵喵ex subtype='ex')失效 → 只給 base 2 不 +1。
-  // ⭐ v6.250：改走**場上視角**的中央述詞 isBasicPokemonOnField —— 被 KO 的是**場上**那隻，
-  //   化石在場上就是【基礎】寶可夢（官方 PTCG_RULES.json id 783/787），原本 isBasicPokemonCard
-  //   會把化石判成 Trainer 而漏掉 +1。updatedActive 是加完傷害的被 KO instance（帶 fossilOnField）。
-  // ⭐ v6.196：三首惡龍ex stage=Stage2 進化＋ex 規則寶可夢 ⇒ 熔岩洞／初始化 應消除貪婪食客。
-  if (hasEffectiveAbilityByInst(newState, aIdx, atkActiveGG, pool, '貪婪食客')
-      && isBasicPokemonOnField(updatedActive, defenderCard)) {
-    greedyGourmetBonus = 1;
-  }
+  // ⭐v6.771（站長 2026-12-27 判定第 8／⑪ 題）：攻擊方側的「多獲得」（白蕾雅／巴貝娜與荷蓮娜／貪婪食客）走中央 attackerKoBonusPrizes，
+  //   一律照宣告招式當下的攻擊方判斷（使用招式的寶可夢同時昏厥／離場也照算）；effects.koPrizesAdjusted 呼叫同一支。
+  const _atkBonus = attackerKoBonusPrizes(newState, aIdx, _attackerIidSnapshot, attackerCard, updatedActive, defenderCard, true, pool);
+  const _atkBonusSum = _atkBonus.reduce((a, m) => a + m.delta, 0);
   // v2.103 古舊能量（ACE SPEC）／v2.260 每場每方 1 次 —— ⭐v6.471 起在上方 koDefenderSidePrizeModifiers 計算
   //   （判準不變：KO 前快照的實體＋state 的已用旗標）；這裡只取「這次是否用掉」以便寫回旗標。
   const ancientEnergyJustUsed = _v6471Mods.ancientJustUsed;
@@ -3622,8 +3592,8 @@ function resolveAttackActiveKo(
   // v2.992 PASSIVE_PREVENT_PRIZE（脫殼忍者 脆弱蛻殼）— 若攻擊方符合 predicate 則獎賞改 0
   let preventPrizeAll = false;
   // >>> v6672-blind-ko-main
-  { const _bn = blindKoNoPrizeNote(newState, koInst, defenderCard, dIdx, pool);
-    if (_bn) { preventPrizeAll = true; newState = markBlindKoNoPrize(newState, _bn, dIdx, true); } }
+  // ⭐v6.771 障眼法：張數照算，獎賞等昏厥時的效果處理完再判（holdBlindKoPrize → 動作出口 settleBlindKoPrizes）
+  const _blindHeld = blindKoHolderEffective(newState, koInst, defenderCard, dIdx, pool);
   // <<< v6672-blind-ko-main
   if (!preventPrizeAll && defenderCard.abilities) {
     for (const ab of defenderCard.abilities) {
@@ -3661,7 +3631,7 @@ function resolveAttackActiveKo(
   // 獎賞卡下限 0（影藏等特性可將獎賞減到 0 張；實務上對手 KO 一隻 1 獎賞的惡寶可夢時效果才會觸發歸零）
   const basePrizes = prizesForKO(defenderCard);
   const prizes = preventPrizeAll ? 0
-    : Math.max(0, basePrizes + _v6471ModSum + deferredBonus + whiteLilyBonus + bagonElenaBonus + greedyGourmetBonus + togekissBonus + _v6259Victim.adjust);
+    : Math.max(0, basePrizes + _v6471ModSum + deferredBonus + _atkBonusSum + togekissBonus + _v6259Victim.adjust);
   // ⭐v6.471：每一個防守方側修正各印一行（來源＝真正的卡名），再印一行標出處的算式。
   //   攻擊方側加成（多餘花粉／白蕾雅／巴貝娜與荷蓮娜／奇跡之吻）原本就各自有 log；貪婪食客原本沒有 → 補上。
   if (!preventPrizeAll) {
@@ -3670,43 +3640,22 @@ function resolveAttackActiveKo(
     if (deferredBonus > 0) {
       newState = addLog(newState, `${defenderCard.name} 因「多餘花粉」遺留效果，+${deferredBonus} 張獎賞卡`, null);
     }
-    if (whiteLilyBonus > 0) {
-      newState = addLog(newState, `「白蕾雅」效果發動：太晶寶可夢的招式讓對手的戰鬥寶可夢昏厥 +${whiteLilyBonus} 張獎賞卡`, aIdx);
-    }
-    if (bagonElenaBonus > 0) {
-      newState = addLog(newState, `「巴貝娜與荷蓮娜」效果發動：「N 的」寶可夢的招式讓對手的戰鬥寶可夢昏厥 +${bagonElenaBonus} 張獎賞卡`, aIdx);
-    }
-    if (greedyGourmetBonus > 0) {
-      newState = addLog(newState, `「貪婪食客」啟動：${attackerCard.name} 的招式讓對手的【基礎】寶可夢昏厥 → ${attacker.name} 多獲得 ${greedyGourmetBonus} 張獎賞卡`, aIdx);
-    }
+    for (const m of _atkBonus) newState = addLog(newState, m.log, aIdx);
     const _formula = koPrizeFormulaLog(basePrizes, [
       ..._v6471Mods.mods,
       { label: _v6259Victim.names.join('、'), delta: _v6259Victim.adjust },
       { label: '多餘花粉', delta: deferredBonus },
-      { label: '白蕾雅', delta: whiteLilyBonus },
-      { label: '巴貝娜與荷蓮娜', delta: bagonElenaBonus },
-      { label: '貪婪食客', delta: greedyGourmetBonus },
+      ..._atkBonus,
       { label: '奇跡之吻', delta: togekissBonus },
     ], prizes);
     if (_formula) newState = addLog(newState, _formula, null);
   }
   defPlayers[dIdx] = defenderState;
   // v2.260 Bug #4：若古舊能量這次有 -1，per-player flag 設為 true（之後不再 -1）
-  // ⭐v6.473 站長裁定（2026-10-04）：脫殼忍者「脆弱蛻殼」讓對手拿不到獎賞卡時，觸發的是脆弱蛻殼、不是古舊能量的效果
-  //   ⇒ 古舊能量的「每場 1 次」**不算用掉**（原本照樣寫成已生效；effects 側 koPrizesAdjusted 本來就不寫，兩條管線從此一致）。
-  const newAncientFlags: [boolean, boolean] = (ancientEnergyJustUsed && !preventPrizeAll)
-    ? (() => {
-        const f = [...(newState.ancientEnergyMinusOneUsed ?? [false, false])] as [boolean, boolean];
-        f[dIdx] = true;
-        return f;
-      })()
-    : (newState.ancientEnergyMinusOneUsed ?? [false, false]);
-  newState = {
-    ...newState, players: defPlayers,
-    turnPhase: 'end',
-    ancientEnergyMinusOneUsed: newAncientFlags,
-  };
-  newState = addPendingPrize(newState, aIdx, prizes, pool);
+  // ⭐v6.771（站長 2026-12-27 判定第 ⑦ 題，推翻 v6.473 的 2026-10-04 裁定）：脆弱蛻殼／障眼法讓獎賞變 0 張時，古舊能量仍算用掉（與 effects.koPrizesAdjusted 同一支寫入）。
+  newState = { ...newState, players: defPlayers, turnPhase: 'end', ancientEnergyMinusOneUsed: newState.ancientEnergyMinusOneUsed ?? [false, false] };
+  if (ancientEnergyJustUsed) newState = markAncientEnergyUsed(newState, dIdx, preventPrizeAll ? defenderCard.name : undefined);
+  newState = _blindHeld ? holdBlindKoPrize(newState, dIdx, prizes, true, defenderCard.name) : addPendingPrize(newState, aIdx, prizes, pool);
   // v2.246 KO cause tracking — 招式 KO 對手戰鬥位
   newState = recordOppKO(newState, dIdx, defenderCard, 'attack');
   // v2.992 PASSIVE_KO_RETALIATION（沙鈴仙人掌 炸裂針）— KO 時對攻擊者放 N 個指示物
@@ -3765,7 +3714,9 @@ function resolveAttackActiveKo(
   // ⭐v6.471：多餘花粉／白蕾雅／巴貝娜與荷蓮娜 的「+N 張」log 搬到上方 !preventPrizeAll 區塊、算式之前
   //   （原本在這裡無條件印 ⇒ 脆弱蛻殼歸 0 時仍寫「+2 張獎賞卡」、接著又寫「無法取得任何獎賞卡」，敘述與實際不符；
   //    且算式先出現「+1（白蕾雅）」、來源說明在後）。
-  if (prizes > 0) {
+  if (_blindHeld) {
+    newState = addLog(newState, `${cardLink(koInst?.iid, defenderCard.name)} 昏厥！${koPrizeLogText(prizes, true)}。`, null);
+  } else if (prizes > 0) {
     newState = addLog(newState, `${cardLink(koInst?.iid, defenderCard.name)} 昏厥！${attacker.name} 取得 ${prizes} 張獎賞卡。`, null);
   } else {
     newState = addLog(newState, `${cardLink(koInst?.iid, defenderCard.name)} 昏厥！但 ${attacker.name} 無法取得任何獎賞卡。`, null);
@@ -3834,115 +3785,192 @@ function swapIntoActiveView(p: PlayerState, iid: string | null): { view: PlayerS
 /** 一筆受傷紀錄的所有觸發（視角內：持有者＝dIdx 戰鬥位、攻擊方＝aIdx 戰鬥位或空）。順序與 effects.fireDefenderOnDamaged 相同。 */
 // ⭐v6.533（審查 P3-3）：讓攻擊方陷入特殊狀態的受傷觸發。攻擊方已被自己的招式換到備戰 ⇒ 特殊狀態只存在於戰鬥寶可夢 ⇒ 直接說明不發生（不先印「陷入」再撤回）
 const STATUS_ON_DAMAGED_SOURCES: ReadonlySet<string> = new Set(['毒刺', '灼熱之軀', '火箭隊的催眠裝置']);
-function fireOnDamagedInView(v: GameState, rec: PendingOnDamagedRec, holderLoc: 'active' | 'bench', pool: Map<string, Card>, attackerOnBench = false): GameState {
-  const statusSkipped = (name: string): boolean => {
-    if (!attackerOnBench || !STATUS_ON_DAMAGED_SOURCES.has(name)) return false;
-    // ⭐v6.534（v6.533 審查 P3-8）：火箭隊的催眠裝置只在持有者是「火箭隊的」寶可夢時才會發動（同 tools.ts 的判準）⇒ 不是的話不寫說明
-    const h = v.players[rec.dIdx].active;
-    const silent = name === '火箭隊的催眠裝置' && !(h && isRocketTeamPokemonCard(pool.get(h.cardId)));   // 判準與 tools.ts 同一份
-    if (!silent) v = addLog(v, `${name}：使出招式的寶可夢在備戰區，不會陷入特殊狀態`, rec.dIdx);
-    return true;
-  };
+// >>> v6771-on-damaged-steps
+interface OnDamagedStep { id: string; name: string; kind: string; run: (v: GameState) => GameState }
+/**
+ * ⭐v6.771 一筆受傷紀錄要跑的觸發，拆成一步一步（原 fireOnDamagedInView 的 ①～⑧，內容與預設順序不變），
+ *   好讓持有者可以指定先後（站長 2026-12-27 判定第 15 題；進階手冊 E-03：數張卡同時生效時由受到攻擊的寶可夢持有人決定順序）。
+ *   每一步執行時都重讀盤面（持有者現在的卡、道具／能量還在不在、特性有沒有效）。
+ */
+function onDamagedSteps(v0: GameState, rec: PendingOnDamagedRec, holderLoc: 'active' | 'bench', pool: Map<string, Card>, attackerOnBench: boolean): OnDamagedStep[] {
   const { aIdx, dIdx, baseDamage } = rec;
-  const holder0 = v.players[dIdx].active;
-  if (!holder0) return v;
-  const holderCard = pool.get(holder0.cardId);
-  if (!holderCard) return v;
-  // ⭐v6.534：在備戰受到傷害（狙擊）⇒ 只有不限戰鬥場的受傷反擊（ANYWHERE_RETALIATION：快掃拳返）
-  if (rec.benchHit) {
-    if (!holderCard.abilities || isImmuneToOppAbilityEffect(v, dIdx, v.players[aIdx].active, pool, true)) return v;
-    for (const ab of holderCard.abilities) {
-      if (!ANYWHERE_RETALIATION.has(ab.name)) continue;
-      if (!isAbilityHolderEffective(v, holder0, holderCard, dIdx, ab.name, holderLoc, pool)) continue;
-      const fn = PASSIVE_RETALIATION.get(ab.name);
-      if (fn && !statusSkipped(ab.name)) v = fn(v, dIdx, pool, v.players[dIdx].active);
-    }
-    return v;
-  }
-  const toolsJammed = isToolsJammed(v, pool);
+  const holder0 = v0.players[dIdx].active;
+  const card0 = holder0 ? pool.get(holder0.cardId) : undefined;
+  if (!holder0 || !card0) return [];
+  // 讓攻擊方陷入特殊狀態的觸發：攻擊方在備戰 ⇒ 不會發生，回傳寫好說明的盤面；null ⇒ 照常處理
+  const statusSkipped = (v: GameState, name: string): GameState | null => {
+    if (!attackerOnBench || !STATUS_ON_DAMAGED_SOURCES.has(name)) return null;
+    // ⭐v6.534（v6.533 審查 P3-8）：火箭隊的催眠裝置只在持有者是「火箭隊的」寶可夢時才會發動（同 tools.ts 的判準）⇒ 不是的話不寫說明
+    const h = v.players[dIdx].active;
+    const silent = name === '火箭隊的催眠裝置' && !(h && isRocketTeamPokemonCard(pool.get(h.cardId)));   // 判準與 tools.ts 同一份
+    return silent ? v : addLog(v, `${name}：使出招式的寶可夢在備戰區，不會陷入特殊狀態`, dIdx);
+  };
+  const shine = (v: GameState) => isImmuneToOppAbilityEffect(v, dIdx, v.players[aIdx].active, pool, true);
+  const now = (v: GameState): { h: CardInstance; c: Card } | null => {
+    const h = v.players[dIdx].active; const c = h ? pool.get(h.cardId) : undefined;
+    return h && c ? { h, c } : null;
+  };
+  const abilityOn = (v: GameState, name: string) => {
+    const n = now(v);
+    return !!n?.c.abilities?.some(x => x.name === name) && isAbilityHolderEffective(v, n.h, n.c, dIdx, name, holderLoc, pool);
+  };
+  const out: OnDamagedStep[] = [];
   // ① 道具（「在戰鬥場受到傷害時」：受傷當下在戰鬥場已由紀錄保證）——結算時還附著才算（扣殺能量 Q&A 同理）
-  if (!toolsJammed) {
-    for (const t of getAllAttachedTools(holder0)) {
-      const tool = pool.get(t.cardId);
-      const fn = tool ? TOOL_ON_DAMAGED.get(tool.name) : undefined;
-      if (!fn || !tool) continue;
-      const nowHolder = v.players[dIdx].active;
-      if (!nowHolder || !getAllAttachedTools(nowHolder).some(x => x.iid === t.iid)) continue;
-      if (statusSkipped(tool.name)) continue;
-      v = fn(v, dIdx, aIdx, baseDamage, pool, rec.attackerIid ?? undefined);
-    }
+  for (const t of getAllAttachedTools(holder0)) {
+    const tool = pool.get(t.cardId);
+    const fn = tool ? TOOL_ON_DAMAGED.get(tool.name) : undefined;
+    if (!fn || !tool) continue;
+    out.push({ id: `tool:${t.iid}`, name: tool.name, kind: '寶可夢道具', run: v => {
+      if (isToolsJammed(v, pool) || !getAllAttachedTools(v.players[dIdx].active).some(x => x.iid === t.iid)) return v;
+      return statusSkipped(v, tool.name) ?? fn(v, dIdx, aIdx, baseDamage, pool, rec.attackerIid ?? undefined);
+    } });
   }
   // ② 特殊能量（扣殺能量）：官方 Q&A 戲法舞步／戲法斗篷 ⇒ 招式效果移走了就不放
-  {
-    const nowHolder = v.players[dIdx].active;
-    for (const e of (nowHolder?.energyAttached ?? [])) {
-      const ec = pool.get(e.cardId);
-      const fn = ec ? SPECIAL_ENERGY_ON_DAMAGED.get(ec.name) : undefined;
-      if (fn) v = fn(v, dIdx, aIdx, baseDamage, pool);
-    }
+  for (const e of holder0.energyAttached) {
+    const ec = pool.get(e.cardId);
+    const fn = ec ? SPECIAL_ENERGY_ON_DAMAGED.get(ec.name) : undefined;
+    if (fn && ec) out.push({ id: `energy:${e.iid}`, name: ec.name, kind: '特殊能量', run: v =>
+      (v.players[dIdx].active?.energyAttached.some(x => x.iid === e.iid) ? fn(v, dIdx, aIdx, baseDamage, pool) : v) });
   }
   // ③ 受傷反擊特性（讀**現在的卡**：退化光線退化後的卡沒有該特性 ⇒ 不生效）
-  const shine = isImmuneToOppAbilityEffect(v, dIdx, v.players[aIdx].active, pool, true);
-  {
-    const nowHolder = v.players[dIdx].active;
-    const nowCard = nowHolder ? pool.get(nowHolder.cardId) : undefined;
-    if (nowHolder && nowCard?.abilities && !shine) {
-      for (const ab of nowCard.abilities) {
-        if (!isAbilityHolderEffective(v, nowHolder, nowCard, dIdx, ab.name, holderLoc, pool)) continue;
-        const retal = PASSIVE_RETALIATION.get(ab.name);
-        if (retal && !statusSkipped(ab.name)) v = retal(v, dIdx, pool, v.players[dIdx].active);
-      }
-    } else if (nowHolder && nowCard && shine) {
-      const msg = blockedRetaliationLog(v, dIdx, v.players[aIdx].active, pool,
-        // >>> v6703-retaliation-at-hit
-        blockedRetaliationNames(v, dIdx, nowHolder, nowCard, pool, 'damaged', rec.fieldWideQualifiedAtHit));
-        // <<< v6703-retaliation-at-hit
-      if (msg) v = addLog(v, msg, aIdx);
-    }
-    // ④ 警備濁霧（只作用在持有者自己這一側 ⇒ 攻擊方豁免不擋）
-    if (nowHolder && nowCard?.abilities) {
-      for (const ab of nowCard.abilities) {
-        const fnOD = PASSIVE_ON_DAMAGED.get(ab.name);
-        if (fnOD && isAbilityHolderEffective(v, nowHolder, nowCard, dIdx, ab.name, holderLoc, pool)) v = fnOD(v, dIdx, aIdx, pool, nowCard);
-      }
-    }
-    // ⑤ 卡面內建受傷反擊（陳舊的頭蓋化石）
-    if (nowHolder && nowCard) v = applyInherentRetaliation(v, dIdx, nowCard, pool, v.players[dIdx].active);
+  for (const ab of card0.abilities ?? []) {
+    const retal = PASSIVE_RETALIATION.get(ab.name);
+    if (retal) out.push({ id: `ability:${ab.name}`, name: ab.name, kind: '特性', run: v =>
+      (shine(v) || !abilityOn(v, ab.name) ? v : statusSkipped(v, ab.name) ?? retal(v, dIdx, pool, v.players[dIdx].active)) });
   }
+  out.push({ id: 'blocked-log', name: '', kind: '', run: v => {
+    const n = now(v);
+    if (!n || !shine(v)) return v;
+    const msg = blockedRetaliationLog(v, dIdx, v.players[aIdx].active, pool,
+      // >>> v6703-retaliation-at-hit
+      blockedRetaliationNames(v, dIdx, n.h, n.c, pool, 'damaged', rec.fieldWideQualifiedAtHit));
+      // <<< v6703-retaliation-at-hit
+    return msg ? addLog(v, msg, aIdx) : v;
+  } });
+  // ④ 警備濁霧（只作用在持有者自己這一側 ⇒ 攻擊方豁免不擋）
+  for (const ab of card0.abilities ?? []) {
+    const fnOD = PASSIVE_ON_DAMAGED.get(ab.name);
+    if (fnOD) out.push({ id: `ability:${ab.name}`, name: ab.name, kind: '特性', run: v => (abilityOn(v, ab.name) ? fnOD(v, dIdx, aIdx, pool, now(v)!.c) : v) });
+  }
+  // ⑤ 卡面內建受傷反擊（陳舊的頭蓋化石）
+  out.push({ id: 'inherent', name: '', kind: '', run: v => { const n = now(v); return n ? applyInherentRetaliation(v, dIdx, n.c, pool, n.h) : v; } });
   // ⑥ field-wide（怨恨旋渦／群聚反擊）：宣告當時的持有者快照由紀錄帶著
-  if (!shine && v.players[dIdx].active) {
+  out.push({ id: 'field-wide', name: '', kind: '', run: v => {
+    if (shine(v) || !v.players[dIdx].active) return v;
     const prev = v._attackTimeFieldWideRetal;
     // >>> v6703-deferred-retaliation-at-hit
     v = fireFieldWideRetaliation({ ...v, _attackTimeFieldWideRetal: rec.fieldWide }, dIdx, pool, v.players[dIdx].active, rec.fieldWideQualifiedAtHit);
     // <<< v6703-deferred-retaliation-at-hit
-    if (prev === undefined) { const c = { ...v }; delete c._attackTimeFieldWideRetal; v = c; }
-    else v = { ...v, _attackTimeFieldWideRetal: prev };
-  }
+    if (prev === undefined) { const c = { ...v }; delete c._attackTimeFieldWideRetal; return c; }
+    return { ...v, _attackTimeFieldWideRetal: prev };
+  } });
   // ⑦ 招式旗標型（還擊斧／等待角擊／殼捲風旋轉／強大猛擊 'mirror'）
-  {
-    const nowHolder = v.players[dIdx].active;
-    const flag = nowHolder?.retaliateCountersOnNextHit;
+  out.push({ id: 'attack-flag', name: '', kind: '', run: v => {
+    const flag = v.players[dIdx].active?.retaliateCountersOnNextHit;
     const n = flag === 'mirror' ? Math.floor(baseDamage / 10) : (typeof flag === 'number' ? flag : 0);
-    if (nowHolder && n > 0) {
-      const rp = [...v.players] as [PlayerState, PlayerState];
-      if (rp[aIdx].active) rp[aIdx] = { ...rp[aIdx], active: { ...rp[aIdx].active!, damage: rp[aIdx].active!.damage + n * 10 } };
-      const na = { ...rp[dIdx].active! }; delete na.retaliateCountersOnNextHit;
-      rp[dIdx] = { ...rp[dIdx], active: na };
-      v = addLog({ ...v, players: rp }, `反擊：對攻擊方放 ${n} 個傷害指示物（${n * 10} 點傷害）`, dIdx);
-    }
-  }
+    if (n <= 0) return v;
+    const rp = [...v.players] as [PlayerState, PlayerState];
+    if (rp[aIdx].active) rp[aIdx] = { ...rp[aIdx], active: { ...rp[aIdx].active!, damage: rp[aIdx].active!.damage + n * 10 } };
+    const na = { ...rp[dIdx].active! }; delete na.retaliateCountersOnNextHit;
+    rp[dIdx] = { ...rp[dIdx], active: na };
+    return addLog({ ...v, players: rp }, `反擊：對攻擊方放 ${n} 個傷害指示物（${n * 10} 點傷害）`, dIdx);
+  } });
   // ⑧ 龐克頭盔（唯一判準 punkHelmetReflectDamageFor）
-  {
-    const amt = punkHelmetReflectDamageFor(v, dIdx, v.players[dIdx].active, pool, { toolsJammed, damageDealt: baseDamage });
+  out.push({ id: 'punk-helmet', name: '', kind: '', run: v => {
+    const amt = punkHelmetReflectDamageFor(v, dIdx, v.players[dIdx].active, pool, { toolsJammed: isToolsJammed(v, pool), damageDealt: baseDamage });
     const atk = v.players[aIdx].active;
-    if (amt > 0 && atk) {
-      const rp = [...v.players] as [PlayerState, PlayerState];
-      rp[aIdx] = { ...rp[aIdx], active: { ...atk, damage: atk.damage + amt } };
-      v = addLog({ ...v, players: rp }, `🔧 龐克頭盔：${pool.get(atk.cardId)?.name ?? '?'} 受到 ${amt} 傷害反擊！`, null);
-    }
+    if (!(amt > 0 && atk)) return v;
+    const rp = [...v.players] as [PlayerState, PlayerState];
+    rp[aIdx] = { ...rp[aIdx], active: { ...atk, damage: atk.damage + amt } };
+    return addLog({ ...v, players: rp }, `🔧 龐克頭盔：${pool.get(atk.cardId)?.name ?? '?'} 受到 ${amt} 傷害反擊！`, null);
+  } });
+  return out;
+}
+/** 一筆受傷紀錄的觸發（視角內：持有者＝dIdx 戰鬥位、攻擊方＝aIdx 戰鬥位或空）。only＝只跑持有者指定先處理的那一步。 */
+function fireOnDamagedInView(v: GameState, rec: PendingOnDamagedRec, holderLoc: 'active' | 'bench', pool: Map<string, Card>, attackerOnBench = false, only?: string): GameState {
+  // ⭐v6.534：在備戰受到傷害（狙擊）⇒ 只有不限戰鬥場的受傷反擊（ANYWHERE_RETALIATION：快掃拳返）
+  const benchOnly = (st: OnDamagedStep) => st.id.startsWith('ability:') && ANYWHERE_RETALIATION.has(st.name);
+  for (const st of onDamagedSteps(v, rec, holderLoc, pool, attackerOnBench)) {
+    if (rec.done?.includes(st.id) || (only !== undefined && st.id !== only) || (rec.benchHit && !benchOnly(st))) continue;
+    v = st.run(v);
   }
   return v;
 }
+/**
+ * ⭐⭐v6.771 哪些觸發「先後會改變結果」（回傳要讓持有者選順序的那幾步；少於 2 步＝不必問）。
+ *   依 effects.ON_DAMAGED_TOUCH 的分類，只看此刻真的會發生的步驟（試跑一次，盤面有變或開了視窗才算）：
+ *   ・動攻擊方能量的步驟比攻擊方身上的能量還多（甲殼刺＋手持循環扇、只剩 1 個能量）
+ *   ・自己抽牌＋自己從牌庫找卡（幸運頭盔／逆境保險＋警備濁霧）
+ *   ・拿走某個能量會讓特殊狀態或特性效果變成有效／無效（泡沫【水】能量、祭典會場…）
+ *   ・兩個特殊狀態互相蓋掉
+ *   放傷害指示物的步驟不影響別的步驟（昏厥要等全部處理完才判）⇒ 不問。
+ */
+function onDamagedConflict(v0: GameState, rec: PendingOnDamagedRec, holderLoc: 'active' | 'bench', pool: Map<string, Card>, attackerOnBench: boolean): OnDamagedStep[] {
+  if (rec.benchHit) return [];
+  const { aIdx } = rec;
+  const v: GameState = { ...v0, pendingSelection: undefined, pendingChainQueue: undefined };
+  const steps = onDamagedSteps(v, rec, holderLoc, pool, attackerOnBench)
+    .filter(x => !rec.done?.includes(x.id) && x.name !== '' && ON_DAMAGED_TOUCH[x.name] !== 'counters');
+  if (steps.length < 2) return [];
+  const touch = (x: OnDamagedStep) => ON_DAMAGED_TOUCH[x.name];
+  const live = (x: OnDamagedStep, on: GameState = v) => { const r = x.run(on); return !!r.pendingSelection || r.players !== on.players; };
+  const atk = v.players[aIdx].active;
+  const statusKey = (st: GameState) => { const a = st.players[aIdx].active; return [a?.status, a?.secondaryStatus, a?.tertiaryStatus].map(x => x ?? '').sort().join('|'); };
+  const energy = steps.filter(x => touch(x) === 'attackerEnergy' && live(x));
+  const draw = steps.filter(x => touch(x) === 'ownDraw' && live(x));
+  const search = steps.filter(x => touch(x) === 'ownDeckSearch' && live(x));
+  const status = steps.filter(x => touch(x) === 'attackerStatus');
+  const hit = new Set<OnDamagedStep>();
+  if (atk && energy.length > atk.energyAttached.length) energy.forEach(x => hit.add(x));
+  if (draw.length && search.length) [...draw, ...search].forEach(x => hit.add(x));
+  if (atk && energy.length) for (const e of atk.energyAttached) {
+    const ps = [...v.players] as [PlayerState, PlayerState];
+    ps[aIdx] = { ...ps[aIdx], active: { ...atk, energyAttached: atk.energyAttached.filter(x => x.iid !== e.iid) } };
+    const less: GameState = { ...v, players: ps };
+    for (const x of steps) {
+      const changes = touch(x) === 'attackerStatus' ? statusKey(x.run(v)) !== statusKey(x.run(less))
+        : touch(x) !== 'attackerEnergy' && live(x) !== live(x, less);
+      if (changes) { hit.add(x); energy.forEach(y => hit.add(y)); }
+    }
+  }
+  for (const x of status) for (const y of status) if (x !== y && statusKey(y.run(x.run(v))) !== statusKey(x.run(y.run(v)))) { hit.add(x); hit.add(y); }
+  return steps.filter(x => hit.has(x));
+}
+/** 盤面上這一筆受傷紀錄需不需要問順序。 */
+export function onDamagedOrderMatters(s: GameState, rec: PendingOnDamagedRec, pool: Map<string, Card>): boolean {
+  return onDamagedInFieldView(s, rec, (v, loc, onBench) => onDamagedConflict(v, rec, loc, pool, onBench).length >= 2);
+}
+/** 昏厥前一定要先把受傷時效果處理完（engine 主管線與 effects 狙擊路徑都用它決定要不要延後結算）：
+ *  ・要問順序；或 ・備戰空、而受傷時會從牌庫放寶可夢（警備濁霧）⇒ 補得上位就不算輸。
+ *  groupHit＝備戰也會一起受傷（群體傷害）⇒ 現在有備戰也可能同時倒光；lethal＝false 代表這一下打不倒，不必為補位延後。
+ *  依據：進階手冊 A-01「使出招式的順序」步驟 6「受到傷害時才生效的效果」先於步驟 7「昏厥的確認」。 */
+export function onDamagedBeforeKo(s: GameState, rec: PendingOnDamagedRec, pool: Map<string, Card>, opts: { groupHit?: boolean; lethal?: boolean } = {}): boolean {
+  if (onDamagedOrderMatters(s, rec, pool)) return true;
+  if (rec.benchHit || opts.lethal === false || (!opts.groupHit && s.players[rec.dIdx].bench.length > 0)) return false;
+  return onDamagedInFieldView(s, rec, (v0, loc, onBench) => {
+    const v: GameState = { ...v0, pendingSelection: undefined, pendingChainQueue: undefined };
+    return onDamagedSteps(v, rec, loc, pool, onBench).some(x => ON_DAMAGED_TOUCH[x.name] === 'ownDeckSearch' && !!x.run(v).pendingSelection);
+  });
+}
+function onDamagedInFieldView(s: GameState, rec: PendingOnDamagedRec, ask: (v: GameState, loc: 'active' | 'bench', attackerOnBench: boolean) => boolean): boolean {
+  const hLoc = locateFieldIid(s.players[rec.dIdx], rec.holderIid);
+  if (hLoc === null) return false;
+  const aLoc = locateFieldIid(s.players[rec.aIdx], rec.attackerIid);
+  const vp = [...s.players] as [PlayerState, PlayerState];
+  vp[rec.dIdx] = swapIntoActiveView(s.players[rec.dIdx], rec.holderIid).view;
+  vp[rec.aIdx] = swapIntoActiveView(s.players[rec.aIdx], rec.attackerIid).view;
+  return ask({ ...s, players: vp }, hLoc === 'active' ? 'active' : 'bench', aLoc !== null && aLoc !== 'active');
+}
+const ON_DAMAGED_ORDER = 'v6771-on-damaged-order';
+RESOLVERS.set(ON_DAMAGED_ORDER, (state, idx, iids, params) => {
+  const q = [...(state._pendingOnDamaged ?? [])];
+  const k = q.findIndex(r => r.dIdx === idx && r.holderIid === params?.holderIid);
+  if (k < 0) return state;
+  q[k] = { ...q[k], pick: iids[0] };
+  const text = ((params?.options ?? []) as { id: string; text: string }[]).find(o => o.id === iids[0])?.text ?? '';
+  return { ...addLog(state, `持有者選擇${text}`, idx), _pendingOnDamaged: q };
+});
+// <<< v6771-on-damaged-steps
 
 // >>> v6547-pop-pending-chain
 /**
@@ -3976,12 +4004,32 @@ function popPendingChain(state: GameState, pool: Map<string, Card>): GameState {
   };
 }
 // <<< v6547-pop-pending-chain
-function settleOneOnDamaged(s: GameState, rec: PendingOnDamagedRec, pool: Map<string, Card>): GameState {
+/** again＝這一筆還沒跑完（等持有者選順序，或只跑了指定的那一步）；呼叫端放回佇列最前面。canAsk＝false 時照預設順序一次跑完。 */
+function settleOneOnDamaged(s: GameState, rec: PendingOnDamagedRec, pool: Map<string, Card>, canAsk: boolean): { state: GameState; again?: PendingOnDamagedRec } {
   const { aIdx, dIdx } = rec;
   const hLoc = locateFieldIid(s.players[dIdx], rec.holderIid);
-  if (hLoc === null) return s;   // 持有者已不在場上（被招式效果放回手牌／牌庫）⇒ 不觸發（類推：攻擊方離場同型判例）
+  if (hLoc === null) return { state: s };   // 持有者已不在場上（被招式效果放回手牌／牌庫）⇒ 不觸發（類推：攻擊方離場同型判例）
   const aLoc = locateFieldIid(s.players[aIdx], rec.attackerIid);
-  if (aLoc === null) {
+  // >>> v6771-on-damaged-order
+  let only: string | undefined;
+  if (canAsk && s.phase === 'playing') {
+    if (rec.pick !== undefined) only = rec.pick;
+    else if (onDamagedOrderMatters(s, rec, pool)) {
+      if (s.pendingSelection) return { state: s, again: rec };   // 前一筆開的視窗先解完，再看還要不要問
+      const vp0 = [...s.players] as [PlayerState, PlayerState];
+      vp0[dIdx] = swapIntoActiveView(s.players[dIdx], rec.holderIid).view; vp0[aIdx] = swapIntoActiveView(s.players[aIdx], rec.attackerIid).view;
+      const steps = onDamagedConflict({ ...s, players: vp0 }, rec, hLoc === 'active' ? 'active' : 'bench', pool, aLoc !== null && aLoc !== 'active');
+      const name = pool.get(vp0[dIdx].active!.cardId)?.name ?? '?';
+      return { again: rec, state: withPending(s, {
+        type: 'modal-choice', actorIdx: dIdx, sourcePlayerIdx: dIdx, minCount: 1, maxCount: 1,
+        effectKey: ON_DAMAGED_ORDER,
+        params: { label: `${name}受到招式的傷害：先處理哪一項？`, holderIid: rec.holderIid,
+          options: steps.map(x => ({ id: x.id, text: `先處理${x.kind}「${x.name}」` })) },
+      }) };
+    }
+  }
+  // <<< v6771-on-damaged-order
+  if (aLoc === null && only === undefined) {
     // 官方：攻擊方被招式效果放回手牌／牌庫（彎曲、挖逃閃光、夾尾巴逃跑）⇒ 對牠的反擊不會發生；寫一行說明（不留懸空狀態）
     const h = hLoc === 'active' ? s.players[dIdx].active! : s.players[dIdx].bench[hLoc];
     const hc = pool.get(h.cardId);
@@ -3997,7 +4045,7 @@ function settleOneOnDamaged(s: GameState, rec: PendingOnDamagedRec, pool: Map<st
   const av = swapIntoActiveView(s.players[aIdx], rec.attackerIid);
   const vp = [...s.players] as [PlayerState, PlayerState];
   vp[dIdx] = hv.view; vp[aIdx] = av.view;
-  let v = fireOnDamagedInView({ ...s, players: vp }, rec, hLoc === 'active' ? 'active' : 'bench', pool, aLoc !== null && aLoc !== 'active');
+  let v = fireOnDamagedInView({ ...s, players: vp }, rec, hLoc === 'active' ? 'active' : 'bench', pool, aLoc !== null && aLoc !== 'active', only);
   const bp = [...v.players] as [PlayerState, PlayerState];
   bp[dIdx] = hv.undo(bp[dIdx]); bp[aIdx] = av.undo(bp[aIdx]);
   v = { ...v, players: bp };
@@ -4015,7 +4063,10 @@ function settleOneOnDamaged(s: GameState, rec: PendingOnDamagedRec, pool: Map<st
     }
   }
   // <<< v6547-view-picker-refresh
-  if (!atkBefore) return v;
+  // ⭐v6.771 先處理的只會是動能量／特殊狀態／牌庫的步驟；放指示物的步驟都在最後一輪 ⇒ 攻擊方昏厥也只在最後一輪判
+  const again: PendingOnDamagedRec | undefined = only === undefined ? undefined : { ...rec, done: [...(rec.done ?? []), only] };
+  if (again) delete again.pick;
+  if (!atkBefore) return { state: v, again };
   // 攻擊方在備戰區：特殊狀態只存在於戰鬥寶可夢（規則）⇒ 視角內被加上的狀態撤回
   if (aLoc !== 'active') {
     const k = v.players[aIdx].bench.findIndex(b => b.iid === atkBefore.iid);
@@ -4029,30 +4080,38 @@ function settleOneOnDamaged(s: GameState, rec: PendingOnDamagedRec, pool: Map<st
       }
     }
   }
+  if (again) return { state: v, again };
   // 攻擊方被反擊打昏 ⇒ 中央 koAttackerAfterRetaliation（戰鬥位）／koTargetAfterAttackDamage（備戰區）
-  if (v.phase !== 'playing') return v;
+  if (v.phase !== 'playing') return { state: v };
   if (v.players[aIdx].active?.iid === atkBefore.iid) {
-    return koAttackerAfterRetaliation(v, aIdx, atkBefore.damage, pool);
+    return { state: koAttackerAfterRetaliation(v, aIdx, atkBefore.damage, pool) };
   }
   const nb = v.players[aIdx].bench.find(b => b.iid === atkBefore.iid);
   if (nb && nb.damage > atkBefore.damage) {
     const hp = getEffectiveHP(nb, pool, v);
     if (hp > 0 && nb.damage >= hp) v = koTargetAfterAttackDamage(v, dIdx, nb, pool, { kind: 'ability-effect', label: '反彈傷害', onDamagedFired: false });
   }
-  return v;
+  return { state: v };
 }
 
 /**
  * ⭐⭐⭐v6.533「受到招式傷害時」效果的唯一結算出口（見 types.ts `_pendingOnDamaged`）。
  *   呼叫點與 drainPendingAttackKo 相同（且在它之前）：ATTACK 末端、RESOLVE_SELECTION 鏈結束、applyActionImpl 尾段保險。
  *   還有選擇視窗開著 ⇒ 不動。先清佇列再逐筆結算（結算中開的選擇視窗照常排隊）。
+ *   ⭐v6.771：要持有者選順序的那一筆 ⇒ 放回佇列最前面、停在這裡，視窗解完再從這裡接著跑（canAsk＝false：AI 估算用，照預設順序不問）。
  */
-export function settlePendingOnDamaged(state: GameState, pool: Map<string, Card>): GameState {
-  const q = state._pendingOnDamaged;
-  if (!q || q.length === 0 || state.pendingSelection) return state;
+export function settlePendingOnDamaged(state: GameState, pool: Map<string, Card>, canAsk = true): GameState {
+  if (!state._pendingOnDamaged || state._pendingOnDamaged.length === 0 || state.pendingSelection) return state;
+  const q = [...state._pendingOnDamaged];
   let s: GameState = { ...state };
   delete s._pendingOnDamaged;
-  for (const rec of q) s = settleOneOnDamaged(s, rec, pool);
+  while (q.length > 0) {
+    const r = settleOneOnDamaged(s, q.shift()!, pool, canAsk);
+    s = r.state;
+    if (!r.again) continue;
+    q.unshift(r.again);
+    if (s.pendingSelection) { s = { ...s, _pendingOnDamaged: [...q, ...(s._pendingOnDamaged ?? [])] }; break; }
+  }
   // ⭐v6.533（審查 P2-1）：反擊把攻擊方打昏而寫了終局，但防守方這一下招式的昏厥還沒結算（_pendingAttackKo）
   //   ⇒ 暫時收回 'playing'，讓接著的 drainPendingAttackKo 完整結算（古舊能量等獎賞修正、on-KO 效果），終局交 v6.361 中央重判
   //   （與 v6421-koend-run-post 同型）。
@@ -4070,7 +4129,7 @@ export function settlePendingOnDamagedFor(state: GameState, holderIid: string, p
   const rest = q.filter(r => r.holderIid !== holderIid);
   let s: GameState = { ...state, _pendingOnDamaged: rest };
   if (rest.length === 0) delete s._pendingOnDamaged;
-  for (const rec of mine) s = settleOneOnDamaged(s, rec, pool);
+  for (const rec of mine) s = settleOneOnDamaged(s, rec, pool, false).state;
   return s;
 }
 // <<< v6533-settle-on-damaged
@@ -4214,6 +4273,15 @@ function centralVerdictDiffersV6531(s: GameState): boolean {
   return v.over === true && v.winner !== null && v.winner !== s.winner;
 }
 // <<< v6531-verdict-differs
+// >>> v6771-blind-verdict-open
+/** ⭐v6.771 障眼法暫緩的獎賞「給」與「不給」會不會判出不同的勝負（中央判定問兩次）。 */
+function blindKoVerdictOpen(s: GameState): boolean {
+  const ps = [...s.players] as [PlayerState, PlayerState];
+  for (const r of s._blindKoPrizes ?? []) ps[r.takerIdx] = { ...ps[r.takerIdx], prizes: ps[r.takerIdx].prizes.slice(r.prizes) };
+  const a = judgeEndgameV6361(s, true), b = judgeEndgameV6361({ ...s, players: ps }, true);
+  return a.over !== b.over || (a.over && b.over && a.winner !== b.winner);
+}
+// <<< v6771-blind-verdict-open
 function sanityKOSweep(
   state: GameState,
   attackerIdx: 0 | 1,
@@ -4263,12 +4331,12 @@ function sanityKOSweep(
         ...(ko.evolvedFromStack ?? []),
       ];
       // ⭐v6.672 障眼法（昏厥前的盤面判：player 仍是本次掃描前的快照）
-      const _bnA = blindKoNoPrizeNote(s, ko, card, dIdx, pool);
+      const _bnA = blindKoHolderEffective(s, ko, card, dIdx, pool);
       player.discard = [...player.discard, ...koDiscard];
       player.active = null;
       if (card && !_bnA) prizesAcc += prizesForKO(card);
-      s = addLog(s, koSweepLogLine(ko, card?.name ?? '?', '戰鬥場', hp, _bnA ? 0 : (card ? prizesForKO(card) : 1)), null);
-      if (_bnA) s = markBlindKoNoPrize(s, _bnA, dIdx, true);
+      s = addLog(s, koSweepLogLine(ko, card?.name ?? '?', '戰鬥場', hp, card ? prizesForKO(card) : 1, _bnA), null);
+      if (_bnA && card) s = holdBlindKoPrize(s, dIdx, prizesForKO(card), true, card.name);
       s = enqueueDiverCatch(s, dIdx, card?.name ?? '?', heldWaterA);
       // v2.246：sanity sweep 大多是招式效果產生的 zombie KO，記錄為 attack cause
       s = recordOppKO(s, dIdx, card, 'attack', !ko._faintByEffect);
@@ -4291,11 +4359,11 @@ function sanityKOSweep(
         ...getAllAttachedTools(b),
         ...(b.evolvedFromStack ?? []),
       ];
-      const _bnB = blindKoNoPrizeNote(s, b, card, dIdx, pool);   // ⭐v6.672 障眼法
+      const _bnB = blindKoHolderEffective(s, b, card, dIdx, pool);   // ⭐v6.672 障眼法
       player.discard = [...player.discard, ...koDiscard];
       if (card && !_bnB) prizesAcc += prizesForKO(card);
-      s = addLog(s, koSweepLogLine(b, card?.name ?? '?', '備戰位', hp, _bnB ? 0 : (card ? prizesForKO(card) : 1)), null);
-      if (_bnB) s = markBlindKoNoPrize(s, _bnB, dIdx, false);
+      s = addLog(s, koSweepLogLine(b, card?.name ?? '?', '備戰位', hp, card ? prizesForKO(card) : 1, _bnB), null);
+      if (_bnB && card) s = holdBlindKoPrize(s, dIdx, prizesForKO(card), false, card.name);
       s = enqueueDiverCatch(s, dIdx, card?.name ?? '?', heldWaterB);
       // v2.246：sanity sweep 大多是招式效果產生的 zombie KO，記錄為 attack cause
       s = recordOppKO(s, dIdx, card, 'attack', !b._faintByEffect);
@@ -5570,6 +5638,7 @@ function handlePlaying(
           for (let i = 0; i < benchCard.abilities.length; i++) {
             const ab = benchCard.abilities[i];
             if (!ON_RETREAT_TO_BENCH_ABILITIES.has(ab.name)) continue;
+            if (!retreatToBenchAbilityReady(retreatState, aIdx, ab.name, pool)) continue;   // ⭐v6.771
             const abilityKey = `${benchCard.name}|${i}`;
             // 確認 ABILITY_EFFECTS 有註冊（避免無對應 fn 也彈 modal）
             // v4.4995：用 helper（by-name 優先 fallback by-index）
@@ -5847,6 +5916,10 @@ function handlePlaying(
 
     const stadiumCard = pool.get(state.activeStadium.cardId);
     if (!stadiumCard) return state;
+    // ⭐v6.771（站長 2026-12-27 判定第 ② 題）：牌庫 0 張 ⇒ 已知不會有任何變化 ⇒ 不能使用（usable-gates STADIUM_DECK_GATE，唯一一份）
+    if (!stadiumDeckUsable(state, aIdx, stadiumCard.name)) {
+      return addLog(state, `${stadiumCard.name}：牌庫沒有卡，無法使用`, aIdx);
+    }
 
     // 標記已使用
     const newUsed: [boolean, boolean] = [used[0], used[1]];
@@ -5942,10 +6015,6 @@ function handlePlaying(
       const updated = [...newState.players] as [PlayerState, PlayerState];
       const p = { ...updated[aIdx] };
       const drawCount = Math.min(2, p.deck.length);
-      if (drawCount === 0) {
-        const revert: [boolean, boolean] = [used[0], used[1]];
-        return addLog({ ...state, stadiumUsedThisTurn: revert }, '火箭隊的工廠：牌庫已空', aIdx);
-      }
       const drawn = p.deck.slice(0, drawCount);
       p.hand = [...p.hand, ...drawn];
       p.deck = p.deck.slice(drawCount);
@@ -5962,10 +6031,6 @@ function handlePlaying(
       if (slots <= 0) {
         const revert: [boolean, boolean] = [used[0], used[1]];
         return addLog({ ...state, stadiumUsedThisTurn: revert }, '化石採掘場：備戰區已滿', aIdx);
-      }
-      if (p.deck.length === 0) {
-        const revert: [boolean, boolean] = [used[0], used[1]];
-        return addLog({ ...state, stadiumUsedThisTurn: revert }, '化石採掘場：牌庫為空', aIdx);
       }
       const maxN = Math.min(2, slots);
       // Rule 14：即使牌庫無「陳舊的」化石符合，仍開 picker（牌庫透露機制）
@@ -6007,13 +6072,11 @@ function handlePlaying(
       // ⭐ v6.207：「自己場上【超】寶可夢的數量」＝場上有效屬性（小碎鑽）。與 stadiums.ts
       //   'miracle-garden-draw' resolver 同一份述詞——只改一端會讓 gate 與實際抽牌數分岔。
       const psychicCountMG = allFieldMG.filter(pk => hasEffectivePokemonType(state, aIdx, pk, pool.get(pk.cardId), pool, 'Psychic')).length;
-      if (player.deck.length === 0 || psychicCountMG < player.hand.length) {
+      if (psychicCountMG < player.hand.length) {
         const revert: [boolean, boolean] = [used[0], used[1]];
         return addLog(
           { ...state, stadiumUsedThisTurn: revert },
-          player.deck.length === 0
-            ? '神秘花園：牌庫沒有卡可抽，無法使用'
-            : '神秘花園：手牌張數已達場上【超】寶可夢數量，丟棄能量也抽不到卡，無法使用',
+          '神秘花園：手牌張數已達場上【超】寶可夢數量，丟棄能量也抽不到卡，無法使用',
           aIdx
         );
       }
@@ -6037,10 +6100,6 @@ function handlePlaying(
       if (newState.players[aIdx].hand.length < 2) {
         const revert: [boolean, boolean] = [used[0], used[1]];
         return addLog({ ...state, stadiumUsedThisTurn: revert }, '稜鏡塔：手牌不足 2 張', aIdx);
-      }
-      if (newState.players[aIdx].deck.length === 0) {
-        const revert: [boolean, boolean] = [used[0], used[1]];
-        return addLog({ ...state, stadiumUsedThisTurn: revert }, '稜鏡塔：牌庫已空', aIdx);
       }
       return {
         ...newState,
@@ -6257,11 +6316,6 @@ function handlePlaying(
 
     // 腎上腺腦力（願增猿）：身上必須附有至少 1 顆【惡】能量才能使用。
     if (ability.name === '腎上腺腦力' && (countEnergy(targetPoke, pool).get('Darkness') ?? 0) < 1) {
-      return state;
-    }
-
-    // v5.519 土龍節節｜逃跑抽出 — 官方 Q&A：自己牌庫為 0 張時不能使用（特性需先從牌庫抽 3 張）。
-    if (ability.name === '逃跑抽出' && attacker.deck.length === 0) {
       return state;
     }
 
@@ -6588,12 +6642,7 @@ function handlePlaying(
       `${attacker.name} 將 ${cardLink(energyCard.iid, getCard(energyCard.cardId, pool).name)} 附加到 ${cardLink(target.iid, targetCard.name)}`,   // >>> v6334-attach-energy-log-name
       aIdx
     );
-    // v2.22：特殊能量「附加時」hook（例：富裕能量抽 4、感應【超】能量搜【超】基本）
-    const energyName = getCard(energyCard.cardId, pool).name;
-    const attachHook = SPECIAL_ENERGY_ATTACH.get(energyName);
-    if (attachHook) {
-      afterAttach = attachHook(afterAttach, aIdx, target.iid, pool);
-    }
+    // ⭐v6.771：特殊能量「從手牌附於…時」（富裕能量抽 4、感應【超】能量搜【超】基本）已收進下面的唯一出口 applyHandAttachReactions
     // v5.539：對手附能反應收斂到中央 fireOnHandEnergyAttached（侵蝕詛咒 OPP_ENERGY_ATTACH_PASSIVE
     //   + 麻痺門牙）。所有「從手牌附能」路徑（手動 ATTACH_ENERGY + 特性/招式填能）共用同一函式，
     //   避免特性填能漏觸發（玩家報耿鬼ex侵蝕詛咒對碧綠之舞等沒生效）。白日夢 END_TURN 留在下方。
@@ -6632,20 +6681,6 @@ function handlePlaying(
     if (state.isFirstTurn && aIdx === state.firstPlayerIdx && !meloettaBypassFirstTurn && !attackBypassFirstTurn) return state; // 先手第 1 回合不能攻擊
     if (!attacker.active) return state;
     if (!defender.active) return state;
-
-    // v5.010：bench-fill 招式（呼朋引伴等）defense-in-depth — UI 沒灰透過 sim/AI 仍可送來，
-    //   此處擋下避免 resolver `.slice` 截斷把寶可夢丟失。
-    {
-      const atkCard0 = pool.get(attacker.active.cardId);
-      const atkList0 = getEffectiveAttacks(state, attacker.active, pool);
-      const atk0 = atkList0[action.attackIndex]?.atk;
-      if (atk0 && BENCH_FILL_ATTACK_NAMES.has(atk0.name)) {
-        const benchLimit0 = getBenchLimit(state, aIdx, pool);
-        if (attacker.bench.length >= benchLimit0) {
-          return addLog(state, `${atkCard0?.name ?? '?'}｜${atk0.name}：備戰區已滿，無法使用此招式`, aIdx);
-        }
-      }
-    }
 
     const atkNameForStatus = pool.get(attacker.active.cardId)?.name ?? '?';
 
@@ -7024,6 +7059,7 @@ function handlePlaying(
     //     這樣延後結算／狙擊路徑讀到的也是同一份快照。
     workingState = { ...workingState, _attackTimeAttackName: attack.name };
     // <<< v6414-attack-time-attack-name-set
+    workingState = { ...workingState, _attackTimeAttacker: { iid: attacker.active!.iid, cardId: attacker.active!.cardId } };   // ⭐v6.771 宣告招式的寶可夢
     // >>> v6689-double-attack-snapshot
     if (attackerCard.abilities?.some(ability => isRepeatAttackAbility(ability.name))) {
       workingState = { ...workingState, _attackTimeRepeatFirst: isFestivalDanceFirstAttack(state, aIdx, pool, action.attackIndex) };
@@ -7654,7 +7690,10 @@ if (!isAbilityHolderEffective(state, defender.active, defenderCard, dIdx, ab.nam
       // 借招：PRE 已把借來的各層 key push 進 pendingCopyAttackKeys（POST 才逐層 shift）⇒ 此刻是完整的鏈
       afterKoKeys: [effectKey, ...(newState.pendingCopyAttackKeys ?? [])],
     };
-    const _v6490Defer = (_v6490Ctx.afterKoKeys ?? [effectKey]).some(k => ATTACK_POST.has(k) || ATTACK_AFTER_KO.has(k));
+    // ⭐v6.771：沒有招式效果、但「受到傷害時」的效果要先處理完（選順序／最後一隻靠警備濁霧補位）⇒ 也走延後結算
+    const _v6490Defer = (_v6490Ctx.afterKoKeys ?? [effectKey]).some(k => ATTACK_POST.has(k) || ATTACK_AFTER_KO.has(k))
+      || (baseDamage > 0 && onDamagedBeforeKo({ ...newState, players: ([0, 1] as const).map(i => (i === dIdx ? defenderState : newState.players[i])) as GameState['players'] },
+        { aIdx, dIdx, holderIid: _v6490Ctx.victimIid, attackerIid: _attackerIidSnapshot ?? null, baseDamage }, pool, { lethal: wouldBeKO && !preventedKO }));
     _v6533DeferOnDamaged = _v6490Defer;
     // <<< v6490-attack-ko-ctx
     if (!preventedKO && wouldBeKO) {
@@ -7996,7 +8035,7 @@ if (!isAbilityHolderEffective(state, defender.active, defenderCard, dIdx, ab.nam
     //   legacy guard(effects.ts fossil short-circuit)+ 下方 canApplyEffectToTarget 還原 sweep 擋
     //   (背蓋守護在該 guard 函式最前端,凡擋化隱/純樸者必擋此);玩家層級效果(不指向此寶可夢)照常生效。
     //   (defense.ts 605 僅文件登記,非行為碼。)比照 v5.333 純樸/飛翔/阿塞蘿拉 pattern。
-    const postFn = ATTACK_POST.get(effectKey);
+    const postFn = getAttackPost(effectKey);   // ⭐v6.771 含「備戰滿 ⇒ 不看牌庫、不放置」
     // v5.333：以下僅資訊性提示「我方戰鬥寶可夢本回合免疫」；實際擋下由 per-target guard 精準處理
     //   （只擋指向此 active 的傷害/效果，目標非我方戰鬥位的效果照常執行）。
     if (postNuetralImmune) {
@@ -10271,6 +10310,8 @@ export function applyAction(
   //   ⚠ 必須在**最外層**清：applyActionImpl 尾段還有 drain／sanityKOSweep 等 KO 出口（複審 P2-1）。
   //   進來時的殘留由 applyActionImpl 開頭清（見同名哨兵）。
   if (raw._blindKoNoPrize !== undefined) { const _c1 = { ...raw }; delete _c1._blindKoNoPrize; raw = _c1; }
+  // ⭐v6.771 這一輪昏厥處理完（沒有選擇視窗）才清掉「已拿獎賞張數」
+  if (raw._blindKoTaken !== undefined && !raw.pendingSelection && !raw._blindKoPrizes) { const _c1 = { ...raw }; delete _c1._blindKoTaken; raw = _c1; }
   // <<< v6672-blind-ko-transient
   // ⭐⭐⭐ v6.181 單一「拒絕出口」——「動作被拒絕」與「動作做了一半」從此不可能混淆。
   //   效果層只要回 `rejectAbilityUse(st, 原因, idx)`，這裡就**原樣回傳動作前的 state**，
@@ -10369,7 +10410,8 @@ export function judgeEndgameV6361(state: GameState, withPrizeRule: boolean): End
     //   ⚠ 這一段只在 `withPrizeRule`（重判）時走得到，與「雙方都取完」那一格互斥（上面已 return）。
     if (out[0] || out[1]) {
       const w: 0 | 1 = out[0] ? 0 : 1;
-      if (noMon[w]) {
+      // ⭐v6.771（站長 2026-12-27 判定第 1 題；進階手冊 I-E 勝負表）：對手也放不出寶可夢 ⇒ 拿完獎賞的一方勝；只有自己放不出才平手。
+      if (noMon[w] && !noMon[1 - w]) {
         return { over: true, winner: null,
           reason: `${ps[w].name} 取得所有獎賞卡，但同時沒有可上場的寶可夢` };
       }
@@ -10677,6 +10719,7 @@ function applyActionImpl(
           for (let i = 0; i < benchCardR.abilities.length; i++) {
             const abR = benchCardR.abilities[i];
             if (!ON_RETREAT_TO_BENCH_ABILITIES.has(abR.name)) continue;
+            if (!retreatToBenchAbilityReady(next, rIdx, abR.name, pool)) continue;   // ⭐v6.771
             if (!hasAbilityFn(benchCardR.name, abR.name, i)) continue;
             // v5.754：回備戰特性消除 gate(bench 位,同 site1)。
             if (!isAbilityHolderEffective(next, onBenchR, benchCardR, rIdx, abR.name, 'bench', pool)) continue;
@@ -10830,11 +10873,38 @@ function applyActionImpl(
     next = cleared;
   }
   // <<< v6376-as-of-declaration-holders-clear
+  if (next._attackTimeAttacker !== undefined && !next.pendingSelection) {   // ⭐v6.771 與持有者快照同壽命
+    const cleared = { ...next };
+    delete cleared._attackTimeAttacker;
+    next = cleared;
+  }
 
   // v5.918 潛者捕捉:把本次 dispatch 累積的「基本水能量放回手牌」確認 flush 成 modal 鏈(多隻一組組問)
   if (next.phase === 'playing') {
     next = flushDiverCatchQueue(next, pool);
+    next = arrangeKoEnergyOrder(next);   // ⭐v6.771 沉重接力棒 × 潛者捕捉搶同一批能量 ⇒ 持有人先選順序
   }
+
+  // >>> v6771-settle-blind-ko
+  // ⭐⭐v6.771（站長 2026-12-27 判定第 2 題）障眼法暫緩的獎賞：受傷／昏厥時的效果與選擇視窗都處理完才判手牌（唯一出列點）。
+  //   已判出終局而視窗沒人會再解 ⇒ 當場結算；只有「勝負取決於這筆獎賞給不給」時才讓視窗先解完再判（v6771-blind-verdict-hold）。
+  const _v6771Over = next.phase === 'game-over' || next._v6361NeedsVerdict === true;
+  const _v6771HoldVerdict = !!next._blindKoPrizes && !!next.pendingSelection && _v6771Over && blindKoVerdictOpen(next);
+  if (_v6771HoldVerdict) {
+    const _c = holdBlindKoVerdict(next);
+    // 勝負還沒定 ⇒ 這個動作先寫下的「獲勝！」改成「待判定」（與 v6.422 同一份改寫）
+    const _nm: [string, string] = [_c.players[0].name, _c.players[1].name];
+    _c.log = _c.log.map((e, i) => {
+      const w = i < state.log.length || typeof e?.message !== 'string' ? null : parseWinClaimV6422(e.message, _nm);
+      return w ? { ...e, message: w[1] + V6422_PENDING_NOTE } : e;
+    });
+    next = _c;
+  } else if (next._blindKoPrizes && (!next.pendingSelection || _v6771Over)) {
+    next = settleBlindKoPrizes(next, pool);
+  }
+  // 視窗還沒解完、上一個動作已經決定要等 ⇒ 這個動作也先不判
+  const _v6771Wait = !!next.pendingSelection && next.phase === 'playing' && !!next._blindKoPrizes?.some(r => r.heldVerdict);
+  // <<< v6771-settle-blind-ko
 
   // >>> v6419-settle-queued-prizes
   // ⭐⭐⭐v6.419（站長裁定：「統一成平手」）。
@@ -10908,7 +10978,7 @@ function applyActionImpl(
     next = _cl;
   }
   // <<< v6534-hold-verdict-pending-ko
-  if (!_v6534HoldVerdict && (next.phase === 'playing' || next._v6361NeedsVerdict === true)) {
+  if (!_v6534HoldVerdict && !_v6771Wait && (next.phase === 'playing' || next._v6361NeedsVerdict === true)) {
     const _v6361Need = next._v6361NeedsVerdict === true;
     const _v6361V = judgeEndgameV6361(next, _v6361Need);
     if (_v6361V.over) {
@@ -10941,7 +11011,7 @@ function applyActionImpl(
   //   修正：active=null + bench=0 是無可挽回的 game-over 狀態，無論 pendingSelection 是否存在
   //   都該強制終局；觸發時順手清 pendingSelection 確保 UI modal 不被擋住。
   // ⭐v6.534：_pendingAttackKo 還在等選擇視窗（見上方 v6534-hold-verdict-pending-ko）⇒ 這一輪不判；視窗一解完 drain 就會結算，不會卡住。
-  if (next.phase === 'playing' && !_v6534HoldVerdict) {
+  if (next.phase === 'playing' && !_v6534HoldVerdict && !_v6771Wait) {
     for (const idx of [0, 1] as const) {
       const p = next.players[idx];
       if (p.active === null && p.bench.length === 0) {
@@ -11093,51 +11163,6 @@ export function getEffectiveAttacks(
   return result;
 }
 
-/**
- * v5.010：bench-fill 招式名清單 — 備戰滿時禁用宣告。
- *   含「呼朋引伴」(31+ 張卡共用同名招式 — 毒電嬰/大嘴娃/火狐狸/伊布/花舞鳥/巨翅飛魚/
- *   電飛鼠/小山豬/N的迷你冰/波波/袋獸/呆火駝/燭光靈/向尾喵/粉蝶蟲/謎擬Q/大顎蟻 等)
- *
- * v5.061：玩家回報 螺釘地鼠|呼喚同伴 在備戰滿時 UI 沒變暗（按鈕仍可點，
- *   點下去才看到「備戰區已滿」log）。Audit 全 JSON 後找出 17 個 bench-fill
- *   類同模式招式（牌庫搜尋/牌庫上方查看 → 把基礎/特定寶可夢放備戰），
- *   regPost 內部 helper 雖有 cap check (v5.041 修過)，但 UI 層只認「呼朋引伴」
- *   一個招式名 → 其他 17 個按鈕都沒變暗 + engine.ts:3592 dispatch 攔截也漏。
- *   v5.061 一次補進 set 解決雙層問題（UI 灰 + dispatch 擋）。
- *
- *   17 個新加：呼喚同伴(螺釘地鼠 M5)、呼喚夥伴(同卡日文版翻譯)、
- *     並排(蟲電寶 SV7)、傳喚之門(人造細胞卵 SV5K)、召集標誌(大吾的天秤偶 SVOD)、
- *     亮光增長(燈火幽靈 M5)、大地之門(哲爾尼亞斯 M1S)、家族行軍(一家鼠 SV8)、
- *     急速信號(電螢蟲 SV6)、戲法傳送門(超級妖火紅狐ex M-P-J)、
- *     招花(莉莉艾的花療環環 MC)、洛托呼喚(洛托姆 M2a)、無伴奏合唱(聒噪鳥 MC)、
- *     硃砂誘餌(米立龍ex SV8)、組成陣形(列陣兵 SV7)、群聚(呱呱泡蛙/強顎雞母蟲)、
- *     邀請之吻(迷唇姐 SV6)、香味(狗仔包 MC)
- *
- *   未來其他「強制把寶可夢放備戰」類招式可加進來。
- */
-const BENCH_FILL_ATTACK_NAMES = new Set<string>([
-  '呼朋引伴',
-  '呼喚同伴',
-  '呼喚夥伴',
-  '並排',
-  '傳喚之門',
-  '召集標誌',
-  '亮光增長',
-  '親送挑戰',
-  '大地之門',
-  '家族行軍',
-  '急速信號',
-  '戲法傳送門',
-  '招花',
-  '洛托呼喚',
-  '無伴奏合唱',
-  '硃砂誘餌',
-  '組成陣形',
-  '群聚',
-  '邀請之吻',
-  '香味',
-]);
-
 // v5.739 收斂:後攻方最初回合限定招式(吼叫尾ex｜絕叫、甜甜螢｜慢芬香)。
 //   原本在 ATTACK handler 與 getAvailableAttacks 各 inline 一份相同 Set → 漂移風險
 //   (同 canRetreat/getRetreatBlockReason 各寫一份的反模式)。提升為模組級單一來源,
@@ -11229,7 +11254,7 @@ const HAND_ACTIVATE_GATES: Record<string, (s: GameState, idx: 0 | 1, pool: Map<s
   //   ⚠ 這一型**不放到場上** ⇒ 不受「備戰已滿」與「從手牌放置到場上」閘限制（見 HAND_ACTIVATE_NO_PLACEMENT）。
   震顫翅: (s, idx, _pool, handCard) => {
     if (!(handCard.abilities?.some(a => a.name === '震顫翅') ?? false)) return false;
-    return s.players[idx].deck.length > 0;
+    return abilityDeckUsable(s, idx, '震顫翅');   // ⭐v6.771 唯一一份（usable-gates）
   },
   // <<< v6672-hand-ability-shiver
 };
@@ -11441,14 +11466,7 @@ export function getAvailableAttacks(
       // ⭐ v6.103：判準與引擎端一起從 isFirstTurn 改為 turn === 1（原寫法永遠 false，見上方詳解）。
       //   兩端**必須同步改**，否則會出現「按鈕亮著但送出被擋」或反之。
       //   ⭐v6.438：判準搬進中央 ATTACK_USE_PRECONDITION（上方 v6350 區塊已判，借招候選也問同一份）。
-      // v5.010：bench-fill 類招式（如「呼朋引伴」放基礎寶可夢到備戰）— 備戰滿時禁用
-      //   原本只在 regPost 內做檢查（attack 已 fire、log「備戰區已滿」），
-      //   但 UI 按鈕沒灰 → 玩家以為能用、點下去攻擊發動了但什麼也沒發生 → 困惑。
-      //   此處在 UI 層直接擋下，類似「好友寶芬」item guard 行為。
-      if (BENCH_FILL_ATTACK_NAMES.has(atk.name)) {
-        const benchLimit = getBenchLimit(state, state.activePlayerIndex, pool);
-        if (player.bench.length >= benchLimit) return -1;
-      }
+      // ⭐v6.771（站長 2026-12-27 判定第 19 題）：備戰滿時「放置於備戰區」的招式可以宣告（不看牌庫、不放置）⇒ 這裡不再禁用。
       // v2.103：大竺葵繁茂 / 燃火能量倍率（傳 state+activePlayerIndex）
       // v2.127：傳 atk.name 讓 canAffordAttack 能套用 酋雷姆｜反等離子 條件式減費
       return canAffordAttack(player.active!, atk.cost, pool, state, state.activePlayerIndex, atk.name) ? i : -1;
@@ -12081,6 +12099,8 @@ export function getUsableAbilities(
       //   USE_ABILITY 以本清單為準（v6.181），所以這一行同時擋住按鈕與後端。
       if (!isManuallyActivatableAbilityText(ab.effect)) return;
       // <<< v6489-passive-ability-no-button
+      // ⭐v6.771（站長 2026-12-27 判定第 6 題）：牌庫 0 張／抽不到牌 ⇒ 不能使用。所有特性只問這一份（usable-gates ABILITY_DECK_GATE）
+      if (!abilityDeckUsable(state, state.activePlayerIndex as 0 | 1, ab.name)) return;
       // v2.320：已改為自動提示的特性，不在手動清單中顯示
       if (ON_PLAY_FROM_HAND_ABILITIES.has(ab.name) || ON_EVOLVE_FROM_HAND_ABILITIES.has(ab.name)) return;
       // v4.498：ON_RETREAT_TO_BENCH 類特性（海豚俠 全能變身 / 鋼炮臂蝦 返回重載）
@@ -12100,15 +12120,12 @@ export function getUsableAbilities(
       //   PTCG 規則：特性可在 active 或 bench 使用，除非卡面明確限定。
       //   gate: 牌庫不空 + akyoSecretPlayedThisTurn flag = true（不限位置）
       if (ab.name === '怨影使者') {
-        if (player.deck.length === 0) return;
         if (!player.akyoSecretPlayedThisTurn) return;  // 本回合需打過阿杏的秘招
       }
       // v5.519 土龍節節｜逃跑抽出 — 官方 Q&A：牌庫為 0 時不能使用（需先抽 3 張）→ 不列入可用清單。
-      if (ab.name === '逃跑抽出' && player.deck.length === 0) return;
       // >>> v6519-deep-sea-draw-gate
       // ⭐v6.519 胖嘟嘟｜深海抽出 — 官方 Q&A（深淵之瞳）：牌庫為 0 張時不可以使用 ⇒ 不列入可用清單
       //   （特性函式裡才擋的話，USE_ABILITY 會先蓋「本回合已用」再執行，次數照樣被吃掉）。
-      if (ab.name === '深海抽出' && player.deck.length === 0) return;
       // <<< v6519-deep-sea-draw-gate
       // >>> v6347-ability-gates
       // ⭐v6.347 M6a 三神鳥（火焰鳥｜燃燒羽擊／急凍鳥｜嚴寒羽擊／閃電鳥｜濺射羽擊）
@@ -12123,7 +12140,6 @@ export function getUsableAbilities(
       // ⭐v6.347 索爾迦雷歐｜日出 — 卡面「若這隻寶可夢**在備戰區**，則…可使用1次」＋牌庫非空。
       if (ab.name === '日出') {
         if (player.active?.iid === pk.iid) return;   // 在戰鬥場不可使用
-        if (player.deck.length === 0) return;
       }
       // <<< v6347-ability-gates
       // >>> v6672-ability-gates
@@ -12140,20 +12156,17 @@ export function getUsableAbilities(
       //   ⚠ 牌庫內容是隱藏資訊 ⇒ 只看張數；備戰沒有名稱含「列陣兵」的寶可夢 ⇒ 沒有對象。
       if (ab.name === '團結之陣') {
         if (player.active?.iid !== pk.iid) return;
-        if (player.deck.length === 0) return;
         if (!player.bench.some(b => (pool.get(b.cardId)?.name ?? '').includes('列陣兵'))) return;
       }
       // 超級路卡利歐Zex｜波導探求者「若這隻寶可夢在戰鬥場上，則在自己的回合時可使用1次。從自己的牌庫選擇1張支援者卡…」
       if (ab.name === '波導探求者') {
         if (player.active?.iid !== pk.iid) return;
-        if (player.deck.length === 0) return;
       }
       // 貓老大｜招財進寶「若自己的場上有2隻以上持有招式『聚寶功』的寶可夢，則在自己的回合時可使用1次。從自己的牌庫抽出2張卡。」
       //   ⚠「持有招式」＝卡面印刷的招式（同 古空棘魚 的官方定義：道具／特性給的招式不算持有）。
       if (ab.name === '招財進寶') {
         const holders = allPokes.filter(c => pool.get(c.cardId)?.attacks?.some(a => a.name === '聚寶功')).length;
         if (holders < 2) return;
-        if (player.deck.length === 0) return;
       }
       // <<< v6672-ability-gates
       // v4.4996：4 組撞 key 卡的另一個 ability — 都是 passive HP 修飾或未實裝，不該顯示「使用特性」按鈕
@@ -12230,7 +12243,6 @@ export function getUsableAbilities(
         //   並且重洗牌庫」→ 牌庫空時整個效果無事可做，而這是每回合 1 次（白按會吃掉特性權）。
         //   ⚠ 只判**張數**（公開資訊，官方 L821 電氣發生器同判準）；不得掃牌庫**內容**
         //   （帶條件搜尋可宣告找不到，見 v6.131）。
-        if (player.deck.length === 0) return;
       }
       // P1：小木靈 | 怨恨進化 — 手牌有對應進化卡 + v5.192 加「無法在自己的最初回合使用」gate
       if (ab.name === '怨恨進化') {
@@ -12264,7 +12276,6 @@ export function getUsableAbilities(
       // 集客：只有出場才能用 + 牌庫不空（v2.229 補資源 gate）
       if (ab.name === '集客') {
         if (player.active?.iid !== pk.iid) return;
-        if (player.deck.length === 0) return;
       }
       // 精神抽出 / 龐克練肌 / 合金建造（v2.102）：只有本回合剛進化才能用
       // v5.706：進化觸發特性可用性一律用 ON_EVOLVE_FROM_HAND_ABILITIES 單一來源(與 USE_ABILITY 後端 gate 一致)
@@ -12309,21 +12320,17 @@ export function getUsableAbilities(
       // 夜間工作（叉字蝠）：在戰鬥場 + 牌庫不空
       if (ab.name === '夜間工作') {
         if (player.active?.iid !== pk.iid) return;
-        if (player.deck.length === 0) return;
       }
       // 蒐證（貓鼬探長）：手牌 ≥ 1 + 牌庫 ≥ 1（要互換 1 張手牌與牌庫頂）
       if (ab.name === '蒐證') {
         if (player.hand.length === 0) return;
-        if (player.deck.length === 0) return;
       }
       // 搜尋點心（莫魯貝可，v2.95 實裝）：牌庫不空（要看牌庫頂 1 張）
-      if (ab.name === '搜尋點心' && player.deck.length === 0) return;
       // 增長繭（甲殼繭）：本回合進化 + 備戰未滿（要從牌庫搜進化形態放備戰）
       // v5.040：bench >= 5 改 getBenchLimit 支援零之大空洞 + 太晶 (5→8)
       if (ab.name === '增長繭') {
         if (!pk.evolvedThisTurn) return;
         if (player.bench.length >= getBenchLimit(state, state.activePlayerIndex, pool)) return;
-        if (player.deck.length === 0) return;
       }
       // v2.133 沉雪 額外 gate：場上沒有競技場卡時無意義
       if (ab.name === '沉雪' && !state.activeStadium) return;
@@ -12408,7 +12415,6 @@ export function getUsableAbilities(
         const hasDarkBench = player.bench.some(b => fieldPokemonHasType(state, undefined, b, pool, 'Darkness'));   // ⭐v6.702
         if (!hasDarkBench) return;
         // v6.132 站長裁定：牌庫 0 時不能使用（同頸傘發電；只判張數不看內容）。
-        if (player.deck.length === 0) return;
       }
       // v2.117 必殺手裡劍（超級甲賀忍蛙ex）：須在戰鬥場 && 手牌有基本【水】能量。
       if (ab.name === '必殺手裡劍') {
@@ -12424,7 +12430,6 @@ export function getUsableAbilities(
       //   卡面只需棄 1 張就能用。我們不卡 deck≥2，因為 PTCG 規則一般是「抽到沒抽為止」。
       if (ab.name === '交易') {
         if (player.hand.length === 0) return;
-        if (player.deck.length === 0) return;
       }
       // v2.340 哈克龍｜進化指引：持有者身上需有能量，牌庫需有進化寶可夢。
       if (ab.name === '進化指引') {
@@ -12436,7 +12441,6 @@ export function getUsableAbilities(
         //   ② regA 端本來就寫著「v3.853: 即使 cand=0 也仍開 picker — 讓玩家查看牌庫剩餘卡（Iron Rule 14）」
         //      ⇒ gate 比 regA 嚴，玩家牌庫剛好沒進化寶可夢時整個特性按不下去。
         //   牌庫**張數**是公開資訊 ⇒ 只 gate 到「牌庫是不是空的」（官方 L821 電氣發生器同判準）。
-        if (player.deck.length === 0) return;
       }
       // v2.340 超級快龍ex｜天空搬運：需有備戰可互換。
       if (ab.name === '天空搬運' && player.bench.length === 0) return;
@@ -12485,7 +12489,6 @@ export function getUsableAbilities(
       //   v2.229 補：牌庫不空（搜空 deck 沒意義）
       if (ab.name === '風扇呼喚') {
         if (state.turn > 1) return;
-        if (player.deck.length === 0) return;
       }
       // ─── v2.229 大批主動特性 gate 補完（之前 audit 漏掉，按下才跳 log 的災難） ─────
       // v2.363 桃歹郎ex｜支配鎖鏈：備戰特性，不限戰鬥場；備戰有【惡】寶可夢（非桃歹郎ex）才可用
@@ -12520,10 +12523,7 @@ export function getUsableAbilities(
         //   「使用三合一磁怪的特性『過度放電』時，可以將基本能量卡附加給使用了特性的三合一磁怪自己嗎？→ **可以**。」
         //   （這隻磁怪本身就是【雷】，所以只要它在場上，這個條件實質恒真。）
         //   ⚠ 我一度想在這裡排除「即將昏厥的自己」來對齊 regA，那會與上面這條官方裁定相反 —— 不可以那樣做。
-        //   ⚠ 已知偏差（**既有**、非本版引入）：regA 是在 selfKOInstance **之後**才判「場上還有【雷】寶可夢」，
-        //     所以「場上只有這隻磁怪是【雷】」時 regA 會擋 ⇒ gate 放行但效果不發生。
-        //     照官方應該要能附給自己。要修得動 regA 的 KO/附加順序，已列 todo 待站長裁定，
-        //     本版**不動**（寧可保留既有偏差，也不引入與官方相反的新行為）。
+        //   ⭐v6.771（站長 2026-12-27 判定第 13 題；Q[1407]）：regA 改成先附能、磁怪最後才昏厥 ⇒ 與這個 gate 一致。
         const field = [...(player.active ? [player.active] : []), ...player.bench];
         if (!field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Lightning'))) return;   // ⭐v6.702
       }
@@ -12579,7 +12579,6 @@ export function getUsableAbilities(
         if (!player.active) return;
         if (!hasFestivalDanceActive(state, state.activePlayerIndex as 0 | 1, pool)) return;
         // <<< v6410-festival-central-chongchong
-        if (player.deck.length === 0) return;
       }
       // v2.229 貓頭夜鷹｜搜尋寶石：evolvedThisTurn + 場上太晶寶可夢 + 牌庫不空
       if (ab.name === '搜尋寶石') {
@@ -12587,7 +12586,6 @@ export function getUsableAbilities(
         const field = [...(player.active ? [player.active] : []), ...player.bench];
         const hasTera = field.some(c => pool.get(c.cardId)?.tags?.includes('太晶'));
         if (!hasTera) return;
-        if (player.deck.length === 0) return;
       }
       // v2.229 蓋諾賽克特ex｜金屬信號
       //   v2.324：移除牌庫鋼進化寶可夢 gate（隱藏資訊規則）— 讓玩家可搜尋牌庫
@@ -12601,7 +12599,6 @@ export function getUsableAbilities(
         if (!hasPsyOrMetalPoke) return;
       }
       // v2.229 多龍奇｜偵查指令：牌庫不空
-      if (ab.name === '偵查指令' && player.deck.length === 0) return;
       // v2.229 超級妙蛙花ex｜日光轉移：場上有寶可夢身上有基本【草】能量
       if (ab.name === '日光轉移') {
         const field = [...(player.active ? [player.active] : []), ...player.bench];
@@ -12624,15 +12621,12 @@ export function getUsableAbilities(
         //   （註解明寫「卡面沒屬性限制，玩家可附給任何自己場上的寶可夢(含【無】等)」），
         //   engine 的 gate 卻沒跟著改 ⇒ 又是「修了 resolver、忘了同步 gate」。
         //   active 一定存在 ⇒ 場上必有可附加目標，只需 deck > 0。
-        if (player.deck.length === 0) return;
       }
       // v2.229 竹蘭的尖牙陸鯊｜王者呼聲
       //   v2.324：移除牌庫竹蘭寶可夢 gate（隱藏資訊規則）— 讓玩家可搜尋牌庫
       // (no gate needed — deck content is hidden info)
       // v2.229 阿響的火岩鼠｜旅途牽絆：牌庫不空
-      if (ab.name === '旅途牽絆' && player.deck.length === 0) return;
       // v2.290 烈焰馬｜快走：牌庫不空（要抽 1 張）
-      if (ab.name === '快走' && player.deck.length === 0) return;
       // v2.295 烈火亂舞（炎武王）：手牌需有基本【火】能量（且場上有寶可夢可附）
       if (ab.name === '烈火亂舞') {
         const hasFireEInHand = player.hand.some(c => {
@@ -12660,11 +12654,6 @@ export function getUsableAbilities(
       }
       // 凱西｜瞬間移動者：需備戰至少 1 隻（移除後要能上備戰）
       if (ab.name === '瞬間移動者' && player.bench.length === 0) return;
-      // 雪絨蛾｜勸誘羽：雙方牌庫需不空（雙方各抽 1）
-      if (ab.name === '勸誘羽') {
-        const dIdx = (1 - state.activePlayerIndex) as 0 | 1;
-        if (player.deck.length === 0 && state.players[dIdx].deck.length === 0) return;
-      }
       // 魔幻假面喵｜表演時間：必須在備戰區 + 戰鬥場有寶可夢
       if (ab.name === '表演時間') {
         if (player.active?.iid === pk.iid) return; // 在戰鬥場不顯示
@@ -12718,7 +12707,6 @@ export function getUsableAbilities(
         if (!card.hp) return;
         const currentHP = card.hp - pk.damage;
         if (currentHP > 30) return;
-        if (player.deck.length === 0) return;
       }
       // 保母曼波｜溫柔鰭：戰鬥場 + 備戰未滿 + 棄牌區有 HP≤70 基礎寶可夢
       // v5.040：bench >= 5 改 getBenchLimit 支援零之大空洞 + 太晶 (5→8)
@@ -12768,7 +12756,6 @@ export function getUsableAbilities(
       // 火箭隊的多邊獸Ｚ｜再構築：手牌 ≥ 2（要丟 2 張）+ 牌庫 ≥ 1（要抽 1 張）
       if (ab.name === '再構築') {
         if (player.hand.length < 2) return;
-        if (player.deck.length < 1) return;
       }
       // 小霞的可達鴨｜重步跳躍：在備戰區（不在戰鬥場）
       if (ab.name === '重步跳躍') {
@@ -12850,7 +12837,6 @@ export function getUsableAbilities(
       // 杖尾鱗甲龍｜鱗片律動 — 卡面「查看自己的牌庫上方6張卡，…附於自己的【龍】寶可夢身上。」
       //   牌庫**張數**是公開資訊（官方 L821 電氣發生器同判準）；自己場上有沒有【龍】是已知區。
       if (ab.name === '鱗片律動') {
-        if (player.deck.length === 0) return;
         const field = [...(player.active ? [player.active] : []), ...player.bench];
         if (!field.some(c => fieldPokemonHasType(state, undefined, c, pool, 'Dragon'))) return;   // ⭐v6.702
       }
@@ -12858,7 +12844,6 @@ export function getUsableAbilities(
       //   從自己的牌庫選擇1張支援者…」（手牌張數＝自己已知；牌庫張數＝公開）
       if (ab.name === '拍檔呼喚') {
         if (player.hand.length !== 0) return;
-        if (player.deck.length === 0) return;
       }
       // 彩粉蝶｜大飛翅 — 卡面「對手將對手自己的手牌全部…放回牌庫下方。然後，對手從牌庫抽出4張卡。」
       //   對手手牌／牌庫的**張數**都是公開資訊（內容才是隱藏的，不得拿內容 gate，見 v6.131 瞄準獵物）。
@@ -12870,8 +12855,6 @@ export function getUsableAbilities(
       //   竹蘭的尖牙陸鯊｜王者呼聲、蓋諾賽克特ex｜金屬信號、銃嘴大鳥｜天空抽出。
       //   ⚠ 這三張原本的註解寫「no gate needed — deck content is hidden info」——
       //     那是對的（不能看**內容**），但**張數**是公開資訊，regA 端也早就寫了「牌庫為空」的拒絕。
-      if ((ab.name === '王者呼聲' || ab.name === '金屬信號' || ab.name === '天空抽出')
-          && player.deck.length === 0) return;
       // >>> v6494-coin-ability-gate
       // ⭐⭐v6.494 站長裁定 4：「擲硬幣若為正面，則…」型特性，正面也沒事可做 ⇒ 不能按（唯一判準在 effects）
       //   （微風吹拂／破壞頭錘／母親的誘引／媚惑引誘／指引之舞 原本各自的 gate 已收斂進來，新增 穹天狩獵／任選黏液）

@@ -116,7 +116,7 @@
   <h1 class:has-close={showClose}>{h1}</h1>
 
   <div class="body">
-    <img use:retryImg={card.imageUrl} class="img" src={card.imageUrl} alt={card.name} fetchpriority="high" width="367" height="512" />
+    <img use:retryImg={{ url: card.imageUrl, width: 900 }} class="img" src={card.imageUrl} alt={card.name} fetchpriority="high" width="367" height="512" />
     <div class="side">
     <table class="info">
       <tbody>

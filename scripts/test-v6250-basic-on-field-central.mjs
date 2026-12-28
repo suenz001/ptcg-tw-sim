@@ -553,8 +553,10 @@ T('⭐ 5 個消費點都真的接上中央述詞（行為端之外再加一道�
   ok(i > 0, '找不到 applyBenchPlaceSideEffects');
   ok(/isBasicPokemonOnField/.test(shared.slice(i, i + 1800)), '險惡廢墟沒走中央述詞');
   const eng = readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8');
-  const gg = eng.indexOf("'貪婪食客')");
-  ok(gg > 0 && /isBasicPokemonOnField/.test(eng.slice(gg - 300, gg + 400)), '貪婪食客沒走中央述詞');
+  // v6.771：貪婪食客搬到 effects 的 attackerKoBonusPrizes（一般與狙擊共用一份）
+  const eff = readFileSync(join(ROOT, 'src/lib/game/effects.ts'), 'utf8');
+  const gg = eff.indexOf('export function attackerKoBonusPrizes(');
+  ok(gg > 0 && /'貪婪食客'\) && isBasicPokemonOnField\(/.test(eff.slice(gg, gg + 1800)), '貪婪食客沒走中央述詞');
   // v6.637：揚沙改在檢查步驟計算目標，原化石／Stage2行為案例繼續驗實際放置量。
   const sand = eng.indexOf('// >>> v6637-checkup-pipeline');
   const sandEnd = eng.indexOf('// <<< v6637-checkup-pipeline', sand);

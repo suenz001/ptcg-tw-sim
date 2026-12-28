@@ -289,7 +289,7 @@ try {
       ['鏡面攻擊誤讀印刷屬性', 'A3', effects,
         'fieldPokemonHasType(state, dIdx, def, pool, type)', 'pool.get(def?.cardId ?? "")?.pokemonType === type'],
       ['影藏誤用逐隻移除後的場面', 'K1', effects,
-        'boardState: damageGroupBoard ?? s, ancientFlagsState: s', 'boardState: s, ancientFlagsState: s'],
+        '\n      boardState: damageGroupBoard ?? s, ancientFlagsState: s', '\n      boardState: s, ancientFlagsState: s'],
       ['潛者捕捉誤用逐隻移除後的場面', 'K3', effects,
         'getEffectivePokemonTypes(damageBoard, dIdx, koInst, _dcCard, pool)',
         'getEffectivePokemonTypes(s0, dIdx, koInst, _dcCard, pool)'],

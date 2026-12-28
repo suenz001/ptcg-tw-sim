@@ -43,7 +43,7 @@ import {
   withPending,
   countAttachedEnergyAsUnits, getOwnBenchLimit} from '../_shared';
 import type { AttackPreFn, AttackPostFn } from '../_shared';
-import { canApplyAttackEffectToTarget, statusPost, coinStatusPost, flipCoinsWithLog, applyStatusToOppActive, defCantRetreatNextPost } from '../../effects';
+import { canApplyAttackEffectToTarget, statusPost, coinStatusPost, flipCoinsWithLog, applyStatusToOppActive, defCantRetreatNextPost, dealSelfDamage } from '../../effects';
 
 // ── 私有工具函式 ──────────────────────────────────────────────────────────────
 
@@ -260,17 +260,7 @@ regPost('黏黏寶|吸取', healSelfFn(30, '吸取'));
 
 // 莉佳的走路草（MC Basic Grass 60HP）｜突擊：30，自傷 10
 // 卡面：「30 這隻寶可夢受到 10 點傷害。」
-regPost('莉佳的走路草|突擊', (state, aIdx, pool) => {
-  const att = state.players[aIdx].active;
-  if (!att) return state;
-  const attName = pool.get(att.cardId)?.name ?? '?';
-  const players = [...state.players] as [PlayerState, PlayerState];
-  players[aIdx] = {
-    ...state.players[aIdx],
-    active: { ...att, damage: att.damage + 10 },
-  };
-  return addLog({ ...state, players }, `突擊：${attName} 自身受到 10 點傷害`, aIdx);
-});
+regPost('莉佳的走路草|突擊', (state, aIdx, pool) => dealSelfDamage(state, aIdx, 10, pool, '突擊'));   // ⭐v6.771 改走中央（算弱抗）
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // 群組 F：自鎖 / 攻擊後強制換場

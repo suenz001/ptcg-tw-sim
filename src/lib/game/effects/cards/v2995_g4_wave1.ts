@@ -32,7 +32,7 @@
  *   - 揭示資訊：所有結果用 addLog（公開 log），治癒/狀態/互換都是場上可見效果
  */
 
-import { tryPromptPromoteActive } from '../_shared';
+import { tryPromptPromoteActive, promptPromoteAfterThen } from '../_shared';
 import { canApplyEffectToTarget } from '../../defense'; // v5.839 換位免疫 gate
 import { oppBenchSwapTargets, immuneSwapPick } from '../swap-immune';   // ⭐v6.527 特性互換 × 化隱／光之翼 中央判準
 import type { CardInstance, GameState, PlayerState } from '../../types';
@@ -306,21 +306,22 @@ regR('samurott-vortex-self', (st, idx, iids, _params, pool) => {
   const dIdx = (1 - idx) as 0 | 1;
   const dp = st.players[dIdx];
   // v5.248：對手沒備戰可換的兩條 return 出口前先 prompt (此時 pendingSelection 未 set)
-  if (!dp.active) return tryPromptPromoteActive(addLog(st, '激流旋渦：對手戰鬥場無寶可夢，跳過', idx), idx, pool);
+  if (!dp.active) return promptPromoteAfterThen(addLog(st, '激流旋渦：對手戰鬥場無寶可夢，跳過', idx), idx, pool);
   if (dp.bench.length === 0) {
-    return tryPromptPromoteActive(addLog(st, '激流旋渦：對手備戰區無寶可夢可互換', idx), idx, pool);
+    return promptPromoteAfterThen(addLog(st, '激流旋渦：對手備戰區無寶可夢可互換', idx), idx, pool);
   }
   // v5.839：特性換位=ability-effect → 化隱/光之翼免疫者 active 不被強制換位。
   if (dp.active) { const _g = canApplyEffectToTarget(st, idx, dp.active, pool.get(dp.active.cardId), 'ability-effect', pool);
-    if (_g.blocked) return tryPromptPromoteActive(addLog(st, `激流旋渦：對手 ${_g.reason}（不被換位）`, idx), idx, pool); }
+    if (_g.blocked) return promptPromoteAfterThen(addLog(st, `激流旋渦：對手 ${_g.reason}（不被換位）`, idx), idx, pool); }
   st = addLog(st, '激流旋渦：對手選 1 隻自方備戰寶可夢與戰鬥場互換', idx);
-  return withPending(st, {
+  // ⭐v6.771（站長 2026-12-27 判定第 7 題）：上場時特性以上場當下判斷，對手換完再問
+  return promptPromoteAfterThen(withPending(st, {
     // 由對手選自己的備戰，所以 actorIdx = dIdx
     type: 'bench-choose', actorIdx: dIdx, sourcePlayerIdx: dIdx,
     minCount: 1, maxCount: 1,
     effectKey: 'samurott-vortex-opp',
     params: { validIids: dp.bench.map(c => c.iid) },
-  });
+  }), idx, pool);
 });
 regR('samurott-vortex-opp', (st, _origIdx, iids, _params, pool) => {
   // 由對手做選擇，所以 _origIdx 是對手；要互換的是對手自己的戰鬥/備戰
@@ -337,14 +338,8 @@ regR('samurott-vortex-opp', (st, _origIdx, iids, _params, pool) => {
   const oldName = pool.get(dp.active.cardId)?.name ?? '?';
   const newName = pool.get(newActive.cardId)?.name ?? '?';
   st = addLog(st, `激流旋渦：對手 ${oldName} ↔ ${newName} 互換完成`, dIdx);
-  // v5.248：對手換場完成後 prompt 大劍鬼方 (= 1 - dIdx) 的上場特性
-  //   (大劍鬼方在 samurott-vortex-self 階段已 set movedToActiveThisTurn=true,
-  //    helper 內 check 仍 true → 觸發 prompt)
-  const sajuIdx = (1 - dIdx) as 0 | 1;
-  return tryPromptPromoteActive(
-    updatePlayer(st, dIdx, pl => ({ ...pl, active: newActive, bench: newBench })),
-    sajuIdx, pool,
-  );
+  // ⭐v6.771：大劍鬼方的上場時特性在換上場當下就判斷並排隊（promptPromoteAfterThen），這裡不再重判。
+  return updatePlayer(st, dIdx, pl => ({ ...pl, active: newActive, bench: newBench }));
 });
 
 // ── 10. 直衝熊｜激動衝刺 ─────────────────────────────────────────────────────

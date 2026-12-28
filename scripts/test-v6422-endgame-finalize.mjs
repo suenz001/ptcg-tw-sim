@@ -91,13 +91,19 @@ function mira(bBench, aDmg, names = ['A', 'B'], log = []) {
   const P1 = { name: names[1], active: inst(WEAK.id), bench: Array.from({ length: bBench }, () => inst(TANK.id)), hand: [], deck: [inst(WEAK.id)], discard: [], prizes: [inst(WEAK.id), inst(WEAK.id)] };
   const st = baseState(P0, P1, log); return [st, attack(st, MIRA_AI)];
 }
-T('L1 ⭐⭐⭐【HEAD-FAIL】密勒頓｜打雷 自傷昏厥 ⇒ 平手：本 action 的紀錄裡不得再有任何「…獲勝！」', () => {
+// v6.771（站長 2026-12-27 判定第 1 題）：拿完獎賞卡的一方勝，即使雙方都沒有寶可夢可上場；只有拿完的一方自己沒有 ⇒ 平手。
+//   ⇒ 平手的盤面改成「對手還有備戰」（mira(1, 90)）；雙方都沒有寶可夢的情況由 L1b 守。
+T('L1b ⭐⭐⭐拿完獎賞、同時雙方都沒有寶可夢 ⇒ 拿完的 A 勝，勝利宣告保留', () => {
   const [st, s] = mira(0, 90); const m = newMsgs(st, s);
+  return { ok: s.winner === 0 && !s.isDraw && m.includes('A 取得所有獎賞卡，獲勝！') && winClaims(m).every((x) => /A (取得所有獎賞卡，)?獲勝！$/.test(x)), d: tag(s) + '\n' + m.join(' / ') };
+});
+T('L1 ⭐⭐⭐【HEAD-FAIL】密勒頓｜打雷 自傷昏厥 ⇒ 平手：本 action 的紀錄裡不得再有任何「…獲勝！」', () => {
+  const [st, s] = mira(1, 90); const m = newMsgs(st, s);
   return { ok: s.isDraw === true && winClaims(m).length === 0 && m.some((x) => /⇒ 本局平手！$/.test(x)), d: tag(s) + '\n' + m.join(' / ') };
 });
 T('L2 ⭐⭐【HEAD-FAIL】改寫只換句尾：「A 取得所有獎賞卡（勝負待效果結算完畢後判定）」—— 事實陳述保留', () => {
-  const [st, s] = mira(0, 90); const m = newMsgs(st, s);
-  return { ok: m.includes('A 取得所有獎賞卡（勝負待效果結算完畢後判定）') && m.includes('B 沒有可上場的寶可夢（勝負待效果結算完畢後判定）'), d: m.join(' / ') };
+  const [st, s] = mira(1, 90); const m = newMsgs(st, s);
+  return { ok: m.includes('A 取得所有獎賞卡（勝負待效果結算完畢後判定）') && !m.some((x) => x.includes('B 沒有可上場的寶可夢')), d: m.join(' / ') };
 });
 T('L3 ⭐⭐【HEAD-FAIL】勝方換人（深紅炸彈：A 取完但自傷昏厥、B 也取完、只有 B 可放置 ⇒ B 勝）⇒ 只改寫 A 的宣告、B 的宣告保留', () => {
   const P0 = { name: 'A', active: inst(CRIM.id, energiesFor(CRIM, CRIM_AI, 0), { damage: Number(CRIM.hp) - 10 }), bench: [], hand: [], deck: [inst(WEAK.id)], discard: [], prizes: [inst(WEAK.id)] };
@@ -111,11 +117,11 @@ T('L4 ⭐零回歸：勝負與宣告一致時一個字都不改（密勒頓不�
   return { ok: s.winner === 0 && m.includes('A 取得所有獎賞卡，獲勝！') && !m.some((x) => x.includes('勝負待效果結算')), d: m.join(' / ') };
 });
 T('L5 ⭐⭐之前的紀錄（已推上伺服器）絕不改寫：舊行物件參照不變、文字不變', () => {
-  const log = OLD_LOG.slice(); const [st, s] = mira(0, 90, ['A', 'B'], log);
+  const log = OLD_LOG.slice(); const [st, s] = mira(1, 90, ['A', 'B'], log);
   return { ok: s.isDraw === true && s.log[0] === OLD_LOG[0] && s.log[0].message === OLD_LOG[0].message, d: s.log[0]?.message };
 });
 T('L6 ⭐⭐【HEAD-FAIL】雙方同名、最終平手 ⇒ 仍然改寫（平手時任何勝利宣告都不成立）', () => {
-  const [st, s] = mira(0, 90, ['玩家', '玩家']); const m = newMsgs(st, s);
+  const [st, s] = mira(1, 90, ['玩家', '玩家']); const m = newMsgs(st, s);
   return { ok: s.isDraw === true && winClaims(m).length === 0, d: m.join(' / ') };
 });
 

@@ -32,7 +32,7 @@ regG('好友寶芬', (st, idx, pool) => {
   // 備戰要有空位，且牌庫要有 HP≤70 的基礎寶可夢
   // v3.78：用 getOwnBenchLimit 支援零之大空洞（5→8 格）
   if (st.players[idx].bench.length >= getOwnBenchLimit(st, idx, pool)) return false;
-  return st.players[idx].deck.length > 0;
+  return true;
 });
 reg('好友寶芬', (st, idx, pool) => {
   // v3.78：slots 改用 getOwnBenchLimit（零之大空洞時可放 8）
@@ -56,7 +56,7 @@ reg('好友寶芬', (st, idx, pool) => {
 regG('赫普的包包', (st, idx, pool) => {
   // v3.78
   if (st.players[idx].bench.length >= getOwnBenchLimit(st, idx, pool)) return false;
-  return st.players[idx].deck.length > 0;
+  return true;
 });
 reg('赫普的包包', (st, idx, pool) => {
   // v3.78
@@ -220,7 +220,7 @@ regG('甜蜜球', (st, idx, pool) => {
     if (c) oppNames.add(c.name);
   }
   if (oppNames.size === 0) return false;
-  return st.players[idx].deck.length > 0;
+  return true;
 });
 reg('甜蜜球', (st, idx, pool) => {
   const dIdx = (1 - idx) as 0 | 1;
@@ -258,7 +258,6 @@ reg('甜蜜球', (st, idx, pool) => {
 // ⭐ v6.127 官方判準：效果完全無法執行時，訓練家卡不能使用
 //   （PTCG_RULES.md L805 電氣發生器／L819 野餐籃／L821 牌庫0／L1957 過度放電）。
 // 卡面「查看自己的牌庫下方7張卡，從其中選擇1張寶可夢卡…」→ 牌庫為空＝完全無效果。
-regG('黑暗球', (st, idx) => st.players[idx].deck.length > 0);
 reg('黑暗球', (st, idx, pool) => {
   const deckLen = st.players[idx].deck.length;
   if (deckLen === 0) {
@@ -318,7 +317,6 @@ regR('search-pokemon-to-hand', (st, idx, iids, _params, pool) => {
 // ⭐ v6.127 官方判準：效果完全無法執行時，訓練家卡不能使用
 //   （PTCG_RULES.md L805 電氣發生器／L819 野餐籃／L821 牌庫0／L1957 過度放電）。
 // 卡面「從自己的牌庫選擇最多2張【基礎】寶可夢卡，或者1張進化寶可夢卡…」→ 牌庫空＝完全無效果。
-regG('小剛的發掘', (st, idx) => st.players[idx].deck.length > 0);
 reg('小剛的發掘', (st, idx) => {
   st = addLog(st, '小剛的發掘：從牌庫選最多 2 隻【基礎】寶可夢卡，或 1 隻進化寶可夢卡加手牌', idx);
   return withPending(st, {
@@ -390,9 +388,6 @@ regR('ultra-ball-discard', (st, idx, iids, _params, pool) => {
 
 // 超級信號 — 從牌庫搜尋 1 張「超級進化寶可夢 ex」加手牌
 // ⚠️ 必須只過濾「超級進化 ex」（名字開頭「超級」），普通 ex（桃歹郎ex / 拉帝亞斯ex）不可被搜到
-regG('超級信號', (st, idx, pool) =>
-  st.players[idx].deck.length > 0
-);
 reg('超級信號', (st, idx, pool) => {
   st = addLog(st, '超級信號：從牌庫選 1 張超級進化寶可夢 ex 加手牌', idx);
   // v2.993：卡面寫「選 1 張」mandatory；牌庫無超級進化 ex 時允許 Pass

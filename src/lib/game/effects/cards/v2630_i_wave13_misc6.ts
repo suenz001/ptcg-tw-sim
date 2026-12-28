@@ -3,7 +3,7 @@
  */
 
 import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
-import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
+import { dealAttackDamageToOppTargets, dealAttackDamageToOwnPokemon, hitBenchAllForCard } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
 import type { CardInstance, PlayerState } from '../../types';
 import { damageCounterCount } from '../_shared'; // ⭐v6.399 指示物個數：全站唯一一份判準
 import { regPre, regPost, regR, addLog, updatePlayer, withPending, shuffle, ATTACK_PRE_DISCARD_CHOICE, openDeckTopRevealOptionalDiscard,
@@ -195,15 +195,7 @@ regR('wave13-snipe-multi-opp-bench', (state, aIdx, iids, params, pool) => {
 
 // 自方備戰各 +N（不選擇）
 function selfAllBenchAddDamagePost(amount: number, label: string): AttackPostFn {
-  return (state, aIdx, _pool) => {
-    return updatePlayer(
-      addLog(state, `${label}：自方備戰寶可夢各受到 ${amount} 點傷害`, aIdx),
-      aIdx, p => ({
-        ...p,
-        bench: p.bench.map(b => ({ ...b, damage: (b.damage ?? 0) + amount })),
-      }),
-    );
-  };
+  return (state, aIdx, pool) => hitBenchAllForCard(state, aIdx, aIdx, amount, pool, label);   // ⭐v6.771 自己備戰走唯一入口
 }
 
 // 自方 1 隻備戰受 N
@@ -222,15 +214,8 @@ function selfBenchPickHitPost(amount: number, label: string): AttackPostFn {
   };
 }
 
-regR('wave13-self-bench-hit', (state, aIdx, iids, params, _pool) => {
-  if (iids.length === 0) return state;
-  const amount = (params?.amount as number | undefined) ?? 0;
-  const targetIid = iids[0];
-  return updatePlayer(state, aIdx, p => ({
-    ...p,
-    bench: p.bench.map(b => b.iid === targetIid ? { ...b, damage: (b.damage ?? 0) + amount } : b),
-  }));
-});
+regR('wave13-self-bench-hit', (state, aIdx, iids, params, pool) =>   // ⭐v6.771 自己備戰走唯一入口
+  dealAttackDamageToOwnPokemon(state, aIdx, iids.slice(0, 1), Number(params?.amount ?? 0), pool, String(params?.label ?? '招式'), { logHits: true }));
 
 // 擲幣 immune
 function coinHeadsImmunePost(label: string): AttackPostFn {

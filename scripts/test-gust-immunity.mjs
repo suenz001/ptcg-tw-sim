@@ -45,13 +45,24 @@ function assertFiltered(label, ps, axewIid, oppBudIid){
   assert(!validIids.includes(axewIid), `${label}: validIids 不該含緊張感斧牙龍(免疫)`);
   assert(validIids.includes(oppBudIid), `${label}: validIids 應含普通含羞苞`);
 }
+// Rule 40（v6.771，站長 2026-12-27 判定第 9、⑩ 題）：H・I・J 的這幾張「免疫的備戰可以選、選了不互換」⇒ 意圖（免疫的不會被拉上場）改成
+//   ①列在候選並標進 immuneIids ②選牠 ⇒ 對手戰鬥寶可夢不變、普通的那隻照常換得上來。G 標反擊捕捉器不處理，維持排除。
+function assertImmuneSelectable(label, st, b){
+  const ps=st.pendingSelection, act0=st.players[1].active.iid;
+  assert(ps && ps.type==='opp-bench-choose', `${label}: 應開啟 opp-bench-choose (實際 ${ps?.type})`);
+  assert.deepEqual(ps.params?.immuneIids, [b.axewIid], `${label}: 緊張感斧牙龍要標成不受影響`);
+  assert(ps.params.validIids.includes(b.axewIid) && ps.params.validIids.includes(b.oppBudIid), `${label}: 兩隻都可以選`);
+  const pick=(iid)=>applyAction(st,{type:'RESOLVE_SELECTION',selectedIids:[iid],actorIdx:0},pool).players[1].active.iid;
+  assert.equal(pick(b.axewIid), act0, `${label}: 選到免疫的不可以互換`);
+  assert.equal(pick(b.oppBudIid), b.oppBudIid, `${label}: 選普通的照常互換`);
+}
 // 單段:打出 trainer 後直接開 opp gust (捕捉器/老大的指令)
-function runDirect(label, trainerId, opts={}){
+function runDirect(label, trainerId, opts={}, gMark=false){
   const b=base(trainerId, opts);
   const hi=b.st.players[0].hand[0].iid;
   const orig=Math.random; Math.random=()=>0; // 寶可夢捕捉器擲幣正面
   let out; try{ out=applyAction(b.st,{type:'PLAY_TRAINER',iid:hi},pool); } finally { Math.random=orig; }
-  assertFiltered(label, out.pendingSelection, b.axewIid, b.oppBudIid);
+  if(gMark) assertFiltered(label, out.pendingSelection, b.axewIid, b.oppBudIid); else assertImmuneSelectable(label, out, b);
 }
 // 兩段:坂木先自換(bench-choose)→RESOLVE→opp gust
 function runSakaki(label){
@@ -61,11 +72,11 @@ function runSakaki(label){
   assert(out.pendingSelection?.type==='bench-choose', `${label}: 第一段應為自換 bench-choose (實際 ${out.pendingSelection?.type})`);
   const selfIid=b.myBenchInst[0].iid;
   out=applyAction(out,{type:'RESOLVE_SELECTION',selectedIids:[selfIid],actorIdx:0},pool);
-  assertFiltered(label, out.pendingSelection, b.axewIid, b.oppBudIid);
+  assertImmuneSelectable(label, out, b);
 }
-T('寶可夢捕捉器(item,擲幣正面) → validIids 排除緊張感斧牙龍', ()=> runDirect('寶可夢捕捉器', PCATCHER));
-T('反擊捕捉器(item,我方獎賞多) → validIids 排除緊張感斧牙龍', ()=> runDirect('反擊捕捉器', CCATCHER, {myPrizes:3,oppPrizes:1}));
-T('火箭隊的坂木(supporter,自換後opp gust) → validIids 排除緊張感斧牙龍', ()=> runSakaki('火箭隊的坂木'));
-T('【對照】老大的指令(supporter,已正確) → validIids 排除斧牙龍', ()=> runDirect('老大的指令', BOSS));
+T('寶可夢捕捉器(item,擲幣正面) → 緊張感斧牙龍可以選、不會被換上場', ()=> runDirect('寶可夢捕捉器', PCATCHER));
+T('反擊捕捉器(item,我方獎賞多) → validIids 排除緊張感斧牙龍', ()=> runDirect('反擊捕捉器', CCATCHER, {myPrizes:3,oppPrizes:1}, true));
+T('火箭隊的坂木(supporter,自換後opp gust) → 緊張感斧牙龍可以選、不會被換上場', ()=> runSakaki('火箭隊的坂木'));
+T('老大的指令(supporter) → 斧牙龍可以選、不會被換上場', ()=> runDirect('老大的指令', BOSS));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

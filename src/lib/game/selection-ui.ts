@@ -25,7 +25,7 @@ export const OPTIONAL_SELECTION_EFFECT_KEYS: ReadonlySet<string> = new Set<strin
   'v327-tauros-thrust',            // 帕底亞 肯泰羅｜上搗角擊：若希望
   'v327-slowking-flush',           // 呆呆王｜付諸東流：若希望
   'v327-octopus-water-clean',      // 章魚桶｜水流清洗：若希望
-  'self-swap-active-bench',        // 狡兔三窟 等自身換場（共用 resolver）：若希望互換
+  // ⭐v6.771 移除 'self-swap-active-bench'：自我互換全部走 selfSwapPost（do-switch）；「若希望」在出招前就問過，選了「是」就要選一隻。
   'lucky-gift-self',               // 信使鳥｜幸福禮物（自方階段）：若希望
   'lucky-gift-opp',                // 信使鳥｜幸福禮物（對手階段）：若希望
   // ⭐v6.668 移除 'flame-dance-pick-fire'：烈焰猴｜火焰蹈舞改走多組選擇（flame-dance-grouped，params.allowSkipZero 逐卡宣告），

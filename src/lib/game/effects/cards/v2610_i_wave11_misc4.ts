@@ -23,11 +23,12 @@
  * 共 ~32 張 I 標寶可夢招式 effect 實裝
  */
 
+import { regiChargePost } from './v2380_j_attacks_batch';   // ⭐v6.771
 import { applyHandAttachReactions } from './v3000_g3_wave2';   // ⭐v6.540 從手牌附能反應的唯一入口
 import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
 import type { CardInstance, PlayerState } from '../../types';
 import { applyStatusToOppActive, countEnergyTypeHostAware, flipCoinsWithLog, dealAttackDamageToTarget, selfReturnToHandPost, returnSelfActiveEnergyPost} from '../../effects'; // v5.795 host-aware；v5.797 中央施狀態
-import { snipeAllOppBenchDamage } from '../../effects';   // ⭐v6.413 對手全備戰傷害的唯一實作
+import { snipeAllOppBenchDamage, hitBenchAllForCard } from '../../effects';   // ⭐v6.413 對手全備戰傷害的唯一實作
 import { regPre, regPost, addLog, updatePlayer, withPending, regR, fireOnHandEnergyAttached, shuffle } from '../_shared'; // v5.782 fire // v6.174 shuffle
 import { countSpecialConditions } from '../_shared'; // v5.834 特殊狀態數(三槽)
 import { energyMatchesType } from '../_shared';
@@ -188,29 +189,7 @@ regPost('龍頭地鼠ex|貫通鑽', (state, aIdx, pool) => {
 // ══════════════════════════════════════════════════════════════════════════════
 // 雷吉洛克ex|雷吉充能 — 從棄牌區挑 ≤2 基本鬥能量附自身
 regPre('雷吉洛克ex|雷吉充能', (s) => ({ state: s, damage: 0 }));
-regPost('雷吉洛克ex|雷吉充能', (state, aIdx, pool) => {
-  const player = state.players[aIdx];
-  const fightInDiscard = player.discard.filter(c => {
-    const card = pool.get(c.cardId);
-    return card?.supertype === 'Energy' && card.subtype === 'Basic'
-      && (card.pokemonType === 'Fighting' || /【鬥】/.test(card.name));
-  });
-  if (fightInDiscard.length === 0) return addLog(state, '雷吉充能：棄牌區無基本【鬥】能量', aIdx);
-  // 自動取前 2 張附自身
-  const toAttach = fightInDiscard.slice(-Math.min(2, fightInDiscard.length));
-  const toAttachIids = new Set(toAttach.map(c => c.iid));
-  return updatePlayer(
-    addLog(state, `雷吉充能：從棄牌區挑 ${toAttach.length} 張基本【鬥】能量附自身`, aIdx),
-    aIdx, p => ({
-      ...p,
-      discard: p.discard.filter(c => !toAttachIids.has(c.iid)),
-      active: p.active ? {
-        ...p.active,
-        energyAttached: [...p.active.energyAttached, ...toAttach],
-      } : null,
-    }),
-  );
-});
+regPost('雷吉洛克ex|雷吉充能', (state, aIdx, pool) => regiChargePost('雷吉充能', 'Fighting')(state, aIdx, pool));   // ⭐v6.771 由玩家選張數與哪幾張（原本自動附滿）
 
 // 土地雲|豐產 — 從棄牌區挑 1 基本鬥能量附自身
 regPre('土地雲|豐產', (s) => ({ state: s, damage: 0 }));
@@ -235,15 +214,7 @@ regPost('土地雲|豐產', (state, aIdx, pool) => {
 
 // 土地雲|地震 110 + 自方備戰各 10
 regPre('土地雲|地震', (s) => ({ state: s, damage: 110 }));
-regPost('土地雲|地震', (state, aIdx, _pool) => {
-  return updatePlayer(
-    addLog(state, '地震：自方備戰寶可夢各受到 10 點傷害', aIdx),
-    aIdx, p => ({
-      ...p,
-      bench: p.bench.map(b => ({ ...b, damage: (b.damage ?? 0) + 10 })),
-    }),
-  );
-});
+regPost('土地雲|地震', (state, aIdx, pool) => hitBenchAllForCard(state, aIdx, aIdx, 10, pool, '地震'));   // ⭐v6.771 自己備戰走唯一入口
 
 // ══════════════════════════════════════════════════════════════════════════════
 // H. 從牌庫挑 1 鬥能量附自方 (1 張)

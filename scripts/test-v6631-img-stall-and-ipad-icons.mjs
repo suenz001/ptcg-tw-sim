@@ -74,7 +74,8 @@ function fakeEnv() {
   globalThis.document = { visibilityState: 'visible', ...mk(docL) };
   globalThis.location = { origin: 'https://www.ptcg-tw-sim.com' };
 }
-const runPending = () => { for (const x of timers.filter((t) => !t.dead && !t.done)) { x.done = true; x.fn(); } };
+// v6.771 起，四次用完後 30 秒以上才再試一次 ⇒ 這裡只跑短的退避
+const runPending = () => { for (const x of timers.filter((t) => !t.dead && !t.done && !(t.ms >= 30000))) { x.done = true; x.fn(); } };
 const lastDelay = () => { const t = timers.filter((x) => !x.dead && !x.done); return t.length ? t[t.length - 1].ms : null; };
 const isProxy = (u) => /^https:\/\/images\.weserv\.nl\//.test(u);
 const isOfficial = (u) => u.startsWith(CDN);
@@ -174,6 +175,17 @@ async function runA(M) {
     const none = [a, b, c].every((x) => x.srcHistory.length === 1);
     R.A5 = { ok: !!sweep && n3 >= 3 && on === true && none && count() === 0 && active() === false, d: JSON.stringify({ n3, on, after: count(), off: active(), none }) };
     ha.destroy(); hb.destroy(); }
+  // A9（審查 P2-3）換卡：Svelte 5 先呼叫 action update、**之後**才寫新 src
+  fresh();
+  { const OTHER = 'https://asia.pokemon-card.com/tw/card-img/tw99999999.png';
+    const img = makeImg(TH); const h = M.retryImg(img, CDN);
+    img._fire('load'); img.complete = true; img.naturalWidth = 450;
+    at(1000); h.update(OTHER); img.src = cardThumb(OTHER);
+    await Promise.resolve(); await Promise.resolve();
+    S(1000 + 15100); runPending();
+    const last = img.srcHistory.at(-1);
+    R.A9 = { ok: !!sweep && isProxy(last) && last.includes('tw99999999'), d: JSON.stringify(img.srcHistory) };
+    h.destroy(); S(9e6); }
   // A7／A8 額度用完
   fresh();
   { const img = makeImg(CDN); const h = M.retryImg(img, CDN);
@@ -184,7 +196,7 @@ async function runA(M) {
     globalThis.document.visibilityState = 'hidden'; globalThis.document._fire('visibilitychange'); runPending();
     const hiddenNo = img.srcHistory.length === used;
     globalThis.document.visibilityState = 'visible'; globalThis.document._fire('visibilitychange');
-    const again = img.srcHistory.length === used + 1 && isOfficial(img.srcHistory.at(-1));
+    const again = img.srcHistory.length === used + 1 && (isOfficial(img.srcHistory.at(-1)) || String(img.srcHistory.at(-1)).includes('ptcg-tw-sim-img'));   // v6.771 連續失敗已判定官網掛了 ⇒ 改抓縮圖
     // 再用完一次，馬上又切回前景 ⇒ 冷卻中不重給
     for (let i = 0; i < 6; i++) { img._fire('error'); runPending(); }
     const used2 = img.srcHistory.length;
@@ -199,17 +211,6 @@ async function runA(M) {
     }
     R.A7 = { ok: hiddenNo && again && cooled && grants === 3, d: JSON.stringify({ used, hiddenNo, again, cooled, grants }) };
     R.A8 = { ok: !!sweep && noLoop, d: JSON.stringify({ used, len: img.srcHistory.length }) };
-    h.destroy(); S(9e6); }
-  // A9（審查 P2-3）換卡：Svelte 5 先呼叫 action update、**之後**才寫新 src
-  fresh();
-  { const OTHER = 'https://asia.pokemon-card.com/tw/card-img/tw99999999.png';
-    const img = makeImg(TH); const h = M.retryImg(img, CDN);
-    img._fire('load'); img.complete = true; img.naturalWidth = 450;
-    at(1000); h.update(OTHER); img.src = cardThumb(OTHER);
-    await Promise.resolve(); await Promise.resolve();
-    S(1000 + 15100); runPending();
-    const last = img.srcHistory.at(-1);
-    R.A9 = { ok: !!sweep && isProxy(last) && last.includes('tw99999999'), d: JSON.stringify(img.srcHistory) };
     h.destroy(); S(9e6); }
   // A11（審查 P3-1）外部圖載入中被換成本站網址 ⇒ 不再監看、不對本站重抓
   fresh();

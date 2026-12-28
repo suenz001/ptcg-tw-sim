@@ -72,7 +72,8 @@ function installFakeEnv() {
     _count: (t) => (docL.get(t) ?? []).length,
   };
 }
-const runPending = () => { const t = timers.filter((x) => !x.dead && !x.done); for (const x of t) { x.done = true; x.fn(); } };
+// v6.771 起，四次用完後 30 秒以上才再試一次 ⇒ 這裡只跑短的退避
+const runPending = () => { const t = timers.filter((x) => !x.dead && !x.done && !(x.ms >= 30000)); for (const x of t) { x.done = true; x.fn(); } };
 const lastDelay = () => { const t = timers.filter((x) => !x.dead); return t.length ? t[t.length - 1].ms : null; };
 
 console.log('① 行為端：重試狀態機');
@@ -116,10 +117,11 @@ installFakeEnv();
     assert.ok(!last.includes('weserv.nl'), '最後一次不該還在代理上：' + last);
     assert.ok(last.startsWith(CDN), last);
   });
-  ok('1-6 用完 4 次後不再無限重試（避免弱網下打爆 CDN）', () => {
+  ok('1-6 用完 4 次後不連發：最快 30 秒才再試一次（避免弱網下打爆 CDN；v6.771 起不永遠放棄）', () => {
     const before = img.srcHistory.length;
     img._fire('error'); runPending();
     assert.strictEqual(img.srcHistory.length, before);
+    assert.ok(lastDelay() >= 30000, '下一次 ' + lastDelay());
   });
   // v6.118：全域 online/visibilitychange 改成「模組層級各一個 listener + Set 分發」，
   //   所以 destroy 不再解綁全域事件（那是共用的）。改成用**行為端**斷言更強的性質：

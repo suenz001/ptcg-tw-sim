@@ -23,7 +23,7 @@ const S = join(ROOT, '.v89-s.js'), E = join(ROOT, '.v89-e.ts'), O = join(ROOT, '
 process.on('exit', () => { for (const p of [S, E, O]) { try { unlinkSync(p); } catch {} } });
 writeFileSync(S, 'export const base="";');
 writeFileSync(E,
-  "export { TRAINER_GUARDS } from './src/lib/game/effects/_shared';\n" +
+  "export { TRAINER_GUARDS, canPlayTrainer } from './src/lib/game/effects/_shared';\n" +
   "export { applyAction } from './src/lib/game/engine';\nimport './src/lib/game/effects';");
 await build({ entryPoints: [E], outfile: O, bundle: true, format: 'esm', platform: 'node',
   target: 'node20', alias: { '$lib': join(ROOT, 'src/lib'), '$app/paths': S }, logLevel: 'error' });
@@ -98,7 +98,8 @@ const G = mod.TRAINER_GUARDS;
 const guard = (name, st, idx = 0) => {
   const g = G.get(name);
   if (!g) return null;          // null = 沒有守衛
-  return !!g(st, idx, pool);
+  // Rule 40（v6.771，站長 2026-12-27 判定第 ③ 題）：「抽不到牌」收進 canPlayTrainer 前段的 usable-gates ⇒ 改問玩家真正會過的那一關
+  return !!mod.canPlayTrainer(name, st, idx, pool);
 };
 
 // B-1 鏽蝕組手下：卡面「必須在上個對手的回合自己的寶可夢昏厥了才可使用」＋丟對手能量
@@ -159,13 +160,13 @@ const guard = (name, st, idx = 0) => {
   if (c && other) {
     const s1 = mkState(); s1.players[0].hand = [inst(c)];              // 只剩這張，cost 付不出
     ok(guard('艾莉絲的鬥志', s1) === false, '⭐ B4 手牌只剩這張（付不出丟棄成本）→ 艾莉絲的鬥志不可打出');
-    const s2 = mkState(); s2.players[0].hand = [inst(c), inst(other)];
+    const s2 = mkState(); s2.players[0].deck = [inst(other)]; s2.players[0].hand = [inst(c), inst(other)];
     ok(guard('艾莉絲的鬥志', s2) === true, 'B4 正對照：手牌 2 張 → 可打出');
     // ⭐v6.528（Rule 40）：原本的「抽牌類依站內慣例放行」被官方 Q&A 推翻（PTCG_RULES L2089：手牌 8 張時「不可以」）。
     //   邊界改成：含本卡 7 張（丟 1 後 5 張、抽得到 1 張）可打出；8 張不可。
-    const s3 = mkState(); s3.players[0].hand = Array.from({ length: 6 }, () => inst(other)).concat([inst(c)]);
+    const s3 = mkState(); s3.players[0].deck = [inst(other)]; s3.players[0].hand = Array.from({ length: 6 }, () => inst(other)).concat([inst(c)]);
     ok(guard('艾莉絲的鬥志', s3) === true, 'B4 邊界：含本卡 7 張 → 可打出（丟 1 張後抽得到 1 張）');
-    const s4 = mkState(); s4.players[0].hand = Array.from({ length: 7 }, () => inst(other)).concat([inst(c)]);
+    const s4 = mkState(); s4.players[0].deck = [inst(other)]; s4.players[0].hand = Array.from({ length: 7 }, () => inst(other)).concat([inst(c)]);
     ok(guard('艾莉絲的鬥志', s4) === false, '⭐ B4 官方判例：含本卡 8 張 → 不可打出（PTCG_RULES L2089）');
   }
 }

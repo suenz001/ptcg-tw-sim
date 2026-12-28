@@ -32,7 +32,7 @@ import {
   findAbilityUserIid,
   selfKOInstance,
   koPrizeCount,
-  blindKoNoPrizeNote, markBlindKoNoPrize,   // ⭐v6.672 障眼法
+  victimBasePrizes, holdBlindKoPrize, koPrizeLogText,   // ⭐v6.672 障眼法
   isBenchProtected,
   miracleKissOnActiveFaint
 } from '../../effects';
@@ -283,9 +283,9 @@ regR('adrenal-brain-target', (st, actorIdx, iids, params, pool) => {
     // v5.709：特性效果KO對手也享多餘花粉(deferred)+奇跡之吻(卡面「對手戰鬥寶可夢昏厥時」不分招式/特性);
     //   脆弱蛻殼/道具/古舊卡面限「招式傷害」→特性KO不適用,故不走 koPrizesAdjusted、只加 deferred。
     // ⭐v6.672 障眼法：對手無法獲得獎賞卡（連多餘花粉的 +N 也不給）
-    const _bnM = blindKoNoPrizeNote(s, target, targetCard, (1 - actorIdx) as 0 | 1, pool);
-    const prizes = _bnM ? 0 : (targetCard ? koPrizeCount(targetCard) : 1) + (target.deferredPrizeBonusThisTurn ?? 0);
-    if (_bnM) s = markBlindKoNoPrize(s, _bnM, (1 - actorIdx) as 0 | 1, isActive);
+    const _vpM = victimBasePrizes(s, target, targetCard, (1 - actorIdx) as 0 | 1, pool);
+    const prizes = _vpM.held ? 0 : _vpM.base + (target.deferredPrizeBonusThisTurn ?? 0);
+    if (_vpM.held) s = holdBlindKoPrize(s, (1 - actorIdx) as 0 | 1, _vpM.base + (target.deferredPrizeBonusThisTurn ?? 0), isActive, targetCard?.name ?? '?');
     const players = [...s.players] as [PlayerState, PlayerState];
     const newDefender: PlayerState = {
       ...defender,
@@ -295,7 +295,7 @@ regR('adrenal-brain-target', (st, actorIdx, iids, params, pool) => {
     };
     players[dIdx] = newDefender;
     s = addLog({ ...s, players },
-      `腎上腺腦力：在 ${targetCard?.name ?? '?'} 身上放 ${amount} 傷害 → 昏厥！+${prizes} 張獎賞卡`, actorIdx);
+      `腎上腺腦力：在 ${targetCard?.name ?? '?'} 身上放 ${amount} 傷害 → 昏厥！${koPrizeLogText(prizes, _vpM.held)}`, actorIdx);
     s = addPendingPrize(s, actorIdx, prizes, pool);
     // v2.246：腎上腺腦力是「對手主動特性 KO」
     s = recordOppKO(s, dIdx, targetCard, 'ability');

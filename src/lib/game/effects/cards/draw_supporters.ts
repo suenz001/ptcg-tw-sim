@@ -83,7 +83,6 @@ reg('管理員', (st, idx, pool) => {
 // ⭐ v6.127 官方判準：效果完全無法執行時，訓練家卡不能使用
 //   （PTCG_RULES.md L805 電氣發生器／L819 野餐籃／L821 牌庫0／L1957 過度放電）。
 // 卡面「從自己的牌庫抽出3張卡」→ 牌庫為空＝完全無效果（官方 L821 同型）。
-regG('帕底亞的夥伴', (st, idx) => st.players[idx].deck.length > 0);
 reg('帕底亞的夥伴', (st, idx) => {
   st = addLog(st, '帕底亞的夥伴：抽 3 張', idx);
   return drawCards(st, idx, 3);
@@ -98,7 +97,6 @@ reg('帕底亞的夥伴', (st, idx) => {
 //     就不能使用，不讓玩家誤按而只吃到代價。
 // 卡面：「從自己的牌庫抽出4張卡。在使用了這張卡的回合結束時，若自己的手牌有5張以上，
 //        則將自己的手牌全部丟棄。」→ 牌庫空＝抽不到卡，只剩回合結束棄手牌的代價。
-regG('納莉', (st, idx) => st.players[idx].deck.length > 0);
 reg('納莉', (st, idx) => {
   st = addLog(st, '納莉：抽 4 張（若回合結束時手牌 ≥5 將全部丟棄）', idx);
   st = drawCards(st, idx, 4);
@@ -107,14 +105,9 @@ reg('納莉', (st, idx) => {
 });
 
 // 丹瑜 — 手牌全丟，抽 5 張（先攻第一回合可用）
-// ⭐ v6.128 **站長裁定（2026-08-08）**：這張卡在牌庫為空時**不能執行**。
-//   ⚠ 它屬於 v6.127 留下的「多部效果卡」灰區 —— 牌庫空時仍有第二段（棄手牌／回合結束）
-//     可以執行，依官方 L833 阿楓／L1712 夜間學院的通則「一部分能執行就可用」原本可能放行。
-//     但那半段對玩家**只有壞處**（棄自己的手牌／直接結束回合），站長裁定：主效果無法執行
-//     就不能使用，不讓玩家誤按而只吃到代價。
+// ⭐v6.771 站長 2026-12-28 改判：丟手牌是效果，牌庫 0 張也會讓現狀有變動 ⇒ 可以用（v6.128「只剩代價就不能用」作廢；同句型 Q&A 沐淨「可以」）。
+//   使用條件在 usable-gates（自己還有其他手牌、或牌庫有牌）。
 // 卡面：「這張卡可在先攻玩家的最初回合使用。將自己的手牌全部丟棄，從牌庫抽出5張卡。」
-//   → 牌庫空＝抽不到卡，只剩「把自己手牌全丟掉」的代價。
-regG('丹瑜', (st, idx) => st.players[idx].deck.length > 0);
 reg('丹瑜', (st, idx) => {
   st = addLog(st, '丹瑜：手牌全丟，抽 5 張', idx);
   st = discardHand(st, idx);
@@ -135,7 +128,8 @@ reg('紫竽', (st, idx) => {
 //   卡面：「這張卡必須將自己的 1 張手牌丟棄才可使用。
 //          從自己的牌庫抽出與對手的備戰寶可夢相同數量的卡。」
 //   regG：手牌至少 2 張（1 張支援者本身 + 1 張要丟）
-regG('松葉的信心', (st, idx) => st.players[idx].hand.length >= 2);
+// ⭐v6.771：對手備戰 0 隻 ⇒ 抽 0 張，同艾莉絲的鬥志「抽不到牌不可以使用」（同型推論）；牌庫 0 張由 usable-gates 判
+regG('松葉的信心', (st, idx) => st.players[idx].hand.length >= 2 && st.players[(1 - idx) as 0 | 1].bench.length > 0);
 reg('松葉的信心', (st, idx) => {
   // 此時支援者已從手牌進棄牌，hand.length >= 1 表示有可丟的卡
   if (st.players[idx].hand.length === 0) {
@@ -274,8 +268,9 @@ regR('loquat-discard-opp-items', (st, actorIdx, selectedIids, _params, pool) => 
 //   ⚠ 只 gate cost，不 gate「手牌已≥6 抽 0 張」——抽牌類依站內慣例一律放行。
 // ⭐v6.528 官方 Q&A（PTCG_RULES L2089）：「自己的手牌有8張時，可以使用支援者卡『艾莉絲的鬥志』嗎？」「不可以。」
 //   （打出＋丟 1 張後仍 ≥6 張 ⇒ 抽不到牌。）手牌張數含這張卡：可用範圍 2～7 張。
+//   ⭐v6.771：「抽不到牌」（牌庫 0 張／手牌已滿）收進唯一一份 usable-gates TRAINER_DECK_GATE；這裡只剩付得出代價。
 //   ⚠ 取代 v6.089「抽 0 張也維持可打出」的站內慣例（那是設計決定，不是站長裁定；官方判例優先）。
-regG('艾莉絲的鬥志', (st, idx) => st.players[idx].hand.length >= 2 && st.players[idx].hand.length <= 7);
+regG('艾莉絲的鬥志', (st, idx) => st.players[idx].hand.length >= 2);
 reg('艾莉絲的鬥志', (st, idx) => {
   const hand = st.players[idx].hand;
   if (hand.length === 0) {
@@ -306,7 +301,6 @@ regR('alice-courage', (st, idx, iids, _params, pool) => {
 
 // 探險家的嚮導 — 查看牌庫頂 6 張，選 2 張加手牌，其餘丟棄
 // v2.226 加 regG：牌庫為空時不可打出
-regG('探險家的嚮導', (st, idx) => st.players[idx].deck.length > 0);
 reg('探險家的嚮導', (st, idx) => {
   const top6Iids = st.players[idx].deck.slice(0, 6).map(c => c.iid);
   if (top6Iids.length === 0) {
@@ -461,7 +455,6 @@ regR('naruei-encourage-commit', (st, idx, iids, params, pool) => {
 //   ・「自己的手牌有7張卡時，使用…琵魯，可以只丟棄1張手牌嗎？」「不可以。…必須將手牌丟棄至僅剩4張以下。」
 //   ・「當自己包含…琵魯在內，僅有5張以下的手牌時…可以不丟棄任何1張…嗎？」「可以。」
 //   ⇒ 打出後剩 h 張：至少丟 max(0, h−4) 張（pirouMinDiscard，唯一判準）；牌庫 1 張時可丟光再抽 1 張（L2807）。
-regG('琵魯', (st, idx) => st.players[idx].deck.length > 0);
 /** ⭐v6.528 琵魯打出後（手牌不含琵魯）至少要丟幾張：丟完必須 ≤4 張（才抽得到牌）。 */
 export function pirouMinDiscard(handAfterPlay: number): number {
   return Math.max(0, handAfterPlay - 4);

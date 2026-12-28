@@ -259,7 +259,7 @@ console.log('\n【C】牌庫【基礎】寶可夢 → 備戰（皮卡丘ex｜皮
     P0(a).bench.length === 2 && P0(a).deck.length === 1 && P1(a).bench.length === 1,
     `selfBench=${P0(a).bench.length} deck=${P0(a).deck.length}`);
   const rFull = run('皮卡皮卡大遊行', c, { selfBench: 5, deckCards: [PLAIN.id, PLAIN.id] });
-  chk('C5 ⭐備戰區已滿 ⇒ 不開 picker、不當掉', !rFull.__err && pend(rFull) === null && pubHas(rFull, '備戰區已滿'),
+  chk('C5 ⭐備戰區已滿 ⇒ 不開 picker、不當掉', !rFull.__err && pend(rFull) === null && pubHas(rFull, '備戰區沒有空位'),
     rFull.__err ?? String(pend(rFull)?.effectKey));
   const dz = find('毒電嬰', '呼朋引伴');
   const rz = dz ? run('呼朋引伴', dz, { deckCards: [PLAIN.id, PLAIN.id, ITEM.id] }) : null;
@@ -323,8 +323,8 @@ console.log('\n【E】棄牌區 → 手牌（皮卡丘｜存起來，最多 2 �
     pend(r)?.type === 'discard-search' && pend(r)?.effectKey === 'discard-to-hand'
     && pend(r)?.filter === 'BasicEnergy' && pend(r)?.maxCount === 2,
     `${pend(r)?.effectKey}/${pend(r)?.filter}/${pend(r)?.maxCount}`);
-  chk('E3 ⭐棄牌區是公開資訊 ⇒ 純「最多N張」措辭維持站規必選 ≥1（minCount 1）',
-    pend(r)?.minCount === 1, String(pend(r)?.minCount));
+  chk('E3 ⭐棄牌區是公開資訊 ⇒ 純「最多N張」措辭招式可以選 0（v6.771，站長 2026-12-27 判定第 9 題）',
+    pend(r)?.minCount === 0, String(pend(r)?.minCount));
   const a = resolveAs(r, [iidIn(P0(r).discard, BASIC_E.id), iidIn(P0(r).discard, BASIC_E2.id)]);
   chk('E4 ⭐解完 picker：2 張基本能量進手牌、棄牌區剩 2 張，且公開揭示卡名',
     P0(a).hand.length === 2 && P0(a).discard.length === 2 && pubHas(a, '從棄牌取回'),
@@ -334,8 +334,8 @@ console.log('\n【E】棄牌區 → 手牌（皮卡丘｜存起來，最多 2 �
     !rNone.__err && pend(rNone) === null && pubHas(rNone, '棄牌區沒有可選的卡'), String(pend(rNone)?.effectKey));
   const tb = find('鐵斑葉', '補全之網');
   const rb = tb ? run('補全之網', tb, { discardCards: [PLAIN.id, ITEM.id, NONDRAGON_P.id] }) : null;
-  chk('E6 ⭐正對照：既有「鐵斑葉｜補全之網」同樣 discard-to-hand / min1 / max2',
-    !!tb && pend(rb)?.effectKey === 'discard-to-hand' && pend(rb)?.minCount === 1 && pend(rb)?.maxCount === 2,
+  chk('E6 ⭐正對照：既有「鐵斑葉｜補全之網」同樣 discard-to-hand / min0 / max2',
+    !!tb && pend(rb)?.effectKey === 'discard-to-hand' && pend(rb)?.minCount === 0 && pend(rb)?.maxCount === 2,
     `${pend(rb)?.effectKey}/${pend(rb)?.minCount}/${pend(rb)?.maxCount}`);
 }
 
@@ -406,7 +406,7 @@ console.log('\n【G】棄牌區【龍】寶可夢 → 備戰（暴飛龍ex｜轟
     && P0(a).bench.every((b) => pool.get(String(b.cardId))?.pokemonType === 'Dragon'),
     `bench=${cidsOf(P0(a).bench)} discard=${P0(a).discard.length}`);
   const rFull = run('轟鳴呼聲', c, { selfBench: 5, discardCards: [DRAGON_P.id] });
-  chk('G5 ⭐備戰區已滿 ⇒ 不開 picker、不當掉', !rFull.__err && pend(rFull) === null && pubHas(rFull, '備戰區已滿'),
+  chk('G5 ⭐備戰區已滿 ⇒ 不開 picker、不當掉', !rFull.__err && pend(rFull) === null && pubHas(rFull, '備戰區沒有空位'),
     rFull.__err ?? String(pend(rFull)?.effectKey));
   const rNone = run('轟鳴呼聲', c, { discardCards: [NONDRAGON_P.id, ITEM.id] });
   chk('G6 ⭐棄牌區沒有【龍】⇒ 不開空 picker', !rNone.__err && pend(rNone) === null && pubHas(rNone, '棄牌區無【龍】寶可夢'),

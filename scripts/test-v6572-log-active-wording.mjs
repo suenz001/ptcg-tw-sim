@@ -63,7 +63,7 @@ function scenW(read) {
     && e.includes('對手戰鬥寶可夢沒有能量可以放回');
   return {
     W1: e.includes("choiceNoLabel: '否（留在戰鬥場）'") && e.includes('已昏厥的戰鬥寶可夢）') && returnWording
-      && m5.includes("'介秒迴轉：戰鬥寶可夢與備戰寶可夢互換完成'") && m5.includes("'破壞頭錘：丟棄對手的戰鬥寶可夢身上的 1 個能量'") && m5.includes("'水迴旋：自身已不在戰鬥場'") && pg.includes('・桌墊版 = 仿實體 TCG — 戰鬥場置中'),
+      && e.includes('對手必須將戰鬥寶可夢與備戰寶可夢互換') /* ⭐v6.771：介秒迴轉的複本已收斂到 do-switch，改抽這一句 */ && m5.includes("'破壞頭錘：丟棄對手的戰鬥寶可夢身上的 1 個能量'") && m5.includes("'水迴旋：自身已不在戰鬥場'") && pg.includes('・桌墊版 = 仿實體 TCG — 戰鬥場置中'),
   };
 }
 const LABEL = {

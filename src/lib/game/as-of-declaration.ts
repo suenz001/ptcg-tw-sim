@@ -89,6 +89,7 @@ export const AS_OF_DECLARATION_ABILITIES: readonly string[] = [
   //   ⇒ 比照花之帷幔：宣告當時生效、且是因為這一招昏厥離場 ⇒ 對這一招仍然算數。
   '影藏',        // 超級耿鬼ex（MC 14131／15978／15988，標 I）—【惡】寶可夢被【ex】招式傷害擊倒 ⇒ 獎賞 -1
   // <<< v6493-b1-prize-holders
+  '貪婪食客',    // ⭐v6.771 三首惡龍ex — 自己同時昏厥也照算；消費點 effects.attackerKoBonusPrizes 直接讀宣告當時的名單
 ];
 
 // >>> v6375-active-only-and-counted-card-names
@@ -184,6 +185,12 @@ export function asOfDeclarationHolderIids(
   return out;
 }
 // <<< v6374-as-of-declaration-holder-iids
+
+/** ⭐v6.771 宣告招式當下，這隻寶可夢的這個特性是否生效（不管牠現在還在不在場）。沒有快照（非招式路徑）⇒ undefined，呼叫端看現在的盤面。 */
+export function wasEffectiveAtDeclaration(state: GameState, holderIdx: 0 | 1, abilityName: string, iid: string | null | undefined): boolean | undefined {
+  const declared = state._attackTimeHolders?.[asOfDeclarationSideKey(holderIdx)];
+  return declared && (declared[abilityName] ?? []).includes(iid ?? '');
+}
 
 /**
  * ⭐⭐⭐ 全站唯一的「宣告當時」消費入口。6 個消費點一律走這裡（Rule 38：一個判準一份）。

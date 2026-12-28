@@ -240,10 +240,10 @@ console.log('\n【C】兩段兩方向（帕路奇亞｜蟲洞）—— 先自己
   chk('C6 ⭐對手沒備戰 ⇒ 只有自己換那一段（chain queue 空），不當掉',
     !rNoOpp.__err && pend(rNoOpp)?.effectKey === 'do-switch' && (rNoOpp.pendingChainQueue ?? []).length === 0,
     `${rNoOpp.__err ?? ''}${pend(rNoOpp)?.effectKey}/${(rNoOpp.pendingChainQueue ?? []).length}`);
-  // ⚠ 自己沒有備戰時前半不執行，後半照做
+  // ⭐v6.771（Rule 40；站長 2026-12-27 判定第 ④ 題，Q[579]、手冊 E-20）：自己沒有備戰 ⇒ 前半沒做，「然後」也不做（舊結論是後半照做）
   const rNoSelf = run('蟲洞', c, { def, selfBench: 0, oppBenchSpec: [{ cid: oppB.id }] });
-  chk('C7 ⭐自己沒備戰 ⇒ 只有「叫對手換」那一段，不當掉',
-    !rNoSelf.__err && pend(rNoSelf)?.effectKey === 'force-opp-swap' && pend(rNoSelf)?.actorIdx === 1,
+  chk('C7 ⭐自己沒備戰 ⇒ 對手也不換，不當掉',
+    !rNoSelf.__err && !pend(rNoSelf),
     `${rNoSelf.__err ?? ''}${pend(rNoSelf)?.effectKey}`);
   chk('C8 哨兵（無備戰分支）：100 點照樣結算', dmgOf(rNoSelf) === 100, String(dmgOf(rNoSelf)));
 }

@@ -14,6 +14,7 @@
  * 共 9 張 I 標寶可夢招式 effect 實裝
  */
 
+import { selfSwapPost, registerHandCostOrFail } from '../../effects';   // ⭐v6.771 自我互換中央
 import type { CardInstance, PlayerState } from '../../types';
 import { registerDiscardBasicEnergyMultiply } from '../../effects'; // v6.069 收斂：棄牌區基本能量張數×N
 import { countEnergyTypeHostAware } from '../../effects';
@@ -27,22 +28,7 @@ import type { AttackPostFn } from '../_shared';
 // ══════════════════════════════════════════════════════════════════════════════
 // helper: 自身換場
 // ══════════════════════════════════════════════════════════════════════════════
-function selfSwapPost(label: string): AttackPostFn {
-  return (state, aIdx, _pool) => {
-    const p = state.players[aIdx];
-    if (p.bench.length === 0) {
-      return addLog(state, `${label}：備戰區無寶可夢可互換`, aIdx);
-    }
-    const s = addLog(state, `${label}：選 1 隻備戰寶可夢與戰鬥場互換`, aIdx);
-    return withPending(s, {
-      type: 'bench-choose',
-      actorIdx: aIdx, sourcePlayerIdx: aIdx,
-      minCount: 0, maxCount: 1,
-      effectKey: 'self-swap-active-bench',
-      params: { label },
-    });
-  };
-}
+// ⭐v6.771：自我互換改用中央 selfSwapPost（換上場後會詢問上場時特性；卡面沒有「若希望」⇒ 必選）。
 
 // 自身下回合無法撤退（對手）— defCantRetreatNextPost equivalent inline
 // v5.802：本地 defCantRetreatNextPost 移除，改用 effects.ts 中央版(含免疫 gate)。
@@ -103,28 +89,7 @@ regPre('千面避役|水射擊', (s) => ({ state: s, damage: 110 }));
 // ══════════════════════════════════════════════════════════════════════════════
 // 5. 蒼炎刃鬼|煉獄斬 — 220 + 手牌 4 基本火能量丟棄；無法則失敗
 // ══════════════════════════════════════════════════════════════════════════════
-regPre('蒼炎刃鬼|煉獄斬', (state, aIdx, pool) => {
-  const player = state.players[aIdx];
-  const fireEnergies = player.hand.filter(c => {
-    const card = pool.get(c.cardId);
-    return card?.supertype === 'Energy' && card.subtype === 'Basic'
-      && (card.pokemonType === 'Fire' || /【火】/.test(card.name));
-  });
-  if (fireEnergies.length < 4) {
-    return { state: addLog(state, '煉獄斬：手牌不足 4 張基本【火】能量，招式失敗', aIdx), damage: 0 };
-  }
-  const toDisc = fireEnergies.slice(fireEnergies.length - 4);
-  const toDiscIids = new Set(toDisc.map(c => c.iid));
-  const s = addLog(state, '煉獄斬：丟棄手牌 4 張基本【火】能量', aIdx);
-  return {
-    state: updatePlayer(s, aIdx, p => ({
-      ...p,
-      hand: p.hand.filter(c => !toDiscIids.has(c.iid)),
-      discard: [...p.discard, ...toDisc],
-    })),
-    damage: 220,
-  };
-});
+registerHandCostOrFail('蒼炎刃鬼|煉獄斬', 'Fire', 4, 220);   // ⭐v6.771 可以選擇不丟（招式失敗）
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 6. 奇魯莉安|呼喚信號 — 0 + 從牌庫選 ≤3 寶可夢卡加手 + 重洗

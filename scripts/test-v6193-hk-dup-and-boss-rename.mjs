@@ -170,14 +170,15 @@ T('⭐⭐⭐ 實跑：以 19630 的卡名發動 → 開 opp-bench picker → 對
     '原本的對手戰鬥寶可夢沒有被換到備戰區');
 });
 
-T('⭐⭐ 行為端：生效的是 supporters_gust 的 factory 版（fail log 含「化石/」）', () => {
+T('⭐⭐ 行為端：生效的是 supporters_gust 的 factory 版（沒有目標時的 log）', () => {
   const NAME = pool.get('19630').name;
   const empty = mkState({ active: inst(BASIC.id) }, { active: inst(BASIC.id), bench: [] });
   ok(mod.TRAINER_GUARDS.get(NAME)(empty, 0, pool) === false, '對手備戰空卻可使用');
   const out = mod.TRAINER_EFFECTS.get(NAME)(empty, 0, pool);
   const last = out.log[out.log.length - 1];
   const msg = typeof last === 'string' ? last : (last?.message ?? '');
-  ok(msg.startsWith(NAME + '：') && msg.includes('化石/'),
+  // Rule 40（v6.771，站長 2026-12-27 判定第 9 題）：沒有目標＝對手沒有備戰寶可夢
+  ok(msg.startsWith(NAME + '：') && msg.includes('對手沒有備戰寶可夢'),
     '生效的不是 factory 版（有別的檔重複註冊把它覆蓋掉了）：' + msg);
 });
 

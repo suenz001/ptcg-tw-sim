@@ -181,7 +181,7 @@ export async function loadRegistry(srcRoot = ROOT) {
     let srcText = '';
     const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); const st = statSync(p); if (st.isDirectory()) walk(p); else if (/\.(ts|svelte)$/.test(n)) srcText += readFileSync(p, 'utf8') + '\n'; } };
     walk(join(srcRoot, 'src/lib/game'));
-    const engineSrc = readFileSync(join(srcRoot, 'src/lib/game/engine.ts'), 'utf8');
+    const engineSrc = readFileSync(join(srcRoot, 'src/lib/game/engine.ts'), 'utf8') + readFileSync(join(srcRoot, 'src/lib/game/effects/_shared.ts'), 'utf8');   // ⭐v6.771 清單搬到 _shared
     const nameHandled = new Set();
     const m = engineSrc.match(/BENCH_FILL_ATTACK_NAMES = new Set<string>\(\[([\s\S]*?)\]\)/);
     if (m) for (const mm of m[1].matchAll(/'([^']+)'/g)) nameHandled.add(mm[1]);

@@ -46,7 +46,7 @@ const C = {
     await use(s, net((k) => (k === 'thumb' ? 100 : null)), async (r) => { r.card(1, { art: false, src: U(1) }); await r.run(12000); assert.equal(r.n('thumb'), 0, '背景不判定'); }, { hidden: true }); },
   /** 三條路都掛 ⇒ 不連發；選縮圖時縮圖自己壞掉也不會來回重抓。 */
   async allDown(s) {
-    for (const pref of ['official', null]) for (const width of [undefined, 840]) await use(s, net(() => 'err', pref), async (r) => { r.card(1, { art: false, width, src: pref || width ? U(1) : T(1) }); await r.run(300000); assert.ok(r.n('thumb') === 1, '縮圖 ' + r.n('thumb')); assert.ok(r.log.length <= 6, '共 ' + r.log.length); const at = r.log.map((x) => x.at); assert.ok(r.log.filter((x, i) => i && x.k === 'official' && at[i] - at[i - 1] < 900).length <= (pref || width ? 0 : 1), '官網不連發'); });
+    for (const pref of ['official', null]) for (const width of [undefined, 840]) await use(s, net(() => 'err', pref), async (r) => { r.card(1, { art: false, width, src: pref || width ? U(1) : T(1) }); await r.run(300000); assert.ok(r.log.length <= 10, '五分鐘共 ' + r.log.length); assert.ok(r.log.filter((x) => x.at > r.log[0].at + 40000).every((x, i, l) => !i || x.at - l[i - 1].at >= 29000), '四次用完後最快 30 秒一次'); const at = r.log.map((x) => x.at); assert.ok(r.log.filter((x, i) => i && x.k === 'official' && at[i] - at[i - 1] < 900).length <= (pref || width ? 0 : 1), '官網不連發'); });
   },
   /** 訊號恢復、換成別張卡 ⇒ 縮圖這條退路重新可用。 */
   async rebind(s) {
@@ -157,10 +157,10 @@ await t('Y HEAD-FAIL：v6.769 上這些都紅', async () => {
 await t('Z 突變：拿掉任一段就紅', async () => {
   const alive = [], mut = async (name, a, b, k) => { assert.equal(SRC.split(a).length, 2, '錨點：' + name); try { await C[k](SRC.replace(a, () => b)); alive.push(name); } catch { /* 預期 */ } };
   await mut('失敗不換縮圖', "    if (useThumb()) return;                                         // v6.770", '    // v6.770', 'down');
-  await mut('盤面備援沒有縮圖', "isUsingOfficialCardImages() ? thumbOf(url) : '', ", '', 'hang'); await mut('放大檢視不等', 'else { startWatch(); watchBig(); }', 'else startWatch();', 'zoom'); await mut('原圖好了不換回', 'if (im && !disposed && original === url) node.src = url;', '', 'zoom');
+  await mut('盤面備援沒有縮圖', "isUsingOfficialCardImages() ? thumb : '', ", '', 'hang'); await mut('放大檢視不等', 'else { startWatch(); watchBig(); }', 'else startWatch();', 'zoom'); await mut('原圖好了不換回', 'if (im && !disposed && original === url) node.src = url;', '', 'zoom');
   await mut('換卡不停背景', 'forgetThumb(); clearBig();\n', 'forgetThumb();\n', 'zoom'); await mut('關閉不停背景', 'clearBig(); settleOfficial(node);\n', 'settleOfficial(node);\n', 'zoom'); await mut('縮圖來回抓', '    if (thumbUsed || !thumb) return false;', '    if (!thumb) return false;', 'allDown');
   await mut('官網連發', 'noted && !thumbBackup && isCard', 'noted && isCard', 'allDown'); await mut('不判定官網掛了', 'officialWait.size > 0 && Date.now() - officialFrom >= OFFICIAL_DOWN_MS', 'false', 'hang'); await mut('有圖出來還判定掛了', "if (result === 'ok') { officialFrom = Date.now(); officialErrors = 0; }", '', 'normal'); await mut('背景也判定', "document.visibilityState === 'hidden' || globalThis.navigator?.onLine === false) officialFrom", 'false) officialFrom', 'normal');
-  await mut('恢復後沒有退路', '{ tries = 0; forgetThumb(); }', 'tries = 0;', 'rebind');
+  // 「恢復後沒有退路」的突變 v6.771 起不會紅：縮圖本來就會一直再試（test-v6771-d 守）
   assert.deepEqual(alive, []);
 });
 console.log(`=== v6.770（官網停機應變）：${pass} PASS / ${fail} FAIL ===`);

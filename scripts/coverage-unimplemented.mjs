@@ -35,8 +35,8 @@ const registered = new Set([...ATTACK_PRE.keys(), ...ATTACK_POST.keys(), ...ATTA
 const cardAtks = new Map();
 for (const k of registered) { const i = k.indexOf('|'); if (i < 0) continue; const c = k.slice(0, i), a = k.slice(i + 1); if (!cardAtks.has(c)) cardAtks.set(c, []); cardAtks.get(c).push(a); }
 
-// 招式名層級 handler：engine.ts BENCH_FILL_ATTACK_NAMES
-const engineSrc = readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8');
+// 招式名層級 handler：effects/_shared.ts BENCH_FILL_ATTACK_NAMES（⭐v6.771 從 engine.ts 搬來）
+const engineSrc = readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8') + readFileSync(join(ROOT, 'src/lib/game/effects/_shared.ts'), 'utf8');
 const nameHandled = new Set();
 { const m = engineSrc.match(/BENCH_FILL_ATTACK_NAMES = new Set<string>\(\[([\s\S]*?)\]\)/); if (m) for (const mm of m[1].matchAll(/'([^']+)'/g)) nameHandled.add(mm[1]); }
 

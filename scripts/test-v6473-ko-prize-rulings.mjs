@@ -4,13 +4,15 @@
  *
  *   裁定 1（維持現狀、鎖住）：「多餘花粉」的寶可夢被中毒、灼傷的寶可夢檢查擊倒，或被揚沙擊倒，**不**多拿獎賞卡 ——
  *     「揚沙、中毒、灼傷的昏厥，是在寶可夢檢查階段，不屬於任何回合」（卡面「在下個自己的回合…昏厥時」不成立）。
- *   裁定 2（修正）：脫殼忍者「脆弱蛻殼」讓對手拿不到獎賞卡時，古舊能量的「每場 1 次」**不算用掉** ——
+ *   ⭐v6.771 裁定 2 已由站長 2026-12-27 判定第 ⑦ 題推翻（官方 Q&A 影藏 × 古舊能量「視為生效」）：現在**算用掉**，
+ *     本守衛的 A／B 改守新結論；下面保留舊裁定原文供查。
+ *   裁定 2（舊，已推翻）：脫殼忍者「脆弱蛻殼」讓對手拿不到獎賞卡時，古舊能量的「每場 1 次」**不算用掉** ——
  *     「那是觸發脫殼忍者的特性，而不是觸發古舊能量效果」。v6.472 以前 engine 主傷害 KO 分支照樣寫成已生效
  *     （effects 側 koPrizesAdjusted 本來就不寫 ⇒ 兩條管線不一致）。
  *
  * 判準（實跑本版與 BASE＝v6.472 的引擎）：
- *   A 主傷害 KO：拉普拉斯ex 擊倒附古舊能量的脫殼忍者 ⇒ 0 張、古舊能量旗標仍是 false  ★HEAD-FAIL
- *   B effects 側（koPrizesAdjusted）同一盤面 ⇒ 旗標同樣是 false（兩條管線一致）
+ *   A 主傷害 KO：拉普拉斯ex 擊倒附古舊能量的脫殼忍者 ⇒ 0 張、古舊能量旗標變 true（v6.771）
+ *   B effects 側（koPrizesAdjusted）同一盤面 ⇒ 旗標同樣是 true（兩條管線一致）  ★HEAD-FAIL
  *   C 對照：一般寶可夢附古舊能量被擊倒 ⇒ 旗標照樣變 true（沒有把古舊能量整個關掉）
  *   D 裁定 1：中毒檢查擊倒帶「多餘花粉 +2」的寶可夢 ⇒ 只拿基本張數、不寫多餘花粉
  *   E 裁定 1：灼傷檢查擊倒同上
@@ -89,8 +91,8 @@ function runAll(M) {
 const CUR = await bundle(ROOT, 'cur');
 const c = runAll(CUR);
 console.log('【本版】' + JSON.stringify(c));
-ok('★★★[A] 主傷害 KO 脫殼忍者（附古舊能量）：0 張、古舊能量旗標不消耗', c.A.taken === 0 && c.A.flag === false, JSON.stringify(c.A));
-ok('★★[B] effects 側同一盤面：0 張、旗標不消耗（兩條管線一致）', c.B.prizes === 0 && c.B.flag === false, JSON.stringify(c.B));
+ok('★★★[A] 主傷害 KO 脫殼忍者（附古舊能量）：0 張、古舊能量算用掉', c.A.taken === 0 && c.A.flag === true, JSON.stringify(c.A));
+ok('★★[B] effects 側同一盤面：0 張、也算用掉（兩條管線一致）', c.B.prizes === 0 && c.B.flag === true, JSON.stringify(c.B));
 ok('★★[C] 對照：一般寶可夢附古舊能量被擊倒 ⇒ 少 1 張、旗標照樣用掉', c.C.taken === 0 && c.C.flag === true, JSON.stringify(c.C));
 ok('★★[D] 裁定 1：中毒檢查擊倒「多餘花粉 +2」的寶可夢 ⇒ 只拿 1 張、不寫多餘花粉', c.D.ko && c.D.taken === 1 && !c.D.pollen, JSON.stringify(c.D));
 ok('★★[E] 裁定 1：灼傷檢查擊倒同上', c.E.taken === 1 && !c.E.pollen, JSON.stringify(c.E));
@@ -103,7 +105,7 @@ else {
   execFileSync('tar', ['-x', '-C', bd], { input: tar });
   const b = runAll(await bundle(bd, 'base'));
   console.log('【BASE】' + JSON.stringify(b));
-  ok('★★★[HEAD-FAIL A] v6.472：脆弱蛻殼歸 0 時古舊能量旗標被用掉', b.A.taken === 0 && b.A.flag === true, JSON.stringify(b.A));
+  ok('★★★[HEAD-FAIL B] v6.472：effects 側脆弱蛻殼歸 0 時沒有把古舊能量算用掉（兩條管線不一致）', b.B.prizes === 0 && b.B.flag === false && b.A.flag === true, JSON.stringify({ A: b.A, B: b.B }));
   ok('★★[F] 其餘張數與 v6.472 相同（B／C／D／E）', b.B.prizes === c.B.prizes && b.C.taken === c.C.taken && b.D.taken === c.D.taken && b.E.taken === c.E.taken, JSON.stringify({ b, c }));
 }
 

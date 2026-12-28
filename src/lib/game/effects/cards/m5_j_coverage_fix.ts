@@ -11,6 +11,7 @@ import {
 } from '../_shared';
 import type { CardInstance } from '../../types';
 import { isBasicEnergyOfType } from '../../engine';
+import { dealAttackDamageToOwnPokemon } from '../../effects';
 
 // ── ① 薩戮德｜後投 — 30 + 自己選 1 隻備戰寶可夢也受 30（不計弱抗）──────────
 //   卡面：「自己的1隻備戰寶可夢也受到30點傷害。[在備戰區不計算弱點・抵抗力。]」
@@ -29,15 +30,8 @@ regPost('薩戮德|後投', (state, aIdx) => {
     params: { amount: 30 },
   });
 });
-regR('m5j-zarude-backthrow', (state, aIdx, iids, params) => {
-  if (iids.length === 0) return state;
-  const amount = (params?.amount as number | undefined) ?? 30;
-  const tid = iids[0];
-  return updatePlayer(state, aIdx, p => ({
-    ...p,
-    bench: p.bench.map(b => b.iid === tid ? { ...b, damage: (b.damage ?? 0) + amount } : b),
-  }));
-});
+regR('m5j-zarude-backthrow', (state, aIdx, iids, params, pool) =>   // ⭐v6.771 自己備戰走唯一入口
+  dealAttackDamageToOwnPokemon(state, aIdx, iids.slice(0, 1), Number(params?.amount ?? 30), pool, '後投', { logHits: true }));
 
 // ── ② 盔甲鳥｜鋼鐵利刃 — 40× 從手牌丟最多 2 張基本【鋼】能量，造成張數×40 ────
 //   卡面：「從自己的手牌將最多2張「基本【鋼】能量」卡丟棄，造成其張數×40點傷害。」

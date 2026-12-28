@@ -34,6 +34,7 @@
  * 鐵律：純傷害招式（無 effect 文）不在此檔；恢復／互換／搜尋等流程由 pendingSelection 處理。
  */
 
+import { selfSwapPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import type { CardInstance, GameState, PlayerState } from '../../types';
 import { hasOakEye, fireOnHandEnergyAttached } from '../_shared'; // v5.789 監視之眼 gate；v6.164 從手牌附能→對手反應
 import { applyHandAttachReactions } from './v3000_g3_wave2'; // v6.164 從手牌附能→自方瑪機雅娜｜自動治癒
@@ -49,7 +50,7 @@ import { energyMatchesType } from '../_shared';
 import { logPickedCards } from '../_shared'; // v6.097 揭示卡名中央來源
 import type { AttackPostFn } from '../_shared';
 import { isBasicEnergyOfType, getEnergyUnits, getEffectiveHP } from '../../engine';
-import { flipCoinsWithLog, canApplyAttackEffectToTarget, koTargetByAttackEffect, relocateOwnCounterToOpp, discardOppActiveEnergyPost } from '../../effects'; // v5.825 改放指示物中央管線
+import { flipCoinsWithLog, canApplyAttackEffectToTarget, koTargetByAttackEffect, relocateOwnCounterToOpp, discardOppActiveEnergyPost, hitBenchAllForCard, dealSelfDamage } from '../../effects'; // v5.825 改放指示物中央管線
 
 // ── 01. 大嘴娃｜雙重食客 — 60× 丟棄手牌能量張數 ─────────────────────────────
 // JSON：「從自己的手牌將最多2張能量卡丟棄，造成其張數×60點傷害。」
@@ -227,31 +228,12 @@ regPost('古劍豹|狡兔三窟', (state, aIdx, pool, action) => {
   const _chosenIids = action?.discardedEnergyIids;
   const _choseYes = _chosenIids === undefined ? true : _chosenIids.length >= 1;
   if (!_choseYes) return addLog(state, '狡兔三窟：選擇「否」 — 不互換', aIdx);
-  const _cb: AttackPostFn = (state, aIdx, _pool) => {
-  const p = state.players[aIdx];
-  if (p.bench.length === 0) {
-    return addLog(state, '狡兔三窟：備戰區無寶可夢，無法互換', aIdx);
-  }
-  const s = addLog(state, '狡兔三窟：選 1 隻備戰寶可夢與戰鬥場互換', aIdx);
-  return withPending(s, {
-    type: 'bench-choose',
-    actorIdx: aIdx, sourcePlayerIdx: aIdx,
-    minCount: 0, maxCount: 1,
-    effectKey: 'self-swap-active-bench',
-    params: { label: '狡兔三窟' },
-  });
-};
-  return _cb(state, aIdx, pool);
+  return selfSwapPost('狡兔三窟')(state, aIdx, pool);   // ⭐v6.771 自我互換走中央（換上場後會詢問上場時特性）
 });
 
 // ── 10. 掘地兔｜地震 — 140 + 自己備戰各 30 ───────────────────────────────────
 regPre('掘地兔|地震', (s, _a, _p) => ({ state: s, damage: 140 }));
-regPost('掘地兔|地震', (state, aIdx, pool) => {
-  return updatePlayer(state, aIdx, p => ({
-    ...p,
-    bench: p.bench.map(b => ({ ...b, damage: b.damage + 30 })),
-  }));
-});
+regPost('掘地兔|地震', (state, aIdx, pool) => hitBenchAllForCard(state, aIdx, aIdx, 30, pool, '地震'));   // ⭐v6.771 自己備戰走唯一入口
 
 // ── 11. 九尾｜九尾狐搬動 — 選備戰，搬指示物到對手戰鬥場 ───────────────────────
 regPre('九尾|九尾狐搬動', (s, _a, _p) => ({ state: s, damage: 0 }));
@@ -376,7 +358,9 @@ regPost('藍鱷|咬碎', (state, aIdx, pool) => {
 });
 
 // ── 20-21. 雷吉艾斯ex / 雷吉斯奇魯ex｜雷吉充能 — 從棄牌區挑 ≤2 基本【水/鋼】 ───
-function regiChargePost(label: string, energyType: 'Water' | 'Metal') {
+/** ⭐v6.771：雷吉洛克ex 也走這一支；招式「選擇最多」⇒ 可以選 0（站長 2026-12-27 判定第 11 題；手冊 D-05、E-33、Q[1017]）。 */
+export function regiChargePost(label: string, energyType: 'Water' | 'Metal' | 'Fighting') {
+  const zh = { Water: '水', Metal: '鋼', Fighting: '鬥' }[energyType];
   return (state: import('../../types').GameState, aIdx: 0 | 1, pool: Map<string, import('$lib/cards/types').Card>) => {
     const player = state.players[aIdx];
     const candidates = player.discard.filter(c => {
@@ -384,15 +368,15 @@ function regiChargePost(label: string, energyType: 'Water' | 'Metal') {
       return cc?.supertype === 'Energy' && cc.subtype === 'Basic' && energyMatchesType(cc, energyType);
     });
     if (candidates.length === 0) {
-      return addLog(state, `${label}：棄牌區無基本【${energyType === 'Water' ? '水' : '鋼'}】能量`, aIdx);
+      return addLog(state, `${label}：棄牌區無基本【${zh}】能量`, aIdx);
     }
-    const s = addLog(state, `${label}：從棄牌區選最多 2 張基本【${energyType === 'Water' ? '水' : '鋼'}】能量附自身`, aIdx);
+    const s = addLog(state, `${label}：從棄牌區選最多 2 張基本【${zh}】能量附自身`, aIdx);
     return withPending(s, {
       type: 'discard-search',
       actorIdx: aIdx, sourcePlayerIdx: aIdx,
-      minCount: 0, maxCount: 2,
+      minCount: 0, maxCount: Math.min(2, candidates.length),
       effectKey: 'regi-charge',
-      params: { label, validIids: candidates.map(c => c.iid) },
+      params: { label, validIids: candidates.map(c => c.iid), allowSkipZero: true },
     });
   };
 }
@@ -438,12 +422,7 @@ regPost('故勒頓ex|衝擊打擊', (state, aIdx, _pool) => {
 
 // ── 27. 青木的勇士雄鷹｜勇鳥猛攻 — 120 + 自傷 30 ────────────────────────────
 regPre('青木的勇士雄鷹|勇鳥猛攻', (s, _a, _p) => ({ state: s, damage: 120 }));
-regPost('青木的勇士雄鷹|勇鳥猛攻', (state, aIdx, _pool) => {
-  return updatePlayer(state, aIdx, p => ({
-    ...p,
-    active: p.active ? { ...p.active, damage: p.active.damage + 30 } : null,
-  }));
-});
+regPost('青木的勇士雄鷹|勇鳥猛攻', (state, aIdx, pool) => dealSelfDamage(state, aIdx, 30, pool, '勇鳥猛攻'));   // ⭐v6.771 改走中央（算弱抗）
 
 // ── 12. 信使鳥｜幸福禮物 — 雙方各選 ≤3 基本能量附加（v4.36 真正逐張選目標） ──
 // 卡面：「雙方玩家若希望，各自從自己的手牌選擇最多 3 張基本能量卡，
@@ -517,6 +496,7 @@ function luckyGiftDistribute(
     });
     const tname = pool.get(target.cardId)?.name ?? '?';
     s = addLog(s, `幸福禮物：場上唯一目標 → ${allIids.length} 張能量全附到 ${tname}`, actorIdx);
+    s = applyHandAttachReactions(s, actorIdx, target.iid, pool, allIids.length);   // ⭐v6.771 備戰 0 隻的捷徑原本漏了唯一出口（第 3 題）
     if (phase === 'opp') return luckyGiftSelfPickPhase(s, attackerIdx, pool);
     return s;
   }

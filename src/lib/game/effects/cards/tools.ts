@@ -28,14 +28,14 @@ import type { Card, EnergyType } from '$lib/cards/types';
 import { megaExAttackerAndNonMegaHolder, luxuryBombGateOk } from '../../selection-filter'; // ⭐v6.402 超級進化ex 打非超級進化ex 的唯一判準（下沉 leaf，避免 effects→tools 反向 edge）；本檔不再自己呼叫 isMegaExCard
 import type { GameState, CardInstance } from '../../types';
 import type { EffectFn } from '../_shared';
-import { isRocketTeamPokemonCard } from '../_shared';   // ⭐v6.534
+import { isRocketTeamPokemonCard, getAllAttachedTools } from '../_shared';   // ⭐v6.534
 import {
   TRAINER_EFFECTS,
   PENDING_REFRESH_ON_POP,   // v6.215 佇列取出時重算 picker params
   reg, regR, regG, regPost,
   TRAINER_GUARDS,  // v6.072 自動 Tool guard：已自訂 guard 的道具不覆蓋
   addLog, updatePlayer, withPending, shuffle,
-  hasMultiToolRelay, isLotomFamily,
+  hasMultiToolRelay, isLotomFamily, koEnergyStillInDiscard,
 } from '../_shared';
 // v3.66：規則寶可夢統一判定 helper
 import { isRulePokemon, computeRetreatCostForKOedActive } from '../../engine';  // v6.136 沉重接力棒判有效撤退費
@@ -211,16 +211,22 @@ TOOL_ON_KO.set('希望護身符', (state, dIdx, _aIdx, _pool, _koInst) => {
     return addLog(state, '希望護身符：牌庫為空', dIdx);
   }
   state = addLog(state, '希望護身符：從牌庫任意選擇最多 3 張卡加手牌並重洗', dIdx);
+  // ⭐v6.771（站長 2026-12-27 判定第 20 題）：「任意選擇」牌庫有牌就必須選 1 張以上（官方 Q&A 託付願望／仙后／青草命令同句型，v6.126）
   return withPending(state, {
     type: 'deck-search',
     actorIdx: dIdx, sourcePlayerIdx: dIdx,
-    minCount: 0, maxCount: Math.min(3, state.players[dIdx].deck.length),
+    minCount: 1, maxCount: Math.min(3, state.players[dIdx].deck.length),
     filter: 'any',
     effectKey: 'search-to-hand-reshuffle',
     // v6.097：希望護身符 卡面「…從自己的牌庫任意選擇最多3張卡加入手牌。並且重洗牌庫。」
     //   **沒有**「在給對手看過後」→ 卡名不可對外公開。
-    params: { privateReveal: true },
+    params: { privateReveal: true, koDeckSearch: true },
   });
+});
+// ⭐v6.771 昏厥時的「必選」牌庫視窗排隊期間，牌庫可能已被前一個效果拿光（最後鎖鏈＋希望護身符）⇒ 沒得選就收掉
+PENDING_REFRESH_ON_POP.set('search-to-hand-reshuffle', (state, sel) => {
+  if (sel.params?.koDeckSearch !== true || state.players[sel.sourcePlayerIdx].deck.length > 0) return { state, sel };
+  return { state: addLog(state, '牌庫已經沒有卡，不再選擇', sel.actorIdx), sel: null };
 });
 // v2.233 升級為玩家自選 + 逐張分配（之前簡化為「最近 3 張基本能量自動附第 1 個備戰」）
 //   卡面：「選擇最多 3 張那隻寶可夢身上附加的基本能量卡，以任意方式改附於
@@ -277,6 +283,13 @@ TOOL_ON_KO.set('沉重接力棒', (state, dIdx, _aIdx, pool, koInst) => {
     },
   });
   // <<< v6673-heavy-baton-all-candidates
+});
+// ⭐v6.771 排在別的「昏厥時」效果後面 ⇒ 浮上來時只剩還在棄牌區的能量可選；一張都不剩就不開視窗
+PENDING_REFRESH_ON_POP.set('heavy-baton-pick-energies', (state, sel) => {
+  const left = koEnergyStillInDiscard(state, sel);
+  if (left.length === 0) return { state: addLog(state, '沉重接力棒：已沒有可改附的基本能量，效果結束', sel.actorIdx), sel: null };
+  return { state, sel: { ...sel, params: { ...sel.params, validIids: left,
+    titleOverride: `沉重接力棒：選擇 0∼${Math.min(HEAVY_BATON_MAX_PICK, left.length)} 張基本能量改附於備戰寶可夢` } } };
 });
 regR('heavy-baton-pick-energies', (st, idx, energyIids, _params, pool) => {
   // >>> v6673-heavy-baton-all-candidates
@@ -459,6 +472,7 @@ registerToolOnDamagedAndKO('幸運頭盔', (state, dIdx) => {
 });
 // v2.170 凸凸頭盔：受傷時對攻擊方 +20 傷害（2 個傷害指示物）
 registerToolOnDamagedAndKO('凸凸頭盔', (state, _dIdx, aIdx) => {
+  if (!state.players[aIdx].active) return state;   // ⭐v6.771 使用招式的寶可夢已不在場上 ⇒ 不放、也不寫「放置」
   return updatePlayer(addLog(state, '凸凸頭盔：對攻擊方放置 2 個傷害指示物（+20）', null), aIdx, p => {
     if (!p.active) return p;
     return { ...p, active: { ...p.active, damage: p.active.damage + 20 } };
@@ -506,22 +520,33 @@ registerToolOnDamagedAndKO('逆境保險', (state, dIdx, aIdx, _dmg, pool, _atkI
     return { ...p, deck: p.deck.slice(taken.length), hand: [...p.hand, ...taken] };
   });
 });
-registerToolOnDamagedAndKO('奢華炸彈', (state, dIdx, aIdx, _dmg, _pool, _atkIid, holder) => {
-  // 反彈 120 傷害到攻擊方，且道具丟棄
-  // ⭐v6.386：丟棄只在「holder 還站在戰鬥位」時做。holder 被這一招打死時，道具已經隨著
-  //   holder 一起進棄牌區；此時若照舊讀 players[dIdx].active，會把**補位上來的新寶可夢**
-  //   身上的道具誤丟掉（實測目前 active 為 null 所以沒出事，但那是巧合不是保證）。
+// >>> v6771-counters-then-discard
+/**
+ * ⭐v6.771（站長 2026-12-27 判定第 4 題；官方 Q&A 霓虹魚V｜水迴旋 × 奢華炸彈：不能放、也「不丟棄」）
+ *   「在使用招式的寶可夢身上放置 N 個傷害指示物。然後，將這張卡丟棄。」的唯一實作：
+ *   前半做不到（使用招式的寶可夢已不在場上）⇒ 後半也不做，道具留著。
+ *   丟的是持有者身上「這一張」（依卡名找，含多重轉接的第 2 張）；持有者已昏厥離場 ⇒ 道具已隨牠進棄牌區。
+ */
+function placeCountersThenDiscardTool(
+  state: import('../../types').GameState, dIdx: 0 | 1, aIdx: 0 | 1, holder: CardInstance | null,
+  toolName: string, counters: number, log: string, pool: Map<string, import('$lib/cards/types').Card>,
+): import('../../types').GameState {
+  if (!state.players[aIdx].active) return state;
+  state = updatePlayer(state, aIdx, p => ({ ...p, active: { ...p.active!, damage: p.active!.damage + counters * 10 } }));
   state = updatePlayer(state, dIdx, p => {
-    if (!p.active || !holder || p.active.iid !== holder.iid || !p.active.toolAttached) return p;
-    const tool = p.active.toolAttached;
-    return { ...p, active: { ...p.active, toolAttached: undefined }, discard: [...p.discard, tool] };
+    if (!p.active || !holder || p.active.iid !== holder.iid) return p;
+    const tool = getAllAttachedTools(p.active).find(t => pool.get(t.cardId)?.name === toolName);
+    if (!tool) return p;
+    const active: CardInstance = p.active.toolAttached?.iid === tool.iid
+      ? { ...p.active, toolAttached: undefined }
+      : { ...p.active, extraTools: (p.active.extraTools ?? []).filter(x => x.iid !== tool.iid) };
+    return { ...p, active, discard: [...p.discard, tool] };
   });
-  state = updatePlayer(state, aIdx, p => {
-    if (!p.active) return p;
-    return { ...p, active: { ...p.active, damage: p.active.damage + 120 } };
-  });
-  return addLog(state, '奢華炸彈：反彈 120 傷害！', null);
-});
+  return addLog(state, log, null);
+}
+// <<< v6771-counters-then-discard
+registerToolOnDamagedAndKO('奢華炸彈', (state, dIdx, aIdx, _dmg, pool, _atkIid, holder) =>
+  placeCountersThenDiscardTool(state, dIdx, aIdx, holder, '奢華炸彈', 12, '奢華炸彈：反彈 120 傷害！', pool));
 
 // v4.897 豪邁炸彈（M5 PokemonTool）— 240+ 超級進化ex 招式傷害 → 反擊 12 指示物
 // 卡面：「附有這張卡的寶可夢（『超級進化ex』除外），在戰鬥場受到對手『超級進化ex』
@@ -543,31 +568,10 @@ TOOL_ON_DAMAGED.set('豪邁炸彈', (state, dIdx, aIdx, baseDamage, pool) => {
   const dCard = pool.get(dPlayer.active.cardId);
   if (!luxuryBombGateOk(baseDamage, aCard, dCard)) return state;
   // <<< v6402-luxury-bomb-tool
-  // 找出 defender 身上對應的「豪邁炸彈」instance（含 toolAttached + extraTools）
-  const allTools: CardInstance[] = [];
-  if (dPlayer.active.toolAttached) allTools.push(dPlayer.active.toolAttached);
-  if (dPlayer.active.extraTools) allTools.push(...dPlayer.active.extraTools);
-  const luxuryBombInst = allTools.find(t => pool.get(t.cardId)?.name === '豪邁炸彈');
-  if (!luxuryBombInst) return state;
-  // 1. 把該 豪邁炸彈 從 defender 移到棄牌堆
-  state = updatePlayer(state, dIdx, p => {
-    if (!p.active) return p;
-    let active = p.active;
-    if (active.toolAttached?.iid === luxuryBombInst.iid) {
-      active = { ...active, toolAttached: undefined };
-    } else if (active.extraTools) {
-      active = { ...active, extraTools: active.extraTools.filter(x => x.iid !== luxuryBombInst.iid) };
-    }
-    return { ...p, active, discard: [...p.discard, luxuryBombInst] };
-  });
-  // 2. 攻擊方 +120 傷害（12 個指示物）
-  state = updatePlayer(state, aIdx, p => {
-    if (!p.active) return p;
-    return { ...p, active: { ...p.active, damage: p.active.damage + 120 } };
-  });
-  return addLog(state,
-    `豪邁炸彈：${aCard?.name ?? '?'} 受到 ${baseDamage} 點超級進化ex 招式傷害（≥240） → 放 12 個傷害指示物（+120）！道具丟棄`,
-    null);
+  if (!getAllAttachedTools(dPlayer.active).some(t => pool.get(t.cardId)?.name === '豪邁炸彈')) return state;
+  // ⭐v6.771 放 12 個傷害指示物、然後丟棄：與奢華炸彈同一份
+  return placeCountersThenDiscardTool(state, dIdx, aIdx, dPlayer.active, '豪邁炸彈', 12,
+    `豪邁炸彈：${aCard?.name ?? '?'} 受到 ${baseDamage} 點超級進化ex 招式傷害（≥240） → 放 12 個傷害指示物（+120）！道具丟棄`, pool);
 });
 
 // v2.210 手持循環扇：受傷未 KO 時，holder 從 attacker.active 選 1 個能量，

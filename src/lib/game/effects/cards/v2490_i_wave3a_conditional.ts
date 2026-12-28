@@ -31,6 +31,7 @@ import { canApplyEffectToTarget } from '../../defense';
 import { flipCoinsWithLog, countAttachedEnergyAsUnits, countEnergyTypeHostAware, prizesConditionPre } from '../../effects';
 // ⭐v6.413：「對手所有備戰各受 N」的中央實作（取代本檔原本的自跑迴圈）
 import { snipeAllOppBenchDamage } from '../../effects';
+import { dealAttackDamageToOwnPokemon, dealSelfDamage } from '../../effects';   // ⭐v6.771 自己側唯一入口
 import { dealAttackDamageToTarget } from '../../effects';   // ⭐v6.535 備戰狙擊收斂中央
 import { oppCountersMultiplyPre } from '../../effects'; // ⭐v6.399 收斂：對手傷害指示物 × N（中央唯一一份）
 
@@ -147,7 +148,7 @@ function snipeAllOppBenchPost(amount: number, label: string): AttackPostFn {
 // >>> v6536-both-bench-central
 // ⭐⭐⭐v6.536：對手側改走中央 snipeAllOppBenchDamage（原本 raw `+N`、只有 canApplyEffectToTarget：
 //   備戰的擲幣免傷、備戰減傷、受傷反擊、防昏厥、中央 KO 與獎賞都漏）。
-//   自己那一側不是「對手的招式」⇒ 維持直接加傷害、不套免疫閘（v5.268：自傷不受花之帷幔保護）。
+//   自己那一側不是「對手的招式」⇒ 不套「對手的」型免疫（v5.268：自傷不受花之帷幔保護）；⭐v6.771 改走自己側的唯一入口。
 //   ⚠ 自己那一側先取快照：對手側的反擊不會改變自己的備戰名單，但仍以招式開始時為準。
 function snipeAllBothBenchPost(amount: number, label: string): AttackPostFn {
   return (state, aIdx, pool) => {
@@ -155,9 +156,8 @@ function snipeAllBothBenchPost(amount: number, label: string): AttackPostFn {
     // ⭐v6.536（Fable 審查 P1-1）：雙方同時受傷 ⇒ 對手側取完獎賞也不停（中央迴圈已收回終局），自己側照常結算。
     const s = snipeAllOppBenchDamage(state, aIdx, amount, pool, label);
     if (s.phase === 'game-over' || ownIids.size === 0) return s;
-    const players = [...s.players] as [PlayerState, PlayerState];
-    players[aIdx] = { ...players[aIdx], bench: players[aIdx].bench.map(b => ownIids.has(b.iid) ? { ...b, damage: (b.damage ?? 0) + amount } : b) };
-    return addLog({ ...s, players }, `${label}：自己的所有備戰寶可夢各受到 ${amount} 點傷害`, aIdx);
+    // ⭐v6.771 自己備戰走唯一入口
+    return dealAttackDamageToOwnPokemon(addLog(s, `${label}：自己的所有備戰寶可夢各受到 ${amount} 點傷害`, aIdx), aIdx, [...ownIids], amount, pool, label);
   };
 }
 // <<< v6536-both-bench-central
@@ -298,13 +298,7 @@ regPre('捷克羅姆ex|電爆發', (state, aIdx, _pool) => {
   const s = addLog(state, `電爆發：對手已獲得獎賞 ${taken} 張 → 130 + ${taken}×50 = ${dmg}`, aIdx);
   return { state: s, damage: dmg };
 });
-regPost('捷克羅姆ex|電爆發', (state, aIdx, _pool) => {
-  const players = [...state.players] as [PlayerState, PlayerState];
-  const p = { ...players[aIdx] };
-  if (p.active) p.active = { ...p.active, damage: (p.active.damage ?? 0) + 30 };
-  players[aIdx] = p;
-  return addLog({ ...state, players }, '電爆發：自身受到 30 點傷害', aIdx);
-});
+regPost('捷克羅姆ex|電爆發', (state, aIdx, pool) => dealSelfDamage(state, aIdx, 30, pool, '電爆發'));   // ⭐v6.771 改走中央（算弱抗）
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 4. D 對手戰鬥場能量數 ×K（2 張）

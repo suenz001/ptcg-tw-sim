@@ -48,11 +48,6 @@ function selfSwitchToFirstBench(state: GameState, aIdx: 0 | 1, label: string): G
   return updatePlayer(addLog(state, `${label}：與備戰寶可夢互換`, aIdx), aIdx, (pl) => ({ ...pl, active: newActive, bench: newBench }));
 }
 
-// v5.438：委派中央 dealSelfDamage（自傷收斂）。
-function addSelfDamage(state: GameState, aIdx: 0 | 1, amount: number, label: string): GameState {
-  return dealSelfDamage(state, aIdx, amount, undefined, label);
-}
-
 // J-mark batch v2.348：remaining P1 simple statuses / revenge / coin status.
 
 // 躲藏：擲 1 次硬幣，正面則下個對手回合免疫招式傷害（現有引擎以 damageReduceNextHit 表示）。
@@ -84,7 +79,7 @@ regPost('焰后蜥ex|剋命銳爪', (state, aIdx, pool) => {
 // 龍王蠍｜危害之尾：100，自身 70，對手中毒+麻痺。
 regPre('龍王蠍|危害之尾', (state) => ({ state, damage: 100 }));
 regPost('龍王蠍|危害之尾', (state, aIdx, pool) => {
-  let s = addSelfDamage(state, aIdx, 70, '危害之尾');
+  let s = dealSelfDamage(state, aIdx, 70, pool, '危害之尾');
   s = applyDefStatuses(s, aIdx, ['poisoned', 'paralyzed'], '危害之尾', pool);
   return s;
 });

@@ -353,6 +353,7 @@ function buildScavengeOptions(state: import('../../types').GameState, aIdx: 0 | 
 regPost('泡沫栗鼠|掃除', (state, aIdx, pool) => {
   const opts = buildScavengeOptions(state, aIdx, pool);
   if (opts.length === 0) return addLog(state, '掃除：對手場上無可丟棄的道具', aIdx);
+  opts.push({ id: 'end', text: '✋ 不丟棄' });   // ⭐v6.771 招式「選擇最多」可以選 0（判定第 9 題）
   return withPending(addLog(state, '掃除：從對手場上選 1 張道具丟棄（最多 2 張）', aIdx), {
     type: 'modal-choice',
     actorIdx: aIdx, sourcePlayerIdx: aIdx,
@@ -364,7 +365,7 @@ regPost('泡沫栗鼠|掃除', (state, aIdx, pool) => {
 regR('scavenge-tool-pick', (state, aIdx, iids, params, pool) => {
   if (iids.length === 0) return state;
   const choice = iids[0];
-  if (choice === 'end') return addLog(state, '掃除：玩家選擇不丟第 2 張', aIdx);
+  if (choice === 'end') return addLog(state, params?.picksLeft === 2 ? '掃除：玩家選擇不丟棄' : '掃除：玩家選擇不丟第 2 張', aIdx);
   const segs = choice.split(':');
   const pIdx = parseInt(segs[0]) as 0 | 1;
   const targetIid = segs[1];

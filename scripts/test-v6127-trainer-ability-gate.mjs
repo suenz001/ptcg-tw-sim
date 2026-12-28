@@ -83,9 +83,9 @@ function mk({ deck = 0, hand = 1, discard = 0, myActive = PLAIN_PK, oppActive = 
   };
 }
 const gate = (n, st) => {
-  const g = mod.TRAINER_GUARDS.get(n);
-  ok(g, `${n} 沒有 regG —— 條件不符時會白白消耗一張卡`);
-  return g(st, 0, pool);
+  // Rule 40（v6.771，站長 2026-12-27 判定第 ①②③ 題）：牌庫 0 張的判準收斂成 usable-gates 一份、由 canPlayTrainer 先問
+  //   ⇒ 不再要求每張各有一支 regG，改問玩家真正會過的那一關（打不打得出去）。
+  return mod.canPlayTrainer(n, st, 0, pool);
 };
 
 console.log('① 純牌庫型：牌庫為空 → 不能使用（官方 L821）');
@@ -150,19 +150,17 @@ T('⭐⭐ 管理員：牌庫空**且**沒有居民會館才擋（多部效果卡
   }
 });
 
-console.log('②b ⭐ 站長裁定（v6.128）：多部效果卡灰區三張，牌庫空時**不能執行**');
+console.log('②b ⭐ 牌庫 0 張：看效果執行完現狀有沒有變動（站長 2026-12-28 改判，取代 v6.128）');
 
-// 這三張牌庫空時仍有第二段（棄手牌／回合結束）能執行，依官方 L833 阿楓／L1712 夜間學院的
-// 「一部分能執行就可用」通則原本可能放行 —— 但那半段對玩家**只有壞處**。
-// 站長 2026-08-08 裁定：主效果無法執行就不能使用，不讓玩家誤按而只吃到代價。
-for (const n of ['納莉', '丹瑜', '小霞的朝氣']) {
-  T(`${n}：牌庫空 → 不能使用（站長裁定，不讓玩家只吃到代價）`, () => {
+// 納莉：效果一開始就是「從牌庫抽出4張」；小霞的朝氣：沒有能量可附 ⇒ 不能用。
+for (const n of ['納莉', '小霞的朝氣']) {
+  T(`${n}：牌庫空 → 不能使用（結果不會讓現狀有變動）`, () => {
     ok(byName.has(n), `${n} 不在 live HIJ 卡池`);
-    ok(gate(n, mk({ deck: 0 })) === false,
-      `${n} 牌庫空卻可以使用 —— 主效果（抽卡／搜能量）無法執行，只剩棄手牌／結束回合的代價`);
+    ok(gate(n, mk({ deck: 0 })) === false, `${n} 牌庫空卻可以使用`);
     ok(gate(n, mk({ deck: 10 })) === true, `${n} 牌庫有牌卻被擋`);
   });
 }
+// 丹瑜、青木的手法：「將自己的手牌全部丟棄」是效果 ⇒ 棄牌區會增加、可以用；只剩這一張又沒牌庫時的行為由 test-v6771-c 鎖。
 
 console.log('③ 特性：幸福蛋ex｜幸福切換（原本完全沒有 gate）');
 
@@ -193,8 +191,7 @@ T('⭐⭐ 卡面「從自己的牌庫抽出N張卡」的 HIJ 訓練家，都必�
     const t = c.rulesText || '';
     // 只挑「單一效果就是抽卡」的（有第二段效果的另有官方判準，見檔頭「多部效果卡」）
     if (!/^從自己的牌庫抽出\d+張卡。$/.test(t.trim())) continue;
-    const g = mod.TRAINER_GUARDS.get(name);
-    if (!g || g(mk({ deck: 0 }), 0, pool) !== false) miss.push(`${name}：${t.trim()}`);
+    if (mod.canPlayTrainer(name, mk({ deck: 0 }), 0, pool) !== false) miss.push(`${name}：${t.trim()}`);
   }
   ok(miss.length === 0,
     '這些純抽卡訓練家在牌庫為空時仍可使用（白白消耗一張卡，官方 L821 明文「不可以」）：\n      '

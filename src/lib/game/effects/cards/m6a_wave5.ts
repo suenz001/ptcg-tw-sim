@@ -138,7 +138,7 @@ regPost('莫魯貝可|選點心', millSelfThenPickOneToHandPost(3, '選點心'))
 //     （中央 `discardSearchToHandPost` 的 minCount = 1；`discard-to-hand` 已列在
 //      `scripts/test-v6125-optional-picker-skip.mjs` 的 MANDATORY_BY_SITE_RULE）。
 //   ⚠ 同措辭正對照：鐵斑葉｜補全之網、破破舵輪｜救援船錨（最多 2 張寶可夢）。
-regPost('皮卡丘|存起來', discardSearchToHandPost(2, 'BasicEnergy', '存起來'));
+regPost('皮卡丘|存起來', discardSearchToHandPost(2, 'BasicEnergy', '存起來', true));
 
 // 082/103 帝牙盧卡｜反轉時間 [C] dmg=''：
 //   從自己的棄牌區選擇寶可夢卡與基本能量卡合計最多3張，在給對手看過後放回牌庫並重洗。

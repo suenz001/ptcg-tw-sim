@@ -31,7 +31,7 @@ import {
 import { hasEffectivePokemonType } from '../../effects';  // v6.207 中央「場上有效屬性」述詞
 import { peekOppPickToDeckBottomPost } from '../../effects'; // ⭐v6.349 「查看對手手牌→選1張→放回對手牌庫下方」中央管線
 import { joinCardNames, abilityUsedAfterSwap, toBareCard, buildDevolvedInstance, devolvableLayers } from '../_shared'; // v5.993 rescue 回牌庫裸化 + v6.020 buildDevolvedInstance(修奇異時鐘 TS2304 runtime 炸彈) + v6.330 devolvableLayers
-import { tryPromptPromoteActive, PENDING_REFRESH_ON_POP } from '../_shared';
+import { tryPromptPromoteActive, promptPromoteAfterThen, PENDING_REFRESH_ON_POP } from '../_shared';
 import { switchRetreatOrderInfo, switchRetreatOrderPending, fireSwitchRetreatAbility } from '../../effects';   // ⭐v6.548 回備戰特性 × 訓練家 的順序（中央）
 import { promoteOppBenchToActive } from '../_shared';  // ⭐ v6.174 換場目標解析失敗一律 no-op + 據實 log
 import { deckWithCardsToBottom } from '../_shared'; // v6.124 「重洗放回牌庫下方」中央管線
@@ -47,6 +47,8 @@ import { healActiveAndCureOneCondition, canHealOrCureActive } from '../../effect
 import { applyOppActiveReturnedToBenchTriggers } from '../../engine'; // v5.831
 import type { CardInstance, GameState } from '../../types';
 import type { Card } from '$lib/cards/types'; // v5.861 重新啟動箱逐張分配 chain 型別
+import { regTrainerTargets, regTrainerTargetOptions } from '../../trainer-target-registry';   // ⭐v6.771 選對手目標的物品／支援者（登記）
+import { immuneSwapPick, immuneTargetPick, trainerTargets, trainerTargetParams } from '../swap-immune';   // ⭐v6.771 免疫目標：可以選、沒有效果（唯一一份）
 import { isBasicEnergyOfType, isBasicPokemonCard, isBasicPokemonOnField } from '../../selection-filter'; // v6.210：基本能量屬性判定收斂中央述詞（leaf，Check O 安全）／v6.251 場上【基礎】與卡片【基礎】兩個視角的中央述詞
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -75,9 +77,11 @@ reg('急進開關', rushSwitchEffect());
 regG('寶可夢交替', (st, idx) => st.players[idx].bench.length > 0);
 regG('急進開關', (st, idx) => st.players[idx].bench.length > 0);
 
-regR('do-switch', (st, idx, iids, _params, pool) => {
+// ⭐v6.771：自己的戰鬥寶可夢與備戰寶可夢互換的**唯一** resolver（11 個招式各自的複本已刪，換上場後都會詢問上場時特性）。
+const doSwitch: Parameters<typeof regR>[1] = (st, idx, iids, _params, pool) => {
   const prevPlayer = st.players[idx];
   const target = prevPlayer.bench.find(c => c.iid === iids[0]);
+  if (!target || !prevPlayer.active) return st;
   const newName = target ? (pool.get(target.cardId)?.name ?? '?') : '?';
   const oldName = prevPlayer.active ? (pool.get(prevPlayer.active.cardId)?.name ?? '?') : '?';
   st = addLog(st, `→ 將 ${oldName} 換到備戰區，派出 ${newName} 到戰鬥場`, idx);
@@ -97,8 +101,12 @@ regR('do-switch', (st, idx, iids, _params, pool) => {
   // v5.852：自我互換/交替的觸發(漩渦言靈/熔岩地域/凹洞)改由 applyActionImpl 中央偵測統一處理。
   void _leftPoke;
   // v5.243：包 tryPromptPromoteActive — 自方換位 ON_PROMOTE_TO_ACTIVE prompt
-  return tryPromptPromoteActive(_swapped, idx, pool);
-});
+  // ⭐v6.771：卡面「互換。然後，…」⇒ 以上場當下判斷、「然後」做完再問（thenFollows 由 selfSwapThenPost 帶）
+  return _params?.thenFollows ? promptPromoteAfterThen(_swapped, idx, pool) : tryPromptPromoteActive(_swapped, idx, pool);
+};
+regR('do-switch', doSwitch);
+// 升版前就開好的視窗（舊 effectKey）轉到同一支，不讓對局卡住。
+for (const _old of ['self-swap-active-bench', 'v155-self-swap-active', 'm5-zeraora-teleport', 'h-wave2-self-swap']) regR(_old, doSwitch);
 
 // ══════════════════════════════════════════════════════════════════════════════
 // v3.45 急進開關 — 與寶可夢交替不同：交換後額外做「能量轉移」picker
@@ -486,34 +494,28 @@ regR('miracle-codec-attach', (st, idx, iids, params, pool) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 // 頂尖捕捉器 — 選 1 隻對手備戰 → 換到對手場上；再選自己備戰 → 切換自己
-// v3.06 緊張感 / 融合為雪 — 對手 trainer 免疫：filter 排除
-regG('頂尖捕捉器', (st, idx, pool) => {
-  const oppIdx = (1 - idx) as 0 | 1;
-  const valid = st.players[oppIdx].bench.filter(b => !_v3060IsImmuneOppTrainer(st, oppIdx, b, pool));
-  return valid.length > 0;
-});
+// ⭐v6.771（站長 2026-12-27 判定第 9、⑩ 題；手冊 E-29 就是這張 × 融合為雪）：免疫的可以選、選了不換、「然後」不做
+regTrainerTargets('頂尖捕捉器', 'item', 'bench');
+regG('頂尖捕捉器', (st, idx, pool) => trainerTargets('頂尖捕捉器', st, idx, pool).validIids.length > 0);
 reg('頂尖捕捉器', (st, idx, pool) => {
   const oppIdx = (1 - idx) as 0 | 1;
-  // v3.06 緊張感 / 融合為雪 — 對手 trainer 免疫：filter 排除
-  const validIids = st.players[oppIdx].bench
-    .filter(b => !_v3060IsImmuneOppTrainer(st, oppIdx, b, pool))
-    .map(b => b.iid);
-  if (validIids.length === 0) {
-    return addLog(st, '頂尖捕捉器：對手備戰區沒有可呼叫的寶可夢（緊張感/融合為雪 免疫）', idx);
-  }
+  const t = trainerTargets('頂尖捕捉器', st, idx, pool);
+  if (t.validIids.length === 0) return addLog(st, '頂尖捕捉器：對手沒有備戰寶可夢', idx);
   st = addLog(st, '頂尖捕捉器：選擇要呼叫的對手備戰寶可夢', idx);
   return withPending(st, {
     type: 'opp-bench-choose',
     actorIdx: idx, sourcePlayerIdx: oppIdx,
     minCount: 1, maxCount: 1,
     effectKey: 'top-catcher-opp',
-    params: { validIids },
+    params: trainerTargetParams('頂尖捕捉器', t),
   });
 });
 // ⭐ v6.174：同 gust-opp — 先 log 後判定會騙玩家，且解析失敗時仍往下開「自己換誰上場」picker
 //   ⇒ 對手根本沒換、我方卻被要求換場（半套盤面）。收斂到中央 promoteOppBenchToActive。
 regR('top-catcher-opp', (st, idx, iids, _params, pool) => {
   const oppIdx = (1 - idx) as 0 | 1;
+  const _imm = immuneSwapPick(st, idx, iids, _params, pool, '頂尖捕捉器');   // ⭐v6.771 對手沒換 ⇒「然後」自己也不換
+  if (_imm) return _imm;
   const r = promoteOppBenchToActive(st, oppIdx, iids[0], pool, '頂尖捕捉器：', idx);
   st = r.state;
   if (!r.ok) return st;
@@ -582,10 +584,10 @@ reg('不公印章', (st, idx) => {
 //   從 deck 上方抽 count 張，放到 prizes
 //   牌庫不夠 count 張時 → 全部能抽就抽（防呆，避免越界）
 //
-// gate：必須要還有獎賞卡 + 牌庫至少 1 張（否則沒意義）。
+// gate：必須要還有獎賞卡。牌庫 0 張也可以用（站長 2026-12-28 判定：放回獎賞卡是效果；同型 Q&A 莉莉艾的決意「可以」）。
 regG('調換票', (st, idx) => {
   const p = st.players[idx];
-  return p.prizes.length > 0 && p.deck.length > 0;
+  return p.prizes.length > 0;
 });
 reg('調換票', (st, idx) => {
   const count = st.players[idx].prizes.length;
@@ -609,7 +611,6 @@ reg('調換票', (st, idx) => {
 
 // ── 開洞之鏟（Item / M-P-I）─────────────────────────────────────────────────
 // 卡面：將自己的牌庫上方 2 張卡丟棄。
-regG('開洞之鏟', (st, idx) => st.players[idx].deck.length > 0);
 reg('開洞之鏟', (st, idx, pool) => {
   const top2 = st.players[idx].deck.slice(0, 2);
   return updatePlayer(addLog(st, `開洞之鏟：將自己的牌庫上方 ${top2.length} 張卡丟棄：${joinCardNames(top2, pool)}`, idx), idx, p => {
@@ -621,15 +622,9 @@ reg('開洞之鏟', (st, idx, pool) => {
 // 卡面：擲 1 次硬幣若為正面，則選擇 1 個對手的場上寶可夢身上附加的能量，將其丟棄。
 // gate：對手場上至少 1 隻寶可夢身上有能量（不論基本/特殊）
 // 流程：先 coin flip → 正面開 opp-poke-choose（限有能量的）→ resolver 丟最後一張能量
-// ⭐v6.532：斧牙龍｜緊張感／浩大鯨ex｜融合為雪「對手從手牌使出物品卡…時，這隻寶可夢不會受到那個效果的影響」
-//   ⇒ 不可以是目標（同 v6.528 改造之錘，官方 Q&A PTCG_RULES L1688）。
-function crushHammerCands(st: GameState, idx: number, pool: Map<string, Card>): CardInstance[] {
-  const dIdx = (1 - idx) as 0 | 1;
-  const dp = st.players[dIdx];
-  const all = [...(dp.active ? [dp.active] : []), ...dp.bench];
-  return all.filter(pk => pk.energyAttached.length > 0 && !_v3060IsImmuneOppTrainer(st, dIdx, pk, pool));
-}
-regG('粉碎之錘', (st, idx, pool) => crushHammerCands(st, idx, pool).length > 0);
+// ⭐v6.771（站長 2026-12-27 判定第 33 題，取代 v6.532）：緊張感／融合為雪的寶可夢可以選、丟不掉；只剩牠們時也可以使用（照樣擲幣）。
+regTrainerTargets('粉碎之錘', 'item', 'field', pk => pk.energyAttached.length > 0);
+regG('粉碎之錘', (st, idx, pool) => trainerTargets('粉碎之錘', st, idx, pool).validIids.length > 0);
 reg('粉碎之錘', (st, idx, pool) => {
   // v3.14 修 Rule 7：原本選完寶可夢自動取末尾能量。卡面寫「選擇 1 個能量」
   // 應由玩家選擇。改成 flipCoinsWithLog → opp-poke-choose（選目標寶可夢）→
@@ -640,15 +635,15 @@ reg('粉碎之錘', (st, idx, pool) => {
     return addLog(st, '粉碎之錘：反面 → 無效', idx);
   }
   const dIdx = (1 - idx) as 0 | 1;
-  const cand = crushHammerCands(st, idx, pool);   // ⭐v6.532 排除緊張感／融合為雪
-  if (cand.length === 0) return addLog(st, '粉碎之錘：對手場上沒有能量可丟', idx);
+  const t = trainerTargets('粉碎之錘', st, idx, pool);
+  if (t.validIids.length === 0) return addLog(st, '粉碎之錘：對手場上沒有能量可丟', idx);
   st = addLog(st, '粉碎之錘：選 1 隻對手寶可夢丟棄 1 張能量', idx);
   return withPending(st, {
     type: 'opp-poke-choose',
     actorIdx: idx, sourcePlayerIdx: dIdx,
     minCount: 1, maxCount: 1,
     effectKey: 'crush-hammer-pick-poke',
-    params: { includeActive: true, validIids: cand.map(c => c.iid) },
+    params: { includeActive: true, ...trainerTargetParams('粉碎之錘', t) },
   });
 });
 // v3.14 第二步：玩家在選中的寶可夢身上挑 1 張能量丟棄
@@ -658,8 +653,11 @@ regR('crush-hammer-pick-poke', (st, idx, iids, _params, pool) => {
   const targetIid = iids[0];
   if (!targetIid) return st;
   const dIdx = (1 - idx) as 0 | 1;
-  // ⭐v6.532：payload 不可以是緊張感／融合為雪的寶可夢
-  if (!crushHammerCands(st, idx, pool).some(c => c.iid === targetIid)) return addLog(st, '粉碎之錘：選擇的寶可夢不是合法目標', idx);
+  // ⭐v6.771：盤面重算（不只信 pending 的快照）；免疫的 ⇒ 丟不掉
+  const t = trainerTargets('粉碎之錘', st, idx, pool);
+  if (!t.validIids.includes(targetIid)) return addLog(st, '粉碎之錘：選擇的寶可夢不是合法目標', idx);
+  const _imm = immuneTargetPick(st, idx, iids, trainerTargetParams('粉碎之錘', t), pool, '粉碎之錘', '能量不會被丟棄');
+  if (_imm) return _imm;
   return withPending(st, {
     type: 'active-energy-discard',
     actorIdx: idx, sourcePlayerIdx: dIdx,
@@ -724,11 +722,7 @@ reg('密阿雷格雷派餅', (st, idx, pool) => healActiveAndCureOneCondition(st
 
 // ── 能量硬幣（Item / MC）────────────────────────────────────────────────────
 // 卡面：擲 2 次硬幣，若全部為正面，則從自己的牌庫選 1 張基本能量卡，附於自己的寶可夢身上。並重洗牌庫。
-regG('能量硬幣', (st, idx, pool) => {
-  const hasBasicEnergy = st.players[idx].deck.length > 0;
-  const hasPoke = !!st.players[idx].active || st.players[idx].bench.length > 0;
-  return hasBasicEnergy && hasPoke;
-});
+regG('能量硬幣', (st, idx) => !!st.players[idx].active || st.players[idx].bench.length > 0);
 reg('能量硬幣', (st, idx) => {
   const r = flipCoinsWithLog(st, 2, '能量硬幣', idx);
   st = r.state;
@@ -791,7 +785,6 @@ regR('energy-coin-attach', (st, idx, iids, params, pool) => {
 
 // ── 大師球（Item / SVE）────────────────────────────────────────────────────
 // 卡面：從自己的牌庫選 1 張寶可夢卡，給對手看後加入手牌。並重洗牌庫。
-regG('大師球', (st, idx) => st.players[idx].deck.length > 0);
 reg('大師球', (st, idx, pool) => {
   st = addLog(st, '大師球：從牌庫選 1 張寶可夢加手牌（給對手看）', idx);
   // v2.993：卡面寫「選 1 張」mandatory；牌庫無寶可夢時允許 Pass
@@ -979,7 +972,6 @@ regR('gift-drone-pick', (st, idx, iids, _params, pool) => {
 
 // ── 訂購盒（Item）──────────────────────────────────────────────────────────
 // 卡面：若使用了這張卡，則自己的回合結束。從自己的牌庫選最多 2 張物品卡，給對手看後加入手牌並重洗。
-regG('訂購盒', (st, idx) => st.players[idx].deck.length > 0);
 reg('訂購盒', (st, idx) => {
   st = addLog(st, '訂購盒：從牌庫選最多 2 張物品卡加手牌（用後回合結束）', idx);
   return withPending(st, {
@@ -1018,7 +1010,7 @@ regR('order-box-pick', (st, idx, iids, _params, pool) => {
 regG('幫忙鈴', (st, idx, _pool) => {
   if (st.turn !== 1) return false;
   if (st.activePlayerIndex === st.firstPlayerIdx) return false;
-  return st.players[idx].deck.length > 0;
+  return true;
 });
 reg('幫忙鈴', (st, idx, pool) => {
   st = addLog(st, '幫忙鈴：從牌庫選 1 張支援者加手牌（給對手看）', idx);
@@ -1106,7 +1098,6 @@ regR('rocket-scare-bomb-place', (st, idx, iids, _params, pool) => {
 
 // ── 勝利之證（Item）────────────────────────────────────────────────────────
 // 卡面：擲 1 次硬幣若為正面，則從自己的牌庫選 1 張寶可夢卡，給對手看後加手牌。並重洗牌庫。
-regG('勝利之證', (st, idx) => st.players[idx].deck.length > 0);
 reg('勝利之證', (st, idx, pool) => {
   // v3.14 改用 flipCoinsWithLog 替代 Math.random — 含 coin 動畫與對手驗證 cue
   const r = flipCoinsWithLog(st, 1, '勝利之證', idx);
@@ -1163,7 +1154,6 @@ reg('能量撢子', (st, idx, pool) =>
 
 // ── 招式學習器機（Item）────────────────────────────────────────────────────
 // 卡面：從自己的牌庫選最多 3 張名稱中有「招式學習器」的「寶可夢道具」卡，給對手看後加手牌並重洗。
-regG('招式學習器機', (st, idx) => st.players[idx].deck.length > 0);
 reg('招式學習器機', (st, idx, pool) => {
   // 牌庫中名稱含「招式學習器」的 PokemonTool iids
   const validIids = st.players[idx].deck
@@ -1215,30 +1205,25 @@ regG('悠哉尾草棒', (st, idx, pool) => {
   if (st.activePlayerIndex === st.firstPlayerIdx) return false;
   // v3.08 美納斯｜平穩境地：對手場上有美納斯 → 阻擋整個效果
   if (_calmGroundBlocks(st, (1 - idx) as 0 | 1, pool)) return false; // v5.985 被回手的是對手的卡
-  return lazyTailCands(st, idx, pool).length > 0;   // ⭐v6.532 排除緊張感／融合為雪
+  return trainerTargets('悠哉尾草棒', st, idx, pool).validIids.length > 0;
 });
-// ⭐v6.532：不受對手物品卡效果影響的寶可夢（緊張感／融合為雪）不可以是目標（同改造之錘，PTCG_RULES L1688）
-function lazyTailCands(st: GameState, idx: number, pool: Map<string, Card>): CardInstance[] {
-  const dIdx = (1 - idx) as 0 | 1;
-  const dp = st.players[dIdx];
-  const all = [...(dp.active ? [dp.active] : []), ...dp.bench];
-  return all.filter(pk => pk.energyAttached.length > 0 && !_v3060IsImmuneOppTrainer(st, dIdx, pk, pool));
-}
+// ⭐v6.771（站長 2026-12-27 判定第 33 題，取代 v6.532）：緊張感／融合為雪的寶可夢可以選、能量放不回手牌；只剩牠們時也可以使用
+regTrainerTargets('悠哉尾草棒', 'item', 'field', pk => pk.energyAttached.length > 0);
 reg('悠哉尾草棒', (st, idx, pool) => {
   // v3.08 美納斯｜平穩境地：對手場上有美納斯 → 整個效果不發生
   if (_calmGroundBlocks(st, (1 - idx) as 0 | 1, pool)) { // v5.985 被回手的是對手的卡
     return addLog(st, '悠哉尾草棒：對手場上有【平穩境地】，效果無效', idx);
   }
   const dIdx = (1 - idx) as 0 | 1;
-  const cand = lazyTailCands(st, idx, pool);   // ⭐v6.532
-  if (cand.length === 0) return addLog(st, '悠哉尾草棒：對手場上沒有能量', idx);
+  const t = trainerTargets('悠哉尾草棒', st, idx, pool);
+  if (t.validIids.length === 0) return addLog(st, '悠哉尾草棒：對手場上沒有能量', idx);
   st = addLog(st, '悠哉尾草棒：選 1 隻對手寶可夢，1 張能量放回對手手牌', idx);
   return withPending(st, {
     type: 'opp-poke-choose',
     actorIdx: idx, sourcePlayerIdx: dIdx,
     minCount: 1, maxCount: 1,
     effectKey: 'lazy-tail-grass-bounce',
-    params: { includeActive: true, validIids: cand.map(c => c.iid) },
+    params: { includeActive: true, ...trainerTargetParams('悠哉尾草棒', t) },
   });
 });
 // v3.14 修 Rule 7：原本選完寶可夢自動拿末尾能量。卡面寫「選擇 1 個能量」應玩家選。
@@ -1248,8 +1233,11 @@ regR('lazy-tail-grass-bounce', (st, idx, iids, _params, pool) => {
   const targetIid = iids[0];
   if (!targetIid) return st;
   const dIdx = (1 - idx) as 0 | 1;
-  // ⭐v6.532：payload 不可以是緊張感／融合為雪的寶可夢
-  if (!lazyTailCands(st, idx, pool).some(c => c.iid === targetIid)) return addLog(st, '悠哉尾草棒：選擇的寶可夢不是合法目標', idx);
+  // ⭐v6.771：盤面重算；免疫的 ⇒ 放不回手牌
+  const t = trainerTargets('悠哉尾草棒', st, idx, pool);
+  if (!t.validIids.includes(targetIid)) return addLog(st, '悠哉尾草棒：選擇的寶可夢不是合法目標', idx);
+  const _imm = immuneTargetPick(st, idx, iids, trainerTargetParams('悠哉尾草棒', t), pool, '悠哉尾草棒', '能量不會放回手牌');
+  if (_imm) return _imm;
   return withPending(st, {
     type: 'active-energy-discard',
     actorIdx: idx, sourcePlayerIdx: dIdx,
@@ -1396,12 +1384,14 @@ regR('restart-box-chain-attach', (st, idx, iids, params, pool) => {
 // 卡面：將對手的戰鬥寶可夢與備戰寶可夢互換。[由對手選擇放置於戰鬥場的寶可夢。]
 // 實裝：用既有 force-opp-swap resolver — 對對手開 bench-choose pending（min=1 max=1）。
 // gate：對手有 active + 至少 1 隻備戰。
-regG('除蟲噴霧', (st, idx, pool) => {
-  const dp = st.players[(1 - idx) as 0 | 1];
-  if (!dp.active || dp.bench.length < 1) return false;
-  // v5.995 audit：C-04 目標=對手戰鬥寶可夢 → 緊張感/融合為雪(不受對手物品)active 擋(HEAD 漏 gate)
-  return !_v3060IsImmuneOppTrainer(st, (1 - idx) as 0 | 1, dp.active, pool);
+// ⭐v6.771（站長 2026-12-28 確認；手冊 E-29「效果不會對其造成影響，但這張卡牌仍可使用」）：對手戰鬥場是緊張感／融合為雪 ⇒ 可以用、不互換。
+//   登記目標（對手的戰鬥寶可夢）⇒ AI 不會對不受影響的對手白打。
+regTrainerTargetOptions('除蟲噴霧', 'item', (st, idx, pool) => {
+  const dIdx = (1 - idx) as 0 | 1, dp = st.players[dIdx];
+  if (!dp.active || dp.bench.length < 1) return { validIids: [], immuneIids: [] };
+  return { validIids: [dp.active.iid], immuneIids: _v3060IsImmuneOppTrainer(st, dIdx, dp.active, pool) ? [dp.active.iid] : [] };
 });
+regG('除蟲噴霧', (st, idx, pool) => trainerTargets('除蟲噴霧', st, idx, pool).validIids.length > 0);
 reg('除蟲噴霧', (st, idx, _pool) => {
   const dIdx = (1 - idx) as 0 | 1;
   const dp = st.players[dIdx];

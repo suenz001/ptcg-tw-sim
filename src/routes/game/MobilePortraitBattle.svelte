@@ -821,7 +821,7 @@
 
   <!-- v4.22 場地卡在場時的背景圖層（手機版同樣只抓上半藝術圖區） -->
   {#if stadiumCard}
-    <div class="mp-stadium-bg-layer" style:background-image="url({stadiumCard.imageUrl})" aria-hidden="true"></div>
+    <div class="mp-stadium-bg-layer" style:background-image="url({cardThumb(stadiumCard.imageUrl)})" aria-hidden="true"></div>
   {/if}
 
   <!-- ─── Top bar：1 行 ─── -->

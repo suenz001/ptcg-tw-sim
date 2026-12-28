@@ -35,7 +35,7 @@ T('①★ 褪殼猛毒：攻擊後 bench-choose 選備戰 → 真的互換(備�
   let n=applyAction(st,{type:'ATTACK',attackIndex:0},pool);
   // 應開 bench-choose pending
   assert.equal(n.pendingSelection?.type,'bench-choose','褪殼猛毒應開 bench-choose 互換 modal，實際='+JSON.stringify(n.pendingSelection?.type));
-  assert.equal(n.pendingSelection?.effectKey,'self-swap-active-bench','effectKey 應為 self-swap-active-bench');
+  assert.equal(n.pendingSelection?.effectKey,'do-switch','effectKey 應為 do-switch');   // ⭐v6.771（Rule 40）：自我互換收斂到 do-switch
   // 對手中毒+混亂(招式效果)
   const oppStatuses=[n.players[1].active?.status,n.players[1].active?.secondaryStatus];
   assert(oppStatuses.includes('poisoned'),'對手應中毒，實際='+JSON.stringify(oppStatuses));

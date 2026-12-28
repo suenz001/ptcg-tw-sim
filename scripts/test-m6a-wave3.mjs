@@ -406,8 +406,8 @@ console.log('\n【H】超夢｜賦予力量（棄牌區最多 2 張基本能量�
   chk('H ⭐賦予力量 哨兵：對手身上一點傷害都沒有（卡面沒有傷害）', dmgOf(r) === 0, String(dmgOf(r)));
   chk('H 賦予力量 開「棄牌區基本能量」picker，上限 2（卡面「最多2張」）',
     pend(r)?.type === 'discard-search' && pend(r)?.maxCount === 2, JSON.stringify({ t: pend(r)?.type, mx: pend(r)?.maxCount }));
-  chk('H ⭐⭐賦予力量 卡面**沒有**「任意數量／以任意方式／若希望」⇒ minCount=1（不可選 0）',
-    pend(r)?.minCount === 1, String(pend(r)?.minCount));
+  chk('H ⭐⭐賦予力量 卡面**沒有**「任意數量／以任意方式／若希望」⇒ 招式「最多 2 張」仍可選 0（v6.771，站長 2026-12-27 判定第 9 題）',
+    pend(r)?.minCount === 0, String(pend(r)?.minCount));
   const cand = (r.players[0].discard || []).filter((x) => pool.get(x.cardId)?.supertype === 'Energy').map((x) => x.iid);
   const step2 = resolve(r, [cand[0], cand[1]]);
   chk('H ⭐⭐賦予力量 卡面「附於自己的**1隻**寶可夢身上」⇒ 第二段是**單一目標** picker，不是分散分配',

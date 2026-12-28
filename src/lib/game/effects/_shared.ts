@@ -15,7 +15,7 @@
  */
 
 import { energySelectionValid, pickFewestEnergyCards } from '../energy-selection';
-import { isAllPowerSoulBlocked } from '../usable-gates';   // ⭐v6.633 leaf 模組（不 import 任何東西，不會循環）
+import { isAllPowerSoulBlocked, trainerDeckUsable } from '../usable-gates';   // ⭐v6.633 leaf 模組（不 import 任何東西，不會循環）
 import { runAsCopiedSupporterEffect } from '../supporter-effect-source';   // ⭐v6.530 複製支援者的使用條件判定
 import type { Attack, Card } from '$lib/cards/types';
 import { CLEAR_ON_EXIT_FLAGS, PERSIST_ON_EXIT_FLAGS } from '../instance-flags';
@@ -192,7 +192,7 @@ export function copyAttackPostDispatch(
   const [key, ...rest] = keys;
   // ⭐v6.703（審查 P2-2）：來源與 key 一一對齊，一起 shift
   const [src, ...restSrc] = state.pendingCopyAttackSources ?? [];
-  const copiedPost = ATTACK_POST.get(key);
+  const copiedPost = getAttackPost(key);
   // 這一層沒有註冊 POST ⇒ 鏈就到此為止（剩下的層級沒有回放路徑，整條清掉）
   if (!copiedPost) return { ...state, pendingCopyAttackKeys: undefined, pendingCopyAttackSources: undefined };
   const s: GameState = {
@@ -259,6 +259,64 @@ export function dispatchCopiedAttack(
 
 export function regPre(key: string, fn: AttackPreFn)   { ATTACK_PRE.set(key, fn); }
 export function regPost(key: string, fn: AttackPostFn) { ATTACK_POST.set(key, fn); }
+// >>> v6771-bench-full-attack
+/**
+ * v5.010：bench-fill 招式名清單（⭐v6.771 從 engine.ts 搬來）。
+ *   ⭐v6.771（站長 2026-12-27 判定第 19 題；Q[556]、Q[324]、Q[938]、手冊 C-11）：備戰滿時**可以宣告**，但不看牌庫、不放置，招式就結束。
+ *   含「呼朋引伴」(31+ 張卡共用同名招式 — 毒電嬰/大嘴娃/火狐狸/伊布/花舞鳥/巨翅飛魚/
+ *   電飛鼠/小山豬/N的迷你冰/波波/袋獸/呆火駝/燭光靈/向尾喵/粉蝶蟲/謎擬Q/大顎蟻 等)
+ *
+ * v5.061：玩家回報 螺釘地鼠|呼喚同伴 在備戰滿時 UI 沒變暗（按鈕仍可點，
+ *   點下去才看到「備戰區已滿」log）。Audit 全 JSON 後找出 17 個 bench-fill
+ *   類同模式招式（牌庫搜尋/牌庫上方查看 → 把基礎/特定寶可夢放備戰），
+ *   regPost 內部 helper 雖有 cap check (v5.041 修過)，但 UI 層只認「呼朋引伴」
+ *   一個招式名 → 其他 17 個按鈕都沒變暗 + engine.ts:3592 dispatch 攔截也漏。
+ *   v5.061 一次補進 set 解決雙層問題（UI 灰 + dispatch 擋）。
+ *
+ *   17 個新加：呼喚同伴(螺釘地鼠 M5)、呼喚夥伴(同卡日文版翻譯)、
+ *     並排(蟲電寶 SV7)、傳喚之門(人造細胞卵 SV5K)、召集標誌(大吾的天秤偶 SVOD)、
+ *     亮光增長(燈火幽靈 M5)、大地之門(哲爾尼亞斯 M1S)、家族行軍(一家鼠 SV8)、
+ *     急速信號(電螢蟲 SV6)、戲法傳送門(超級妖火紅狐ex M-P-J)、
+ *     招花(莉莉艾的花療環環 MC)、洛托呼喚(洛托姆 M2a)、無伴奏合唱(聒噪鳥 MC)、
+ *     硃砂誘餌(米立龍ex SV8)、組成陣形(列陣兵 SV7)、群聚(呱呱泡蛙/強顎雞母蟲)、
+ *     邀請之吻(迷唇姐 SV6)、香味(狗仔包 MC)
+ *
+ *   未來其他「強制把寶可夢放備戰」類招式可加進來。
+ */
+export const BENCH_FILL_ATTACK_NAMES = new Set<string>([
+  '呼朋引伴',
+  '呼喚同伴',
+  '呼喚夥伴',
+  '並排',
+  '傳喚之門',
+  '召集標誌',
+  '亮光增長',
+  '親送挑戰',
+  '大地之門',
+  '家族行軍',
+  '急速信號',
+  '戲法傳送門',
+  '招花',
+  '洛托呼喚',
+  '無伴奏合唱',
+  '硃砂誘餌',
+  '組成陣形',
+  '群聚',
+  '邀請之吻',
+  '香味',
+  // ⭐v6.771 補齊（卡面整句只有「放置於備戰區」的招式；掃描守衛在 test-v6771-b-attacks 的 19-0）
+  '增長', '皮卡皮卡大遊行', '歡迎曲', '前往渡魂', '復生火焰', '轟鳴呼聲', '王之號召',
+]);
+/** ⭐v6.771 取招式的 POST（engine 與借招鏈共用）：備戰沒有空位的「放置於備戰區」招式 ⇒ 不執行、只留一行紀錄。 */
+export function getAttackPost(key: string): AttackPostFn | undefined {
+  const fn = ATTACK_POST.get(key);
+  const name = key.slice(key.indexOf('|') + 1);
+  if (!fn || !BENCH_FILL_ATTACK_NAMES.has(name)) return fn;
+  return (state, aIdx, pool, action) => state.players[aIdx].bench.length >= getOwnBenchLimit(state, aIdx, pool)
+    ? addLog(state, `${name}：備戰區沒有空位，不放置寶可夢`, aIdx)
+    : fn(state, aIdx, pool, action);
+}
+// <<< v6771-bench-full-attack
 /**
  * ⭐v6.490「這個招式讓對手昏厥了」才會發生的效果（瑪夏多｜暗影側踢、具甲武者｜要害斬、
  *   鐵臂膀ex｜感激放大、未知圖騰｜神秘信號）。昏厥改在招式效果全部結束後才結算 ⇒ 這類效果
@@ -397,6 +455,8 @@ export interface PreDiscardSpec {
    *      內含「opt-in 未足額自動補足」公平性防護（禁逐卡手刻 sentinel 分支）。
    */
   optInPay?: OptInPaySpec;
+  /** ⭐v6.771：這個條件成立時才需要問玩家（花切舞：手牌夠丟才問「丟棄／不丟」）；沒有寫＝一律問。畫面一律經 preAttackChoiceSpec 取。 */
+  askWhen?: (state: GameState, aIdx: 0 | 1, pool: Map<string, Card>) => boolean;
   /** 僅退標的舊招保留原本的單位選擇方式。 */
   legacyFixedDiscard?: boolean;
 }
@@ -421,6 +481,11 @@ export const OPTIN_NO_PAYMENT = '__optin_no_payment__';
 export const OPTIN_SENTINELS = new Set<string>([OPTIN_NO_PAYMENT, '__metal_hammer_no_metal__', '__yaoshan_borrowed_yes__', 'yes-token']);
 
 export const ATTACK_PRE_DISCARD_CHOICE = new Map<string, PreDiscardSpec>();
+/** ⭐v6.771 這一招現在出招前要不要開選擇視窗（要的話回傳宣告；askWhen 不成立 ⇒ undefined）。 */
+export function preAttackChoiceSpec(key: string, state: GameState, aIdx: 0 | 1, pool: Map<string, Card>): PreDiscardSpec | undefined {
+  const spec = ATTACK_PRE_DISCARD_CHOICE.get(key);
+  return spec && spec.askWhen && !spec.askWhen(state, aIdx, pool) ? undefined : spec;
+}
 
 // 只有 G 標的舊招式，維持原本的選擇方式；若有標準賽再版，須依新卡面重新審核。
 export const LEGACY_FIXED_ENERGY_DISCARDS = [
@@ -1084,6 +1149,27 @@ export const OPP_ENERGY_ATTACH_PASSIVE = new Map<string, (
   pool: Map<string, Card>,
 ) => GameState>();
 
+// >>> v6771-hand-attach-energy-hook
+/**
+ * ⭐v6.771（站長 2026-12-27 判定第 3 題）：特殊能量卡面「**從手牌將這張卡附於**…身上時」（富裕能量、感應【超】能量…）
+ *   不分「玩家手動附」或「招式／特性的效果附」（手冊 E-07，舉的例子就是富裕能量；Q&A 能量躍遷 × 感應【超】能量「會生效」）。
+ *   原本只有 engine ATTACH_ENERGY 會觸發 ⇒ 收進「從手牌附能」的唯一出口 applyHandAttachReactions。
+ *   剛附上的 n 張一律在目標 energyAttached 的最後面（全部呼叫端都是接在尾端）。後續視窗由 attacherIdx（附能的一方）回答。
+ */
+export function fireSpecialEnergyOnHandAttach(
+  state: GameState, attacherIdx: 0 | 1, targetIid: string, pool: Map<string, Card>, n: number = 1,
+): GameState {
+  const host = findOwnFieldPokemon(state, attacherIdx, targetIid)?.inst;
+  if (!host) return state;
+  let s = state;
+  for (const e of host.energyAttached.slice(-Math.max(1, Math.floor(n)))) {
+    const hook = SPECIAL_ENERGY_ATTACH.get(pool.get(e.cardId)?.name ?? '');
+    if (hook) s = hook(s, attacherIdx, targetIid, pool);
+  }
+  return s;
+}
+// <<< v6771-hand-attach-energy-hook
+
 /**
  * v5.539 中央收斂：「從手牌將能量附於寶可夢」後，觸發對手的被動反應（一勞永逸）。
  * 所有「從手牌附能」路徑——手動 ATTACH_ENERGY、以及各種以特性/招式從手牌填能
@@ -1212,6 +1298,7 @@ export function canPlayTrainer(
   //     ・engine.ts getPlayableTrainers（同一行條件）
   //   留著這一份只會讓 v6.201 對 isAceCancelActive 的「特性被消除就失效」修正在
   //   PLAY_TRAINER 這條路上**被它擋回去**。⚠ 不要再加回來。
+  if (!trainerDeckUsable(state, actorIdx, cardName)) return false;   // ⭐v6.771 牌庫 0 張等「已知不會有任何變化」（唯一一份：usable-gates）
   const guard = TRAINER_GUARDS.get(cardName);
   return guard ? guard(state, actorIdx, pool) : true;
 }
@@ -1963,6 +2050,12 @@ export function withPending(state: GameState, sel: PendingSelection): GameState 
   return { ...state, pendingSelection: sel };
 }
 
+/** ⭐v6.771 昏厥寶可夢身上能量的候選（params.validIids）裡，此刻還在自己棄牌區的那些。 */
+export function koEnergyStillInDiscard(state: GameState, sel: PendingSelection): string[] {
+  const here = new Set(state.players[sel.actorIdx].discard.map(c => c.iid));
+  return ((sel.params?.validIids as string[] | undefined) ?? []).filter(i => here.has(i));
+}
+
 /**
  * ⭐⭐⭐ v6.215：**從 `pendingChainQueue` 取出時重算 picker 的 params**。
  *
@@ -2390,6 +2483,17 @@ export function abilityUsedAfterSwap(
   return (newCard?.abilities ?? []).some((a) => oldNames.has(a.name)) ? true : undefined;
 }
 
+// >>> v6771-blind-ko-taken
+/** ⭐v6.771 障眼法要數的是「拿獎賞之前」的手牌 ⇒ 持有方在同一輪昏厥處理中拿進手牌的獎賞另外記數（沒有障眼法 ⇒ 原樣回傳）。 */
+export function noteBlindKoPrizeTaken(state: GameState, ownerIdx: 0 | 1, n: number, pool: Map<string, Card>): GameState {
+  const p = state.players[ownerIdx];
+  const relevant = (state._blindKoPrizes ?? []).some(r => r.ownerIdx === ownerIdx)
+    || [p.active, ...p.bench].some(c => !!c && !!pool.get(c.cardId)?.abilities?.some(a => a.name === '障眼法'));
+  if (!relevant || n <= 0) return state;
+  const k = ownerIdx === 0 ? 'p1' : 'p2';
+  return { ...state, _blindKoTaken: { ...(state._blindKoTaken ?? {}), [k]: (state._blindKoTaken?.[k] ?? 0) + n } };
+}
+// <<< v6771-blind-ko-taken
 export function addPendingPrize(state: GameState, ownerIdx: 0 | 1, n: number, pool: Map<string, Card>): GameState {
   // v5.466 自動給獎賞：取代「累加 pendingPrizes + 手動【取得】鈕」。KO 當下立即把獎賞卡移入手牌，
   //   消除「攻擊方取獎賞 push 與防守方補位 push 重疊」的線上 desync（幻影奇襲多重KO 等）。
@@ -2446,6 +2550,7 @@ export function addPendingPrize(state: GameState, ownerIdx: 0 | 1, n: number, po
     `${taker.name} 取得了 ${count} 張獎賞卡（剩餘 ${taker.prizes.length} 張）`,
     ownerIdx,
   );
+  s = noteBlindKoPrizeTaken(s, ownerIdx, count, pool);   // ⭐v6.771
   if (taker.prizes.length <= 0) {
     s = {
       ...s, phase: 'game-over', winner: ownerIdx,
@@ -3069,6 +3174,24 @@ export function tryPromptPromoteActive(
   return state;
 }
 
+// >>> v6771-promote-after-then
+/**
+ * ⭐v6.771（站長 2026-12-27 判定第 7 題）：同一張卡「將…互換。**然後**，…」——能不能使用上場時特性以**上場當下**判斷，
+ *   詢問排在「然後」做完之後（Q[338]、Q[578]：之後對手換上消除特性的寶可夢，仍可以使用）。
+ *   呼叫時機：自己的寶可夢剛換上場、「然後」的選擇視窗已經開好或排隊時。沒有「然後」要做 ⇒ 立刻詢問。
+ */
+export function promptPromoteAfterThen(state: GameState, pIdx: 0 | 1, pool: Map<string, Card>): GameState {
+  const { pendingSelection, pendingChainQueue, ...rest } = state;
+  const queued = [...(pendingSelection ? [pendingSelection] : []), ...(pendingChainQueue ?? [])];
+  if (queued.length === 0) return tryPromptPromoteActive(state, pIdx, pool);
+  const asked = tryPromptPromoteActive(rest, pIdx, pool);
+  // 當下不能用 ⇒ 也記為已判斷過，後面的換位不可以再問一次
+  const { pendingSelection: prompt, ...base } = asked.pendingSelection ? asked : markPromoteAsked(asked, pIdx);
+  if (prompt) queued.push(prompt);
+  if (!pendingSelection) return { ...base, pendingChainQueue: queued };
+  return { ...base, pendingSelection, ...(queued.length > 1 ? { pendingChainQueue: queued.slice(1) } : {}) };
+}
+// <<< v6771-promote-after-then
 
 /**
  * v5.334：判斷一張能量卡是否「提供指定屬性」。

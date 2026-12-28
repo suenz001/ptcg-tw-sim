@@ -12,6 +12,7 @@
  * 復用 effects.ts 既有 helper 概念但不 export（重複實作 inline，與 v2.49 同 pattern）
  */
 
+import { registerHandCostOrFail } from '../../effects';   // ⭐v6.771
 import type { CardInstance, PlayerState } from '../../types';
 import {
   regPre, regPost,
@@ -148,29 +149,7 @@ regPost('超級摔角鷹人ex|筋斗強襲', discardStadiumPostInline('筋斗強
 // 5. E 棄手牌指定 N 張能量門檻（1 張：蘭螳花|花切舞）
 // 卡面：「從手牌將 2 張『基本【草】能量』卡丟棄。若無法丟棄 2 張，則此招失敗」
 // ══════════════════════════════════════════════════════════════════════════════
-regPre('蘭螳花|花切舞', (state, aIdx, pool) => {
-  const player = state.players[aIdx];
-  const grassEnergies = player.hand.filter(c => {
-    const card = pool.get(c.cardId);
-    return card?.supertype === 'Energy' && card.subtype === 'Basic'
-      && (card.pokemonType === 'Grass' || /【草】/.test(card.name));
-  });
-  if (grassEnergies.length < 2) {
-    return { state: addLog(state, '花切舞：手牌不足 2 張基本【草】能量，招式失敗', aIdx), damage: 0 };
-  }
-  // 丟棄前 2 張（簡化：自動從尾端取）
-  const toDisc = grassEnergies.slice(grassEnergies.length - 2);
-  const toDiscIids = new Set(toDisc.map(c => c.iid));
-  const s = addLog(state, '花切舞：丟棄手牌 2 張基本【草】能量', aIdx);
-  return {
-    state: updatePlayer(s, aIdx, p => ({
-      ...p,
-      hand: p.hand.filter(c => !toDiscIids.has(c.iid)),
-      discard: [...p.discard, ...toDisc],
-    })),
-    damage: 130,
-  };
-});
+registerHandCostOrFail('蘭螳花|花切舞', 'Grass', 2, 130);   // ⭐v6.771 可以選擇不丟（招式失敗）
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 統計：A:9 + B:2 + C:4 + D:2 + E:1 = 18 張 I 標寶可夢招式批次實裝

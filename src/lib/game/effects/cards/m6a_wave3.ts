@@ -138,7 +138,7 @@ regPost('皮卡丘ex|劈哩劈哩夜狂歡', handAttachEnergyPost(99, null, '劈
 //   ⚠ 範圍是「自己的1隻**寶可夢**」（含戰鬥場），不是 花舞鳥｜能量支援 的「1隻**備戰**寶可夢」。
 //   ⚠ 卡面沒有「任意數量／以任意方式／若希望」⇒ optional=false（依 v6.125 的既有判準，
 //     與 花舞鳥｜能量支援、怒鸚哥ex｜幹勁十足 相同）。
-regPost('超夢|賦予力量', discardEnergyAttachPost(2, null, '賦予力量', false, true));
+regPost('超夢|賦予力量', discardEnergyAttachPost(2, null, '賦予力量', true, true));
 
 // ══════════════════════════════════════════════════════════════════════════════
 // ⑦ 047/103（+126/103）皮卡丘ex｜十萬伏特 [L,L,C] dmg=200：

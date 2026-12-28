@@ -20,6 +20,7 @@
  *   - 雜 (1 張)
  */
 
+import { selfSwapPost, registerHandCostOrFail } from '../../effects';   // ⭐v6.771 自我互換中央
 import { fieldPokemonHasType } from '../../effects';  // ⭐v6.702 場上寶可夢屬性一律走中央有效屬性（多重屬性特性）
 import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
 import type { PlayerState } from '../../types'; // v6.020：補 type-only import(TS2304 scanner)
@@ -341,20 +342,7 @@ regPre('敏捷蟲|褪殼猛毒', (s) => ({ state: s, damage: 70 }));
 regPost('敏捷蟲|褪殼猛毒', (state, aIdx, pool) => {
   let s = statusPost('poisoned')(state, aIdx, pool);
   s = statusPost('confused')(s, aIdx, pool);
-  // 備戰區空 → 無法互換，addLog 帶過（招式仍正常結束）
-  const p = s.players[aIdx];
-  if (p.bench.length === 0) {
-    return addLog(s, '褪殼猛毒：備戰區無寶可夢可互換', aIdx);
-  }
-  // 卡面無「若希望」→ minCount:1 強制互換（復用 self-swap-active-bench resolver）
-  s = addLog(s, '褪殼猛毒：選 1 隻備戰寶可夢與戰鬥場互換', aIdx);
-  return withPending(s, {
-    type: 'bench-choose',
-    actorIdx: aIdx, sourcePlayerIdx: aIdx,
-    minCount: 1, maxCount: 1,
-    effectKey: 'self-swap-active-bench',
-    params: { label: '褪殼猛毒' },
-  });
+  return selfSwapPost('褪殼猛毒')(s, aIdx, pool);   // ⭐v6.771 自我互換走中央（換上場後會詢問上場時特性）
 });
 
 // 裙兒小姐｜幻惑芳香 30 — 擲幣正面 中毒+麻痺，反面 混亂
@@ -685,39 +673,9 @@ regR('ryu-moubou-attach', (st, idx, iids, params, pool) => {
 // ══════════════════════════════════════════════════════════════════════════════
 // 16. 雜（1 張）— 蜜集大蛇｜大蛇吐息 — 棄手牌 6 張基本草能量, 對手戰鬥場 KO
 // ══════════════════════════════════════════════════════════════════════════════
-regPre('蜜集大蛇|大蛇吐息', (state, aIdx, pool) => {
-  const p = state.players[aIdx];
-  const grassBasics = p.hand.filter(c => {
-    const card = pool.get(c.cardId);
-    return isBasicEnergyOfType(card, 'Grass');
-  });
-  if (grassBasics.length < 6) {
-    return { state: addLog(state, `大蛇吐息：手牌基本草能量 ${grassBasics.length} 張 < 6 → 招式失敗`, aIdx), damage: 0 };
-  }
-  return { state: addLog(state, '大蛇吐息：手牌基本草能量 ≥ 6 → 對手的戰鬥寶可夢昏厥', aIdx), damage: 0 };
-});
-regPost('蜜集大蛇|大蛇吐息', (state, aIdx, pool) => {
-  const p = state.players[aIdx];
-  const grassBasics = p.hand.filter(c => {
-    const card = pool.get(c.cardId);
-    return isEnergyOfType(card, 'Grass') && card?.subtype === 'Basic';
-  });
-  if (grassBasics.length < 6) return state;
-  const six = grassBasics.slice(0, 6);
-  const sixSet = new Set(six.map(c => c.iid));
-  let s = updatePlayer(state, aIdx, pl => ({
-    ...pl,
-    hand: pl.hand.filter(c => !sixSet.has(c.iid)),
-    discard: [...pl.discard, ...six],
-  }));
-  s = addLog(s, '大蛇吐息：手牌棄 6 張基本草能量', aIdx);
-  // 對手戰鬥 KO
-  const dIdx = (1 - aIdx) as 0 | 1;
-  const da = s.players[dIdx].active;
-  if (da) {
-    s = koTargetByAttackEffect(addLog(s, '大蛇吐息：對手戰鬥寶可夢昏厥', aIdx), aIdx, da, true, pool, '大蛇吐息');
-  }
-  return s;
+registerHandCostOrFail('蜜集大蛇|大蛇吐息', 'Grass', 6, 0, (state, aIdx, pool) => {   // ⭐v6.771 可以選擇不丟（招式失敗）
+  const da = state.players[(1 - aIdx) as 0 | 1].active;
+  return da ? koTargetByAttackEffect(addLog(state, '大蛇吐息：對手戰鬥寶可夢昏厥', aIdx), aIdx, da, true, pool, '大蛇吐息') : state;
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

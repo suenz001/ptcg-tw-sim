@@ -71,8 +71,9 @@ function mk(withFossil) {
   const fossilInst = withF.st.players[1].bench[4];
   assert.strictEqual(mod.isImmuneToOppSupporter(withF.st, 1, fossilInst, pool), true, 'fixture 的化石沒被判成免疫 ⇒ 安慰劑');
   const out = mod.applyAction(withF.st, { type: 'PLAY_TRAINER', iid: withF.iid }, pool);
-  assert.ok(out.pendingSelection && !(out.pendingSelection.params?.validIids ?? []).includes(fossilInst.iid),
-    'fixture 的 picker 沒排除化石 ⇒ 安慰劑');
+  // v6.771（第 ⑩ 題）：免疫的改成可以選、標進 immuneIids
+  assert.deepStrictEqual(out.pendingSelection?.params?.immuneIids, [fossilInst.iid],
+    'fixture 的 picker 沒認出免疫的化石 ⇒ 安慰劑');
 }
 const bench = (fn, N = 3000) => { for (let i = 0; i < 200; i++) fn();
   const t0 = process.hrtime.bigint(); for (let i = 0; i < N; i++) fn();

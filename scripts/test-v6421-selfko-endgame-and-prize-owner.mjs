@@ -119,8 +119,10 @@ const noZombie = (s) => s.players.every((p) => [p.active, ...p.bench].filter(Boo
   const hp = Number(pool.get(String(x.cardId))?.hp || 0); return !(hp > 0 && x.damage >= hp); }));
 const noTempFlags = (s) => s._v6361NeedsVerdict === undefined && s._v6361LiftedWinner === undefined && s._v6361LiftedReason === undefined;
 
-T('R1 ⭐⭐⭐【HEAD-FAIL】A 取完＋A 自傷昏厥＋A 無備戰＋B 無備戰 ⇒ 平手（雙方皆不可放置）', () => {
-  const s = runMira(0, 0, 90, 1); return { ok: isDraw(s) && s.players[0].active === null && noZombie(s) && noTempFlags(s), d: tag(s) }; });
+// ⭐v6.771（Rule 40；站長 2026-12-27 判定第 1 題，進階手冊 I-E 勝負表「自己拿完＋雙方都無法放置＝己方獲勝」）：R1／R8／R10 由「平手」改為「A 勝」；
+//   守的意圖（自傷昏厥要真的結算、終局沒有 zombie）不變。
+T('R1 ⭐⭐⭐【HEAD-FAIL】A 取完＋A 自傷昏厥＋A 無備戰＋B 無備戰 ⇒ A 勝（只有 A 拿完獎賞），且密勒頓確實昏厥', () => {
+  const s = runMira(0, 0, 90, 1); return { ok: won(s, 0) && s.players[0].active === null && noZombie(s) && noTempFlags(s), d: tag(s) }; });
 T('R2 ⭐⭐【HEAD-FAIL】A 取完＋A 自傷昏厥＋A 有備戰＋B 無備戰 ⇒ A 勝（且密勒頓確實昏厥、沒有 zombie）', () => {
   const s = runMira(1, 0, 90, 1); return { ok: won(s, 0) && noZombie(s) && noTempFlags(s)
     && !(s.players[0].active && String(s.players[0].active.cardId) === String(MIRA.id)), d: tag(s) }; });
@@ -134,9 +136,9 @@ T('R6 ⭐⭐【HEAD-FAIL】A 取完＋A 自傷昏厥＋A 有備戰＋B 有備戰
   const s = runMira(1, 1, 90, 1); return { ok: won(s, 0) && noZombie(s) && noTempFlags(s), d: tag(s) }; });
 T('R7 ⭐⭐【HEAD-FAIL】A 沒取完＋B 全滅 ⇒ A 勝，且自傷 30 **有套上**（防守方全滅不再跳過 postFn）', () => {
   const s = runMira(0, 0, 0, 2); return { ok: won(s, 0) && s.players[0].active?.damage === 30, d: tag(s) }; });
-T('R8 ⭐⭐【HEAD-FAIL】反安慰劑：R1 與 R3 只差「已受 90」⇒ 結果必須不同（證明 aDmg 真的被讀到）', () => {
+T('R8 ⭐⭐【HEAD-FAIL】反安慰劑：R1 與 R3 只差「已受 90」⇒ 盤面必須不同（一邊昏厥、一邊留在場上；證明 aDmg 真的被讀到）', () => {
   const a = runMira(0, 0, 90, 1), b = runMira(0, 0, 0, 1);
-  return { ok: isDraw(a) && won(b, 0), d: tag(a) + ' vs ' + tag(b) }; });
+  return { ok: won(a, 0) && a.players[0].active === null && won(b, 0) && b.players[0].active?.damage === 30, d: tag(a) + ' vs ' + tag(b) }; });
 
 T('R9 ⭐⭐【HEAD-FAIL】備戰的 zombie 也算：焚焰蚣｜燃燒熱浪 取完最後 1 張＋自己的備戰被自傷打倒 ⇒ 終局盤面沒有 zombie、B 取得 1 張', () => {
   const C = findByName('焚焰蚣', '燃燒熱浪'); if (!C) return { ok: false, d: '找不到卡' };
@@ -166,8 +168,8 @@ function runMiraFace(aBench, bBench, aFace, bFace) {
   }
   return st;
 }
-T('R10 ⭐⭐⭐【HEAD-FAIL】R1 ＋ A 的最後一張獎賞正面朝上 ⇒ 仍然平手，終局沒有 zombie、沒有殘留 picker', () => {
-  const s = runMiraFace(0, 0, true, false); return { ok: isDraw(s) && noZombie(s) && noTempFlags(s) && !s.pendingSelection, d: tag(s) }; });
+T('R10 ⭐⭐⭐【HEAD-FAIL】R1 ＋ A 的最後一張獎賞正面朝上 ⇒ 仍然 A 勝，終局沒有 zombie、沒有殘留 picker', () => {
+  const s = runMiraFace(0, 0, true, false); return { ok: won(s, 0) && noZombie(s) && noTempFlags(s) && !s.pendingSelection, d: tag(s) }; });
 T('R11 ⭐⭐R2 ＋ A 正面朝上（A 有備戰）⇒ A 勝，密勒頓確實昏厥（沒有 zombie）', () => {
   const s = runMiraFace(1, 0, true, false); return { ok: won(s, 0) && noZombie(s) && noTempFlags(s) && !s.pendingSelection, d: tag(s) }; });
 T('R12 ⭐⭐R5 ＋ A 正面朝上（B 有備戰，picker 走完）⇒ 平手', () => {
@@ -384,9 +386,10 @@ console.log('\n【K】結構／中央性（Rule 38：判準只有一份）');
     !ENGc.includes('if (_koEnd) return _koEnd;') && ENGc.includes('if (_koEnd) newState = liftEndgameForOnKoV6361(_koEnd);'));
   chk('K7 ⭐⭐獎賞歸屬 koPrizeTaker 恰好定義一次，且公式是「KO 方的對手」',
     cnt(EFFc, /function koPrizeTaker\(/g) === 1 && EFFc.includes('return (1 - koOwnerIdx) as 0 | 1;'));
-  chk('K8 ⭐⭐【HEAD-FAIL】hitBenchAll／bench-hit 兩處的 KO 獎賞都走 koPrizeTaker(targetIdx)',
-    cnt(EFFc, /addPendingPrize\(s, koPrizeTaker\(targetIdx\), morePrizes, pool\)/g) === 2,
-    String(cnt(EFFc, /addPendingPrize\(s, koPrizeTaker\(targetIdx\), morePrizes, pool\)/g)));
+  // ⭐v6.771（Rule 40；站長 2026-12-27 判定第 5 題）：兩處的自己側迴圈收斂成 dealAttackDamageToOwnPokemon 一份 ⇒ 改認那一份。
+  chk('K8 ⭐⭐【HEAD-FAIL】打自己備戰的 KO 獎賞走 koPrizeTaker(aIdx)（唯一一份）',
+    cnt(EFFc, /addPendingPrize\(s, koPrizeTaker\(aIdx\), morePrizes, pool\)/g) === 1 && cnt(EFFc, /morePrizes, pool\)/g) === 1,
+    String(cnt(EFFc, /morePrizes, pool\)/g)));
   chk('K9 ⭐engine.ts 的 v6421 哨兵成對（4 組區塊）', cnt(ENG, />>> v6421-/g) === 4 && cnt(ENG, /<<< v6421-/g) === 4,
     JSON.stringify([cnt(ENG, />>> v6421-/g), cnt(ENG, /<<< v6421-/g)]));
   // 反安慰劑：K3 的判準要真的抓得到「就地寫一份」的樣本

@@ -19,7 +19,7 @@ const S = join(ROOT, '.x6191-s.js'), E = join(ROOT, '.x6191-e.ts'), O = join(ROO
 process.on('exit', () => { for (const p of [S, E, O]) { try { unlinkSync(p); } catch {} } });
 writeFileSync(S, 'export const base="";');
 writeFileSync(E,
-  "export { TRAINER_EFFECTS, TRAINER_GUARDS, RESOLVERS, recordOppKO } from './src/lib/game/effects/_shared';\n"
+  "export { TRAINER_EFFECTS, TRAINER_GUARDS, canPlayTrainer, RESOLVERS, recordOppKO } from './src/lib/game/effects/_shared';\n"
   + "export { applyAction } from './src/lib/game/engine';\n"
   + "export { isMegaExCard } from './src/lib/game/selection-filter';\n"
   + "export { GUST_SUPPORTER_NAMES } from './src/lib/game/gust-supporters';\n"
@@ -156,8 +156,9 @@ T('⭐⭐⭐ 行為端：實際生效的必須是 factory 版（不是被別的�
     const last = out.log[out.log.length - 1];
     const msg = typeof last === 'string' ? last : (last?.message ?? '');
     ok(msg.startsWith(n + '：'), n + ' 的 log 開頭不是卡名：' + msg);
-    ok(msg.includes('化石/'),
-      n + ' 生效的不是 supporters_gust 的 factory 版（缺「化石/」）—— 有別的檔重複註冊把它覆蓋掉了：' + msg);
+    // Rule 40（v6.771，站長 2026-12-27 判定第 9 題）：對手沒有備戰才沒有目標，字樣改成「對手沒有備戰寶可夢」；辨識 factory 版改看這一句
+    ok(msg.includes('對手沒有備戰寶可夢'),
+      n + ' 生效的不是 supporters_gust 的 factory 版—— 有別的檔重複註冊把它覆蓋掉了：' + msg);
   }
 });
 
@@ -190,7 +191,7 @@ T('⭐⭐⭐ gate：上個對手回合沒有自己的 Mega ex 昏厥 → 不可�
 });
 
 T('⭐⭐ gate：牌庫 0 張 / 場上沒有 Mega ex → 不可使用（官方 L805 / L821）', () => {
-  ok(mod.TRAINER_GUARDS.get('玳蘿')(mkDaitaroState(1, { emptyDeck: true }), 0, pool) === false,
+  ok(mod.canPlayTrainer('玳蘿', mkDaitaroState(1, { emptyDeck: true }), 0, pool) === false,   // v6.771：牌庫判準收進 usable-gates
     '牌庫 0 張仍可使用（官方 L821 電氣發生器：不可以）');
   ok(mod.TRAINER_GUARDS.get('玳蘿')(mkDaitaroState(1, { megaOnField: false }), 0, pool) === false,
     '場上沒有超級進化寶可夢【ex】仍可使用（官方 L805 電氣發生器：不可以）');

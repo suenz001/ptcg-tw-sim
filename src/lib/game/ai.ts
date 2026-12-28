@@ -31,7 +31,7 @@ import { ATTACK_PRE_DISCARD_CHOICE, getEnergyDiscardUnits, preDiscardOptInThresh
 // v6.202：「這隻場上寶可夢的這個特性此刻是否生效」中央述詞（v6.196 建立於 defense.ts）。
 //   ai.ts 已經 import engine（engine 也 import defense）⇒ 不是新的相依方向、無循環風險。
 import { hasEffectiveAbilityByInst } from './defense';
-import { isAllPowerSoulBlocked } from './usable-gates';   // ⭐v6.528 全能靈魂（壯偉碩木候選）
+import { isAllPowerSoulBlocked, DISCARD_HAND_EFFECT } from './usable-gates';   // ⭐v6.528 全能靈魂（壯偉碩木候選）
 import { activeEnergyDiscardCandidates, damageDistributeCandidates } from './selection-candidates';   // ⭐v6.523 能量 picker 候選與 UI 同一支；⭐v6.543 分配候選
 import { evaluateSelectionFilter, isKnownSelectionFilter, isMegaExCard, isPokemonExCard, isGroupsFilter, sanitizeSelectionSet } from './selection-filter'; // v6.013/6.016 P1-1:deck-search/hand-discard/discard-search filter 中央求值器
 // v6.038 批次4b：AI 打法表（離線由高勝率對局整理出的策略表）。載入與適用判定都在 ai-playbook.ts，
@@ -55,6 +55,7 @@ import { pickActiveEnergyUnlock, pickBenchEnergyAttach, aiAttachableHandEnergies
 setSimSelectionResolver((st, pl) => (st.pendingSelection ? autoResolveSelection(st, pl) : null));
 // v6.191：Gust 系支援者卡名的單一來源（葉子模組，零 import ⇒ 不觸發 effects 註冊、無循環風險）。
 import { GUST_SUPPORTER_NAMES } from './gust-supporters';
+import { trainerTargetsWasted } from './effects/swap-immune';   // ⭐v6.771
 import { planGust, isGustSupporter, gustTargetOutcomes, bestGustOutcome, plannedGustTarget } from './ai-gust';   // ⭐v6.436 老大的指令：打不打、拉誰（唯一判準）
 
 // ── 主要入口 ──────────────────────────────────────────────────────────────────
@@ -486,6 +487,11 @@ export function getAIAction(
 
   // 打訓練家（支援者先，再物品）
   let trainerIids = getPlayableTrainers(state, pool);
+  // ⭐v6.771 牌庫 0 張時丹瑜／青木的手法只會丟光自己的手牌 ⇒ 不打
+  if (state.players[myIdx].deck.length === 0) trainerIids = trainerIids.filter(iid => !DISCARD_HAND_EFFECT.includes(pool.get(state.players[myIdx].hand.find(c => c.iid === iid)?.cardId ?? '')?.name ?? ''));
+  // ⭐v6.771 對手只剩不受影響的目標（引擎允許打出、但沒有效果）⇒ 不白打（唯一判準 trainerTargetsWasted）
+  trainerIids = trainerIids.filter(iid => !trainerTargetsWasted(
+    pool.get(player.hand.find(h => h.iid === iid)?.cardId ?? '')?.name ?? '', state, myIdx, pool));
   // ⭐v6.429 牌庫頂借招：已擺好的借招目標不可以被抽走／洗掉 ⇒ 會弄掉它的訓練家先不打
   if (_tcProtect) {
     trainerIids = trainerIids.filter(iid => !wouldDisturbKnownTop(state, myIdx, { type: 'PLAY_TRAINER', iid }, pool, autoResolveSelection));
@@ -1169,13 +1175,19 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
       //   v5.874 已修過同一條，自己這側漏了）。後果：卡面允許選戰鬥位（能量硬幣／
       //   能量貼紙／女服務生 等 15 個 picker）時，AI 備戰區空就送 [] 回去 ⇒ 卡白打。
       const validIids = sel.params?.validIids as string[] | undefined;
-      const baseBench = (sel.params?.includeActive === true && actorPlayer.active)
-        ? [actorPlayer.active, ...actorPlayer.bench]
-        : actorPlayer.bench;
+      // ⭐v6.771 候選看 sourcePlayerIdx（與畫面同一份）：戲法舞步第二步等選的是「對手的」備戰 ⇒ 原本看自己的備戰、永遠答不出來，時間到也不會自動收尾
+      const baseBench = (sel.params?.includeActive === true && srcPlayer.active)
+        ? [srcPlayer.active, ...srcPlayer.bench]
+        : srcPlayer.bench;
       let bench = validIids
         ? baseBench.filter(c => validIids.includes(c.iid))
         : baseBench;
       if (bench.length === 0) return { type: 'RESOLVE_SELECTION', selectedIids: [] };
+      // 選的是對手的備戰（把對手的能量搬過去）⇒ 給 HP 上限最低的那隻，不要走下面「幫自己充能」的評分
+      if (sel.sourcePlayerIdx !== sel.actorIdx) {
+        const hp = (c: CardInstance) => Number(pool.get(c.cardId)?.hp ?? 0);
+        return { type: 'RESOLVE_SELECTION', selectedIids: [...bench].sort((a, b) => hp(a) - hp(b)).slice(0, Math.max(1, sel.minCount ?? 1)).map(c => c.iid) };
+      }
       // v2.147 — 多選時（如零之大空洞失效棄置）：依照「價值低」排序選 minCount 隻丟棄
       //   價值低 = 受傷越多 + HP 上限越低 + 不是 ex/超級進化
       const need = Math.max(1, sel.minCount ?? 1);
@@ -1324,8 +1336,12 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
         ...srcPlayer.bench,
       ];
       const validIidsOP = sel.params?.validIids as string[] | undefined;
-      const oppPool = validIidsOP ? allOpp.filter(c => validIidsOP.includes(c.iid)) : allOpp;
-      if (oppPool.length === 0) return { type: 'RESOLVE_SELECTION', selectedIids: [] };
+      const oppPoolAll = validIidsOP ? allOpp.filter(c => validIidsOP.includes(c.iid)) : allOpp;
+      if (oppPoolAll.length === 0) return { type: 'RESOLVE_SELECTION', selectedIids: [] };
+      // ⭐v6.771 選得到但不受影響的（改造之錘等）⇒ 有其他目標時不選（同 opp-bench-choose）
+      const immuneOP = Array.isArray(sel.params?.immuneIids) ? (sel.params!.immuneIids as string[]) : [];
+      const effOP = oppPoolAll.filter(c => !immuneOP.includes(c.iid));
+      const oppPool = effOP.length ? effOP : oppPoolAll;
       // v3.43 魔靈多龍 願增猿腎上腺腦力 — 優先壓 KO 線
       if (sel.effectKey === 'adrenal-brain-target') {
         const me = state.players[sel.actorIdx];
@@ -1523,7 +1539,11 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
         // 泰姆 case 為避免 AI 直接答對，effect 側已將 init 設為「常見 HP 中位數 100」而非實際 HP
         return { type: 'RESOLVE_SELECTION', selectedIids: [String(stepper.init)] };
       }
-      const opts = (sel.params?.options as Array<{ id: string; text: string; disabled?: boolean }>) ?? [];
+      const optsAll = (sel.params?.options as Array<{ id: string; text: string; disabled?: boolean }>) ?? [];
+      // ⭐v6.771 選項裡不受影響的（高溫燃燒器／道具拆除器）⇒ 有其他選項時不選
+      const immuneOpt = Array.isArray(sel.params?.immuneIids) ? (sel.params!.immuneIids as string[]) : [];
+      const optsEff = optsAll.filter(o => !immuneOpt.includes(o.id));
+      const opts = immuneOpt.length && optsEff.length ? optsEff : optsAll;
 
       // v2.257 高溫燃燒器專屬：按價值排序選擇丟棄目標
       //   id 格式：'tool:<iid>' / 'energy:<iid>:<eid>' / 'stadium'
@@ -1579,7 +1599,10 @@ function autoResolveSelection(state: GameState, pool: Map<string, Card>): GameAc
     //   修：round-robin 平均分配能量到 validIids（簡化策略，不挑最佳目標）
     //   selectedIids 長度 = totalCount，每個元素 = 該張能量要附給哪一隻 validIid
     case 'energy-distribute': {
-      const validIids = (sel.params?.validIids as string[] | undefined) ?? [];
+      const _allValid = (sel.params?.validIids as string[] | undefined) ?? [];
+      // ⭐v6.771 過度放電：分配完就會昏厥的磁怪（params.selfKoAfter）不附，除非沒有別隻
+      const _alive = _allValid.filter(iid => iid !== sel.params?.selfKoAfter);
+      const validIids = _alive.length > 0 ? _alive : _allValid;
       const totalCount = (sel.params?.totalCount as number | undefined) ?? sel.maxCount;
       if (validIids.length === 0 || totalCount <= 0) {
         return { type: 'RESOLVE_SELECTION', selectedIids: [] };

@@ -6,8 +6,9 @@
  * 必要時新增本檔 inline helper。
  */
 
+import { selfSwapPost, selfSwapThenPost, forceOppSwapPost, thenNotExecuted } from '../../effects';   // ⭐v6.771 自我互換中央
 import { applyStatusToActive } from '../../effects';   // ⭐v6.529 中毒寫入走中央（三槽／變體）
-import { dealAttackDamageToOppTargets } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
+import { dealAttackDamageToOppTargets, dealAttackDamageToOwnPokemon } from '../../effects'; // ⭐v6.536 多目標對手側中央迴圈
 import {
   regPre, regPost, regR, addLog, addPrivateLog, updatePlayer, withPending, shuffle, getAllAttachedTools, toBareCard,
   bareCardsForReturn, // v5.781 bounce 到牌庫中央收斂
@@ -363,7 +364,7 @@ function discardSearchAttachToBenchPost(max: number, label: string, type?: strin
         filter: 'BasicEnergy',
         minCount: 0, maxCount: Math.min(max, validIids.length),
         effectKey: 'v158-energy-chain-start',
-        params: { validIids, label, source: 'discard', scope: 'bench-only', filterType: 'Any' },
+        params: { validIids, label, source: 'discard', scope: 'bench-only', filterType: 'Any', allowSkipZero: optional },
       });
     }
     return withPending(addLog(state, `${label}：從棄牌區挑 0~${Math.min(max, validIids.length)} 張基本能量`, aIdx), {
@@ -930,36 +931,6 @@ regR('v311-deck-peek-basic-to-bench', (state, aIdx, iids, params, _pool) => {
 // 同名 export：discardSearchAttachToBenchPost 已在上方定義，供其他檔（v2670）import 使用
 export { discardSearchAttachToBenchPost };
 
-// 自身互換戰鬥/備戰
-function selfSwapPostInline(label: string): AttackPostFn {
-  return (state, aIdx, _pool) => {
-    const p = state.players[aIdx];
-    if (p.bench.length === 0 || !p.active) return state;
-    return withPending(addLog(state, `${label}：選 1 備戰互換`, aIdx), {
-      type: 'bench-choose',
-      actorIdx: aIdx, sourcePlayerIdx: aIdx,
-      minCount: 1, maxCount: 1,
-      effectKey: 'h-wave2-self-swap',
-    });
-  };
-}
-regR('h-wave2-self-swap', (state, aIdx, iids, _params, _pool) => {
-  if (iids.length === 0) return state;
-  const targetIid = iids[0];
-  return updatePlayer(state, aIdx, p => {
-    if (!p.active) return p;
-    const idx = p.bench.findIndex(b => b.iid === targetIid);
-    if (idx < 0) return p;
-    const oldActive = p.active;
-    // v4.978：set movedToActiveThisTurn — 振翅高飛/潔淨支援/金屬之路 等特性 gate 需要
-    const newActive = { ...p.bench[idx], movedToActiveThisTurn: true };
-    // v5.790：戰鬥→備戰一律 clearActiveEffects(離開戰鬥位清特殊狀態/旗標)；
-    //   原直接 push oldActive → 中毒/灼傷/睡眠等殘留備戰(同 do-switch/self-swap-active-bench)。
-    const newBench = p.bench.map((b, i) => i === idx ? clearActiveEffects(oldActive) : b);
-    return { ...p, active: newActive, bench: newBench };
-  });
-});
-
 // ══════════════════════════════════════════════════════════════════════════════
 // === Section 1: 擲幣倍率（已存在 helper）— 4 張 ===
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1105,7 +1076,7 @@ regPost('蟲甲聖ex|相反抽出', (state, aIdx, _pool) => {
 // 熱帶龍|果實豐收：棄 1 手牌（自選）+ 抽 3
 regPre('熱帶龍|果實豐收', (s) => ({ state: s, damage: 0 }));
 regPost('熱帶龍|果實豐收', (state, aIdx, _pool) => {
-  if (state.players[aIdx].hand.length === 0) return drawNPost(3, '果實豐收')(state, aIdx, new Map());
+  if (state.players[aIdx].hand.length === 0) return thenNotExecuted(state, aIdx, '果實豐收', '沒有手牌可以丟棄');   // ⭐v6.771（手冊 E-20）
   return withPending(addLog(state, '果實豐收：棄 1 張手牌 + 抽 3 張', aIdx), {
     type: 'hand-discard',
     actorIdx: aIdx, sourcePlayerIdx: aIdx,
@@ -1240,8 +1211,8 @@ regPost('鬃岩狼人|渦輪刀鋒', discardSearchAttachToBenchPost(2, '渦輪�
 regPre('花舞鳥|能量支援', (s) => ({ state: s, damage: 0 }));
 // v3.09 修 bug：原本用 discardSearchBasicEnergiesPost（拿到手牌）違反卡面
 // 卡面（MC 133/742）：「從自己的棄牌區選擇最多 2 張『基本能量』卡，附於自己的 1 隻備戰寶可夢身上」
-// 卡面：「…最多2張基本能量卡，附於**1隻**備戰寶可夢身上。」——無「以任意方式」→ 站規維持必選
-regPost('花舞鳥|能量支援', discardSearchAttachToBenchPost(2, '能量支援', undefined, false, false));
+// 卡面：「…最多2張基本能量卡，附於**1隻**備戰寶可夢身上。」⭐v6.771 招式「選擇最多」⇒ 可以選 0（站長 2026-12-27 判定第 11 題；手冊 D-05、E-33、Q[1017]）
+regPost('花舞鳥|能量支援', discardSearchAttachToBenchPost(2, '能量支援', undefined, false, true));
 
 // 烏波|打水 — 棄牌挑最多 3 基本水能量，給對手看後放回牌庫並重洗（純展示+混回）
 regPre('烏波|打水', (s) => ({ state: s, damage: 0 }));
@@ -1258,7 +1229,7 @@ regPost('烏波|打水', (state, aIdx, pool) => {
     filter: 'BasicEnergy',
     minCount: 0, maxCount: Math.min(3, validIids.length),
     effectKey: 'h-wave2-discard-back-to-deck',
-    params: { validIids },
+    params: { validIids, allowSkipZero: true },   // ⭐v6.771 招式「選擇最多」可以選 0
   });
 });
 // v6.097：烏波｜打水 卡面「從自己的棄牌區選擇最多3張『基本【水】能量』卡，
@@ -1658,28 +1629,24 @@ regPost('班基拉斯ex|暴君粉碎', oppDiscardChosenConcealedPost(1, '暴君�
 //      互換完成後本體人在**備戰區** ⇒ 附能目標一律用 **iid 追蹤**（`params.hostIid`），
 //      **禁用位置**（舊版寫死 `players[aIdx].active` ⇒ 2 張雷能量全附到換上來的那隻）。
 regPre('大電海燕ex|迴旋充能', (s) => ({ state: s, damage: 0 }));
-regPost('大電海燕ex|迴旋充能', (state, aIdx, pool) => {
-  let s = state;
-  // 本體 iid：先在互換前抓住，之後不管它被換到哪一區都追得到。
-  const hostIid = state.players[aIdx].active?.iid;
-  // 2) 提供 hand-choose 互動讓玩家挑 0~2 張基本雷能量
-  const validIids = state.players[aIdx].hand.filter(c => {
-    const card = pool.get(c.cardId);
-    return isEnergyOfType(card, 'Lightning') && card?.subtype === 'Basic';
-  }).map(c => c.iid);
-  // 1) 自互（開 bench-choose；備戰為空時中央 helper 自己會跳過）
-  s = selfSwapPostInline('迴旋充能')(s, aIdx, pool);
-  if (validIids.length > 0) {
-    s = withPending(s, {
+// ⭐v6.771：沒有互換 ⇒「然後」之後不附能；卡面「選擇最多2張」⇒ 可以不選（手冊 D-05、E-33）。
+regPost('大電海燕ex|迴旋充能', (state, aIdx, pool, action) => {
+  const hostIid = state.players[aIdx].active?.iid;   // 互換前先抓住本體 iid
+  return selfSwapThenPost('迴旋充能', (s) => {
+    const validIids = s.players[aIdx].hand.filter(c => {
+      const card = pool.get(c.cardId);
+      return isEnergyOfType(card, 'Lightning') && card?.subtype === 'Basic';
+    }).map(c => c.iid);
+    if (validIids.length === 0) return s;
+    return withPending(s, {
       type: 'hand-choose',
       actorIdx: aIdx, sourcePlayerIdx: aIdx,
       filter: 'BasicEnergy:Lightning',
       minCount: 0, maxCount: Math.min(2, validIids.length),
       effectKey: 'h-wave2-attach-from-hand',
-      params: { validIids, hostIid },
+      params: { validIids, hostIid, allowSkipZero: true },
     });
-  }
-  return s;
+  })(state, aIdx, pool, action);
 });
 regR('h-wave2-attach-from-hand', (state, aIdx, iids, _params, pool) => {
   if (iids.length === 0) return state;
@@ -1723,7 +1690,7 @@ regR('h-wave2-attach-from-hand', (state, aIdx, iids, _params, pool) => {
 
 // 遠古巨蜓|陀螺音波 110 — 自互
 regPre('遠古巨蜓|陀螺音波', (s) => ({ state: s, damage: 110 }));
-regPost('遠古巨蜓|陀螺音波', selfSwapPostInline('陀螺音波'));
+regPost('遠古巨蜓|陀螺音波', selfSwapPost('陀螺音波'));
 
 // 音波龍ex|狡兔三窟 50 — 若希望，自互
 regPre('音波龍ex|狡兔三窟', (s) => ({ state: s, damage: 50 }));
@@ -1732,7 +1699,7 @@ regPost('音波龍ex|狡兔三窟', (state, aIdx, pool, action) => {
   const _chosenIids = action?.discardedEnergyIids;
   const _choseYes = _chosenIids === undefined ? true : _chosenIids.length >= 1;
   if (!_choseYes) return addLog(state, '狡兔三窟：選擇「否」 — 不互換', aIdx);
-  const _cb: AttackPostFn = selfSwapPostInline('狡兔三窟');
+  const _cb: AttackPostFn = selfSwapPost('狡兔三窟');
   return _cb(state, aIdx, pool);
 });
 
@@ -1800,22 +1767,8 @@ regPost('蓋歐卡ex|蜿蜒浪', (state, aIdx, pool, action) => {
 
 // 鐵包袱|內部噴射 60 — 自互 + 對手互換
 regPre('鐵包袱|內部噴射', (s) => ({ state: s, damage: 60 }));
-regPost('鐵包袱|內部噴射', (state, aIdx, pool) => {
-  let s = selfSwapPostInline('內部噴射')(state, aIdx, pool);
-  // 對手必須互換
-  const dIdx = (1 - aIdx) as 0 | 1;
-  // v5.837：化隱/純樸等免疫招式效果的 active 不被強制換位（對齊中央 forceOppSwapPost）。
-  { const _sa = s.players[dIdx].active;
-    if (_sa) { const _sg = canApplyEffectToTarget(s, aIdx, _sa, pool.get(_sa.cardId), 'attack-effect', pool);
-      if (_sg.blocked) return addLog(s, `內部噴射：${_sg.reason}（不被強制換位）`, aIdx); } }
-  if (s.players[dIdx].bench.length === 0) return s;
-  return withPending(addLog(s, '內部噴射：對手必須將戰鬥/備戰互換', aIdx), {
-    type: 'bench-choose',
-    actorIdx: dIdx, sourcePlayerIdx: dIdx,
-    minCount: 1, maxCount: 1,
-    effectKey: 'h-wave2-force-opp-swap-by-self',
-  });
-});
+// ⭐v6.771：自己沒有備戰（前半沒做）⇒ 對手也不換，只造成傷害；對手那一半走中央 forceOppSwapPost（同 帕路奇亞｜蟲洞）。
+regPost('鐵包袱|內部噴射', selfSwapThenPost('內部噴射', forceOppSwapPost('內部噴射')));
 
 // ══════════════════════════════════════════════════════════════════════════════
 // === Section 16: 對手 1 隻備戰回對手牌庫並重洗 ===
@@ -2337,12 +2290,7 @@ regPost('雷丘|捲入伏特', (state, aIdx, pool) => {
   let s = addLog(state, '捲入伏特：除自身外，雙方身上有傷害指示物的寶可夢各受到 50 點傷害（備戰不計弱抗）', aIdx);
   s = dealAttackDamageToOppTargets(s, aIdx, oppIids, 50, pool, '捲入伏特');
   if (s.phase === 'game-over' || ownIids.size === 0) return s;
-  s = updatePlayer(s, aIdx, pl => ({
-    ...pl,
-    active: pl.active && ownIids.has(pl.active.iid) ? { ...pl.active, damage: (pl.active.damage ?? 0) + 50 } : pl.active,
-    bench: pl.bench.map(b => ownIids.has(b.iid) ? { ...b, damage: (b.damage ?? 0) + 50 } : b),
-  }));
-  return s;
+  return dealAttackDamageToOwnPokemon(s, aIdx, [...ownIids], 50, pool, '捲入伏特', { logHits: true });   // ⭐v6.771 自己側走唯一入口
   // <<< v6536-volt-tackle-central
 });
 
@@ -2358,11 +2306,7 @@ regPost('河馬獸|大沙風暴', (state, aIdx, pool) => {
   let s = addLog(state, '大沙風暴：雙方身上有傷害指示物的備戰寶可夢各受到 40 點傷害', aIdx);
   s = dealAttackDamageToOppTargets(s, aIdx, oppIids, 40, pool, '大沙風暴');
   if (s.phase === 'game-over' || ownIids.size === 0) return s;
-  s = updatePlayer(s, aIdx, p => ({
-    ...p,
-    bench: p.bench.map(b => ownIids.has(b.iid) ? { ...b, damage: (b.damage ?? 0) + 40 } : b),
-  }));
-  return s;
+  return dealAttackDamageToOwnPokemon(s, aIdx, [...ownIids], 40, pool, '大沙風暴', { logHits: true });   // ⭐v6.771 自己側走唯一入口
   // <<< v6536-sandstorm-central
 });
 
@@ -2371,7 +2315,7 @@ regPost('河馬獸|大沙風暴', (state, aIdx, pool) => {
 // >>> v6536-explosion-own-side
 // ⭐⭐⭐v6.536：原本計數與 30 點都把**雙方**的場上算進去（對手的飄飄球／隨風球被多算、還被打 30），
 //   卡面兩句都只限「自己的場上」⇒ 只看自己那一側（含這隻寶可夢自己）。
-//   自己的寶可夢受到 30 不是「對手的招式」⇒ 不套免疫閘，直接加傷害（昏厥由之後的結算處理）。
+//   自己的寶可夢受到 30 不是「對手的招式」⇒ 不套「對手的」型免疫。
 const isDriftloonLine = (card: Card | undefined): boolean => card?.name === '飄飄球' || card?.name === '隨風球';
 regPre('隨風球|一同爆炸', (state, aIdx, pool) => {
   const p = state.players[aIdx];
@@ -2380,11 +2324,10 @@ regPre('隨風球|一同爆炸', (state, aIdx, pool) => {
   return { state: addLog(state, `一同爆炸：自己的場上飄飄球/隨風球 ${count} 隻 → ${count}×50 = ${count * 50}`, aIdx), damage: count * 50 };
 });
 regPost('隨風球|一同爆炸', (state, aIdx, pool) => {
-  const s = updatePlayer(state, aIdx, p => {
-    const hit = (c: CardInstance): CardInstance => isDriftloonLine(pool.get(c.cardId)) ? { ...c, damage: (c.damage ?? 0) + 30 } : c;
-    return { ...p, active: p.active ? hit(p.active) : p.active, bench: p.bench.map(hit) };
-  });
-  return addLog(s, '一同爆炸：自己的場上飄飄球/隨風球各受到 30 點傷害', aIdx);
+  // ⭐v6.771 自己側走唯一入口（戰鬥場算弱點・抵抗力，備戰不算）
+  const p = state.players[aIdx];
+  const iids = ([p.active, ...p.bench].filter(Boolean) as CardInstance[]).filter(c => isDriftloonLine(pool.get(c.cardId))).map(c => c.iid);
+  return dealAttackDamageToOwnPokemon(addLog(state, '一同爆炸：自己的場上飄飄球/隨風球各受到 30 點傷害', aIdx), aIdx, iids, 30, pool, '一同爆炸');
 });
 // <<< v6536-explosion-own-side
 

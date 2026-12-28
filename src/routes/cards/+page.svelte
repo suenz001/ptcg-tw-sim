@@ -806,7 +806,7 @@
             aria-label="放大卡牌圖片"
             title="點擊放大"
           >
-            <img use:retryImg={selected.imageUrl} class="detailImg" src={selected.imageUrl} alt={selected.name} />
+            <img use:retryImg={{ url: selected.imageUrl, width: 900 }} class="detailImg" src={selected.imageUrl} alt={selected.name} />
             <span class="zoomHint">🔍</span>
           </button>
           <div class="detailInfo">

@@ -55,7 +55,6 @@ reg('博士的研究', (st, idx) => {
 });
 
 // ── 毅萬與馥好 — 抽 2，手牌 ≥10 再抽 2 ────────────────────────────────────
-regG('毅萬與馥好', (st, idx) => st.players[idx].deck.length > 0);
 reg('毅萬與馥好', (st, idx) => {
   const first = drawCards(st, idx, 2, n => `毅萬與馥好：抽 ${n} 張`);
   // 卡面：第一段抽完後才以當時手牌張數判定。
@@ -78,7 +77,6 @@ reg('千里', (st, idx, pool) => {
 });
 
 // ── 主持人的帶動 — 抽 2，對手獎賞 ≤3 再抽 2 ─────────────────────────────
-regG('主持人的帶動', (st, idx) => st.players[idx].deck.length > 0);
 reg('主持人的帶動', (st, idx) => {
   const dIdx = (1 - idx) as 0 | 1;
   const bonus = st.players[dIdx].prizes.length <= 3;

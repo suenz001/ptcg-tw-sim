@@ -59,7 +59,6 @@ export function megaExKOdInLastOppTurn(st: GameState, idx: 0 | 1): number {
 
 regG('玳蘿', (st, idx, pool) => {
   if (megaExKOdInLastOppTurn(st, idx) <= 0) return false;
-  if (st.players[idx].deck.length === 0) return false;
   return megaExOnOwnField(st, idx, pool).length > 0;
 });
 

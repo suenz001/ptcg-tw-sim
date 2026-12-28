@@ -28,6 +28,7 @@
  *   一併收斂過去（見 effects.ts 該 helper 的註解）。
  */
 
+import { selfSwapThenPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import type { CardInstance } from '../../types';
 import {
   regPost, regR, ATTACK_PRE_DISCARD_CHOICE,
@@ -74,14 +75,11 @@ regPost('皮卡丘|逃來逃去', selfSwapPost('逃來逃去'));
 //   ⚠⚠ **兩段、兩個方向、兩個 picker**，順序照卡面：先自己換（我選），再對手換（對手選）。
 //     兩者都走 `withPending`：第一筆進 `pendingSelection`，第二筆自動排進 `pendingChainQueue`，
 //     玩家依序解（v4.933 既有機制），不會互相覆蓋。
-//   ⚠ 任一段條件不足時**只是那一段不執行**，不可當掉、也不可讓整招失敗：
-//     ・自己沒有備戰 ⇒ `selfSwapPost` 只 log（前半不執行），後半照樣叫對手換。
+//   ⚠ 條件不足時不可當掉、也不可讓整招失敗：
+//     ・自己沒有備戰 ⇒ 前半沒做，「然後」之後就不做（⭐v6.771 站長 2026-12-27 判定第 ④ 題；Q[579]、手冊 E-20）⇒ 對手不換，只造成傷害。
 //     ・對手沒有備戰 ⇒ `forceOppSwapPost` 只 log（後半不執行）。
 //     ・對手戰鬥位免疫招式效果（化隱／純樸…）⇒ 中央 helper 直接不開 picker（C-04 既定判準）。
-regPost('帕路奇亞|蟲洞', (state, aIdx, pool) => {
-  const s = selfSwapPost('蟲洞')(state, aIdx, pool);
-  return forceOppSwapPost('蟲洞')(s, aIdx, pool);
-});
+regPost('帕路奇亞|蟲洞', selfSwapThenPost('蟲洞', forceOppSwapPost('蟲洞')));
 
 // ══════════════════════════════════════════════════════════════════════════════
 // ③ 「若希望」型（binary-yes-no 前置選擇）（2 招）

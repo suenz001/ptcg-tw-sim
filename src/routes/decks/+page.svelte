@@ -2758,7 +2758,7 @@
       <!-- Top: image + quick info -->
       <div class="pv-top">
         <button class="pv-img-btn" type="button" onclick={() => openLightbox(pv.imageUrl)} title="點擊放大">
-          <img use:retryImg={pv.imageUrl} class="pv-img" src={pv.imageUrl} alt={pv.name} />
+          <img use:retryImg={{ url: pv.imageUrl, width: 900 }} class="pv-img" src={pv.imageUrl} alt={pv.name} />
           <span class="pv-zoom-hint">🔍</span>
         </button>
 

@@ -217,13 +217,16 @@ function raceBackup(url: string, width: number): boolean {
   if (ready.has(url) || racing.has(url)) return true;
   if (racing.size >= RACE_MAX) return false;
   // v6.770 選官方原圖時，本站縮圖排最前面（代理也是去官網抓，官網停了兩條都不通）
-  const list = [...new Set([isUsingOfficialCardImages() ? thumbOf(url) : '', proxied(url, width), url])].filter(Boolean), runs: ReturnType<typeof loadOne>[] = [];
+  // v6.771 官網停了 ⇒ 備用圖排最前面（它也沒有才試代理與官網）；沒停 ⇒ 備用圖排最後（盤面自己就在抓它）
+  const thumb = thumbOf(url), retry = thumb && thumb + '?_r=' + Date.now();
+  const list = (thumb && officialImagesDown() ? [retry, proxied(url, width), url] : [...new Set([isUsingOfficialCardImages() ? thumb : '', proxied(url, width), url, isUsingOfficialCardImages() ? '' : retry])]).filter(Boolean), runs: ReturnType<typeof loadOne>[] = [];
   let left = list.length, over = false;
   const finish = () => { if (over) return; over = true; clearTimeout(giveUp); racing.delete(url); runs.forEach((x) => x.stop()); };
   const giveUp = setTimeout(finish, RACE_GIVE_UP_MS);
   racing.set(url, finish);
   const go = (i: number) => {
     if (over || i >= list.length || runs[i]) return;
+    if (i > 1) runs[i - 2]?.stop();                                // 一張卡同時最多兩條
     const one = runs[i] = loadOne(list[i]);
     const next = setTimeout(() => go(i + 1), RACE_STEP_MS);
     void one.done.then((im) => {
@@ -282,10 +285,15 @@ function armOfficial() {
 }
 function officialGone() {
   markOfficialImagesDown();
-  const all = [...officialPending.values()];
+  // 畫面上等著的先換；其餘（延遲載入、還沒捲到）分批換，圖多的頁面才不會卡一下（v6.770 複審）。
+  const seen = [...officialWait].map((n) => officialPending.get(n));
+  officialWait.forEach((n) => officialPending.delete(n));
+  const rest = [...officialPending.values()];
   officialPending.clear(); officialWait.clear();
   officialSeen?.disconnect(); officialSeen = null;
-  all.forEach((useIt) => useIt());
+  seen.forEach((useIt) => useIt?.());
+  const step = () => { rest.splice(0, 200).forEach((useIt) => useIt()); if (rest.length) setTimeout(step, 16); };
+  if (rest.length) step();
 }
 function waitOfficial(node: Element) {
   if (officialWait.has(node)) return;
@@ -354,7 +362,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     raceTimer = setTimeout(race, wait || 5000 * 2 ** Math.min(raceN++, 4));
   };
   /** 玩家點了還空著的那一格 ⇒ 不等退避，馬上再抓一次（原本的點擊動作照常）。 */
-  const tap = () => { if (disposed || !battleArt || shown()) return; raceN = 0; raceAt = Date.now() - RACE_BUSY_MS; race(); };
+  const tap = () => { if (disposed || !battleArt || shown()) return; raceN = 0; raceAt = Date.now() - RACE_BUSY_MS; racing.get(original)?.(); race(); };
   const box = node.parentElement ?? null;
   /** 登記「這張卡載好了要通知誰」；換卡、卸載時移除。 */
   const listen = (url: string) => {
@@ -434,10 +442,12 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
   };
   /** 卡住：改走小的代理圖（不升級成官方原圖，避免弱網下位元組放大）；代理本身卡住才交給一般失敗流程。 */
   const onStall = () => {
-    if (disposed || tries >= MAX_RETRY || !original) return;
+    if (disposed || !original) return;
     const cur = requestedUrl();
     node.setAttribute('data-img-retrying', '1');
     clear();
+    if (tries >= MAX_RETRY) { keepTrying(); return; }
+    if (officialImagesDown() && thumbOf(original)) { fail(false); return; }   // v6.771 代理也是去官網抓 ⇒ 不走那條
     if (cur.startsWith('https://images.weserv.nl/')) {
       // 瀏覽器可能沿用仍在等待的同一個代理請求。保留退避，下一次改用最後的原圖備援。
       if (!awaitingBattleProxy()) tries = Math.max(tries, MAX_RETRY - 1);
@@ -449,9 +459,30 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     startWatch();
   };
 
+  // >>> v6771-thumb-again
+  /** 備用圖（本站縮圖）也要重試：官網停了就先只抓它；沒停就和官網、代理輪流。網址加時間，不沿用剛失敗的那一次。 */
+  let late = 0;
+  const again = (): string => { const thumb = thumbOf(original); return thumb && thumb + '?_r=' + Date.now(); };
+  // 停機判定在同一頁不會自己解除 ⇒ 用完四次之後每第三次仍試官網（新卡還沒有縮圖、或官網已經恢復時才出得來）
+  const thumbTurn = (n: number) => late > 0 ? late % 3 !== 0 : officialImagesDown() || n === 3 || (n === 1 && !battleArt);
+  /** 四次都失敗、但格子還空著 ⇒ 隔 30、60、120 秒再試一次，不永遠放棄；背景、斷線時不抓。 */
+  const keepTrying = () => {
+    clear();
+    if (battleArt && canLoadImages()) return;                       // 手機盤面有 race() 一直在試
+    timer = setTimeout(() => {
+      if (disposed || shown()) return;
+      if (document.visibilityState === 'hidden' || globalThis.navigator?.onLine === false) { keepTrying(); return; }
+      late++; tries = MAX_RETRY - 1;
+      attempt();
+    }, 30_000 * 2 ** Math.min(late, 2));
+    (timer as unknown as { unref?: () => void })?.unref?.();
+  };
+  // <<< v6771-thumb-again
   const attempt = (): void => {
     if (disposed || tries >= MAX_RETRY || !original) return;
     const n = tries++;
+    const thumb = thumbTurn(n) ? again() : '';
+    if (thumb) { node.src = thumb; startWatch(); return; }
     let next = original;
     // 手機對戰在代理失敗後換原圖，避免行動瀏覽器沿用同一個失敗的代理請求。
     if (n === 1 || (n === 2 && !battleArt)) next = proxied(original, width);
@@ -478,21 +509,22 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
     //   attempt() 第一次（n=0）設的就是官方原圖（original 永遠是呼叫端傳入的官方網址）。
     //   ⚠ 只在縮圖失敗時 0 延遲：官方原圖本身失敗照舊走退避（不可對官方 CDN 連發）。
     const failedThumb = noted && !thumbBackup && isCardThumb(node.currentSrc || node.src) && !isCardThumb(original);
-    if (noted && prioritiseThumbnail()) {
+    if (noted && prioritiseThumbnail() && !officialImagesDown()) {
       // 載入失敗的第一張縮圖先換另一個小圖來源，避免同批手牌立即下載多張大圖。
       tries = 1;
       timer = setTimeout(attempt, 0);
       return;
     }
+    if (tries >= MAX_RETRY) { keepTrying(); return; }                // v6.771
     const delay = awaitingBattleProxy() ? BATTLE_PROXY_FAILOVER_MS
-      : failedThumb ? 0 : BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)];
+      : failedThumb && !officialImagesDown() ? 0 : BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)];
     timer = setTimeout(attempt, delay);
   };
   const onLoad = () => {
     loading = false;
     noteProgress(node.currentSrc || node.src);
     node.removeAttribute('data-img-retrying');
-    tries = 0;                                                        // 成功即歸零，之後再壞還有完整額度
+    tries = 0; late = 0;                                              // 成功即歸零，之後再壞還有完整額度
     clear();
     // ⭐v6.769 載好 ⇒ 確認解得開，才算數、才通知其他同卡的格子
     const src = requestedUrl(), url = original;
@@ -559,7 +591,7 @@ export function retryImg(node: HTMLImageElement, param?: RetryImgParam) {
       original = url;
       broken = 0; raceAt = 0; raceN = 0; adopted = '';
       if (battleArt) listen(url);
-      tries = 0;
+      tries = 0; late = 0;
       clear();
       node.removeAttribute('data-img-retrying');
       regrants = 0; lastRegrantAt = -Infinity;

@@ -42,7 +42,7 @@ writeFileSync(E,
 + "export { hasMeloettaExDebut } from './src/lib/game/effects/cards/v3000_g3_wave2';\n"
 + "export { isAbilityHolderEffective, isInitializeNullified, isAbilityNullifiedBySticky } from './src/lib/game/effects/cards/v3001_g3_wave3';\n"
 + "export { hasEffectiveAbilityByInst, canApplyEffectToTarget } from './src/lib/game/defense';\n"
-+ "export { TRAINER_GUARDS } from './src/lib/game/effects/_shared';\n"
++ "export { TRAINER_GUARDS, TRAINER_EFFECTS } from './src/lib/game/effects/_shared';\n"
 + "import './src/lib/game/effects';");
 await build({entryPoints:[E],outfile:O,bundle:true,format:'esm',platform:'node',target:'node20',
   alias:{'$lib':join(ROOT,'src/lib'),'$app/paths':S},logLevel:'error'});
@@ -300,26 +300,32 @@ T('5d. 上游 isImmuneToOppSupporter 一併受惠（同一支述詞）',()=>{
   const a2=I(AXE);
   assert.equal(mod.isImmuneToOppSupporter(ST({active:I(PLAIN)},{active:I(PLAIN),bench:[a2]},{activeStadium:I(CAVE)}),1,a2,pool),false);
 });
-T('5e.〔接線覆蓋〕真的呼叫「頂尖捕捉器」的 regG —— 熔岩洞在場 ⇒ 從不可使用變成可使用',()=>{
+T('5e.〔接線覆蓋〕真的呼叫「頂尖捕捉器」—— 熔岩洞在場 ⇒ 緊張感被消除、不再標成不受影響',()=>{
   // ⚠ 這一條的重點是**接線**：items_misc 的 regG 必須把「對手」的 idx 傳給 isImmuneToOppTrainer。
   //   傳成自己那一側時仍會全綠（子代理第二輪抓到的零覆蓋洞），所以這裡走真正的 TRAINER_GUARDS。
   const g=mod.TRAINER_GUARDS.get('頂尖捕捉器');
   assert.ok(typeof g==='function','找不到頂尖捕捉器的 regG（anchor 失效）');
   const mkS=(stad)=>ST({active:I(PLAIN)},{active:I(PLAIN),bench:[I(AXE)]},stad?{activeStadium:I(stad)}:{});
-  assert.equal(g(mkS(null),0,pool),false,'【正對照】緊張感有效 ⇒ 對手備戰沒有可呼叫目標 ⇒ 不可使用');
-  assert.equal(g(mkS(CAVE),0,pool),true,'熔岩洞消除緊張感 ⇒ 變成可使用');
+  // Rule 40（v6.771，站長 2026-12-27 判定第 9、⑩ 題）：只剩免疫的也可以使用、免疫的可以選 ⇒ 觀測點從 gate 改成 pending 標的 immuneIids
+  const imm=(s)=>mod.TRAINER_EFFECTS.get('頂尖捕捉器')(s,0,pool).pendingSelection?.params?.immuneIids;
+  const sN=mkS(null), sC=mkS(CAVE);
+  assert.equal(g(sN,0,pool),true,'只剩免疫的也可以使用');
+  assert.deepEqual(imm(sN),[sN.players[1].bench[0].iid],'【正對照】緊張感有效 ⇒ 標成不受影響');
+  assert.deepEqual(imm(sC),[],'熔岩洞消除緊張感 ⇒ 不再標成不受影響');
   const mine=ST({active:I(PLAIN),bench:[I(AXE)]},{active:I(PLAIN),bench:[I(AXE)]});
-  assert.equal(g(mine,0,pool),false,'看的必須是對手側（把 idx 傳錯這條會紅）');
+  assert.deepEqual(imm(mine),[mine.players[1].bench[0].iid],'看的必須是對手側（把 idx 傳錯這條會紅）');
 });
-T('5h.〔接線覆蓋〕「除蟲噴霧」regG 打的是對手**戰鬥場** —— ownerIdx 傳錯會讓振翼髮判不到',()=>{
+T('5h.〔接線覆蓋〕「除蟲噴霧」打的是對手**戰鬥場** —— ownerIdx 傳錯會讓振翼髮判不到',()=>{
   // ⚠ 備戰目標那三張（頂尖捕捉器/寶可夢捕捉器/反擊捕捉器）就算 ownerIdx 傳錯也測不出差異：
   //   斧牙龍/浩大鯨ex 可達的來源（熔岩洞・初始化）都與持有者屬於哪一方無關，
   //   而備戰 inst 永遠推不出 'active'。**戰鬥場**目標才驗得到，所以用除蟲噴霧補這個洞。
-  const g=mod.TRAINER_GUARDS.get('除蟲噴霧');
-  assert.ok(typeof g==='function','找不到除蟲噴霧的 regG（anchor 失效）');
+  // ⭐v6.771（站長 2026-12-28；手冊 E-29）：對手不受影響時卡片照樣可以使用、只是不互換 ⇒ 改看「有沒有開互換視窗」，使用條件一律 true。
+  const g0=mod.TRAINER_GUARDS.get('除蟲噴霧'), fx=mod.TRAINER_EFFECTS.get('除蟲噴霧');
+  assert.ok(typeof g0==='function'&&typeof fx==='function','找不到除蟲噴霧的 regG／reg（anchor 失效）');
+  const g=(s,i,pl)=>{assert.equal(g0(s,i,pl),true,'不受影響也可以使用');return !!fx(s,i,pl).pendingSelection;};
   const mk=(myActive)=>ST({active:I(myActive)},{active:I(WHALE),bench:[I(PLAIN)]});
-  assert.equal(g(mk(PLAIN),0,pool),false,'【正對照】融合為雪有效 ⇒ 對手戰鬥寶可夢不受物品 ⇒ 不可使用');
-  assert.equal(g(mk(MOON),0,pool),true,'我方戰鬥場振翼髮 ⇒ 對手戰鬥場的融合為雪被消除 ⇒ 可使用');
+  assert.equal(g(mk(PLAIN),0,pool),false,'【正對照】融合為雪有效 ⇒ 對手戰鬥寶可夢不受物品 ⇒ 不互換');
+  assert.equal(g(mk(MOON),0,pool),true,'我方戰鬥場振翼髮 ⇒ 對手戰鬥場的融合為雪被消除 ⇒ 會互換');
   assert.equal(g(ST({active:I(PLAIN)},{active:I(PLAIN),bench:[I(PLAIN)]}),0,pool),true,
     '【正對照】對手戰鬥場沒有這兩個特性時本來就可以使用');
 });

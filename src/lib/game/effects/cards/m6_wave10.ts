@@ -44,7 +44,6 @@ reg('美味飯糰', (st, idx, pool, trainerInst) => {
 //   範本 阿克羅瑪的執著（競技場+能量各 1 張）的兩步式流程，逐字同構。
 //   ⚠「各 1 張」是 mandatory，但牌庫沒有時要能 Pass → minCount:0。
 //   ⚠ 重洗**只在最後一步做一次**（中途重洗會讓第二步的搜尋看到洗過的牌庫）。
-regG('冒險提燈', (st, idx) => st.players[idx].deck.length > 0);
 // >>> v6668-selection-groups
 // ⭐v6.668：兩組同一個視窗自由選（m6-lantern-step1／2 保留給舊 pending）
 reg('冒險提燈', (st, idx) => openGroupedDeckSearch(st, idx, {
@@ -89,7 +88,6 @@ regR('m6-lantern-step2-lightning', (st, idx, iids, _params, pool) => {
 //        並且重洗牌庫。
 //   ⚠「合計最多 3 張」＝支援者與競技場**混選**共 3 張（不是各 3 張）→ 單一 picker、
 //     filter 要同時涵蓋兩類（'SupporterOrStadium'，已登錄中央 selection-filter）。
-regG('基利', (st, idx) => st.players[idx].deck.length > 0);
 reg('基利', (st, idx) => withPending(
   addLog(st, '基利：從牌庫選支援者／競技場合計最多 3 張加手牌', idx), {
     type: 'deck-search', actorIdx: idx, sourcePlayerIdx: idx,

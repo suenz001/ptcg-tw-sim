@@ -275,11 +275,16 @@ for (const nm of ['老大的指令', '琉琪亞的展示']) {
     ok(v && v.length > 0, `${nm} 沒開出帶 validIids 的 picker，證明不成立`);
     ok(!v.includes(r.fossil.iid), `${nm} 的候選**含**化石 iid ⇒ 免疫沒生效：` + JSON.stringify(v));
   });
-  T(`⭐ 反面對照：${nm} 在化石**備戰**（唯一備戰）時完全不能指定它`, () => {
+  T(`⭐ 反面對照：${nm} 在化石**備戰**（唯一備戰）時可以使用、指定牠也不會換`, () => {   // Rule 40（v6.771 站長第 9、⑩ 題）
     const fossil = mkFossil();
     const st = mk({ active: inst(BASIC), hand: [inst(byName(nm).id)] },
                   { active: inst(BASIC), bench: [fossil] });
-    ok(M.TRAINER_GUARDS.get(nm)(st, 0, pool) === false, `${nm} 的 gate 應為 false（唯一備戰是免疫的化石）`);
+    ok(M.TRAINER_GUARDS.get(nm)(st, 0, pool) === true, `${nm} 的 gate 應為 true（只剩免疫的也可以使用）`);
+    const act0 = st.players[1].active.iid;
+    const ps = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
+    ok(eq(ps.pendingSelection?.params?.immuneIids, [fossil.iid]), '化石沒有標成不受影響');
+    const done = M.applyAction(ps, { type: 'RESOLVE_SELECTION', selectedIids: [fossil.iid] }, pool);
+    ok(done.players[1].active.iid === act0 && eq(snap(st, fossil.iid), snap(done, fossil.iid)), '化石被動到了');
   });
 }
 
@@ -292,23 +297,24 @@ function rustState(onlyFossil) {
                   bench: onlyFossil ? [] : [fossil] });
   return { st, fossil };
 }
-T('gate：對手場上只有免疫的化石帶能量 → 鏽蝕組手下不能使用（判準①/Rule 26a）', () => {
+T('gate：對手場上只有免疫的化石帶能量 → 鏽蝕組手下可以使用（Rule 40：v6.771 站長第 33 題），但丟不掉（見下條）', () => {
   const { st } = rustState(true);
-  ok(M.TRAINER_GUARDS.get('鏽蝕組手下')(st, 0, pool) === false, 'gate 應為 false');
+  ok(M.TRAINER_GUARDS.get('鏽蝕組手下')(st, 0, pool) === true, 'gate 應為 true');
 });
-T('⭐ 行為端：化石是唯一候選時，picker 不該開、能量不可被丟', () => {
+T('⭐ 行為端：化石是唯一候選時，選了牠能量也不可被丟', () => {
   const { st, fossil } = rustState(true);
-  const out = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
+  const ps = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
+  ok(eq(ps.pendingSelection?.params?.immuneIids, [fossil.iid]), '化石沒有標成不受影響');
+  const out = M.applyAction(ps, { type: 'RESOLVE_SELECTION', selectedIids: [fossil.iid] }, pool);
   const f = out.players[1].active;
+  ok(!out.pendingSelection, '選到免疫的不可以再往下選能量');
   ok(f && f.iid === fossil.iid && f.energyAttached.length === 1, '化石的能量被丟掉了！');
-  ok(!out.pendingSelection || !((out.pendingSelection.params?.validIids) || []).includes(fossil.iid),
-    'picker 候選含化石');
 });
-T('⭐ 行為端：對手還有別隻時，picker 候選**不含**化石（只含那一隻）', () => {
+T('⭐ 行為端：對手還有別隻時，兩隻都可以選、只有化石標成不受影響', () => {
   const { st, fossil } = rustState(false);
   const out = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
   const v = out.pendingSelection?.params?.validIids || [];
-  ok(v.length === 1 && !v.includes(fossil.iid), '候選應只有非化石那一隻：' + JSON.stringify(v));
+  ok(v.length === 2 && eq(out.pendingSelection.params.immuneIids, [fossil.iid]), '應兩隻都可以選、只標化石：' + JSON.stringify(v));
 });
 T('正對照：對手是普通寶可夢時，鏽蝕組手下照常丟掉 1 個能量（沒有被改壞）', () => {
   const target = inst(BASIC, { energyAttached: [inst(WATER), inst(WATER)] });
@@ -417,7 +423,7 @@ T('⭐⭐⭐ 跨 applyAction：坂木在「被複製」情境下，第二段（r
   ok(v.includes(fossil.iid),
     '⚠ 坂木的第二段（gust 半）仍把化石排除 —— 來源沒有跨 applyAction 傳過去：' + JSON.stringify(v));
 });
-T('⭐ 正對照：坂木**從手牌使出**時，第二段仍然把化石排除（v6.261 行為不變）', () => {
+T('⭐ 正對照：坂木**從手牌使出**時，第二段化石仍然不受影響（Rule 40：v6.771 改成可以選、不換）', () => {
   const rocketA = pick(c => c.supertype === 'Pokemon' && (c.name || '').includes('火箭隊的'));
   const a = inst(rocketA), b = inst(rocketA);
   const fossil = mkFossil();
@@ -426,8 +432,11 @@ T('⭐ 正對照：坂木**從手牌使出**時，第二段仍然把化石排除
   let out = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
   ok(out.pendingSelection?.params?.__suppSrc === 'from-hand', '從手牌使出時來源應為 from-hand');
   out = M.applyAction(out, { type: 'RESOLVE_SELECTION', selectedIids: [b.iid] }, pool);
-  ok(!out.pendingSelection, '對手備戰只有免疫的化石 ⇒ gust 半段應 no-op，不該開 picker');
-  ok(texts(out).some(t => t.includes('沒有可呼叫的寶可夢')), '應照實 log');
+  ok(eq(out.pendingSelection?.params?.immuneIids, [fossil.iid]), '化石沒有標成不受影響');
+  const act0 = out.players[1].active.iid;
+  out = M.applyAction(out, { type: 'RESOLVE_SELECTION', selectedIids: [fossil.iid] }, pool);
+  ok(!out.pendingSelection && out.players[1].active.iid === act0, '化石不可以被換上場');
+  ok(texts(out).some(t => t.includes('不受對手支援者卡的效果影響')), '應照實 log');
 });
 T('⚠⚠ fail-closed：來源預設是 from-hand（沒人宣告過就是免疫照舊生效）', () => {
   ok(M.getSupporterEffectSource() === 'from-hand', '預設值不是 from-hand');
@@ -446,10 +455,11 @@ T('⚠⚠ fail-closed：來源預設是 from-hand（沒人宣告過就是免疫�
 
 console.log('\n⑥ 正對照：已查證正確的行為逐一不變');
 
-T('老大的指令：對手備戰只有化石 → gate=false、log 據實說明（v6.261 行為不變）', () => {
+T('老大的指令：對手備戰只有化石 → 可以使用（Rule 40：v6.771 站長第 9 題）；對手沒有備戰 → 不能', () => {
   const st = mk({ active: inst(BASIC), hand: [inst(GUST.id)] },
                 { active: inst(BASIC), bench: [mkFossil()] });
-  ok(M.TRAINER_GUARDS.get('老大的指令')(st, 0, pool) === false, 'gate 應 false');
+  ok(M.TRAINER_GUARDS.get('老大的指令')(st, 0, pool) === true, 'gate 應 true');
+  ok(M.TRAINER_GUARDS.get('老大的指令')(mk({ active: inst(BASIC) }, { active: inst(BASIC) }), 0, pool) === false, '對手沒有備戰仍不能使用');
 });
 T('火箭隊的坂木：對手備戰只有化石時仍可使出（自換那半段能執行 ⇒ 判準①的多部效果例外）', () => {
   const a = inst(pick(c => c.supertype === 'Pokemon' && (c.name || '').includes('火箭隊的')) ?? BASIC);
@@ -461,12 +471,18 @@ T('火箭隊的坂木：對手備戰只有化石時仍可使出（自換那半�
   const out = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
   ok(out.pendingSelection?.effectKey === 'sakaki-self-swap', '應先開自換 picker');
   const done = M.applyAction(out, { type: 'RESOLVE_SELECTION', selectedIids: [b.iid] }, pool);
-  ok(texts(done).some(t => t.includes('沒有可呼叫的寶可夢')), 'gust 半段應 no-op 並照實 log');
+  const act0 = done.players[1].active.iid, fin = done.pendingSelection?.params?.immuneIids?.[0];
+  const end = M.applyAction(done, { type: 'RESOLVE_SELECTION', selectedIids: [fin] }, pool);
+  ok(fin && end.players[1].active.iid === act0 && texts(end).some(t => t.includes('不受對手支援者卡的效果影響')), 'gust 半段應不換並照實 log');
 });
-T('可怕的哥哥：化石帶道具＋特殊能量仍被排除（v6.261 行為不變）', () => {
+T('可怕的哥哥：化石帶道具＋特殊能量可以選、丟不掉（Rule 40：v6.771 站長第 33 題）', () => {
   const st = mk({ active: inst(BASIC), hand: [inst(CREEPY.id)] },
                 { active: inst(BASIC), bench: [mkFossil()] });
-  ok(M.TRAINER_GUARDS.get('可怕的哥哥')(st, 0, pool) === false, 'gate 應 false');
+  ok(M.TRAINER_GUARDS.get('可怕的哥哥')(st, 0, pool) === true, 'gate 應 true');
+  const fin = st.players[1].bench[0].iid;
+  let s2 = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
+  s2 = M.applyAction(s2, { type: 'RESOLVE_SELECTION', selectedIids: [fin] }, pool);
+  ok(!s2.pendingSelection && eq(snap(st, fin), snap(s2, fin)), '化石身上的東西被丟掉了');
 });
 T('非支援者（粉碎之錘 Item）不受支援者免疫影響 —— 化石的能量照樣可丟', () => {
   ok(CRUSH && CRUSH.subtype === 'Item', '粉碎之錘應為 Item');
@@ -501,9 +517,10 @@ T('supporters_gust.ts 的內聯化石檢查已收斂（會繞過 v6.262 的來�
 //     下方 `eng.slice(k - 400, k)` 這類視窗才對得回原檔。
   const g = stripCommentsBlankChecked(
     readFileSync(join(ROOT, 'src/lib/game/effects/cards/supporters_gust.ts'), 'utf8'),
-    { label: 'supporters_gust.ts', mustKeep: ['isImmuneToOppSupporter'] });
+    { label: 'supporters_gust.ts', mustKeep: ['trainerTargets'] });   // v6.771：改接中央 trainerTargets（內部問 isImmuneToOppSupporter）
   ok(!/陳舊的鰭之化石/.test(g), 'supporters_gust 仍有內聯化石卡名比對');
-  ok(/isImmuneToOppSupporter/.test(g), 'supporters_gust 沒接中央述詞');
+  ok(/regTrainerTargets\(cardName, 'supporter', 'bench'\)/.test(g), 'supporters_gust 沒接中央述詞');
+  ok(/isImmuneToOppSupporter\(st, dIdx, pk, pool, src\)/.test(readFileSync(join(ROOT, 'src/lib/game/effects/swap-immune.ts'), 'utf8')), '中央 trainerTargets 沒問 isImmuneToOppSupporter');
 });
 T('化石免疫的卡名字面量只出現在中央述詞一處（其餘卡檔不得再手刻）', () => {
   const files = [

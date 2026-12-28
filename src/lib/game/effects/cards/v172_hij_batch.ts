@@ -28,11 +28,12 @@ import { evolvedStatusAfter, buildEvolvedInstance } from '../_shared'; // v5.741
 import { joinCardNames } from '../_shared';
 import { getAllAttachedTools } from '../_shared';
 import { deckWithCardsToBottom } from '../_shared'; // v6.124 「重洗放回牌庫下方」中央管線 // v5.995 可怕的哥哥:數/丟道具含 extraTools(多重轉接)
-import { isImmuneToOppSupporter } from './v3080_deferred_wave_c'; // v5.995 支援者效果目標免疫過濾
 import { flipCoinsWithLog, applyStatusToOppActive } from '../../effects';
 import { openLureOutOppTopN, resolveLureOutOppTopN } from '../../effects'; // v6.078 對手牌庫頂 N 張選基礎放對手備戰
 import type { CardInstance, PlayerState, GameState } from '../../types';
 import type { Card } from '$lib/cards/types';
+import { regTrainerTargets } from '../../trainer-target-registry';   // ⭐v6.771 選對手目標的物品／支援者（登記）
+import { immuneSwapPick, immuneTargetPick, trainerTargets, trainerTargetParams } from '../swap-immune';   // ⭐v6.771 免疫目標：可以選、沒有效果（唯一一份）
 import { isMegaExCard, isBasicPokemonOnField } from '../../selection-filter'; // v6.210：Mega ex 判定收斂中央述詞（leaf，Check O 安全）／v6.251 場上【基礎】中央述詞
 
 // ── 釀光市（Stadium / I）─ 雙方每回合 1 次：棄牌搜 ≤2 基本【雷】能量加手
@@ -44,7 +45,6 @@ import { isMegaExCard, isBasicPokemonOnField } from '../../selection-filter'; //
 // 完整實作見 engine.ts 的 USE_STADIUM section（同 v2.171 模式）。
 
 // ── 火箭隊的超級球（Item / I）── coin → 進化/基礎「火箭隊的」搜
-regG('火箭隊的超級球', (st, idx) => st.players[idx].deck.length > 0);
 reg('火箭隊的超級球', (st, idx, pool) => {
   const rfb = flipCoinsWithLog(st, 1, '火箭隊的超級球', idx);
   st = rfb.state;
@@ -142,7 +142,8 @@ reg('沙儷', (st, idx, pool) => {
   return withPending(st, {
     type: 'hand-discard',  // 借用 hand-discard UI（其實放回牌庫，resolver 處理）
     actorIdx: idx, sourcePlayerIdx: idx,
-    minCount: 0, maxCount: Math.min(2, handPokeIids.length),
+    // ⭐v6.771（站長 2026-12-27 判定第 ⑤／16 題）：至少要選 1 張（手牌沒有寶可夢卡時由 regG 擋下，不能打出）
+    minCount: 1, maxCount: Math.min(2, handPokeIids.length),
     filter: 'Pokemon',
     effectKey: 'sari-return-then-search',
     // v3.62 titleOverride：說明「放回牌庫」而非預設的中性 title
@@ -207,29 +208,15 @@ regR('sari-search', (st, idx, iids, _params, pool) => {
 //   （isBasicPokemonCard 對化石那張 Trainer 卡先回 false 就 return 了），
 //   反過來說也證明原作者本來就以為化石選得到。改判準後那一行只是
 //   isImmuneToOppSupporter 的重複（該 helper 首行就在判鰭之化石，v3.21 已整合），故一併刪除。
-regG('琉琪亞的展示', (st, idx, pool) => {
-  const dIdx = (1 - idx) as 0 | 1;
+// ⭐v6.771（站長 2026-12-27 判定第 9、⑩ 題；Q&A 琉琪亞的展示可以選有免疫的寶可夢）：免疫的【基礎】可以選、選了不換也不混亂
+regTrainerTargets('琉琪亞的展示', 'supporter', 'bench', (c, pool) => isBasicPokemonOnField(c, pool.get(c.cardId)));
+regG('琉琪亞的展示', (st, idx, pool) =>
   // 對手必須有戰鬥場 + 至少 1 隻【基礎】備戰（含基礎 ex、含場上化石）
-  if (!st.players[dIdx].active) return false;
-  // v5.995：與 reg 同步 — supporter 免疫者不算合法目標
-  return st.players[dIdx].bench.some(c => {
-    if (!isBasicPokemonOnField(c, pool.get(c.cardId))) return false;
-    if (isImmuneToOppSupporter(st, dIdx, c, pool)) return false;
-    return true;
-  });
-});
+  !!st.players[(1 - idx) as 0 | 1].active && trainerTargets('琉琪亞的展示', st, idx, pool).validIids.length > 0);
 reg('琉琪亞的展示', (st, idx, pool) => {
   const dIdx = (1 - idx) as 0 | 1;
-  const dp = st.players[dIdx];
-  // v5.995：加 supporter 免疫過濾（緊張感/融合為雪/廣域堡壘/陳舊的鰭之化石）— 對齊老大的指令
-  const validIids = dp.bench
-    .filter(c => {
-      if (!isBasicPokemonOnField(c, pool.get(c.cardId))) return false;
-      if (isImmuneToOppSupporter(st, dIdx, c, pool)) return false;
-      return true;
-    })
-    .map(c => c.iid);
-  if (validIids.length === 0 || !dp.active) {
+  const t = trainerTargets('琉琪亞的展示', st, idx, pool);
+  if (t.validIids.length === 0 || !st.players[dIdx].active) {
     return addLog(st, '琉琪亞的展示：對手備戰無基礎寶可夢', idx);
   }
   st = addLog(st, '琉琪亞的展示：選 1 隻對手備戰基礎寶可夢，與其戰鬥場互換並混亂', idx);
@@ -238,7 +225,7 @@ reg('琉琪亞的展示', (st, idx, pool) => {
     actorIdx: idx, sourcePlayerIdx: dIdx,
     minCount: 1, maxCount: 1,
     effectKey: 'lucia-show',
-    params: { validIids },
+    params: trainerTargetParams('琉琪亞的展示', t),
   });
 });
 regR('lucia-show', (st, idx, iids, _params, pool) => {
@@ -247,6 +234,8 @@ regR('lucia-show', (st, idx, iids, _params, pool) => {
   const dp = st.players[dIdx];
   const target = dp.bench.find(c => c.iid === targetIid);
   if (!target || !dp.active) return st;
+  const _imm = immuneSwapPick(st, idx, iids, _params, pool, '琉琪亞的展示');   // ⭐v6.771 對手沒換 ⇒「然後」也不混亂
+  if (_imm) return _imm;
   const newName = pool.get(target.cardId)?.name ?? '?';
   const oldName = pool.get(dp.active.cardId)?.name ?? '?';
   st = addLog(st, `琉琪亞的展示：對手 ${oldName} 換到備戰，${newName} 上場並混亂`, idx);
@@ -328,8 +317,7 @@ reg('悟松', (st, idx) => {
 // ── 卡娜莉（Supporter / I）── 棄手牌 1 張 + 牌庫搜【雷】寶可夢 ≤4
 regG('卡娜莉', (st, idx, pool) => {
   // 必須 ≥2 張手牌（卡娜莉本身 + 至少 1 張可棄）+ 牌庫至少 1 張雷寶
-  if (st.players[idx].hand.length < 2) return false;
-  return st.players[idx].deck.length > 0;
+  return st.players[idx].hand.length >= 2;
 });
 reg('卡娜莉', (st, idx) => {
   st = updatePlayer(st, idx, p => ({ ...p, carnelliPlayedThisTurn: true }));
@@ -415,35 +403,25 @@ reg('瑪琪艾兒', (st, idx, pool) => {
 });
 
 // ── 可怕的哥哥（Supporter / I）── 對手 1 寶可夢 -1 道具 -1 特殊能量
-// v5.995 可怕的哥哥候選述詞：道具含 extraTools（多重轉接，v5.835 通則）+ supporter 免疫過濾
-function creepyBroIsCandidate(st: GameState, dIdx: 0 | 1, pk: CardInstance, pool: Map<string, Card>): boolean {
-  if (isImmuneToOppSupporter(st, dIdx, pk, pool)) return false;
-  const hasTool = getAllAttachedTools(pk).length > 0;
-  const hasSpecial = pk.energyAttached.some(e => {
+// v5.995 可怕的哥哥候選：道具含 extraTools（多重轉接，v5.835 通則）
+// ⭐v6.771（站長 2026-12-27 判定第 33 題，同改造之錘）：不受支援者影響的寶可夢可以選、丟不掉；只剩牠們時也可以使用
+regTrainerTargets('可怕的哥哥', 'supporter', 'field', (pk, pool) => getAllAttachedTools(pk).length > 0
+  || pk.energyAttached.some(e => {
     const ec = pool.get(e.cardId);
     return ec?.supertype === 'Energy' && ec.subtype === 'Special';
-  });
-  return hasTool || hasSpecial;
-}
-regG('可怕的哥哥', (st, idx, pool) => {
-  const dIdx = (1 - idx) as 0 | 1;
-  const dp = st.players[dIdx];
-  const all = [...(dp.active ? [dp.active] : []), ...dp.bench];
-  return all.some(pk => creepyBroIsCandidate(st, dIdx, pk, pool));
-});
+  }));
+regG('可怕的哥哥', (st, idx, pool) => trainerTargets('可怕的哥哥', st, idx, pool).validIids.length > 0);
 reg('可怕的哥哥', (st, idx, pool) => {
   const dIdx = (1 - idx) as 0 | 1;
-  const dp = st.players[dIdx];
-  const all = [...(dp.active ? [dp.active] : []), ...dp.bench];
-  const cand = all.filter(pk => creepyBroIsCandidate(st, dIdx, pk, pool));
-  if (cand.length === 0) return addLog(st, '可怕的哥哥：對手無可拆道具/特殊能量', idx);
+  const t = trainerTargets('可怕的哥哥', st, idx, pool);
+  if (t.validIids.length === 0) return addLog(st, '可怕的哥哥：對手無可拆道具/特殊能量', idx);
   st = addLog(st, '可怕的哥哥：選 1 隻對手寶可夢，丟 1 道具 + 1 特殊能量', idx);
   return withPending(st, {
     type: 'opp-poke-choose',
     actorIdx: idx, sourcePlayerIdx: dIdx,
     minCount: 1, maxCount: 1,
     effectKey: 'creepy-bro-strip',
-    params: { includeActive: true, validIids: cand.map(c => c.iid) },
+    params: { includeActive: true, ...trainerTargetParams('可怕的哥哥', t) },
   });
 });
 // ── 鐵之防禦強化（Item / I）── 下個對手回合自己【鋼】寶可夢受招式 -30
@@ -575,6 +553,8 @@ regR('creepy-bro-strip', (st, idx, iids, _params, pool) => {
   if (!targetIid) return st;
   const target = creepyBroFindTarget(st, dIdx, targetIid);
   if (!target) return st;
+  const _imm = immuneTargetPick(st, idx, iids, _params, pool, '可怕的哥哥', '道具與特殊能量不會被丟棄');   // ⭐v6.771
+  if (_imm) return _imm;
   const tools = getAllAttachedTools(target);
   if (tools.length >= 2) {
     const targetName = pool.get(target.cardId)?.name ?? '?';
@@ -819,7 +799,7 @@ regG('配樂之笛', (st, idx, pool) => {
   const opp = st.players[oppIdx2];
   // v5.040：原本 hardcode 5「保險用 5」實際違反 PTCG 規則 — 零之大空洞 + 對手有太晶
   //         寶可夢時對手備戰上限 8。改用 getBenchLimit 精確判定。
-  return opp.deck.length > 0 && opp.bench.length < getOwnBenchLimit(st, oppIdx2, pool);
+  return opp.bench.length < getOwnBenchLimit(st, oppIdx2, pool);
 });
 // v6.078：收斂到 effects.ts openLureOutOppTopN / resolveLureOutOppTopN
 //   （M6 勾魂眼｜引誘出來 卡面逐字相同 → 單一來源）。

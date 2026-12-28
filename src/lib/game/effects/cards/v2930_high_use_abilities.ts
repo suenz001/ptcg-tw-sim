@@ -138,6 +138,7 @@ regA('阿響的鳳王ex', 0, (st, idx, pool, _cardInst) => {
     effectKey: 'gold-flame-pick-energy',
     // v3.62 titleOverride：是「附於阿響的寶可夢」不是丟棄
     params: {
+      allowSkipZero: true,   // ⭐v6.771（站長 2026-12-27 判定第 ⑤ 題；手冊 E-33）：從手牌選「最多 N 張」的特性可以選 0
       validIids: fireEnergies.map(c => c.iid),
       titleOverride: `金色火焰：選 0~${max} 張手牌基本【火】能量（接著選「阿響的」寶可夢附於）`,
     },

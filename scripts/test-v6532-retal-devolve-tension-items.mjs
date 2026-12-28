@@ -96,14 +96,22 @@ function scenarios(M) {
   T('RT', () => rt(true));
   T('RT_ctl', () => rt(false));
 
+  // Rule 40（v6.771，站長 2026-12-27 判定第 33 題）：只剩免疫目標時可以用、但丟不掉（原本斷言「不能使用」）。
+  //   end＝一路選那隻寶可夢（與牠身上的能量）到結束之後，身上還剩幾樣東西
+  const end = (s, iid) => { for (let i = 0; i < 4 && s.pendingSelection; i++) { const ps = s.pendingSelection;
+    const pk = [s.players[1].active, ...s.players[1].bench].find((c) => c?.iid === iid);
+    const ids = ps.params?.options?.map((o) => o.id) ?? (ps.type === 'active-energy-discard' ? pk.energyAttached.map((e) => e.iid) : ps.params?.validIids ?? []);
+    s = act(s, { type: 'RESOLVE_SELECTION', effectKey: ps.effectKey, selectedIids: [ids.find((x) => x.includes(iid)) ?? ids[0]], actorIdx: 0, pendingToken: ps.token }); }
+    const pk = [s.players[1].active, ...s.players[1].bench].find((c) => c?.iid === iid);
+    return pk.energyAttached.length + (pk.toolAttached ? 1 : 0); };
   // ── 粉碎之錘 ──
-  T('CH', () => { const c = inst(ID.crush); return heads(() => play(mk({ hand0: [c], a1: hax({ energyAttached: many(ID.W, 1) }) }), c).played); });
+  T('CH', () => { const c = inst(ID.crush); const h = hax({ energyAttached: many(ID.W, 1) }); const r = heads(() => play(mk({ hand0: [c], a1: h }), c)); return { played: r.played, left: end(r.st, h.iid) }; });
   T('CH_ctl', () => { const c = inst(ID.crush); const h = hax({ energyAttached: many(ID.W, 1) }); const f = inst(ID.filler, { energyAttached: many(ID.W, 1) });
     const r = heads(() => play(mk({ hand0: [c], a1: h, b1: [f] }), c));
     const v = r.st.pendingSelection?.params?.validIids ?? null;
-    return { played: r.played, hasHax: !!v && v.includes(h.iid), hasF: !!v && v.includes(f.iid) }; });
+    return { played: r.played, hasHax: !!v && v.includes(h.iid), hasF: !!v && v.includes(f.iid), imm: JSON.stringify(r.st.pendingSelection?.params?.immuneIids) === JSON.stringify([h.iid]), left: end(r.st, f.iid) }; });
   // ── 悠哉尾草棒（後攻第一回合）──
-  T('LT', () => { const c = inst(ID.lazy); return play(mk({ hand0: [c], a1: hax({ energyAttached: many(ID.W, 1) }), turn: 1, firstPlayerIdx: 1 }), c).played; });
+  T('LT', () => { const c = inst(ID.lazy); const h = hax({ energyAttached: many(ID.W, 1) }); const r = play(mk({ hand0: [c], a1: h, turn: 1, firstPlayerIdx: 1 }), c); return { played: r.played, left: end(r.st, h.iid) }; });
   T('LT_ctl', () => { const c = inst(ID.lazy); return play(mk({ hand0: [c], a1: inst(ID.filler, { energyAttached: many(ID.W, 1) }), turn: 1, firstPlayerIdx: 1 }), c).played; });
   // ── 火箭隊的驚嚇炸彈 ──
   T('SB', () => { const c = inst(ID.scare); const h = hax(); const r = heads(() => play(mk({ hand0: [c], a1: h }), c));
@@ -132,15 +140,15 @@ function scenarios(M) {
     return { haxTool: !!H?.toolAttached, haxSpecial: H?.energyAttached.length, fTool: !!F?.toolAttached, fSpecial: F?.energyAttached.length,
       logged: (r.st.log || []).some((l) => String(l.message ?? l.text ?? l).includes('不受對手物品卡的效果影響')) }; });
   // gate：唯一可丟的在斧牙龍身上、沒有競技場 ⇒ 不能使用（審查 v6.532 P3-1）；有競技場 ⇒ 可以
-  T('MB_gate', () => { const c = inst(ID.blower); return play(mk({ hand0: [c], a1: hax({ toolAttached: inst(ID.tool), energyAttached: [inst(ID.special)] }) }), c).played; });
+  T('MB_gate', () => { const c = inst(ID.blower); const h = hax({ toolAttached: inst(ID.tool), energyAttached: [inst(ID.special)] }); const r = play(mk({ hand0: [c], a1: h }), c); return { played: r.played, left: end(r.st, h.iid) }; });
   T('MB_gate_ctl', () => { const c = inst(ID.blower); return play(mk({ hand0: [c], a1: hax({ toolAttached: inst(ID.tool) }), stadium: inst(ID.stadium) }), c).played; });
   // ── 高溫燃燒器 ──
   T('HB', () => { const c = inst(ID.burner); const h = hax({ toolAttached: inst(ID.tool) }); const f = inst(ID.filler, { toolAttached: inst(ID.tool) });
     const r = play(mk({ hand0: [c, inst(ID.R)], a1: h, b1: [f] }), c);
     const ids = (r.st.pendingSelection?.params?.options ?? []).map((o) => o.id);
-    return { hasHax: ids.includes('tool:' + h.iid), hasF: ids.includes('tool:' + f.iid) }; });
+    return { hasHax: ids.includes('tool:' + h.iid), hasF: ids.includes('tool:' + f.iid), hax: end(r.st, h.iid), f: end(r.st, f.iid) }; });
   // gate：唯一的道具在斧牙龍身上、沒有競技場 ⇒ 不能使用（否則先丟火能量再「無可丟棄」＝白燒一張卡）
-  T('HB_gate', () => { const c = inst(ID.burner); const r = play(mk({ hand0: [c, inst(ID.R)], a1: hax({ toolAttached: inst(ID.tool) }) }), c); return { played: r.played, hand: r.st.players[0].hand.length }; });
+  T('HB_gate', () => { const c = inst(ID.burner); const h = hax({ toolAttached: inst(ID.tool) }); const r = play(mk({ hand0: [c, inst(ID.R)], a1: h }), c); return { played: r.played, hand: r.st.players[0].hand.length, left: end(r.st, h.iid) }; });
   T('HB_gate_ctl', () => { const c = inst(ID.burner); return play(mk({ hand0: [c, inst(ID.R)], a1: hax({ toolAttached: inst(ID.tool) }), stadium: inst(ID.stadium) }), c).played; });
   // ── 霍米加的演奏 ──
   const retreatable = (activeInst, flag) => {
@@ -165,9 +173,9 @@ function scenarios(M) {
 const judge = (r) => ({
   RT: !!r.RT && r.RT.now === '胖胖哈力' && r.RT.golettDmg === 0,
   RT_ctl: !!r.RT_ctl && r.RT_ctl.now === '布里卡隆' && r.RT_ctl.golettDmg === 60,
-  CH: r.CH === false,
-  CH_ctl: !!r.CH_ctl && r.CH_ctl.played === true && r.CH_ctl.hasHax === false && r.CH_ctl.hasF === true,
-  LT: r.LT === false,
+  CH: !!r.CH && r.CH.played === true && r.CH.left === 1,
+  CH_ctl: !!r.CH_ctl && r.CH_ctl.played === true && r.CH_ctl.hasHax === true && r.CH_ctl.imm === true && r.CH_ctl.hasF === true && r.CH_ctl.left === 0,
+  LT: !!r.LT && r.LT.played === true && r.LT.left === 1,
   LT_ctl: r.LT_ctl === true,
   SB: !!r.SB && r.SB.haxDmg === 0,
   SB_payload: !!r.SB_payload && r.SB_payload.haxDmg === 0,
@@ -175,10 +183,10 @@ const judge = (r) => ({
   DR: !!r.DR && r.DR.st === '',
   DR_ctl: !!r.DR_ctl && r.DR_ctl.st === 'burned,confused',
   MB: !!r.MB && r.MB.haxTool === true && r.MB.haxSpecial === 1 && r.MB.fTool === false && r.MB.fSpecial === 0 && r.MB.logged === true,
-  MB_gate: r.MB_gate === false,
+  MB_gate: !!r.MB_gate && r.MB_gate.played === true && r.MB_gate.left === 2,
   MB_gate_ctl: r.MB_gate_ctl === true,
-  HB: !!r.HB && r.HB.hasHax === false && r.HB.hasF === true,
-  HB_gate: !!r.HB_gate && r.HB_gate.played === false && r.HB_gate.hand === 2,
+  HB: !!r.HB && r.HB.hasHax === true && r.HB.hasF === true && r.HB.hax === 1 && r.HB.f === 0,
+  HB_gate: !!r.HB_gate && r.HB_gate.played === true && r.HB_gate.hand === 0 && r.HB_gate.left === 1,
   HB_gate_ctl: r.HB_gate_ctl === true,
   HM: !!r.HM && r.HM.canRetreat === true && r.HM.moved === true,
   HM_ctl: !!r.HM_ctl && r.HM_ctl.canRetreat === false && r.HM_ctl.moved === false,
@@ -190,9 +198,9 @@ const judge = (r) => ({
 const LABEL = {
   RT: '★★★ 退化光線 × 尖刺盔甲：退化先發生 ⇒ 念力土偶身上 0（官方 Q&A）',
   RT_ctl: '★ 正對照：沒退化 ⇒ 尖刺盔甲照常 60',
-  CH: '★★ 粉碎之錘：唯一有能量的是緊張感斧牙龍 ⇒ 不能使用',
-  CH_ctl: '★ 粉碎之錘：候選不含斧牙龍、含另一隻',
-  LT: '★★ 悠哉尾草棒：唯一有能量的是斧牙龍 ⇒ 不能使用',
+  CH: '★★ 粉碎之錘：唯一有能量的是緊張感斧牙龍 ⇒ 可以使用、丟不掉',
+  CH_ctl: '★ 粉碎之錘：兩隻都可以選、斧牙龍標成不受影響，另一隻照丟',
+  LT: '★★ 悠哉尾草棒：唯一有能量的是斧牙龍 ⇒ 可以使用、放不回手牌',
   LT_ctl: '★ 正對照：一般寶可夢有能量 ⇒ 可以使用',
   SB: '★★ 驚嚇炸彈：斧牙龍不放指示物',
   SB_payload: '★★ 驚嚇炸彈：硬送斧牙龍 ⇒ 不放',
@@ -200,10 +208,10 @@ const LABEL = {
   DR: '★★ 危險光線：斧牙龍不灼傷不混亂',
   DR_ctl: '★ 正對照：一般寶可夢灼傷＋混亂',
   MB: '★★ 百萬噸吹風機：斧牙龍身上的留著（並 log 說明）、另一隻照丟',
-  MB_gate: '★★ 百萬噸吹風機：可丟的只在斧牙龍身上、無競技場 ⇒ 不能使用',
+  MB_gate: '★★ 百萬噸吹風機：可丟的只在斧牙龍身上、無競技場 ⇒ 可以使用、丟不掉',
   MB_gate_ctl: '★ 正對照：有競技場 ⇒ 可以使用',
-  HB: '★★ 高溫燃燒器：選項不含斧牙龍的道具',
-  HB_gate: '★★ 高溫燃燒器：唯一道具在斧牙龍身上、無競技場 ⇒ 不能使用（火能量不會白丟）',
+  HB: '★★ 高溫燃燒器：兩隻的道具都可以選，斧牙龍的丟不掉',
+  HB_gate: '★★ 高溫燃燒器：唯一道具在斧牙龍身上、無競技場 ⇒ 可以使用、丟不掉',
   HB_gate_ctl: '★ 正對照：有競技場 ⇒ 可以使用',
   HM: '★★ 霍米加的演奏：中毒的斧牙龍仍可撤退',
   HM_ctl: '★ 正對照：一般中毒寶可夢不能撤退',

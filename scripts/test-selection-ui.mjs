@@ -42,7 +42,8 @@ ck('急進開關(任意數量)→可不選', selectionAllowsSkip(mk('active-ener
 ck('琵魯(若希望,自手牌)→可不選', selectionAllowsSkip(mk('hand-discard','pirou-discard-then-draw',0,0)));
 ck('呆呆獸丟到飽→可不選', selectionAllowsSkip(mk('hand-discard','m5-slowpoke-discard-all',0,0)));
 ck('迅速游標→可不選', selectionAllowsSkip(mk('active-energy-discard','swiftcursor-energy-pick',0,0)));
-ck('狡兔三窟換場→可不選', selectionAllowsSkip(mk('bench-choose','self-swap-active-bench',0,0)));
+// ⭐v6.771（Rule 40；站長 2026-12-27 判定第 7 題）：自我互換收斂到 do-switch；「若希望」在出招前問，選了「是」就必選一隻。
+ck('狡兔三窟換場→必選', !selectionAllowsSkip(mk('bench-choose','do-switch',1,1)));
 // v6.125：拉帝歐斯｜潔淨支援 在 v5.907 已收斂到 active-energy-discard + swiftcursor-energy-pick
 //   （第 37 行那條就是它），舊的 cleansing-support-pick-bench 是零 producer 的死 key，已從白名單移除。
 // ── v6.125 新契約：params.allowSkipZero 逐卡宣告（解共用 resolver 的衝突）──

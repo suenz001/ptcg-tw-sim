@@ -16,6 +16,7 @@
  *   - 不動 effects.ts 主檔
  */
 
+import { selfSwapPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import type { CardInstance, PlayerState } from '../../types';
 import { canApplyEffectToTarget } from '../../defense'; // v5.837 換位免疫 gate
 import {
@@ -65,26 +66,9 @@ function forceOppSwapPostInline(label: string): AttackPostFn {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// helper: selfSwapPostInline — 自身與備戰互換
+// helper: 自身與備戰互換 ⇒ ⭐v6.771 改用中央 selfSwapPost（換上場後會詢問上場時特性；卡面沒有「若希望」⇒ 必選）
 // 復用既有 'self-swap-active-bench' resolver
 // ══════════════════════════════════════════════════════════════════════════════
-function selfSwapPostInline(label: string): AttackPostFn {
-  return (state, aIdx, _pool) => {
-    const p = state.players[aIdx];
-    if (p.bench.length === 0) {
-      return addLog(state, `${label}：備戰區無寶可夢可互換`, aIdx);
-    }
-    const s = addLog(state, `${label}：選 1 隻備戰寶可夢與戰鬥場互換`, aIdx);
-    return withPending(s, {
-      type: 'bench-choose',
-      actorIdx: aIdx, sourcePlayerIdx: aIdx,
-      minCount: 0, maxCount: 1,
-      effectKey: 'self-swap-active-bench',
-      params: { label },
-    });
-  };
-}
-
 // ══════════════════════════════════════════════════════════════════════════════
 // helper: deckSearchBasicEnergyPost — 從自己牌庫挑 N 張基本【type】能量附自身
 // 用 deck-search picker + 自定 resolver
@@ -168,7 +152,7 @@ for (const [key, dmg, drawCnt] of DRAW_N_ATTACKS) {
 // 2. 自身換場 — 1 張（風妖精｜急速折返 50 + self swap）
 // ══════════════════════════════════════════════════════════════════════════════
 regPre('風妖精|急速折返', (s) => ({ state: s, damage: 50 }));
-regPost('風妖精|急速折返', selfSwapPostInline('急速折返'));
+regPost('風妖精|急速折返', selfSwapPost('急速折返'));
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 3. 對手換場 — 5 張（駒刀小兵/蓋蓋蟲/怒鸚哥/萌芽鹿｜推倒、哈約克｜吼叫）

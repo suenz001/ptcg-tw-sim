@@ -115,6 +115,11 @@ for (const [name, raw] of gates) {
 }
 ok(checked >= 15, `只有 ${checked} 條 gate 帶屬性判斷被檢查（預期 ≥15）→ 掃描器可能失效`);
 
+const _usable = readFileSync(join(ROOT, 'src/lib/game/usable-gates.ts'), 'utf8');
+const _abTable = _usable.slice(_usable.indexOf('ABILITY_DECK_GATE = '), _usable.indexOf('TRAINER_DECK_GATE = '));
+const _engineAsks = /if \(!abilityDeckUsable\(state, state\.activePlayerIndex as 0 \| 1, ab\.name\)\) return;/
+  .test(readFileSync(join(ROOT, 'src/lib/game/engine.ts'), 'utf8'));
+const deckGated = (nm) => _engineAsks && _abTable.includes(`'${nm}'`);
 console.log('② 逐卡回歸：本次修的兩張，gate 不得再出現卡面沒有的限制');
 {
   const overvolt = strip(gates.get('過度放電') ?? '');
@@ -136,7 +141,8 @@ console.log('② 逐卡回歸：本次修的兩張，gate 不得再出現卡面�
   ok(metal.length > 0, '找不到金屬製造者的 gate');
   ok(!/Metal|【鋼】/.test(metal),
     '金屬製造者：gate 不得要求「場上有【鋼】寶可夢」—— 卡面「以任意方式附於自己的**寶可夢**身上」沒有屬性限制');
-  ok(/deck\.length === 0/.test(metal), '金屬製造者：gate 仍必須檢查牌庫非空（卡面「查看自己的牌庫上方4張卡」）');
+  // Rule 40（v6.771，站長 2026-12-27 判定第 6 題）：牌庫張數判準收斂到 usable-gates ABILITY_DECK_GATE，getUsableAbilities 對每個特性都先問它
+  ok(deckGated('金屬製造者'), '金屬製造者：gate 仍必須檢查牌庫非空（卡面「查看自己的牌庫上方4張卡」）');
 }
 
 console.log('②c ⭐ 站長裁定（v6.132）：四條 gate');
@@ -162,7 +168,7 @@ console.log('②c ⭐ 站長裁定（v6.132）：四條 gate');
   for (const [nm, zh] of [['頸傘發電', '基本【雷】能量'], ['惡棍衝天', '基本【惡】能量']]) {
     const g = strip(gates.get(nm) ?? '');
     ok(g.length > 0, `找不到 ${nm} 的 gate`);
-    ok(/player\.deck\.length === 0/.test(g),
+    ok(deckGated(nm),
       `${nm}：站長裁定牌庫 0 時不能使用（卡面「從自己的牌庫選擇…${zh}…並且重洗牌庫」，`
       + `牌庫空＝整個效果無事可做，而這是每回合1次，白按會吃掉特性權）`);
   }

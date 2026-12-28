@@ -12,6 +12,7 @@ import { TOOL_ON_KO } from './tools';
 import { isMegaExCard, isBasicEnergyOfType } from '../../selection-filter';
 import { applyStatusToOppActive, hasEffectivePokemonType, openPeekOppHandView } from '../../effects';
 import { isImmuneToOppAbilityEffect } from '../../defense';
+import { applyHandAttachReactions } from './v3000_g3_wave2';   // ⭐v6.771 從手牌附能的唯一出口
 import type { CardInstance, GameState, PendingSelection, PlayerState } from '../../types';
 import type { Card } from '$lib/cards/types';
 
@@ -32,7 +33,7 @@ TOOL_ON_KO.set('牽絆披帶', (state, dIdx, _aIdx, pool, koInst) => {
     minCount: Math.min(1, n), maxCount: Math.min(1, n),
     filter: 'any',
     effectKey: 'search-to-hand-reshuffle',
-    params: { privateReveal: true },
+    params: { privateReveal: true, koDeckSearch: true },
   });
 });
 // <<< v6672-bond-sash
@@ -160,7 +161,8 @@ regAByName('貓老大', '招財進寶', (st, idx) => {
 //   ⚠ 已知區（看過的對手手牌）沒有 fail-to-find（判準③）⇒ 有能量卡就必須選 1 張。
 //   ⚠ 對手手牌沒有能量卡 ⇒ 仍查看手牌（多部效果，前段可執行）。
 //   ⚠ 附能是「對手的特性效果」⇒ 化隱／光之翼等免疫的寶可夢不能當目標（中央 isImmuneToOppAbilityEffect）。
-//   ⚠ 不是「從手牌附上能量」這個玩家動作（附的人不是持有者）⇒ 不觸發手牌附能的反應特性。
+//   ⭐v6.771（站長 2026-12-27 判定第 3 題）：視為**對手**從手牌附上（Q&A「能量躍遷 × 感應【超】能量」會生效、
+//     「能量躍遷 × 侵蝕詛咒」可以放 2 個）⇒ 走唯一出口 applyHandAttachReactions，後續視窗由對手回答。
 regAByName('天然鳥', '能量躍遷', (st, idx, pool) => {
   const dIdx = (1 - idx) as 0 | 1;
   const hand = st.players[dIdx].hand;
@@ -215,7 +217,8 @@ regR('m7-energy-leap-attach', (st, idx, iids, params, pool) => {
       bench: p.bench.map(b => b.iid === tIid ? put(b) : b),
     };
   });
-  return addLog(s, `能量躍遷：將對手手牌的 ${pool.get(e.cardId)?.name ?? '?'} 附於對手的 ${tName}`, idx);
+  return applyHandAttachReactions(
+    addLog(s, `能量躍遷：將對手手牌的 ${pool.get(e.cardId)?.name ?? '?'} 附於對手的 ${tName}`, idx), dIdx, tIid, pool, 1);
 });
 
 // ── 可爾妮的全力（支援者）─────────────────────────────────────────────────

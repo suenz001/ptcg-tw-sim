@@ -26,7 +26,7 @@ function mk(oppHandCids) {
   return {
     phase: 'playing', turnPhase: 'main', activePlayerIndex: 0, firstPlayerIdx: 0, turn: 5, isFirstTurn: false, log: [], pendingSelection: null,
     players: [
-      { name: 'ATK', active: inst(MRMIME), bench: [], hand: [], deck: [], discard: [], prizes: [1,1,1,1,1,1] },
+      { name: 'ATK', active: inst(MRMIME), bench: [], hand: [], deck: [inst(POKE)], discard: [], prizes: [1,1,1,1,1,1] },   // v6.771 牌庫要有卡：手牌、牌庫都 0 張時莉莉艾的決意不能使用
       { name: 'OPP', active: inst(POKE), bench: [], hand: oppHandCids.map(inst), deck: [], discard: [], prizes: [1,1,1,1,1,1] },
     ],
   };

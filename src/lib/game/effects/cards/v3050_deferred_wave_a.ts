@@ -205,6 +205,7 @@ regA('鋼炮臂蝦', 0, (st, idx, pool, cardInst) => {
       hostIid: src.iid,
       validIids: waterEnergies.map(c => c.iid),
       label: '返回重載',
+      allowSkipZero: true,   // ⭐v6.771（站長 2026-12-27 判定第 ⑤ 題；手冊 E-33）
     },
   });
 });

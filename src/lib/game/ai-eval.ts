@@ -645,7 +645,7 @@ function evaluateAttackOnce(
         //   （審查 P3-2）自己要解的視窗已由上面 resolveOwnPendingsInSim 解完、引擎照常結算 ⇒ 只需補「對手的視窗」這一種。
         afterForSelf = after;
         if ((after._pendingOnDamaged?.length ?? 0) > 0 && after.pendingSelection && after.pendingSelection.actorIdx !== actorIdx) {
-          try { afterForSelf = settlePendingOnDamaged({ ...cloneState(after), pendingSelection: undefined }, pool); }
+          try { afterForSelf = settlePendingOnDamaged({ ...cloneState(after), pendingSelection: undefined }, pool, false); }
           catch { afterForSelf = after; }
         }
         // <<< v6551-ai-self-damage-retaliation

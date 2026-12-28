@@ -484,10 +484,11 @@ T('19b. 大晴天：傳說的熔岩洞（裙兒小姐 Stage1）⇒ +20 失效（
 //         —— 藏青浪濤 / prevent-KO / 侵蝕詛咒 就是這樣溜過去的。補 pattern 2。
 //  ⚠ 判準也放寬了一個**假陽性**：gate 用變數傳特性名（`gate(..., ab.name, ...)`）是合法寫法
 //    （engine.ts selfAttackPreconditionBlock 就是），不得被判成沒接閘。
-const GATE_RE=/(isAbilityHolderEffective|isNullifierAbilityEffective|hasEffectiveAbilityByInst|_v6196HasEffAbilByInst|_abilityHolderEffectiveFnLoc|_abilityHolderEffectiveFn|isAbilityNullifiedByPassive|hasAbilityOnSide|hasAbilityOnActive|countEffectiveAbilityOnSide|hpAbilityEffective|abilityEffective)\s*\(/;
+const GATE_RE=/(isAbilityHolderEffective|isNullifierAbilityEffective|hasEffectiveAbilityByInst|_v6196HasEffAbilByInst|_abilityHolderEffectiveFnLoc|_abilityHolderEffectiveFn|isAbilityNullifiedByPassive|hasAbilityOnSide|hasAbilityOnActive|countEffectiveAbilityOnSide|hpAbilityEffective|abilityEffective|blindKoHolderEffective|abilityOn)\s*\(/;   // 後兩個＝v6.771 的包裝，20i 守它們真的呼叫中央閘
 //  pattern 2 只收「key 是特性名」的 registry（tool/stadium/energy 的 map 不算）。
 const ABILITY_REGISTRY_RE=/\b(PASSIVE_[A-Z0-9_]+|OPP_ENERGY_ATTACH_PASSIVE|DAMAGE_AMOUNT_DEPENDENT_IMMUNITY|ABILITY_COLORLESS_COST_ZERO|ABILITY_RETREAT_MOD|FREE_RETREAT_BASIC_ABILITY_NAMES)\s*\.\s*(?:get|has)\s*\(\s*([A-Za-z_$][\w$]*)\.name\s*\)/g;
 const EXEMPT=new Map(Object.entries({
+  'src/lib/game/effects/_shared.ts|障眼法':'⭐v6.771 noteBlindKoPrizeTaken 只記「這一輪拿了幾張獎賞」的數字，不判效果；效果判定在 blindKoHolderEffective',
   // ── 不是「場上的 passive 特性」──────────────────────────────────────────
   // ⭐v6.529（Rule 40）：判準搬到 leaf usable-gates.ts（effects.ts 只 re-export），豁免理由不變。
   'src/lib/game/usable-gates.ts|全能靈魂':'判的是**手牌**裡的海豚俠ex（PLAY_BASIC marker），不在場上',
@@ -619,6 +620,11 @@ T('20b. 掃描器下限：兩種 pattern 都要抓得到東西（少一種＝那
 // ⭐v6.326【A 類：收斂就會掉】76（slack 1）→ 74（slack 3，實測 77）。
 //   理由：`gated` 是 `sites` 的**子集** —— sites 因為收斂而下降時它一定跟著下降。
 //   ⚠ 掉 1~3 多半是合法收斂，確認後改這一行。
+T('20i. v6.771 兩個包裝（blindKoHolderEffective、engine 的 abilityOn）裡面真的呼叫中央閘',()=>{
+  const src=(p)=>stripComments(readFileSync(join(ROOT,p),'utf8'),p);
+  assert.match(src('src/lib/game/effects.ts'),/export function blindKoHolderEffective\([^{]*\{[\s\S]{0,420}?return isAbilityHolderEffective\(state, victim, victimCard, ownerIdx, '障眼法', loc, pool\);/);
+  assert.match(src('src/lib/game/engine.ts'),/const abilityOn = [\s\S]{0,200}?&& isAbilityHolderEffective\(v, n\.h, n\.c, dIdx, name, holderLoc, pool\);/);
+});
 T('20c. 掃描器下限：其中「已接中央閘」的 ≥74 個（v6.204 把 C 段整段接上後的新底線）',()=>{
   const g=sites.filter(s=>s.gated).length;
   // ⭐v6.410【A 類：收斂就會掉】74→69（slack 3，實測 72）——理由同 20a。

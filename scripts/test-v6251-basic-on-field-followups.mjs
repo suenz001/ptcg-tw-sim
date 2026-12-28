@@ -290,11 +290,16 @@ T('正對照：對手備戰只有 Stage2 → gate 為 false', () => {
   ok(M.TRAINER_GUARDS.get('琉琪亞的展示')(st, 0, pool) === false, 'Stage2 不是【基礎】，不該可用');
 });
 
-T('⭐ 現況鎖：陳舊的鰭之化石仍被排除（特性「鰭之守護」；由中央免疫述詞 isImmuneToOppSupporter 接手）', () => {
+T('⭐ 現況鎖：陳舊的鰭之化石不受影響、不會被換上場（特性「鰭之守護」；由中央免疫述詞 isImmuneToOppSupporter 接手）', () => {
   const st = mk({ active: inst(BASIC), hand: [inst(LUCIA)] },
                 { active: inst(STAGE2), bench: [inst(FIN, { fossilOnField: true })] });
-  ok(M.TRAINER_GUARDS.get('琉琪亞的展示')(st, 0, pool) === false,
+  // Rule 40（v6.771，站長 2026-12-27 判定第 9、⑩ 題）：免疫的可以選、選了不換也不混亂（原本是排除在候選外、不能使用）
+  const ps = M.applyAction(st, { type: 'PLAY_TRAINER', iid: st.players[0].hand[0].iid }, pool);
+  const fin = st.players[1].bench[0].iid, act0 = st.players[1].active.iid;
+  ok(JSON.stringify(ps.pendingSelection?.params?.immuneIids) === JSON.stringify([fin]),
     '鰭之化石的支援者免疫沒有被 isImmuneToOppSupporter 接住 ⇒ 刪內聯檢查刪錯了');
+  const done = M.applyAction(ps, { type: 'RESOLVE_SELECTION', selectedIids: [fin], pendingToken: ps.pendingSelection.token }, pool);
+  ok(done.players[1].active.iid === act0 && !done.players[1].active.status, '選到鰭之化石不可以互換、不可以混亂');
 });
 
 console.log('⑤ lint 擴充：`!x.evolvesFrom` 樣式 ＋ 同義的本地 Basic 述詞定義');
@@ -506,10 +511,12 @@ T('⭐ 三個修好的消費點都真的接上中央述詞（行為端之外再�
   const j = items.indexOf('function changingBookFieldTargetIids');
   ok(j > 0 && /isBasicPokemonOnField/.test(items.slice(j, j + 600)), '變化之書場上目標沒走中央述詞');
   const v172 = stripComments(readFileSync(join(ROOT, 'src/lib/game/effects/cards/v172_hij_batch.ts'), 'utf8'));
-  const k = v172.indexOf("regG('琉琪亞的展示'");
+  // v6.771：gate 與 picker 共用同一份 regTrainerTargets 規格 ⇒ 只需要（也只准）一處
+  const k = v172.indexOf("regTrainerTargets('琉琪亞的展示'");
   ok(k > 0, '找不到 琉琪亞的展示');
   const win = v172.slice(k, k + 1400);
-  ok(((win.match(/isBasicPokemonOnField/g) || []).length) >= 2, '琉琪亞的展示 gate 與 picker 沒有都接上');
+  ok(/regTrainerTargets\('琉琪亞的展示'[^\n]*isBasicPokemonOnField/.test(win)
+    && ((win.match(/trainerTargets\('琉琪亞的展示'/g) || []).length) >= 2, '琉琪亞的展示 gate 與 picker 沒有都接上');
   ok(!/陳舊的鰭之化石/.test(win), '不可達的鰭之化石內聯死碼還在（免疫由 isImmuneToOppSupporter 統一負責）');
 });
 

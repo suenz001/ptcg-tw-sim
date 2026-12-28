@@ -48,7 +48,7 @@ const highVoltageTarget = raised(highVoltage), spearTarget = raised(spear), vine
 const reorderedMalamar = { ...malamar, id:'v6691-malamar-reordered', attacks:[...malamar.attacks].reverse() };
 pool.set(reorderedMalamar.id,reorderedMalamar);
 
-async function load(overlay = {}) {
+async function load(overlay = {}, must = Object.keys(overlay)) {
   const tmp = mkdtempSync(join(tmpdir(), 'v6691-surplus-'));
   const bundle = join(tmp, 'engine.mjs'), app = join(tmp, 'app.mjs');
   const src = join(root, 'src/lib').replace(/\\/g, '/');
@@ -69,7 +69,7 @@ async function load(overlay = {}) {
         });
       }}],
     });
-    assert.deepEqual([...loaded].sort(), Object.keys(overlay).sort(), '指定變體都必須進入實際引擎');
+    assert.deepEqual(must.filter(f => !loaded.has(f)), [], '指定變體都必須進入實際引擎');
     return await import(pathToFileURL(bundle).href);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -156,8 +156,10 @@ for (const [label,pass] of Object.entries(outcomes)) assert.equal(pass,true,labe
 console.log(Object.keys(outcomes).length + ' 項現版攻擊行為通過');
 const changed = new Set(Object.keys(fixed));
 if (hasBaseCommit(root,base)) {
-  const overlay = Object.fromEntries(sources.map(f=>[f,normEol(execFileSync('git',['show',base+':'+f],{cwd:root,encoding:'utf8'}))]));
-  const old = verify(await load(overlay));
+  // v6.771：整個 src/lib/game 一起換成舊版（只換幾個檔會和新的匯入對不起來）
+  const oldFiles = execFileSync('git',['ls-tree','-r','--name-only',base,gameDir],{cwd:root,encoding:'utf8'}).split('\n').filter(f=>f.endsWith('.ts'));
+  const overlay = Object.fromEntries(oldFiles.map(f=>[f,normEol(execFileSync('git',['show',base+':'+f],{cwd:root,encoding:'utf8',maxBuffer:64*1024**2}))]));
+  const old = verify(await load(overlay, sources));
   for (const [label,pass] of Object.entries({...old.fixed,...old.controls})) {
     assert.equal(pass,!changed.has(label),label + ' 舊版對照');
     if (changed.has(label)) console.log('  舊版反證 ' + label);

@@ -1460,6 +1460,15 @@ export interface GameState {
    *   ⚠ Transient：applyActionImpl 出口統一 delete（哨兵 v6672-blind-ko-transient）；寫入只走 effects.ts markBlindKoNoPrize。
    */
   _blindKoNoPrize?: { p1?: boolean; p2?: boolean };
+  /**
+   * ⭐v6.771（站長 2026-12-27 判定第 2 題；官方 Q&A：幸運頭盔／希望護身符／死亡宣告 × 九尾）：
+   *   障眼法生效中的寶可夢昏厥 ⇒ 獎賞先記在這裡，等「受到傷害時／昏厥時」的效果（含選擇視窗）全部處理完，
+   *   才由 effects.settleBlindKoPrizes 數一次手牌決定給不給。沒有障眼法的昏厥不會寫這個欄位。
+   *   heldVerdict＝勝負要等這一筆才能判（昏厥方也沒有寶可夢可上場、同時還有選擇視窗）。
+   */
+  _blindKoPrizes?: Array<{ ownerIdx: 0 | 1; takerIdx: 0 | 1; prizes: number; wasActive: boolean; name: string; heldVerdict?: boolean }>;
+  /** ⭐v6.771 這一輪昏厥處理中，障眼法持有方已經拿進手牌的獎賞張數（數手牌時要扣掉；沒有障眼法時不寫）。 */
+  _blindKoTaken?: { p1?: number; p2?: number };
   _counterMoveSrcIids?: string[];  // v5.947 本 action 因「移動/改放傷害指示物」(非治療)而減傷的來源 iid;markHealsByDamageDecrease 跳過不誤標 healedThisTurn
   /**
    * ⭐v6.369 站長裁定 六-5：本 action 內「寶可夢檢查的中毒／灼傷」對某隻寶可夢**增加**的
@@ -1547,6 +1556,9 @@ export interface GameState {
     fieldWide?: { p1: FieldWideRetalHolderSnapshot[]; p2: FieldWideRetalHolderSnapshot[] };
     /** 多目標同時受傷時，這隻戰鬥寶可夢符合的反擊對象條件。 */
     fieldWideQualifiedAtHit?: string[];
+    /** ⭐v6.771 持有者選了「先處理哪一項」：pick＝剛選的那一步、done＝已經單獨跑完的步驟（engine.onDamagedSteps 的 id）。 */
+    pick?: string;
+    done?: string[];
   }>;
   /**
    * ⭐v6.368 站長裁定 六-10（逐字：「一起修」）：伊裴爾塔爾（那張卡唯一的特性）的 attack-time snapshot
@@ -1572,6 +1584,8 @@ export interface GameState {
    */
   _attackTimeHolders?: { p1: Record<string, string[]>; p2: Record<string, string[]> };
   // <<< v6373-as-of-declaration-holders-type
+  /** ⭐v6.771 宣告這一招的寶可夢（iid＋卡號）：獎賞修正照宣告當下的攻擊方判斷，牠已同時昏厥／離場也讀得到。設定、清除與持有者快照同一處。 */
+  _attackTimeAttacker?: { iid: string; cardId: string };
 }
 
 export interface LogEntry {

@@ -84,10 +84,10 @@ for(const [cn,an,name,max,mark] of [
   chk(`${cn}｜${an} filter=Name:${name}、最多 ${max}${mark}`,
       p?.filter===`Name:${name}` && p?.maxCount===max, `filter=${p?.filter} max=${p?.maxCount}`);
   chk(`${cn}｜${an} 可選 0 張(minCount=0)${mark}`, p?.minCount===0, `min=${p?.minCount}`);
-  // 備戰已滿 → 不開 picker、但仍重洗（卡面「並且重洗牌庫」）
+  // 備戰已滿 → 可以宣告，但不看牌庫、不放置（v6.771，站長 2026-12-27 判定第 15 題）
   const rFull=run(an,c,EVO,{deckN:6,deckCard:c,selfBench:5});
-  chk(`${cn}｜${an} 備戰滿→不開 picker 仍重洗${mark}`,
-      !rFull?.pendingSelection && has(rFull,/備戰區已滿/), rFull?.pendingSelection?.type);
+  chk(`${cn}｜${an} 備戰滿→不開 picker、留一行紀錄${mark}`,
+      !rFull?.pendingSelection && has(rFull,/備戰區沒有空位/), rFull?.pendingSelection?.type);
 }
 
 // 2) 棄牌區基本能量張數×N（M6 再次加熱 + 既有 蓋歐卡逆流 正對照）

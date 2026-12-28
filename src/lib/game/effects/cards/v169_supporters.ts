@@ -62,7 +62,6 @@ regR('shinli-pick', (st, idx, iids, params, pool) => {
 //        pattern），picker UI 真正只顯示 params.topIids 範圍內的卡。
 //   minCount=0：卡面雖寫「各 1 張」，依過往實機慣例允許玩家不選（例如沒想要的卡）。
 //        v4.914 強制 minCount=1 走錯方向，這版回到 minCount=0。
-regG('杜若', (st, idx) => st.players[idx].deck.length > 0);
 reg('杜若', (st, idx) => {
   const top7 = st.players[idx].deck.slice(0, 7);
   if (top7.length === 0) return addLog(st, '杜若：牌庫為空', idx);
@@ -172,7 +171,7 @@ regR('masaki-transport', (st, idx, iids, params, pool) => {
 });
 
 // ── 女服務生 — top6 → 1 基本能量附自己寶可夢 ─────────────────────────────
-regG('女服務生', (st, idx) => st.players[idx].deck.length > 0 && (!!st.players[idx].active || st.players[idx].bench.length > 0));
+regG('女服務生', (st, idx) => !!st.players[idx].active || st.players[idx].bench.length > 0);
 reg('女服務生', (st, idx, pool) => {
   const top6 = st.players[idx].deck.slice(0, 6);
   if (top6.length === 0) return addLog(st, '女服務生：牌庫為空', idx);
@@ -263,7 +262,6 @@ regR('waitress-attach', (st, idx, iids, params, pool) => {
 });
 
 // ── 吹火人 — 牌庫搜 ≤7 基本【火】能量加手 ──────────────────────────────────
-regG('吹火人', (st, idx) => st.players[idx].deck.length > 0);
 // v5.292 修吹火人: filter='BasicEnergy' 沒限定屬性, picker line 2518 不讀 validIids,
 //        玩家可選任意基本能量. 改 'BasicEnergy:Fire' 由 picker line 2662 startsWith
 //        分支處理, isBasicEnergyOfType(card, 'Fire') 雙重檢查 (pokemonType==='Fire' OR name 含「【火】」).
@@ -306,7 +304,7 @@ regG('越橘的一步棋', (st, idx, pool) => {
   if (isOwnFirstTurn(st)) return false;
   // v3.78：支援零之大空洞
   if (st.players[idx].bench.length >= getOwnBenchLimit(st, idx, pool)) return false;
-  return st.players[idx].deck.length > 0;
+  return true;
 });
 reg('越橘的一步棋', (st, idx) => {
   const top7 = st.players[idx].deck.slice(0, 7);

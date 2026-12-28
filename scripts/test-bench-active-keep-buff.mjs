@@ -47,7 +47,7 @@ T('②★ m5 介秒迴轉換場(收斂後)：active→備戰完整清 v5.443 新
     players:[{...s.players[0],hand:[],deck:[inst(ZERAORA)],discard:[],prizes:Array.from({length:6},()=>inst(ZERAORA)),bench:[benchMon],active:zerActive},
              {...s.players[1],hand:[],deck:[inst(ZERAORA)],discard:[],prizes:Array.from({length:6},()=>inst(ZERAORA)),bench:[],active:inst(ZERAORA)}]};
   let n=applyAction(st,{type:'ATTACK',attackIndex:1},pool); // 介秒迴轉 idx1
-  assert.equal(n.pendingSelection?.effectKey,'m5-zeraora-teleport','介秒迴轉應開換場 picker，實際='+JSON.stringify(n.pendingSelection));
+  assert.equal(n.pendingSelection?.effectKey,'do-switch','（v6.771 Rule 40：自我互換收斂到 do-switch）介秒迴轉應開換場 picker，實際='+JSON.stringify(n.pendingSelection));
   n=applyAction(n,{type:'RESOLVE_SELECTION',selectedIids:[benchMon.iid]},pool);
   // incoming(benchMon)升戰鬥位，buff 保留
   assert.equal(n.players[0].active?.iid,benchMon.iid,'選的備戰應升戰鬥位');

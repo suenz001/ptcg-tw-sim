@@ -50,7 +50,7 @@ import {
 //   瑪機雅娜會回 0，統一呼叫是安全的。
 //   ⚠ v3000_g3_wave2 只 import ../_shared，不 import 本檔 ⇒ 無循環 import／TDZ 疑慮。
 import { applyHandAttachReactions } from './v3000_g3_wave2';
-import { getEffectivePokemonTypes } from '../../effects';  // v6.207 中央「場上有效屬性」述詞
+import { getEffectivePokemonTypes, finishSelfKoAfter } from '../../effects';  // v6.207 中央「場上有效屬性」述詞
 
 // ══════════════════════════════════════════════════════════════════════════════
 // pokemonType helpers — 判斷寶可夢屬性是否符合 filter
@@ -133,7 +133,7 @@ regR('v87-energy-distribute-flat', (st, aIdx, selectedIids, params, pool) => {
   const allowSet = Array.isArray(allowTargets) ? new Set(allowTargets) : null;
 
   if (selectedIids.length === 0 || energyIids.length === 0) {
-    return addLog(st, `${label}：未分配任何能量`, aIdx);
+    return finishSelfKoAfter(addLog(st, `${label}：未分配任何能量`, aIdx), aIdx, params, pool);   // ⭐v6.771
   }
   const useCount = Math.min(selectedIids.length, energyIids.length);
   const tally = new Map<string, number>();
@@ -182,7 +182,7 @@ regR('v87-energy-distribute-flat', (st, aIdx, selectedIids, params, pool) => {
   if (parts.length > 0) {
     s = addLog(s, `${label}：${parts.join('、')} 共 ${useCount} 張${typeLabel}能量`, aIdx);
   }
-  return s;
+  return finishSelfKoAfter(s, aIdx, params, pool);   // ⭐v6.771 過度放電：附完才昏厥
 });
 
 /**
@@ -245,6 +245,8 @@ export interface EnergyChainOpts {
    * 迷唇娃後來被改回單目標，但**火伊布ex｜燃燒充能一直錯到 v6.105**（玩家回報）。
    */
   singleTarget?: boolean;
+  /** ⭐v6.771 能量分配完才昏厥的寶可夢（過度放電）；跟著視窗走，見 effects.finishSelfKoAfter。 */
+  selfKoAfter?: string;
 }
 
 export function startEnergyChain(
@@ -389,6 +391,7 @@ export function startEnergyChain(
         totalCount: energyIids.length,
         placedCount: 0,
         energyTypeName: zh,
+        ...(opts.selfKoAfter ? { selfKoAfter: opts.selfKoAfter } : {}),   // ⭐v6.771
       },
     });
   }
@@ -403,7 +406,7 @@ export function startEnergyChain(
     st, aIdx,
     energyIids,
     validTargets.map(c => c.iid),
-    { label, scope, filterType, source, targetIids },
+    { label, scope, filterType, source, targetIids, selfKoAfter: opts.selfKoAfter },
     pool,
   );
 }
@@ -457,7 +460,7 @@ function dispatchByTypeWaveDistribute(
   aIdx: 0 | 1,
   energyIids: string[],
   validIids: string[],
-  opts: { label: string; scope: 'bench-only' | 'any-own'; filterType: EnergyTypeFilter; source?: 'deck' | 'discard' | 'hand'; targetIids?: string[] },
+  opts: { label: string; scope: 'bench-only' | 'any-own'; filterType: EnergyTypeFilter; source?: 'deck' | 'discard' | 'hand'; targetIids?: string[]; selfKoAfter?: string },
   pool: Map<string, Card>,
 ): GameState {
   const energyInsts = st.players[aIdx].discard.filter(c => energyIids.includes(c.iid));
@@ -489,6 +492,7 @@ function dispatchByTypeWaveDistribute(
       totalCount: first.energyIids.length,
       placedCount: 0,
       energyTypeName: first.typeName,
+      ...(opts.selfKoAfter ? { selfKoAfter: opts.selfKoAfter } : {}),   // ⭐v6.771
     },
   });
 }
@@ -551,7 +555,7 @@ regR('v357-multi-type-distribute-wave', (st, aIdx, selectedIids, params, pool) =
   }
 
   // 還有下一波 → 重算合法目標、發下一波 picker
-  if (remainingWaves.length === 0) return st;
+  if (remainingWaves.length === 0) return finishSelfKoAfter(st, aIdx, params, pool);   // ⭐v6.771 過度放電：附完才昏厥
   const candidates: CardInstance[] = [];
   if (scope === 'any-own') {
     if (st.players[aIdx].active) candidates.push(st.players[aIdx].active!);
@@ -562,7 +566,7 @@ regR('v357-multi-type-distribute-wave', (st, aIdx, selectedIids, params, pool) =
     .map(c => c.iid);
   if (nextValid.length === 0) {
     const totalLeft = remainingWaves.reduce((n, w) => n + w.energyIids.length, 0);
-    return addLog(st, `${label}：場上已無合法目標，剩 ${totalLeft} 張能量留在棄牌區`, aIdx);
+    return finishSelfKoAfter(addLog(st, `${label}：場上已無合法目標，剩 ${totalLeft} 張能量留在棄牌區`, aIdx), aIdx, params, pool);
   }
   const [next, ...rest] = remainingWaves;
   const tailMsg = next.energyIids.length > 1 ? `（共 ${next.energyIids.length} 張）` : '';
@@ -586,6 +590,7 @@ regR('v357-multi-type-distribute-wave', (st, aIdx, selectedIids, params, pool) =
       totalCount: next.energyIids.length,
       placedCount: 0,
       energyTypeName: next.typeName,
+      ...(params?.selfKoAfter ? { selfKoAfter: params.selfKoAfter } : {}),   // ⭐v6.771
     },
   });
 });

@@ -15,20 +15,16 @@
  */
 
 import { tryPromptPromoteActive } from '../_shared';
-import { oppBenchSwapTargets, immuneSwapPick } from '../swap-immune';   // ⭐v6.527 特性互換 × 化隱／光之翼 中央判準
+import { oppBenchSwapTargets, immuneSwapPick, trainerTargets, trainerTargetParams } from '../swap-immune';   // ⭐v6.527 特性互換 × 化隱／光之翼 中央判準
 import { promoteOppBenchToActive } from '../_shared';  // ⭐ v6.174 換場目標解析失敗一律 no-op + 據實 log
 import {
   reg, regR, regG,
   addLog, updatePlayer, withPending,
   clearActiveEffects,
 } from '../_shared';
-// v3.06 對手 trainer 免疫 helper（斧牙龍｜緊張感 / 浩大鯨ex｜融合為雪）
-import { isImmuneToOppTrainer as _isImmuneOppTrainer_unused } from './v3060_deferred_wave_b';
-void _isImmuneOppTrainer_unused;
-// v3.08 對手 supporter 免疫綜合 helper（含廣域堡壘 — 超甲狂犀戰鬥場時整體免疫）
-import { isImmuneToOppSupporter } from './v3080_deferred_wave_c';
 // v6.191 Gust 系卡名單一來源（葉子模組，零 import，ai.ts 也讀同一份）
 import { GUST_SUPPORTER_NAMES } from '../../gust-supporters';
+import { regTrainerTargets } from '../../trainer-target-registry';   // ⭐v6.771
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 老大的指令 — 選 1 隻對手備戰寶可夢與其戰鬥寶可夢互換
@@ -37,39 +33,23 @@ import { GUST_SUPPORTER_NAMES } from '../../gust-supporters';
 /**
  * Gust 系支援者的中央登錄 factory（gate ＋ effect ＋ log 全部同一份）。
  * ⚠ 新的冠名版本一律加進 GUST_SUPPORTER_NAMES，禁另寫一份 regG/reg。
+ * ⭐v6.771（站長 2026-12-27 判定第 9、⑩ 題）：目標走中央 regTrainerTargets —— 不受支援者影響的備戰
+ *   （陳舊的鰭之化石／緊張感／融合為雪／廣域堡壘）可以選、選了不換；只剩牠們時也可以使用。被招式複製時（v6.262）免疫不適用，由中央判。
  */
-function gustValidOppBenchIids(
-  st: import('../../types').GameState, idx: 0 | 1, pool: Map<string, import('$lib/cards/types').Card>,
-): string[] {
-  const oppIdx = (1 - idx) as 0 | 1;
-  // v2.388 陳舊的鰭之化石被動 — 不受對手支援者影響：filter 排除
-  // v3.06 緊張感 / 融合為雪 — 對手 trainer 免疫：filter 排除
-  // v3.08 廣域堡壘 — 超甲狂犀戰鬥場時，整個自方場上對 supporter 免疫
-  // ⚠ v6.262：原本這裡在中央述詞之前還手刻了一行
-  //   `if (b.fossilOnField && card?.name === '陳舊的鰭之化石') return false;` ——
-  //   那是 isImmuneToOppSupporter 首行的**重複**（v3.21 已整合），而且它繞過了
-  //   v6.262 新增的「來源必須是『從手牌使出』」前提 ⇒ 被招式複製的支援者仍會被它擋掉。
-  //   收斂成只留中央述詞一份。
-  return st.players[oppIdx].bench
-    .filter(b => !isImmuneToOppSupporter(st, oppIdx, b, pool))
-    .map(b => b.iid);
-}
-
 function registerGustSupporter(cardName: string): void {
-  regG(cardName, (st, idx, pool) => gustValidOppBenchIids(st, idx, pool).length > 0);
+  regTrainerTargets(cardName, 'supporter', 'bench');
+  regG(cardName, (st, idx, pool) => trainerTargets(cardName, st, idx, pool).validIids.length > 0);
   reg(cardName, (st, idx, pool) => {
     const oppIdx = (1 - idx) as 0 | 1;
-    const validIids = gustValidOppBenchIids(st, idx, pool);
-    if (validIids.length === 0) {
-      return addLog(st, `${cardName}：對手備戰區沒有可呼叫的寶可夢（化石/緊張感/融合為雪/廣域堡壘 免疫）`, idx);
-    }
+    const t = trainerTargets(cardName, st, idx, pool);
+    if (t.validIids.length === 0) return addLog(st, `${cardName}：對手沒有備戰寶可夢`, idx);
     st = addLog(st, `${cardName}：選擇要呼叫的對手備戰寶可夢`, idx);
     return withPending(st, {
       type: 'opp-bench-choose',
       actorIdx: idx, sourcePlayerIdx: oppIdx,
       minCount: 1, maxCount: 1,
       effectKey: 'gust-opp',
-      params: { validIids },
+      params: trainerTargetParams(cardName, t),
     });
   });
 }
@@ -87,7 +67,7 @@ regR('gust-opp', (st, idx, iids, _params, pool) => {
   //   其他呼叫端不帶這個參數 ⇒ 行為不變。
   //   ⭐v6.527 改走中央 immuneSwapPick（swap-immune.ts；log 字樣不變）
   const _imm = immuneSwapPick(st, idx, iids, _params, pool);
-  if (_imm) return _imm;
+  if (_imm) return tryPromptPromoteActive(_imm, idx, pool);   // ⭐v6.771 火箭隊的坂木：自己已經換上場 ⇒ 對手沒換也要問上場特性
   // <<< v6519-gust-immune-selectable
   // label 空字串＝維持既有成功 log 逐字格式「將對手戰鬥場的 X 換到備戰區，呼叫 Y 到對手戰鬥場」
   const afterSt = promoteOppBenchToActive(st, oppIdx, iids[0], pool, '', idx).state;

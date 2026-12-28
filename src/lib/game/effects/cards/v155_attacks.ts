@@ -38,6 +38,7 @@
  *   - 天仙石 cooldown：blockedAttackNamesNextTurn 只鎖招式名（不鎖整隻寶可夢）
  */
 
+import { selfSwapPost } from '../../effects';   // ⭐v6.771 自我互換中央
 import { attackEnergySurplus } from '../../engine';   // ⭐v6.530「比所需能量多 N 個」唯一判準
 import type { CardInstance, GameState, PlayerState } from '../../types';
 import {
@@ -404,33 +405,7 @@ regR('kissy-attach-all-to-target', (st, aIdx, iids, params, pool) => {
 // (14) 雀躍（捲捲耳）— 0 傷 + 與備戰互換
 // ══════════════════════════════════════════════════════════════════════════════
 regPre('捲捲耳|雀躍', (state) => ({ state, damage: 0 }));
-regPost('捲捲耳|雀躍', (state, aIdx, pool) => {
-  const player = state.players[aIdx];
-  if (player.bench.length === 0) return addLog(state, '雀躍：備戰區無寶可夢可換', aIdx);
-  let s = addLog(state, '雀躍：選 1 隻備戰寶可夢與戰鬥寶可夢互換', aIdx);
-  return withPending(s, {
-    type: 'bench-choose',
-    actorIdx: aIdx, sourcePlayerIdx: aIdx,
-    minCount: 1, maxCount: 1,
-    effectKey: 'v155-self-swap-active',
-  });
-});
-
-regR('v155-self-swap-active', (st, aIdx, iids, _params, pool) => {
-  if (iids.length === 0) return st;
-  const targetIid = iids[0];
-  st = updatePlayerInline(st, aIdx, p => {
-    const benchIdx = p.bench.findIndex(b => b.iid === targetIid);
-    if (benchIdx < 0 || !p.active) return p;
-    const oldActive = p.active;
-    // v4.978：set movedToActiveThisTurn — 振翅高飛/潔淨支援/金屬之路 等特性 gate 需要
-    const newActive = { ...p.bench[benchIdx], movedToActiveThisTurn: true };
-    const newBench = [...p.bench];
-    newBench[benchIdx] = clearActiveEffects(oldActive);
-    return { ...p, active: newActive, bench: newBench };
-  });
-  return addLog(st, '雀躍：戰鬥寶可夢與備戰寶可夢互換完成', aIdx);
-});
+regPost('捲捲耳|雀躍', selfSwapPost('雀躍'));   // ⭐v6.771 自我互換走中央（換上場後會詢問上場時特性）
 
 // ══════════════════════════════════════════════════════════════════════════════
 // (15) 天仙石（仙子伊布ex）— 0 傷 + 對手 2 隻備戰回對手牌庫 + 下回合鎖「天仙石」

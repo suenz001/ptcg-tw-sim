@@ -25,12 +25,20 @@ export function deckImageLayout(count: number): { columns: number; width: number
 /** v6.770 圖片代理也是去官網抓；官網停機時改用本站圖庫的縮圖（450px，畫到 245px 的格子夠清楚）。 */
 async function loadExportImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
   const thumb = thumbOf(url), proxy = 'https://images.weserv.nl/?url=' + encodeURIComponent(url.replace(/^https?:\/\//, ''));
-  if (thumb && officialImagesDown()) return loadCorsImage(thumb, signal);
+  // v6.771 縮圖剛好抓失敗 ⇒ 隔 1、3 秒再抓，不讓一張圖毀掉整張匯出
+  const loadThumb = async (): Promise<HTMLImageElement> => {
+    for (const wait of [1000, 3000]) {
+      try { return await loadCorsImage(thumb, signal, 10000); } catch (error) { if (signal?.aborted) throw error; }
+      await new Promise((ok) => setTimeout(ok, wait));
+    }
+    return loadCorsImage(thumb + '?_r=' + Date.now(), signal);
+  };
+  if (thumb && officialImagesDown()) return loadThumb();
   try {
     return await loadCorsImage(proxy, signal, thumb ? 8000 : 30000);
   } catch (error) {
     if (!thumb || signal?.aborted) throw error;
-    return loadCorsImage(thumb, signal);
+    return loadThumb();
   }
 }
 function loadCorsImage(src: string, signal?: AbortSignal, waitMs = 30000): Promise<HTMLImageElement> {

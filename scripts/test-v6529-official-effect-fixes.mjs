@@ -5,7 +5,7 @@
  *   IA  鐵蟻｜一起啃食：備戰只有鐵蟻ex 不 +20（PTCG_RULES L2392）；正對照：備戰有鐵蟻 +20
  *   SM  壯偉碩木：不可以把波普海豚進化成海豚俠ex（全能靈魂，L1745）——候選、resolver 兩端
  *   PS  毒音波疊在「放 16 個指示物的中毒」上：寶可夢檢查放 1 個（L2978）
- *   RH  改造之錘：緊張感的斧牙龍不可選（L1688）；正對照：一般寶可夢可選
+ *   RH  改造之錘：緊張感的斧牙龍丟不掉（L1688）；正對照：一般寶可夢可選
  *   TT  上搗角擊：薄霧能量 ⇒ 不放回（L1926）；正對照：沒有薄霧照常開選擇
  *   GD  傷害集結：選擇指示物（不再自動全搬）；薄霧能量 ⇒ 移除不放置（L1511）；正對照：照放
  *   GC  齒輪塗層：附稜鏡能量的基礎寶可夢算有【鋼】能量 ⇒ -20（L2354）；正對照：沒有齒輪怪不減
@@ -107,7 +107,9 @@ function scenarios(M) {
     return { per: (t.players[1].active?.damage ?? 0) - before, flag: t.players[1].active?.poisonDamagePerCheckup ?? null }; });
   // RH 改造之錘
   const hammer = (oppActive) => { const c = inst(ID.hammer); const s = mk({ a0: inst(ID.filler), hand0: [c], a1: oppActive });
-    const t = act(s, { type: 'PLAY_TRAINER', iid: c.iid }); return !t.players[0].hand.some((x) => x.iid === c.iid); };
+    // Rule 40（v6.771，站長 2026-12-27 判定第 33 題）：L1688 只說「丟不掉」⇒ 只剩免疫的也可以打出，選了丟不掉（原本斷言「不能打出」）
+    const t = act(s, { type: 'PLAY_TRAINER', iid: c.iid }); const played = !t.players[0].hand.some((x) => x.iid === c.iid);
+    return { played, left: res(t).players[1].active?.energyAttached.length }; };
   T('RH', () => hammer(inst(ID.haxorus, { energyAttached: [inst(ID.ancient)] })));
   T('RH_ctl', () => hammer(inst(ID.filler, { energyAttached: [inst(ID.ancient)] })));
   // TT 上搗角擊
@@ -165,8 +167,8 @@ const judge = (r) => ({
   IA_ctl: typeof r.IA_ctl === 'number' && r.IA_ctl >= 40,
   SM: !!r.SM && r.SM.benchCard === 'finizen',
   PS: !!r.PS && r.PS.per === 10,
-  RH: r.RH === false,
-  RH_ctl: r.RH_ctl === true,
+  RH: !!r.RH && r.RH.played === true && r.RH.left === 1,
+  RH_ctl: !!r.RH_ctl && r.RH_ctl.played === true && r.RH_ctl.left === 0,
   TT: !!r.TT && r.TT.opened === false && r.TT.left === 2 && r.TT.oppHand === 0,
   TT_ctl: !!r.TT_ctl && r.TT_ctl.opened === true && r.TT_ctl.oppHand === 2,
   GD: !!r.GD && r.GD.picker === true && r.GD.bench === 10 && r.GD.active === 0,
@@ -182,7 +184,7 @@ const LABEL = {
   IA: '★★★ 一起啃食：備戰只有鐵蟻ex ⇒ 不 +20（L2392）', IA_ctl: '★ 一起啃食正對照：備戰有鐵蟻 ⇒ +20',
   SM: '★★★ 壯偉碩木：選海豚俠ex ⇒ 不進化（全能靈魂，L1745）',
   PS: '★★★ 毒音波覆蓋「放 16 個」的中毒 ⇒ 檢查放 1 個（L2978）',
-  RH: '★★★ 改造之錘：只有緊張感斧牙龍有特殊能量 ⇒ 不能打出（L1688）', RH_ctl: '★ 改造之錘正對照：一般寶可夢 ⇒ 可以',
+  RH: '★★★ 改造之錘：只有緊張感斧牙龍有特殊能量 ⇒ 可以打出、丟不掉（L1688）', RH_ctl: '★ 改造之錘正對照：一般寶可夢 ⇒ 可以',
   TT: '★★★ 上搗角擊：對手 2 階有薄霧能量 ⇒ 不開選擇、能量不回手（L1926）', TT_ctl: '★ 上搗角擊正對照：沒有薄霧 ⇒ 開選擇、2 張回手',
   GD_ai: '★★★ 傷害集結 AI：抽走模式只選有指示物的備戰、取滿 3 個（Fable 審查 P2-1）',
   AH_ai: '★★ 奇異駭入 AI 正對照：對手沒有備戰 ⇒ 戰鬥位指示物不會被抽走丟掉（v6.529 複審）',

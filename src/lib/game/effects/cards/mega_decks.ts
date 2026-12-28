@@ -338,11 +338,11 @@ regR('max-affection', (st, idx, iids, _params, pool) => {
 //        在給對手看過後加入手牌。並且重洗牌庫。」
 // 實裝：3 階段 chained deck-search（Pokemon / Supporter / BasicEnergy），每段 0-1（牌庫找不到可 Skip），
 // 最後洗牌。參考小光（v2.22）的 3 階段 pattern。
-regG('青木的手法', (st, idx) => st.players[idx].deck.length > 0);
 reg('青木的手法', (st, idx) => {
   // Step 0：手牌全棄
   let s = discardHand(st, idx);
   s = addLog(s, '青木的手法：丟棄所有手牌', idx);
+  if (s.players[idx].deck.length === 0) return addLog(s, '青木的手法：牌庫沒有卡，只丟棄手牌', idx);   // ⭐v6.771 牌庫 0 張可以用（站長 2026-12-28）⇒ 不開空的視窗
   // >>> v6668-selection-groups
   // ⭐v6.668：三組同一個視窗自由選（aoki-phase1～3 保留給舊 pending）
   return openGroupedDeckSearch(s, idx, {

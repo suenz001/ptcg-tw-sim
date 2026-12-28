@@ -16,7 +16,7 @@ import {
   addLog, updatePlayer,
 } from '../_shared';
 import type { AttackPostFn } from '../_shared';
-import { coinStatusPost, flipCoinsWithLog } from '../../effects';
+import { coinStatusPost, flipCoinsWithLog, dealSelfDamage } from '../../effects';
 import { selfCountersMultiplyPre } from '../../effects'; // ⭐v6.388a 收斂：自身傷害指示物 × N（v6.349 中央）
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -97,16 +97,12 @@ regPre('鐵炮魚|抓狂', selfCountersMultiplyPre(0, 10, '抓狂'));
 // ══════════════════════════════════════════════════════════════════════════════
 // 火箭隊的拉達|顧前不顧後 90 — 擲 2 次硬幣，全反面則自身受 90
 regPre('火箭隊的拉達|顧前不顧後', (s) => ({ state: s, damage: 90 }));
-regPost('火箭隊的拉達|顧前不顧後', (state, aIdx, _pool) => {
+regPost('火箭隊的拉達|顧前不顧後', (state, aIdx, pool) => {
   const r = flipCoinsWithLog(state, 2, '顧前不顧後', aIdx);
   const allTails = r.heads === 0;
-  let s = addLog(r.state, `顧前不顧後：擲 2 次硬幣 → ${r.heads} 正面`, aIdx);
+  const s = addLog(r.state, `顧前不顧後：擲 2 次硬幣 → ${r.heads} 正面`, aIdx);
   if (!allTails) return s;
-  s = addLog(s, '顧前不顧後：全反面 → 自身受到 90 點傷害', aIdx);
-  return updatePlayer(s, aIdx, p => ({
-    ...p,
-    active: p.active ? { ...p.active, damage: (p.active.damage ?? 0) + 90 } : null,
-  }));
+  return dealSelfDamage(s, aIdx, 90, pool, '顧前不顧後：全反面');   // ⭐v6.771 改走中央（算弱抗）
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

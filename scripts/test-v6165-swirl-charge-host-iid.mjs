@@ -78,7 +78,7 @@ const atkIdx = (swirl.attacks ?? []).findIndex(a => a.name === '迴旋充能');
 T('ATTACK_POST：互換 picker 排第一、附能 picker 進 pendingChainQueue（不被覆蓋）', () => {
   const { state } = setup();
   const r = mod.ATTACK_POST.get('大電海燕ex|迴旋充能')(state, 0, pool, {});
-  ok(r.pendingSelection?.effectKey === 'h-wave2-self-swap',
+  ok(r.pendingSelection?.effectKey === 'do-switch',
     `第一個 pending 應是互換，實得 ${r.pendingSelection?.effectKey}`);
   const q = r.pendingChainQueue ?? [];
   ok(q.length === 1 && q[0].effectKey === 'h-wave2-attach-from-hand',
@@ -89,7 +89,7 @@ T('ATTACK_POST：互換 picker 排第一、附能 picker 進 pendingChainQueue�
 T('完整流程：互換真的發生 ＆ 2 張雷能量附到【備戰的本體】而非新上場那隻（HEAD FAIL）', () => {
   const { state, host, bn, e1, e2 } = setup();
   let r = mod.applyAction(state, { type: 'ATTACK', attackIndex: atkIdx, actorIdx: 0 }, pool);
-  ok(r.pendingSelection?.effectKey === 'h-wave2-self-swap', '應先開互換 picker');
+  ok(r.pendingSelection?.effectKey === 'do-switch', '應先開互換 picker');
   r = mod.applyAction(r, { type: 'RESOLVE_SELECTION', selectedIids: [bn.iid], actorIdx: 0 }, pool);
   // ① 互換真的發生
   ok(r.players[0].active?.iid === bn.iid, `互換後戰鬥位應是備戰那隻，實得 ${r.players[0].active?.iid}`);
@@ -106,14 +106,14 @@ T('完整流程：互換真的發生 ＆ 2 張雷能量附到【備戰的本體�
   ok(r.players[0].hand.length === 0, '2 張能量應從手牌移除');
 });
 
-T('備戰為空 → 不互換，能量仍附給本體（仍在戰鬥位）', () => {
-  const { state, host, e1, e2 } = setup();
+// ⭐v6.771（Rule 40；站長 2026-12-27 判定第 12 題，Q[1414]、手冊 E-20）：沒有互換 ⇒「然後」之後不附能（舊結論是照樣附給本體）
+T('備戰為空 → 不互換、也不附能，能量留在手牌', () => {
+  const { state, host } = setup();
   const s = { ...state, players: [{ ...state.players[0], bench: [] }, state.players[1]] };
-  let r = mod.applyAction(s, { type: 'ATTACK', attackIndex: atkIdx, actorIdx: 0 }, pool);
-  ok(r.pendingSelection?.effectKey === 'h-wave2-attach-from-hand', '沒有備戰 → 直接進附能 picker');
-  r = mod.applyAction(r, { type: 'RESOLVE_SELECTION', selectedIids: [e1.iid, e2.iid], actorIdx: 0 }, pool);
-  ok(r.players[0].active.iid === host.iid && r.players[0].active.energyAttached.length === 3,
-    `本體應留在戰鬥位並拿到 3 個能量，實得 ${r.players[0].active?.energyAttached.length}`);
+  const n0 = state.players[0].hand.length, e0 = host.energyAttached.length;
+  const r = mod.applyAction(s, { type: 'ATTACK', attackIndex: atkIdx, actorIdx: 0 }, pool);
+  ok(!r.pendingSelection, '沒有備戰 → 不應開任何視窗');
+  ok(r.players[0].hand.length === n0 && r.players[0].active.energyAttached.length === e0, '能量應留在手牌');
 });
 
 T('選 0 張能量 → 互換仍然成立、手牌不變（picker 送空陣列＝玩家選 0）', () => {

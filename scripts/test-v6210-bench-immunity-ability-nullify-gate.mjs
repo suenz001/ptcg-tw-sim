@@ -262,8 +262,9 @@ console.log('\nF) hitBenchAll inline 閘的靜態接線（行為上被遮蔽，�
   const i = src.indexOf('function hitBenchAll(');
   ck('F0 anchor：找得到 hitBenchAll 定義', i > 0);
   const blk = src.slice(i, i + 6000);
-  ck('F1 anchor 沒失效（切出來的區塊 <6000 字元且含 teraImmunNames 迴圈）',
-    blk.length < 6000 + 1 && /teraImmunNames/.test(blk));
+  // ⭐v6.771（Rule 40；站長 2026-12-27 判定第 5 題）：自己側的迴圈收斂到 dealAttackDamageToOwnPokemon ⇒ 錨點改認這個委派。
+  ck('F1 anchor 沒失效（切出來的區塊 <6000 字元且自己側委派 dealAttackDamageToOwnPokemon）',
+    blk.length < 6000 + 1 && /dealAttackDamageToOwnPokemon\(/.test(blk));
   // ⭐⭐v6.536（IRON_RULES Rule 40）：hitBenchAll 打**對手**備戰時整段委派中央 snipeAllOppBenchDamage，
   //   F 段原本要釘的那份「inline 縱深防禦」（上方註解說它是第二份判準、行為上被中央閘遮蔽）已整段刪除
   //   ⇒ 判準只剩中央 resolveBenchGuard 那一份。意圖（藏隱判定不可以有未過特性消除閘的版本）改成：

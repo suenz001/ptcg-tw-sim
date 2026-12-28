@@ -449,6 +449,7 @@ regPost('鳳王|復生火焰', (state, aIdx, pool) => {
       validIids: cand.map(c => c.iid),
       targetName: '基礎寶可夢',
       label: '復生火焰',
+      allowSkipZero: true,   // ⭐v6.771 招式「選擇最多」可以選 0
     },
   });
 });

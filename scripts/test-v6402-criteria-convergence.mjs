@@ -421,7 +421,8 @@ const DEFENSE = strip(src('src/lib/game/defense.ts'), 'defense.ts');
 const SELFILTER = strip(src('src/lib/game/selection-filter.ts'), 'selection-filter.ts');
 const count = (h, n) => h.split(n).length - 1;
 // ⭐v6.702：D7 的下限＝v6.702 收斂後剝註解計數（engine／effects／defense）。之後只准增加。
-const V6702_MIN = { eng: 21, eff: 18, def: 3 };   // Rule 40（v6.703 審查 P3-4）：effects 17→18（sol 版新增的呼叫），合計下限保持「少一處必紅」
+const V6702_MIN = { eng: 21, eff: 16, def: 3 };   // v6.771 effects 18→16：過度放電的兩處「場上有沒有【雷】」刪掉，改由 startEnergyChain 用有效屬性選目標
+//     // Rule 40（v6.703 審查 P3-4）：effects 17→18（sol 版新增的呼叫），合計下限保持「少一處必紅」
 // Rule 40（v6.703）：新增一處呼叫不應補掉舊效果遺失的判準。
 // 保留 D7 的總量下限，再逐一守 v6.402 的實際入口（伏特增傷依 v6.408 已共用）。
 const TYPE_CALLS = [

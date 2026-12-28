@@ -383,9 +383,6 @@ regR('pulse-thrust-distribute', (st, idx, selectedIids, params, pool) => {
 //     Step 1：選 1 張作為「牌庫上方第 2 張」（在 top 之下）
 //     Step 2：從剩餘牌庫選 1 張作為「牌庫最上方」
 //   最終 deck 順序：[topPick, secondPick, ...shuffle(remainingDeck)]
-regG('暗碼迷的解讀', (st, idx) => {
-  return st.players[idx].deck.length > 0;
-});
 // v6.006（線上穩健化）：原「兩步 chained deck-search（step1 先把選中卡從牌庫移出、把整個
 //   CardInstance 暫存進 pending.params，step2 再放回）」是全站唯一此模式，在線上錦標賽 live-room
 //   造成客戶端卡在 picker（選不了卡/當掉→閒置判負；CSD子龍 vs 大吾 R2 dump 佐證：伺服器已完整

@@ -118,6 +118,7 @@ SPECIAL_ENERGY_RETREAT_MOD.set('磁鐵【鋼】能量', (_holder, _inst, ctx) =>
 // 實裝採取「holder 在 dIdx 的戰鬥場時，反彈 20 給 aIdx 戰鬥寶可夢」。
 SPECIAL_ENERGY_ON_DAMAGED.set('扣殺能量', (state, dIdx, aIdx, _damage, _pool) => {
   // engine 已限定只在「holder 是戰鬥場 + 受傷 > 0」時呼叫此 hook
+  if (!state.players[aIdx].active) return state;   // ⭐v6.771 使用招式的寶可夢已不在場上 ⇒ 不放、也不寫「放置」
   const s = addLog(state, '扣殺能量：對攻擊方戰鬥寶可夢放置 2 個傷害指示物（+20）', dIdx);
   return updatePlayer(s, aIdx, p => {
     if (!p.active) return p;
