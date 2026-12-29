@@ -66,7 +66,7 @@ export function setRoomInviteProbe(key: string | null): void {
 
 /** 大廳列表輪詢要多帶的 query 片段（沒有收件碼 ⇒ 空字串）。 */
 export function roomInviteProbeQuery(): string {
-  return probeKey ? '&iv=' + probeKey + '&ic=2' : '';   // ic=2：這個網頁看得懂觀戰邀請
+  return probeKey ? '&iv=' + probeKey + '&ic=3' : '';   // ic=2：看得懂觀戰邀請；ic=3：而且不需要房號（v6.774 帶 ic=2 但一定要房號）
 }
 
 function emit(): void {
@@ -144,7 +144,7 @@ export interface RoomInvitePick {
 export function pickRoomInvite(
   invites: ReadonlyArray<RoomInvite>,
   rooms: ReadonlyArray<InviteRoomLike | null | undefined>,
-  dismissed: ReadonlySet<string>,
+  dismissed: { has(id: string): boolean },
   now: number,
   myUid: string | null | undefined,
 ): RoomInvitePick | null {

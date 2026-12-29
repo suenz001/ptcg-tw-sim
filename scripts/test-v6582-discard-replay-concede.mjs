@@ -63,7 +63,7 @@ export const oracleUpsertRoomDelta = undefined; export function deltaPutBase() {
 export async function oracleApi() { return {}; } export async function oracleDeleteRoom(c) { ROOMS.delete(c); }
 export async function oracleListRooms() { return []; } export async function oraclePollRoom() { return null; } export async function oracleListMessages() { return []; }
 export async function oracleListRoomsCombined() { return null; } export const ROOMS_UNCHANGED = Symbol('u'); export const ROOMS_COMBINED_UNSUPPORTED = Symbol('n');
-export function isOracleTimeout() { return false; } export function isOracleUploadBudgetTimeout() { return false; } export const ORACLE_SIDEEFFECT_TIMEOUT_MS = 1000;
+export function isOracleTimeout() { return false; } export function oracleErrorStatus() { return null; } export function isOracleUploadBudgetTimeout() { return false; } export const ORACLE_SIDEEFFECT_TIMEOUT_MS = 1000;
 `;
 const FIRESTORE_STUB = `
 export const DOCS = new Map();

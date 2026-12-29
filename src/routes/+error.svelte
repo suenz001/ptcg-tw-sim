@@ -1,9 +1,9 @@
 <script lang="ts">
-  /** ⭐v6.775 錯誤畫面：頁面程式載入失敗 ⇒ 自動重抓一次再重新整理；救不回來 ⇒ 留按鈕與代碼。 */
+  /** ⭐v6.775 錯誤畫面：頁面程式載入失敗 ⇒ 自動逐檔重抓一次；真的修好才重新整理；救不回來 ⇒ 留按鈕與代碼，什麼都不清。 */
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { base } from '$app/paths';
-  import { lastLoadError, markRescued, mayAutoRescue, refetchAssets } from '$lib/load-rescue';
+  import { lastLoadError, markRescued, mayAutoRescue, repairAssets } from '$lib/load-rescue';
   import { hardRefreshNow } from '$lib/hard-refresh';
 
   const gone = $derived(page.status === 404);
@@ -11,10 +11,9 @@
   async function rescue(auto = false) {
     if (busy) return;
     busy = true;
-    let got = true;
-    try { await refetchAssets(new URL(base + '/', location.href).href); } catch { got = false; }   // 連首頁都抓不到 ⇒ 快取都留著
-    if (!markRescued() && auto) { busy = false; return; }
-    if (got) await hardRefreshNow(); else if (!auto) location.reload();
+    const r = await repairAssets(new URL(base + '/', location.href).href).catch(() => 'failed' as const);
+    if ((!markRescued() || r === 'failed') && auto) { busy = false; return; }   // 沒修好、或記不住已經修過 ⇒ 不自動重新整理
+    if (r === 'newer') await hardRefreshNow(); else location.reload();
     setTimeout(() => { busy = false; }, 6000);   // 沒有換頁成功 ⇒ 按鈕要能再按
   }
   onMount(() => { code = lastLoadError(); if (!gone && mayAutoRescue()) void rescue(true); });

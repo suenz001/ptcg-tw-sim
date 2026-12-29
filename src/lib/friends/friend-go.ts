@@ -22,6 +22,10 @@ export interface FriendGo {
   nick?: string;
   /** ⭐v6.775 進房那一刻要核對的房間建立時間（好友名單給的）。 */
   made?: number;
+  /** ⭐v6.776 換頁之前已經坐下的座位（哪個房間身分、哪一間）⇒ 換過去只接手，不再進房一次。 */
+  own?: { uid: string; made: number };
+  /** 那個座位是這一次才坐下的 ⇒ 到了那一頁不能進時要還回去（原本就坐著的不動）。 */
+  fresh?: boolean;
   /** 版本檢查已經做過（接受邀請前就檢查了）。 */
   gated?: boolean;
   /** 從哪一頁來的（邀請沒有人接受時回去） */
@@ -31,9 +35,9 @@ const KEY = 'ptcg-friend-go';
 const TTL_MS = 60000;
 export const NO_STORE_MSG = '瀏覽器不允許儲存資料，無法換到對戰頁。請關閉無痕模式或開放網站資料後再試。';
 
-let host: ((g: FriendGo) => boolean) | null = null;
-/** 對戰頁登記「可以原地處理」；回 false ⇒ 這一頁做不了，改用換頁。 */
-export function setFriendGoHost(f: ((g: FriendGo) => boolean) | null): void { host = f; }
+let host: ((g: FriendGo) => boolean) | null = null, hostBlock: (() => string) | null = null;
+/** 對戰頁登記「可以原地處理」；回 false ⇒ 這一頁做不了，改用換頁。block：這一頁現在能不能離開（進場中、配對中、對戰中）⇒ 換頁前也要問。 */
+export function setFriendGoHost(f: ((g: FriendGo) => boolean) | null, block: (() => string) | null = null): void { host = f; hostBlock = f ? block : null; }
 
 /** 還原存起來的目的（純函式，守衛直接實跑）：格式不對、過期、不是同一個帳號 ⇒ null。 */
 export function parseFriendGo(raw: string | null, uid: string, now: number): FriendGo | null {
@@ -43,6 +47,7 @@ export function parseFriendGo(raw: string | null, uid: string, now: number): Fri
     const g = o.g as FriendGo;
     if (!g || !['join', 'watch', 'twatch', 'duel'].includes(g.act)) return null;
     if (g.act === 'duel' ? !/^[0-9a-f]{8,32}$/.test(String(g.fid)) : !/^[A-Za-z0-9_-]{3,80}$/.test(String(g.room))) return null;
+    if (g.own && (typeof g.own.uid !== 'string' || typeof g.own.made !== 'number')) return null;
     return g;
   } catch { return null; }
 }
@@ -74,6 +79,8 @@ export function friendGoBlock(): string {
   const v = get(matchView);
   if (hubBusy(v)) return '正在配對中，請先取消配對。';
   if (get(accountPage)?.navBlocked) return '你正在房間或對戰中，請先離開。';
+  const why = hostBlock?.();
+  if (why) return why;
   return '';
 }
 

@@ -238,7 +238,7 @@ T('C3 沒有收件碼 ⇒ 輪詢不多帶任何字；有收件碼 ⇒ &iv=', () 
   const b = F('roomInviteProbeQuery')();
   F('setRoomInviteProbe')('壞掉的');
   const c = F('roomInviteProbeQuery')();
-  return (a === '' && b === '&iv=0123456789abcdef01234567&ic=2' && c === '') || [a, b, c];
+  return (a === '' && b === '&iv=0123456789abcdef01234567&ic=3' && c === '') || [a, b, c];
 });
 T('C4 ingest：收到 inv 通知訂閱者；200 沒有 inv ⇒ 清空；沒有收件碼 ⇒ 不收', () => {
   F('__resetRoomInvitesForTest')();
@@ -306,7 +306,7 @@ try {
   F('__resetRoomInvitesForTest')();
   const hk = globalThis.__ptcgRoomInviteHook;
   F('setRoomInviteProbe')('0123456789abcdef01234567');
-  chk('D4 room-invite 模組載入時把掛勾掛到 globalThis，掛勾就是本尊', !!hk && hk.probeQuery() === '&iv=0123456789abcdef01234567&ic=2' && C.ROOM_INVITE_HOOK_KEY === '__ptcgRoomInviteHook');
+  chk('D4 room-invite 模組載入時把掛勾掛到 globalThis，掛勾就是本尊', !!hk && hk.probeQuery() === '&iv=0123456789abcdef01234567&ic=3' && C.ROOM_INVITE_HOOK_KEY === '__ptcgRoomInviteHook');
   F('__resetRoomInvitesForTest')();
 } catch (e) { chk('D1/D2 oracleListRoomsCombined 抽取實跑', false, e && e.message); }
 

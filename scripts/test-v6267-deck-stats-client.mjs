@@ -140,10 +140,11 @@ const FS_ROOM_EXPECTED = { ...FS_ROOM_EXPECTED_V6267, 'getDoc(': 11, 'runTransac
 const ORACLE_TOKENS = ['oracleGetRoom(', 'oracleUpsertRoom(', 'oracleUpsertRoomDelta(', 'oracleDeleteRoom(', 'oracleListRooms(', 'oracleApi(', 'fetch(',
   'oraclePollRoom(', 'oracleListMessages(', 'oracleListRoomsCombined(', 'oracleAuth('];
 // v6.687：取消離房路徑的無條件 DELETE，空房由既有清理流程處理。
-const ORACLE_ROOM_EXPECTED = { 'oracleGetRoom(': 3, 'oracleUpsertRoom(': 2, 'oracleUpsertRoomDelta(': 1, 'oracleDeleteRoom(': 1, 'oracleListRooms(': 2, 'oracleApi(': 1, 'fetch(': 0,
+// ⭐v6.776 oracleGetRoom 3→4：seatedRoom（換頁後接手座位，只讀一次）取代原本再 joinRoom 一次的一讀一寫 ⇒ 實際請求變少
+const ORACLE_ROOM_EXPECTED = { 'oracleGetRoom(': 4, 'oracleUpsertRoom(': 2, 'oracleUpsertRoomDelta(': 1, 'oracleDeleteRoom(': 1, 'oracleListRooms(': 2, 'oracleApi(': 1, 'fetch(': 0,
   'oraclePollRoom(': 1, 'oracleListMessages(': 2, 'oracleListRoomsCombined(': 1, 'oracleAuth(': 1 };
 // 從 oracle-client import 進來、名字以 oracle 開頭但**不發請求**的符號（行為端：只讀 _uid／localStorage，見 oracle-client.ts oracleCurrentUid）
-const ORACLE_NON_NET = ['oracleCurrentUid'];
+const ORACLE_NON_NET = ['oracleCurrentUid', 'oracleErrorStatus'];   // ⭐v6.776 oracleErrorStatus：只讀錯誤物件上的狀態碼
 /**
  * room-oracle.ts 從 './oracle-client' 進來的**每一個** import 語句（不只第一個），名字以 oracle 開頭的符號，以**本地名**回傳。
  * ⭐ v6.318（審查者兩種繞道實證 v6.317 都 53/0 綠）：
@@ -576,6 +577,7 @@ await T('E3b ⭐⭐ 表的完整性（v6.317）：room-oracle.ts 從 oracle-clie
   const oc = normEol(readFileSync(join(ROOT, 'src/lib/game/oracle-client.ts'), 'utf8'));
   const body = extractFn(oc, 'export function oracleCurrentUid(', 40, 'oracleCurrentUid');
   assert.ok(!/fetch\(|oracleApi\(/.test(body), 'oracleCurrentUid 現在會發請求了 ⇒ 不能留在白名單');
+  assert.ok(!/fetch\(|oracleApi\(/.test(extractFn(oc, 'export function oracleErrorStatus(', 40, 'oracleErrorStatus')), 'oracleErrorStatus 現在會發請求了 ⇒ 不能留在白名單');
 });
 
 // ══════════════════════════════════════════════════════════════════════════

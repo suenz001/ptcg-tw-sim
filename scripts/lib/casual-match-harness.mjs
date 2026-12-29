@@ -133,7 +133,7 @@ export async function makePlayer(js, server, clock, me, shared) {
   const names = Object.keys(env);
   const body = `
     let isAnonymous = __anon, myName = __name, myDeckId = '', myOldRooms = [], myUid = null, mode = 'online';
-    const allDecks = __decks; let cmPlaying = false, onlineLoading = false;
+    const allDecks = __decks; let cmPlaying = false, onlineLoading = false, friendBusy = false;
     const __st = __S;
     let mySeatIdx = -1; const untrack = (f) => f(); let roomData = null, game = null, roomGone = false, firebaseUser = { uid: 'fbA' };
     Object.defineProperty(__st, 'roomCodeLive', { get: () => roomCode });

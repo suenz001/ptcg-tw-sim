@@ -230,7 +230,7 @@ export async function createRoom(
   hostName: string,
   allowUndo: boolean = false,  // v4.75 練習模式：host 開房時可勾選
   visible: boolean = true,     // v5.003 私密房旗標（false = 不在大廳顯示）
-  extra?: { autoMatch?: true }, // ⭐v6.645 自動配對開的房（等待中不在大廳顯示，開打後照常可觀戰）
+  extra?: { autoMatch?: true; onMade?: (own: SeatOwn) => void }, // ⭐v6.645 自動配對開的房（等待中不在大廳顯示，開打後照常可觀戰）
 ): Promise<string> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('尚未登入');
@@ -270,7 +270,8 @@ export async function joinRoom(
   roomCode: string,
   guestName: string,
   _want?: 'player' | 'watch',   // ⭐v6.774 與 room-oracle.ts 同介面；測試站沒有好友功能，不會傳
-): Promise<Room> {
+  _exp?: { made?: number; by?: string },
+): Promise<Room & { own?: SeatOwn; fresh?: boolean }> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('尚未登入');
 
@@ -622,7 +623,12 @@ export async function releaseLobbySeat(_roomCode: string): Promise<boolean> {
 export const SEAT_FULL_MSG = '對戰位已滿';
 /** ⭐v6.775 Firestore 版的進房不支援「指定座位＋核對房間」⇒ 好友的加入／觀戰／邀請在這個後端不開放（對戰頁先看這個，不會誤走 Firestore）。 */
 export const FRIEND_SEAT_OK = false;
-export async function closeRoomIfAlone(_roomCode: string): Promise<boolean> { return false; }
+export async function closeRoomIfAlone(_roomCode: string, _own?: SeatOwn): Promise<boolean> { return false; }
+/** ⭐v6.776（與 room-oracle.ts 同名，型別用）：這個後端沒有好友進房。 */
+export interface SeatOwn { uid: string; made: number }
+export function seatRetryable(_err: unknown): boolean { return false; }
+export async function undoSeat(_roomCode: string, _own: SeatOwn | undefined): Promise<boolean> { return false; }
+export async function seatedRoom(_roomCode: string, _own: SeatOwn): Promise<{ room: Room; idx: number } | null> { return null; }
 
 // >>> v6687-firestore-leave
 export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {

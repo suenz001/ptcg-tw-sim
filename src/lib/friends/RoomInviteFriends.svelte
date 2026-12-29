@@ -1,7 +1,7 @@
 <script module lang="ts">
   import type { FriendRow } from './friends-api';
   /** 我送出的一筆邀請（auto：這間房是為了這筆邀請開的，值是原本那一頁）。 */
-  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; auto?: string; hidden?: boolean }
+  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; auto?: string; hidden?: boolean; own?: { uid: string; made: number } }
   /** ⭐v6.775 同一個帳號 30 秒內再展開 ⇒ 用上一次讀到的名單，不重讀（按「重新整理」一定重讀）。 */
   let kept: { uid: string; at: number; friends: FriendRow[] } | null = null;
 </script>
@@ -11,13 +11,15 @@
    * ⭐v6.726 房間裡「👥 邀請好友」；⭐v6.774 每位好友兩顆：⚔️ 邀請對戰、👁 邀請觀戰；對戰中從設定視窗打開時只有邀請觀戰。
    * ⚠ 效能：打開時才抓一次好友名單，每按一次邀請才送一發。沒有計時器、沒有輪詢（倒數用外面傳進來的 now）。
    */
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { friendsCtxFromAuth } from './auth-ctx';
   import { fetchFriendsList } from './friends-api';
 
   let {
-    battle = false, sent, now, duelBlocked = false, watchBlocked = false, onsend,
+    uid = '', battle = false, sent, now, duelBlocked = false, watchBlocked = false, onsend,
   }: {
+    /** ⭐v6.776 目前登入的帳號：換了 ⇒ 名單清掉。 */
+    uid?: string;
     /** 對戰中（設定視窗裡）：直接展開，只有邀請觀戰。 */
     battle?: boolean;
     sent: ReadonlyArray<SentInvite>;
@@ -35,6 +37,8 @@
   let errs = $state<Record<string, string>>({});
   let busy = $state('');
   let seq = 0;
+  let shown = '';
+  $effect(() => { const u = uid; untrack(() => { if (shown && shown !== u) { seq++; loading = false; friends = []; errs = {}; loadErr = ''; if (open && u) void load(true); } shown = u; }); });
   onMount(() => { if (battle) { open = true; void load(true); } return () => { seq++; }; });
 
   function toggle() { open = !open; if (open) void load(true); else seq++; }

@@ -6687,7 +6687,8 @@ function ptcgTraceText(now) {
         'returnRoomProposed', 'returnRoomProposedAt', 'returnRoomRejectedAt'];
       // 純函式:列表 → digest 字串(FNV-1a 雙 32bit,零依賴——本檔跑在 ESM host,沒有 require('crypto'))。
       // 碰撞的後果只是「內容變了卻回了一次 204」,而內容再變 digest 就再變,下一發即自癒。
-      const _roomsListDigest = (rooms) => {
+      //   ⭐v2.40 每間房先各算一次、再合成整份（parts＝算好的）⇒ 「全部」與「只算公開房」兩份摘要不必把內容掃兩遍。
+      const _roomsListDigest = (rooms, parts) => {
         let h1 = 0x811c9dc5 >>> 0, h2 = 0xcbf29ce4 >>> 0;
         const mix = (s) => {
           for (let i = 0; i < s.length; i++) {
@@ -6696,6 +6697,7 @@ function ptcgTraceText(now) {
             h2 = Math.imul(h2 ^ ((c + 131) & 0xffff), 16777619) >>> 0;
           }
         };
+        if (parts) { for (const r of (rooms || [])) { mix(parts.get(r) || ''); mix('|'); } return h1.toString(16) + '-' + h2.toString(16) + '-' + (rooms ? rooms.length : 0); }
         for (const r of (rooms || [])) {
           const t = {};
           for (const k of Object.keys(r || {}).sort()) {
@@ -6726,7 +6728,8 @@ function ptcgTraceText(now) {
       // >>> v239-private-rooms
       // ⭐v2.39（v6.775，sol 複審 P1-4）私密房只留給坐在裡面的人自己（回到舊房、舊版網頁進房要用），其他人的回應連房號都沒有。
       //   自己是誰：從這一發的房間憑證讀出來比對座位（不驗簽章，與本中介層原本的信任程度相同；不多查資料庫）。讀不出來 ⇒ 不給。
-      //   被邀請的人：邀請中介層把那幾間的房號放在 req._ptcgInvRooms（舊版網頁要在列表裡找得到才會跳出邀請）。
+      //   被邀請的人：邀請中介層給 req._ptcgInvRooms（舊版網頁要在列表裡找得到才會跳出邀請）。
+      //   ⭐v2.40（v6.776）改成函式：過濾那一刻才問「現在還有效的邀請」（查房間途中取消、封鎖、到期的不算），同房號換了一間也不算。
       const _roomsForReq = (rooms, req) => {
         if (!Array.isArray(rooms) || !rooms.some((r) => r && r.visible === false)) return rooms;
         let ids = null;
@@ -6740,8 +6743,8 @@ function ptcgTraceText(now) {
           }
           return ids.size > 0 && Array.isArray(r.seats) && r.seats.some((s) => s && s.uid && ids.has(s.uid));
         };
-        const inv = req && req._ptcgInvRooms;
-        return rooms.filter((r) => !r || r.visible !== false || mine(r) || !!(inv && inv.has(String(r._id))));
+        const inv = req && typeof req._ptcgInvRooms === 'function' ? req._ptcgInvRooms() : null;
+        return rooms.filter((r) => !r || r.visible !== false || mine(r) || !!(inv && inv.some((e) => e.roomId === String(r._id) && (!e.made || e.made === r.createdAt))));
       };
       if (app.locals) app.locals._roomsForReq = _roomsForReq;
       // <<< v239-private-rooms
@@ -6751,7 +6754,10 @@ function ptcgTraceText(now) {
           const _rooms = await db.collection('rooms')
             .find({ status: { $in: ['lobby', 'playing'] } }, { projection: { 'seats.deckEntries': 0, gameState: 0 } })
             .limit(100).sort({ updatedAt: -1 }).toArray();
-          return { dg: _roomsListDigest(_rooms), rooms: _rooms.map(_stripSeatEmails17) };
+          // ⭐v2.40 看不到任何私密房的人用「只算公開房」的摘要 ⇒ 別人的私密房有動靜時，他照樣回 204，不必重送整份
+          //   沒有私密房時照原本的算法（簽章與 v1.53 逐字相同，test-sap154 R5）
+          const _pub = _rooms.filter((r) => !r || r.visible !== false), _parts = _pub.length === _rooms.length ? null : new Map(_rooms.map((r) => [r, _roomsListDigest([r])])), dg = _roomsListDigest(_rooms, _parts);
+          return { dg, pub: _parts ? _roomsListDigest(_pub, _parts) : dg, rooms: _rooms.map(_stripSeatEmails17) };
         })();
         _roomsCombinedInflight.then(() => { _roomsCombinedInflight = null; }, () => { _roomsCombinedInflight = null; });
         return _roomsCombinedInflight;
@@ -6775,9 +6781,11 @@ function ptcgTraceText(now) {
           // 對所有匿名登入者開放,這裡只擋「連 header 都沒有」的裸請求,語義與核心端點一致)。
           const _auth = String((req && req.headers && req.headers.authorization) || '');
           if (_auth.indexOf('Bearer ') !== 0) return next();
-          const { dg: _dg, rooms: _out } = await _roomsCombinedShared();   // ⭐v1.54 見 v154-rooms-inflight
+          const { dg: _dgAll, pub: _dgPub, rooms: _out } = await _roomsCombinedShared();   // ⭐v1.54 見 v154-rooms-inflight
+          const _seen = _roomsForReq(_out, req);
+          const _dg = _seen === _out || _seen.some((r) => r && r.visible === false) ? _dgAll : _dgPub;
           if (_h && _h === _dg) return res.status(204).end();  // 內容沒變 → 零 body
-          return res.status(200).json({ rooms: _roomsForReq(_out, req), combined: true, h: _dg });
+          return res.status(200).json({ rooms: _seen, combined: true, h: _dg });
         } catch (_e) { return next(); }  // 任何錯誤 → fail-open 走核心端點
       };
       app.use(_roomsCombinedMw);
@@ -8530,6 +8538,12 @@ function ptcgTraceText(now) {
       // 限速只看最近 10 秒 ⇒ 一分鐘前的都可以丟；最多留 5000 筆（Map 依放入順序，先丟最舊的）
       for (const [k, t] of _frRinvLast) { if (now - t > 60000 || _frRinvLast.size > 5000) _frRinvLast.delete(k); }
     }
+    /** ⭐v2.40 記限速：寫入那一刻就守住上限（同時湧進很多請求也不會超過）。 */
+    function _frRinvMark(k, t) {
+      _frRinvLast.delete(k);
+      while (_frRinvLast.size >= 5000) _frRinvLast.delete(_frRinvLast.keys().next().value);
+      _frRinvLast.set(k, t);
+    }
     async function _frRinvUidByEmail(email) {
       const now = Date.now();
       const c = _frRinvUid.get(email);
@@ -8597,14 +8611,14 @@ function ptcgTraceText(now) {
         _frRinvPrune(now);
         const lastMe = _frRinvLast.get('u:' + me.email) || 0;
         if (now - lastMe < FR_RINV_GAP_MS) return res.status(429).json({ error: '邀請太快了，請稍候再試', code: 'friends-rinv-too-fast', friendsApi: 1 });
-        if (v2) _frRinvLast.set('u:' + me.email, now);   // 先佔住：連按兩下時第二發在這裡就擋掉（舊版維持成功才記）
+        if (v2) _frRinvMark('u:' + me.email, now);   // 先佔住：連按兩下時第二發在這裡就擋掉（舊版維持成功才記）
         const gen0 = _frRelGen;
         const cur = await _frFindMine(db.collection(FR_COLL), me.email, b.fid);
         const okBody = (extra) => Object.assign({ ok: true, friendsApi: 1, ttlSec: Math.round(ttl / 1000) }, extra || null);
         // ⭐v2.39 被對方封鎖、已經不是好友、查無這個人 ⇒ 全部一樣：限速、房間、座位照樣檢查，最後回成功但什麼都不放（分辨不出是哪一種）
         if (cur && cur.status === 'blocked' && cur.blockedBy === me.email) return res.status(403).json({ error: '只能邀請目前的好友', code: 'friends-rinv-not-friends', friendsApi: 1 });
         const muted = !cur || cur.status !== 'accepted';
-        const fakeOk = () => { const t = Date.now(); _frRinvLast.set('u:' + me.email, t); _frRinvLast.set('p:' + me.email + '|' + String(b.fid), t); return res.json(okBody(v2 ? { id: _frHash('x|' + now + '|' + Math.random()).slice(0, 16) } : null)); };
+        const fakeOk = () => { const t = Date.now(); _frRinvMark('u:' + me.email, t); _frRinvMark('p:' + me.email + '|' + String(b.fid), t); return res.json(okBody(v2 ? { id: _frHash('x|' + now + '|' + Math.random()).slice(0, 16) } : null)); };
         const other = cur ? (cur.a === me.email ? cur.b : cur.a) : ' ';   // 查無 ⇒ 不會等於任何座位的 email
         const pairKey = 'p:' + me.email + '|' + String(b.fid);
         if (now - (_frRinvLast.get(pairKey) || 0) < FR_RINV_PAIR_GAP_MS) return res.status(429).json({ error: '剛剛已經邀請過這位好友了，請稍候再試', code: 'friends-rinv-too-fast', friendsApi: 1 });
@@ -8641,8 +8655,8 @@ function ptcgTraceText(now) {
           kind, fid: String(cur.fid || b.fid), by: me.email, to: other, room: String(room.roomName || room.hostName || '').slice(0, 60), host: String(room.hostName || '').slice(0, 40) };
         list.push(entry);
         _frRinv.set(key, list);
-        _frRinvLast.set('u:' + me.email, t);
-        _frRinvLast.set(pairKey, t);
+        _frRinvMark('u:' + me.email, t);
+        _frRinvMark(pairKey, t);
         res.json(okBody(v2 ? { id: entry.id } : null));
         if (v2) void _frRinvPush(toUid, entry, me);
       } catch (e) { _frFail(res, e, 'room-invite'); }
@@ -8718,10 +8732,10 @@ function ptcgTraceText(now) {
     function _frRinvVisible(iv, cap2, now) {
       return (_frRinv.get(iv) || []).filter((e) => e.exp > now && !e.done && (cap2 || (e.kind || 'duel') === 'duel'));
     }
-    /** 新版網頁（ic=2）不需要房號：按接受、伺服器核對過才給。舊版網頁要靠房號在列表裡找房間 ⇒ 照給。 */
-    function _frRinvPublic(list, cap2) {
+    /** 新版網頁（ic=3，v6.776 起）不需要房號：按接受、伺服器核對過才給。更早的網頁沒有房號就整筆丟掉 ⇒ 照給。 */
+    function _frRinvPublic(list, noRoom) {
       const t = Date.now();
-      return list.map((e) => ({ id: e.id, ...(cap2 ? null : { roomId: e.roomId }), from: e.from, ttl: Math.max(0, e.exp - t), kind: e.kind || 'duel', fid: e.fid || '', room: e.room || '', host: e.host || '' }));
+      return list.map((e) => ({ id: e.id, ...(noRoom ? null : { roomId: e.roomId }), from: e.from, ttl: Math.max(0, e.exp - t), kind: e.kind || 'duel', fid: e.fid || '', room: e.room || '', host: e.host || '' }));
     }
     // 錦標賽 /event 本來就有的查詢順便帶回邀請（對戰頁 60 秒一次、錦標賽頁幾秒一次）。
     //   ⚠ 只掛在前面包一層，不動錦標賽區塊；沒有任何邀請 ⇒ 第一行放行；有邀請才看收件碼，不查資料庫、不改共用快取的物件。
@@ -8734,13 +8748,14 @@ function ptcgTraceText(now) {
         if (Date.now() - _frRinvPrunedAt > 30000) { _frRinvPrunedAt = Date.now(); _frRinvPrune(_frRinvPrunedAt); if (_frRinv.size === 0) return next(); }
         const m = /(?:^|&)iv=([0-9a-f]{24})(?:&|$)/.exec(url0.slice(qi + 1));
         if (!m || !_frRinvVisible(m[1], true, Date.now()).length) return next();
+        const noRoom = /(?:^|&)ic=3(?:&|$)/.test(url0.slice(qi + 1));
         const json0 = res.json.bind(res);
         res.json = (body) => {
           if (!body || typeof body !== 'object' || body.error) return json0(body);
           // ⭐v2.39 只有收件碼不夠：再核對這一發驗過的登入身分（tournIdentity 同一個請求只驗一次，這裡直接拿那一次的結果）
           tournIdentity(req).then((id) => {
             const list = id && !id.error && id.verified ? _frRinvVisible(m[1], true, Date.now()).filter((e) => e.uid === String(id.uid)) : [];
-            json0(list.length ? { ...body, inv: _frRinvPublic(list, true) } : body);
+            json0(list.length ? { ...body, inv: _frRinvPublic(list, noRoom) } : body);
           }).catch(() => { try { json0(body); } catch (_e) { /* 已經回過了 */ } });
           return res;
         };
@@ -8759,11 +8774,12 @@ function ptcgTraceText(now) {
         const qi = url0.indexOf('?');
         if (qi < 0 || url0.slice(0, qi) !== '/api/rooms') return next();
         const parts = url0.slice(qi + 1).split('&');
-        let iv = '', st = '', hIdx = -1, cap2 = false;
+        let iv = '', st = '', hIdx = -1, cap2 = false, noRoom = false;
         for (let i = 0; i < parts.length; i++) {
           const kv = parts[i];
           if (kv.indexOf('iv=') === 0) iv = kv.slice(3);
           else if (kv === 'ic=2') cap2 = true;
+          else if (kv === 'ic=3') cap2 = noRoom = true;
           else if (kv.indexOf('status=') === 0) st = decodeURIComponent(kv.slice(7));
           else if (kv.indexOf('h=') === 0) hIdx = i;
         }
@@ -8782,12 +8798,15 @@ function ptcgTraceText(now) {
           req.url = nu;
           try { req.originalUrl = nu; } catch (_e) { /* ignore */ }
         }
-        if (!cap2) req._ptcgInvRooms = new Set(list.map((e) => e.roomId));
+        // ⭐v2.40 房間過濾與 inv 用同一份「送出那一刻」的邀請
+        let snap = null;
+        const live = () => snap || (snap = _frRinvVisible(iv, cap2, Date.now()));
+        if (!cap2) req._ptcgInvRooms = live;
         const json0 = res.json.bind(res);
         res.json = (body) => {
           if (body && body.combined === true && typeof body.h === 'string') {
-            const cur = _frRinvVisible(iv, cap2, Date.now());   // ⭐v2.39 查房間那一下被取消、解除的，不可以再送出去
-            if (cur.length) body = { ...body, h: body.h + '~' + cur.map((e) => e.id).join('.'), inv: _frRinvPublic(cur, cap2) };
+            const cur = live();   // ⭐v2.39 查房間那一下被取消、解除的，不可以再送出去
+            if (cur.length) body = { ...body, h: body.h + '~' + cur.map((e) => e.id).join('.'), inv: _frRinvPublic(cur, noRoom) };
           }
           return json0(body);
         };

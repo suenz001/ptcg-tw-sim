@@ -30,40 +30,97 @@ export function referencedAssets(text: string, url: string): string[] {
   return [...out];
 }
 
-/** 一發最多等 ms；時間到就放棄（網路卡住時不會一直鎖著按鈕）。 */
-async function within<T>(p: Promise<T>, ms: number): Promise<T> {
-  let t: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error('timeout')), ms); })]); } finally { clearTimeout(t); }
-}
+/** 一次修復最多重抓幾個檔（現在整站約 125 個；從壞掉的那一檔開始找，通常只會用到幾十個）。 */
+export const REPAIR_MAX = 160;
+let repairing = false;
+/** 正在修 ⇒ 版面那邊的「自動重新整理」先不要動（會打斷）。 */
+export function repairBusy(): boolean { return repairing; }
+
+interface RepairDeps { f?: typeof fetch; now?: () => number; each?: number; total?: number; stores?: () => Promise<Cache[]> }
+async function swStores(): Promise<Cache[]> { return typeof caches === 'undefined' ? [] : Promise.all((await caches.keys()).map((n) => caches.open(n))); }
+
 /**
- * 從最新的首頁 HTML 開始，把用得到的程式檔全部繞過快取重抓一次。最多 120 個檔、約 20 秒。
- *   首頁都抓不到（沒網路、主機掛了）⇒ 丟錯，什麼都不清。
- *   clear：抓到首頁之後先清掉 Service Worker 的快取 —— 它對程式檔是「有存就直接給」，不清的話重抓拿到的還是同一份壞檔（審查實測）。
+ * ⭐v6.776 逐檔修（sol 複審 P2-5）：從壞掉的那一檔開始，連同它引用到的檔案，一個一個繞過快取重抓；抓到好的才蓋掉存著的那一份。
+ *   ・任何一檔抓不到 ⇒ 馬上停手、回 'failed'：存著的東西一個都沒少，主機出狀況時全站玩家也只會各多問兩三次，不會一起重抓整站。
+ *   ・壞掉的那一檔在主機上已經沒有了，而且最新的首頁也不再用它 ⇒ 'newer'（網站更新過，要整個換成新版）。
+ *   ・全部抓到 ⇒ 'fixed'，重新整理就好，不必清快取。
+ *   網址帶 _r 的請求 Service Worker 不經手（見 service-worker.ts），所以拿到的一定是主機上的。
  */
-export async function refetchAssets(page: string, f: typeof fetch = fetch, clear: () => Promise<unknown> = clearSwCaches, now: () => number = Date.now, each = 8000): Promise<number> {
-  const end = now() + 20_000, seen = new Set<string>(), opt = { cache: 'reload' as const };
-  let ok = 0;
-  // 加一個不會重複的參數：Service Worker 存著首頁，不加的話主機掛了也會拿到舊的那一份，誤以為主機正常（審查實測）
-  const home = new URL(page); home.searchParams.set('_r', String(Date.now()));
-  const html = await within((async () => { const r0 = await f(home.href, opt); if (!r0.ok) throw new Error('HTTP ' + r0.status); return r0.text(); })(), each);
-  await within(Promise.resolve(clear()), 2500).catch(() => { /* 清不掉也照樣重抓 */ });
-  // HTML 裡的寫法是 "./_app/immutable/…" 或 href="/_app/…"
-  let wave = [...new Set([...html.matchAll(/[\w./-]*_app\/immutable\/[\w./-]+\.(?:js|css)/g)].map((m) => new URL(m[0], page).href))];
-  while (wave.length && seen.size < 120 && now() < end) {
-    const next: string[] = [];
-    for (let i = 0; i < wave.length && seen.size < 120 && now() < end; i += 6) {
-      const part = wave.slice(i, i + 6).filter((u) => !seen.has(u));
-      part.forEach((u) => seen.add(u));
-      await Promise.all(part.map(async (u) => {
-        try { const t = await within((async () => { const r = await f(u, opt); return r.ok ? r.text() : null; })(), each); if (t === null) return; ok++; if (u.endsWith('.js')) next.push(...referencedAssets(t, u)); } catch { /* 這一檔抓不到就算了 */ }
-      }));
+export async function repairAssets(page: string, code: string = last, d: RepairDeps = {}): Promise<'fixed' | 'newer' | 'failed'> {
+  const { f = fetch, now = Date.now, each = 8000, total = 25_000, stores = swStores } = d;
+  if (repairing) return 'failed';
+  repairing = true;
+  try {
+    const end = now() + total, seen = new Set<string>(), kept = await stores().catch(() => [] as Cache[]);
+    /** 抓一份；時間到就中斷那個請求。回 null＝抓不到、404＝主機上沒有。 */
+    const get = async (u: string, html = false): Promise<string | 404 | null> => {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), Math.max(0, Math.min(each, end - now())));
+      try {
+        const r = await f(u, { cache: 'reload', signal: c.signal });
+        if (r.status === 404) return 404;
+        if (!r.ok || (!html && !/javascript|css/.test(r.headers.get('content-type') ?? ''))) return null;
+        return await r.text();
+      } catch { return null; } finally { clearTimeout(t); }
+    };
+    /** 重抓一個程式檔。壞檔可能同時存在兩個地方：Service Worker 的、瀏覽器自己的（認原網址）⇒ 兩邊都要換掉，只換一邊重新整理後還是壞的（審查實測）。
+     *  Service Worker 有存 ⇒ 先繞過它抓到好的，才拿掉它那一份、用原網址再抓一次（瀏覽器自己的才會更新），最後放回去；第二次抓不到就放第一次的，不會少一份。 */
+    const grab = async (u: string): Promise<string | 404 | null> => {
+      const own: Cache[] = [];
+      for (const c of kept) if (await c.match(u).catch(() => undefined)) own.push(c);
+      let t = await get(own.length ? u + '?_r=1' : u);
+      if (typeof t === 'string' && own.length) {
+        for (const c of own) await c.delete(u).catch(() => false);
+        const again = await get(u);
+        if (typeof again === 'string') t = again;
+      }
+      if (typeof t === 'string') for (const c of own) await c.put(u, new Response(t, { headers: { 'content-type': u.endsWith('.css') ? 'text/css' : 'text/javascript' } })).catch(() => { /* 空間不足：存著的還是舊的那份 */ });
+      return t;
+    };
+    const home = await get(page + '?_r=' + now(), true);   // 不重複的參數：不然會拿到存著的舊首頁，誤以為主機正常
+    if (typeof home !== 'string') return 'failed';
+    // HTML 裡的寫法是 "./_app/immutable/…" 或 href="/_app/…"
+    const list = [...new Set([...home.matchAll(/[\w./-]*_app\/immutable\/[\w./-]+\.(?:js|css)/g)].map((m) => new URL(m[0], page).href))];
+    if (!list.some((u) => u.includes('/entry/'))) return 'failed';   // 不是我們的首頁（例：免費 Wi-Fi 的登入頁）
+    const name = /^L ((?:nodes|chunks|entry|assets)\/[\w.-]+)$/.exec(code)?.[1];
+    let wave = list;
+    if (name) {
+      const u = new URL('_app/immutable/' + name, page).href, t = await grab(u);
+      seen.add(u);
+      if (t === null) return 'failed';
+      if (t === 404) {
+        const refs = new Set<string>();
+        for (const e of list.filter((x) => x.includes('/entry/') && x.endsWith('.js'))) { const b = await get(e + '?_r=1'); if (typeof b !== 'string') return 'failed'; refs.add(e); referencedAssets(b, e).forEach((x) => refs.add(x)); }
+        return refs.has(u) ? 'failed' : 'newer';   // 新首頁還在用它卻抓不到 ⇒ 主機缺檔，換新版也沒用
+      }
+      wave = referencedAssets(t, u);
     }
-    wave = [...new Set(next)].filter((u) => !seen.has(u));
-  }
-  return ok;
+    while (wave.length) {
+      const next = new Set<string>();
+      for (let i = 0; i < wave.length;) {
+        if (now() >= end) return 'failed';
+        const room = REPAIR_MAX - seen.size;
+        if (room <= 0) return 'fixed';   // 到上限了：抓過的都是好的
+        const part: string[] = [];
+        while (i < wave.length && part.length < Math.min(6, room)) { const u = wave[i++]; if (!seen.has(u)) { seen.add(u); part.push(u); } }
+        const got = await Promise.all(part.map(grab));
+        if (got.some((t) => typeof t !== 'string')) return 'failed';
+        got.forEach((t, k) => { if (part[k].endsWith('.js')) referencedAssets(t as string, part[k]).forEach((x) => next.add(x)); });
+      }
+      wave = [...next].filter((u) => !seen.has(u));
+    }
+    return 'fixed';
+  } finally { repairing = false; }
 }
 
-async function clearSwCaches(): Promise<void> { if (typeof caches !== 'undefined') await Promise.all((await caches.keys()).map((n) => caches.delete(n))); }
+/** 版面原本那一次「抓不到程式檔就重新整理」可以做嗎：15 秒內不重複；正在修、剛修過、或瀏覽器記不住時間 ⇒ 不做（否則會一直重新整理）。 */
+export function mayChunkReload(now = Date.now()): boolean {
+  if (repairing) return false;
+  try {
+    if (now - Number(sessionStorage.getItem(KEY) || 0) < GAP_MS || now - Number(sessionStorage.getItem('ptcg_chunk_reload_ts') || 0) < 15000) return false;
+    sessionStorage.setItem('ptcg_chunk_reload_ts', String(now));
+    return sessionStorage.getItem('ptcg_chunk_reload_ts') === String(now);
+  } catch { return false; }
+}
 
 /** 可以自動救一次嗎（同一個分頁 10 分鐘一次；離線、存不了紀錄 ⇒ 不自動）。 */
 export function mayAutoRescue(now = Date.now()): boolean {
@@ -73,7 +130,7 @@ export function mayAutoRescue(now = Date.now()): boolean {
     return now - Number(sessionStorage.getItem(KEY) || 0) >= GAP_MS;
   } catch { return false; }
 }
-/** 重抓完、要重新整理之前才記（＋layout 原本那一次自動重新整理可能會打斷重抓；太早記就等於沒救過）。記不下來 ⇒ 回 false，不自動重新整理。 */
+/** 修完（成敗都算）才記：太早記，被重新整理打斷就等於沒救過。記不下來 ⇒ 回 false，不自動重新整理。 */
 export function markRescued(now = Date.now()): boolean {
   try { sessionStorage.setItem(KEY, String(now)); return sessionStorage.getItem(KEY) === String(now); } catch { return false; }
 }

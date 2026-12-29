@@ -242,7 +242,7 @@ async function checkA(srcRoot, key, tag) {
 
 function checkR(oracleSrc, fsSrc, tag) {
   const o = stripCommentsBlankChecked(normEol(oracleSrc), 'ts'), f = stripCommentsBlankChecked(normEol(fsSrc), 'ts');
-  const sig = /visible: boolean = true,[^\n]*\n\s*extra\?: \{ autoMatch\?: true \},[^\n]*\n\): Promise<string> \{/;   // ⚠ 剝除器只剝整行註解，行尾註解保留
+  const sig = /visible: boolean = true,[^\n]*\n\s*extra\?: \{ autoMatch\?: true;?[^}\n]*\},[^\n]*\n\): Promise<string> \{/;   // ⚠ 剝除器只剝整行註解，行尾註解保留   // ⭐v6.776 同一個參數多一個 onMade
   const spread = /\.\.\.\(extra\?\.autoMatch === true \? \{ autoMatch: true \} : \{\}\),/;
   ok(`★★ R1${tag} 兩套 createRoom（Oracle／Firestore）都收 autoMatch 旗標並寫進房間`, sig.test(o) && sig.test(f) && spread.test(o) && spread.test(f));
   ok(`★★ R2${tag} 兩套大廳列表都把「等待中的自動配對房」藏起來（開打後照常列出可觀戰）`,

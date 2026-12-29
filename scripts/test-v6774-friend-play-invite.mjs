@@ -138,7 +138,7 @@ console.log('D 收件');
   const base = (await S.req('GET', ev)).t, n0 = S.db._log.length;
   chk('D1 沒有任何邀請 ⇒ /event 逐字相同、不查資料庫', (await S.req('GET', ev + '?iv=' + key + '&ic=2', 'b')).t === base && S.db._log.length === n0);
   await S.inv('a', 'b', 'RM01'); const n1 = S.db._log.length;
-  const e = await S.req('GET', ev + '?iv=' + key + '&ic=2', 'b');
+  const e = await S.req('GET', ev + '?iv=' + key + '&ic=3', 'b');   // ⭐v6.776 不需要房號改用 ic=3 表示
   chk('D2 有邀請 ⇒ /event 帶 inv（白名單欄位、沒有 email），不查資料庫', e.b.inv?.length === 1 && Object.keys(e.b.inv[0]).sort().join() === 'fid,from,host,id,kind,room,ttl' && !/@/.test(e.t) && S.db._log.length === n1, e.b);
   chk('D3 別人的收件碼、沒帶收件碼、拿到別人的收件碼但登入的不是本人 ⇒ 逐字相同', (await S.req('GET', ev + '?iv=' + kc, 'b')).t === base && (await S.req('GET', ev + '?iv=' + key, 'c')).t === base && (await S.req('GET', ev)).t === base);
   const lob = (k, x = '') => S.req('GET', '/api/rooms?status=lobby%2Cplaying&iv=' + k + x, 'b');   // 大廳輪詢一定帶登入標頭
@@ -184,7 +184,7 @@ console.log('F 前端純函式');
 {
   const PG = readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8').replace(/\r\n/g, '\n');
   chk('F7 版本更新視窗在錦標賽頁也畫得出來（接受邀請前會先檢查版本）', /\n\{#if casualVerModalKey\}\n/.test(PG));
-  chk('F8 互邀 ⇒ 把對方那一筆從「先不要」名單拿掉', /inviteDismissed = new Set\(\[\.\.\.inviteDismissed\]\.filter\(\(x\) => x !== mutual\)\)/.test(PG));
+  chk('F8 互邀 ⇒ 把對方那一筆從「先不要」名單拿掉', /inviteDismissed = new Map\(\[\.\.\.inviteDismissed\]\.filter\(\(x\) => x\[0\] !== mutual\)\)/.test(PG));
 }
 
 console.log('G 進房、關房、推播點擊、換頁目的（正式程式打包後實跑）');
@@ -238,8 +238,8 @@ console.log('G 進房、關房、推播點擊、換頁目的（正式程式打�
   const GP = src('src/routes/game/+page.svelte'), RF = src('src/lib/friends/RoomInviteFriends.svelte');
   const rule = (s, sel) => { const css = s.slice(s.lastIndexOf('<' + 'style')), i = css.indexOf('\n  ' + sel + ' {'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
   const det = (GP.match(/<details class="settings-section" bind:open=\{friendInviteOpen\}>[\s\S]*?<\/details>/) || [''])[0];
-  chk('G13 設定裡的邀請觀戰：展開才掛名單（才讀好友），預設收合、關掉設定就收回', /<\/summary>\s*\{#if friendInviteOpen\}\s*<RoomInviteFriends battle [^\n]*\/>\s*\{\/if\}\s*<\/details>$/.test(det)
-    && (GP.match(/<RoomInviteFriends battle/g) || []).length === 1 && /let friendInviteOpen = \$state\(false\);/.test(GP) && /\$effect\(\(\) => \{ if \(!showSettingsModal\) friendInviteOpen = false; \}\);/.test(GP));
+  chk('G13 設定裡的邀請觀戰：展開才掛名單（才讀好友），預設收合、關掉設定就收回', /<\/summary>\s*\{#if friendInviteOpen\}\s*<RoomInviteFriends [^\n]*\bbattle [^\n]*\/>\s*\{\/if\}\s*<\/details>$/.test(det)
+    && (GP.match(/<RoomInviteFriends [^\n]*\bbattle /g) || []).length === 1 && /let friendInviteOpen = \$state\(false\);/.test(GP) && /\$effect\(\(\) => \{ if \(!showSettingsModal\) friendInviteOpen = false; \}\);/.test(GP));
   chk('G14 設定裡的名單沒有自己的捲動層；房間裡的照舊自己捲', /max-height: none; overflow: visible;/.test(rule(RF, '.battle .rif-list')) && /overflow-y: auto/.test(rule(RF, '.rif-list')));
   chk('G15 邀請小視窗在上方、後面按得到、自己按得到', /align-items: flex-start/.test(rule(RP, '.rip-backdrop')) && /pointer-events: none/.test(rule(RP, '.rip-backdrop')) && /pointer-events: auto/.test(rule(RP, '.rip-card')) && !/background/.test(rule(RP, '.rip-backdrop')));
   const act = GP.split('\n').filter((l) => /onclick=\{(handleCreateRoom|handleJoinRoom|\(\) => handleJoinFromList\(|\(\) => handleReturnToOldRoom\()/.test(l));

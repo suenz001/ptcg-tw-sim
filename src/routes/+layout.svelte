@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { initTracking } from '$lib/tracking';
   import { isChunkLoadError } from '$lib/sw-policy';
+  import { mayChunkReload } from '$lib/load-rescue';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { base } from '$app/paths';
   import { applyViewportFor } from '$lib/viewport-zoom';   // ⭐v6.469 只在對戰畫面禁止雙指放大（規則見該檔）
@@ -105,11 +106,7 @@
     //   → 一次性自動 reload 取新版(15 秒內不重複，防 reload loop)。SW 保留舊 cache 是第一道防線，這是最後保險網。
     if (typeof window !== 'undefined') {
       const tryChunkReload = (msg: string) => {
-        if (!isChunkLoadError(msg) || !navigator.onLine) return;
-        let last = 0;
-        try { last = Number(sessionStorage.getItem('ptcg_chunk_reload_ts') || '0'); } catch { /* ignore */ }
-        if (Date.now() - last < 15000) return;
-        try { sessionStorage.setItem('ptcg_chunk_reload_ts', String(Date.now())); } catch { /* ignore */ }
+        if (!isChunkLoadError(msg) || !navigator.onLine || !mayChunkReload()) return;   // ⭐v6.776 跟錯誤畫面的自動修復共用同一份判準
         location.reload();
       };
       window.addEventListener('error', (e) => tryChunkReload(String((e as ErrorEvent)?.message || '')));

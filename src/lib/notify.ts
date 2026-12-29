@@ -68,13 +68,16 @@ export async function saveNotifyCommunity(on: boolean, api?: (path: string, body
 const KEY_FRIEND_INVITE = 'ptcg_notify_friend_invite';
 /** 偏好剛從伺服器同步回來（面板可能已經開著）。 */
 export const FRIEND_INVITE_EVENT = 'ptcg-friend-invite-pref';
-export function getNotifyFriendInvite(): boolean { return readKey(KEY_FRIEND_INVITE) !== '0'; }
-function keepFriendInvite(on: boolean): void { if (hasWindow()) { try { localStorage.setItem(KEY_FRIEND_INVITE, on ? '1' : '0'); window.dispatchEvent(new Event(FRIEND_INVITE_EVENT)); } catch { /* 忽略 */ } } }
-export async function saveNotifyFriendInvite(on: boolean, api: (path: string, body?: unknown) => Promise<unknown>): Promise<boolean> {
+let notifyUid = '';
+/** ⭐v6.776 目前登入的帳號（對戰頁設定）：好友邀請開關每個帳號各存一份，換帳號不會看到上一個人的設定。 */
+export function setNotifyUid(uid: string): void { notifyUid = uid; }
+export function getNotifyFriendInvite(uid = notifyUid): boolean { return readKey(KEY_FRIEND_INVITE + ':' + uid) !== '0'; }
+function keepFriendInvite(on: boolean, uid: string): void { if (uid && hasWindow()) { try { localStorage.setItem(KEY_FRIEND_INVITE + ':' + uid, on ? '1' : '0'); window.dispatchEvent(new Event(FRIEND_INVITE_EVENT)); } catch { /* 忽略 */ } } }
+export async function saveNotifyFriendInvite(on: boolean, api: (path: string, body?: unknown) => Promise<unknown>, uid = notifyUid): Promise<boolean> {
   try {
     const r = (await api('/push/prefs', { friendInvite: on })) as { prefs?: { friendInvite?: boolean } } | null;
     if (r?.prefs?.friendInvite !== on) return false;   // 舊伺服器不認得這個欄位
-    keepFriendInvite(on); return true;
+    keepFriendInvite(on, uid); return true;
   } catch { return false; }
 }
 function clearCommunityDirty(): void {
@@ -98,7 +101,7 @@ function readKey(k: string): string | null {
  * @returns 同步後應該顯示的值；同步不了回 null（呼叫端維持原狀）。
  */
 export async function syncNotifyCommunity(api: (path: string, body?: unknown) => Promise<unknown>): Promise<boolean | null> {
-  const local = readKey(KEY_COMMUNITY);
+  const local = readKey(KEY_COMMUNITY), who = notifyUid;   // 送出時是誰就記在誰的名下
   try {
     if (readKey(KEY_COMMUNITY_DIRTY) === '1') {
       const on = local !== '0';
@@ -109,7 +112,7 @@ export async function syncNotifyCommunity(api: (path: string, body?: unknown) =>
     type SrvPrefs = { prefsApi?: number; known?: boolean; notifyCommunity?: boolean; friendInvite?: boolean };
     const srv = (await api('/push/prefs')) as SrvPrefs | null;
     if (!srv || srv.prefsApi !== 1) return null;
-    if (typeof srv.friendInvite === 'boolean') keepFriendInvite(srv.friendInvite);
+    if (typeof srv.friendInvite === 'boolean') keepFriendInvite(srv.friendInvite, who);
     if (srv.known === true && typeof srv.notifyCommunity === 'boolean') {
       if (hasWindow()) { try { localStorage.setItem(KEY_COMMUNITY, srv.notifyCommunity ? '1' : '0'); } catch { /* 忽略 */ } }
       return srv.notifyCommunity;
