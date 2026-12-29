@@ -63,6 +63,12 @@ function staticChecks(s) {
     'async function handleSignOut(': [/await uiConfirm\('確定登出[\s\S]*?\n\s*if \(\$googleAuthBusy\) return;/],
     'async function tournamentReset(': [/const room = tActiveRoom;\n\s*if \(!\(await uiConfirm\('重置測試房[\s\S]*?\n\s*if \(tActiveRoom !== room\) \{ notifyStaleConfirm\(\); return; \}[\s\S]*?tApi\('\/reset', \{ room, /],
   };
+  // ⭐v6.774 好友觀戰與邀請：確認之後重新檢查帳號與所在位置（比賽可進場、配對成功、已在房間）
+  if (gs.includes('async function friendEnter(')) {
+    RECHECK['async function friendEnter('] = [/await uiConfirm\('對戰位已滿[\s\S]*?\n\s*const moved = firebaseUser\?\.uid !== uid0 [^\n]*friendWhere\(\);[^\n]*\n\s*if \(moved\) \{ void uiAlert\(moved\); return false; \}/];
+    RECHECK['async function acceptFriendCommit('] = [/await uiConfirm\('對戰位已滿[\s\S]*?\n\s*const moved = firebaseUser\?\.uid !== c\.uid [^\n]*friendWhere\(\);[^\n]*\n\s*if \(moved\) \{ void uiAlert\(moved\); return; \}/];
+    RECHECK['async function friendFromPush('] = [/await uiConfirm\('要結束目前這一局[\s\S]*?\n\s*await acceptFriendInvite\(id\);/];
+  }
   // 不必重新檢查的（理由寫清楚）：送出的對象在 await 之前就固定成參數，而且伺服器會再驗一次狀態
   const EXEMPT = {
     'async function tournUnregister(': 'eventId 是參數（確認的就是那一場），伺服器另外檢查報名狀態',

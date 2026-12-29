@@ -232,7 +232,7 @@ sw.addEventListener('fetch', (event) => {
 //   payload 由後端 sendPushToUids 送出：{ title, body, tag, requireInteraction }。
 //   ⚠userVisibleOnly 訂閱下**必須**顯示通知，否則瀏覽器會警告甚至撤銷訂閱 → 解析失敗也給預設文案。
 sw.addEventListener('push', (event) => {
-  let data: { title?: string; body?: string; tag?: string; requireInteraction?: boolean } = {};
+  let data: { title?: string; body?: string; tag?: string; requireInteraction?: boolean; kind?: string; id?: string } = {};
   try { data = event.data ? event.data.json() : {}; } catch { /* 非 JSON → 用預設 */ }
   const title = data.title || '🔔 錦標賽通知';
   const icon = new URL('icons/icon-192.png', sw.registration.scope.endsWith('/') ? sw.registration.scope : sw.registration.scope + '/').href;
@@ -241,6 +241,8 @@ sw.addEventListener('push', (event) => {
     tag: data.tag || 'ptcg-t-push',
     icon,
     requireInteraction: data.requireInteraction === true,
+    // ⭐v6.774 好友邀請：記住邀請 ID，點通知時才知道要開對戰頁（格式不對 ⇒ 當成一般通知）
+    data: data.kind === 'friend-invite' && /^[0-9a-z]{4,40}$/.test(String(data.id)) ? { finv: data.id } : undefined,
   }));
 });
 
@@ -262,13 +264,18 @@ sw.addEventListener('pushsubscriptionchange', (event) => {
 //   ⚠與 precache / cachesToDelete / version-skew 完全正交：不碰任何 cache 邏輯。
 sw.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = resolveClickUrl(sw.registration.scope);
+  const finv = (event.notification.data as { finv?: string } | null | undefined)?.finv;   // ⭐v6.774
+  const url = finv ? new URL('game?finv=' + finv, resolveClickUrl(sw.registration.scope)).href : resolveClickUrl(sw.registration.scope);
   event.waitUntil((async () => {
     const cs = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const target = cs.find((c) => c.url.startsWith(sw.registration.scope)) ?? cs[0];
     if (target) {
       try { await target.focus(); } catch { /* 部分平台 focus 受限，仍送導頁訊息 */ }
-      target.postMessage({ type: 'ptcg-notify-nav', url });
+      // ⭐v6.774 只有對戰頁與錦標賽頁會處理換頁訊息（正在對戰就不會換）；好友邀請點下去時停在別的頁面 ⇒ 由這裡直接換頁
+      if (finv && !/\/(game|tournament)(\.html)?\/?$/.test(new URL(target.url).pathname)) {
+        const moved = await target.navigate(url).catch(() => null);
+        if (!moved) await sw.clients.openWindow(url);
+      } else target.postMessage({ type: 'ptcg-notify-nav', url });
     } else {
       await sw.clients.openWindow(url);
     }

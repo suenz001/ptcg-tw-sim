@@ -27,6 +27,7 @@
   import { browserPollerDeps } from '$lib/friends/dm-poller';
   import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';
   import FriendsPanel from '$lib/friends/FriendsPanel.svelte';
+  import { friendGo } from '$lib/friends/friend-go';
   import { accountMenuRequest } from '$lib/account/account-store';
   import DmPanel from './DmPanel.svelte';
   import PlayerProfileModal from '$lib/profile/PlayerProfileModal.svelte';
@@ -97,7 +98,7 @@
 </svelte:head>
 
 <main>
-  <FriendsPanel {head} {foot} ondm={openDm} dmMsg={dmNegMsg} dmActiveFid={dmState?.fid ?? ''} onafteract={afterAct} onprofile={openFriendProfile} onlogin={() => accountMenuRequest.update((n) => n + 1)} />
+  <FriendsPanel {head} {foot} ondm={openDm} dmMsg={dmNegMsg} dmActiveFid={dmState?.fid ?? ''} onafteract={afterAct} onprofile={openFriendProfile} ongo={friendGo} onlogin={() => accountMenuRequest.update((n) => n + 1)} />
   <PlayerProfileModal open={!!profileTarget} target={profileTarget} viewerUid={profileViewerUid} getAuthCtx={ctx} onclose={() => { profileTarget = null; }} />
 </main>
 

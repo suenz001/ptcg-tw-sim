@@ -807,7 +807,7 @@ async function buildLobbyTemplateBundle(gameSrc, apiSrc) {
     '<script>',
     "  import { buildLobbyHostProfileTarget, buildLobbySeatProfileTarget } from './profile-api.ts';",
     '  let { lobbyRooms = [], playingRooms = [], roomArchetypes = {}, onProfile = () => {}, onJoin = () => {} } = $props();',
-    '  const onlineLoading = false;',
+    '  const onlineLoading = false, friendBusy = false;',
     "  const myName = '測試玩家';",
     "  const hostPresence = () => 'online';",
     "  const fmtRoomAge = () => '1分';",

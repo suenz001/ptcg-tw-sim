@@ -225,10 +225,10 @@ Date.now = _dn;
 
 // ════════════════════════════════════════════════════════════════════════════
 console.log('── C. client 收件匣 ──');
-T('C1 sanitize：壞欄位丟掉、ttl 夾到 60 秒、最多 5 筆、房號轉大寫', () => {
+T('C1 sanitize：壞欄位丟掉、ttl 夾到 180 秒（v6.774 站長：3 分鐘）、最多 5 筆、房號轉大寫', () => {
   const s = F('sanitizeRoomInvites')([{ id: 'abcd1234', roomId: 'room1', from: '小明', ttl: 999999 }, { id: 'x', roomId: 'ROOM1', from: 'a', ttl: 1 },
     { id: 'abcd1235', roomId: 'R!', from: 'a', ttl: 1000 }, null, 5, { id: 'abcd1236', roomId: 'ROOM2', from: '', ttl: 0 }], 1000);
-  return (s.length === 1 && s[0].roomId === 'ROOM1' && s[0].expAt === 61000 && s[0].from === '小明') || s;
+  return (s.length === 1 && s[0].roomId === 'ROOM1' && s[0].expAt === 181000 && s[0].from === '小明') || s;
 });
 T('C2 sanitize：不是陣列 ⇒ 空清單', () => F('sanitizeRoomInvites')(undefined, 0).length === 0 && F('sanitizeRoomInvites')({}, 0).length === 0);
 T('C3 沒有收件碼 ⇒ 輪詢不多帶任何字；有收件碼 ⇒ &iv=', () => {
@@ -238,7 +238,7 @@ T('C3 沒有收件碼 ⇒ 輪詢不多帶任何字；有收件碼 ⇒ &iv=', () 
   const b = F('roomInviteProbeQuery')();
   F('setRoomInviteProbe')('壞掉的');
   const c = F('roomInviteProbeQuery')();
-  return (a === '' && b === '&iv=0123456789abcdef01234567' && c === '') || [a, b, c];
+  return (a === '' && b === '&iv=0123456789abcdef01234567&ic=2' && c === '') || [a, b, c];
 });
 T('C4 ingest：收到 inv 通知訂閱者；200 沒有 inv ⇒ 清空；沒有收件碼 ⇒ 不收', () => {
   F('__resetRoomInvitesForTest')();
@@ -306,7 +306,7 @@ try {
   F('__resetRoomInvitesForTest')();
   const hk = globalThis.__ptcgRoomInviteHook;
   F('setRoomInviteProbe')('0123456789abcdef01234567');
-  chk('D4 room-invite 模組載入時把掛勾掛到 globalThis，掛勾就是本尊', !!hk && hk.probeQuery() === '&iv=0123456789abcdef01234567' && C.ROOM_INVITE_HOOK_KEY === '__ptcgRoomInviteHook');
+  chk('D4 room-invite 模組載入時把掛勾掛到 globalThis，掛勾就是本尊', !!hk && hk.probeQuery() === '&iv=0123456789abcdef01234567&ic=2' && C.ROOM_INVITE_HOOK_KEY === '__ptcgRoomInviteHook');
   F('__resetRoomInvitesForTest')();
 } catch (e) { chk('D1/D2 oracleListRoomsCombined 抽取實跑', false, e && e.message); }
 

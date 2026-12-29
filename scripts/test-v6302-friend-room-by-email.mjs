@@ -264,12 +264,13 @@ await T('C4 ⭐ 連續三發（5 秒內）⇒ rooms 仍恰 1 次（共用快照�
   await list(H); await list(H); await list(H);
   assert.strictEqual(roomFinds(H.db).length, 1, '5 秒內三發竟然查了 ' + roomFinds(H.db).length + ' 次');
 });
-await T('C5 ⭐⭐ projection **只取 _id 與 seats.email**，絕不撈 gameState（房間 doc 的大宗）', async () => {
+// ⭐v6.774（Rule 40）：按鈕改由伺服器判斷 ⇒ 同一發查詢多取幾個小欄位；意圖（不撈盤面、牌組、姓名以外的東西）不變，仍逐字釘住清單。
+await T('C5 ⭐⭐ projection **只取判斷按鈕要的小欄位**，絕不撈 gameState（房間 doc 的大宗）', async () => {
   const H = buildFriends(FR, { seed: semSeed(), dbOpts: { indexes: FULL_IDX, noAutoIndex: true } });
   await list(H);
   const f = roomFinds(H.db)[0];
   assert.ok(f && f.opt && f.opt.projection, 'rooms 查詢沒有 projection ⇒ 會把整包 gameState 讀進 node');
-  assert.deepStrictEqual(Object.keys(f.opt.projection).sort(), ['_id', 'seats.email'],
+  assert.deepStrictEqual(Object.keys(f.opt.projection).sort(), ['_id', 'autoMatch', 'createdAt', 'heartbeats', 'hostName', 'roomName', 'seats.email', 'seats.uid', 'spectatorsAllowed', 'status', 'visible'],
     'projection 欄位不對：' + JSON.stringify(f.opt.projection));
   assert.ok(!('gameState' in f.opt.projection), 'projection 竟然提到 gameState');
   assert.deepStrictEqual(f.q, { status: { $in: ['lobby', 'playing'] } }, '查詢條件與大廳列表端點不一致：' + JSON.stringify(f.q));
@@ -320,9 +321,11 @@ await T('E1 ⭐⭐⭐ 回應**零 email**（含半個 email）—— 假資料�
     assert.ok(!s.includes(frag), '回應裡出現半個 email 片段「' + frag + '」');
   }
 });
-await T('E2 ⭐⭐⭐ 回應**零房名／零房主／零盤面**（房名房主一律由 client 從自己的 openRooms 取）', async () => {
+await T('E2 ⭐⭐⭐ 房名／房主只准出現在 play（公開房），其他地方零房名／零房主；盤面一律零', async () => {
   const H = buildFriends(FR, { seed: semSeed(), dbOpts: { indexes: FULL_IDX, noAutoIndex: true } });
   const r = await list(H);
+  assert.ok(!JSON.stringify(r.body).includes(S_GAMESTATE), '回應裡出現盤面');
+  for (const f of r.body.friends) if (f.play) { assert.ok(Object.keys(f.play).every((k) => ['k', 'room', 'name', 'host', 'priv', 'mine'].includes(k)), 'play 夾帶別的欄位：' + JSON.stringify(f.play)); delete f.play.name; delete f.play.host; }
   const s = JSON.stringify(r.body);
   for (const sen of [S_ROOMNAME, S_HOSTNAME, S_GAMESTATE]) {
     assert.ok(!s.includes(sen), '回應裡出現哨兵「' + sen + '」');
@@ -333,12 +336,12 @@ await T('E3 ⭐ 掃描器自驗：把哨兵塞進回應就一定要被抓到（�
   assert.notDeepStrictEqual(findEmails({ x: 'someone@example.com' }), [], 'email 掃描器壞了');
   assert.ok(JSON.stringify({ roomName: S_ROOMNAME }).includes(S_ROOMNAME), '哨兵掃描器壞了');
 });
-await T('E4 ⭐ accepted 那一筆的欄位清單：只比 v6.301 多一個 roomId（沒有夾帶別的東西）', async () => {
+await T('E4 ⭐ accepted 那一筆的欄位清單：只比 v6.301 多 roomId 與 v6.774 的 play（沒有夾帶別的東西）', async () => {
   const H = buildFriends(FR, { seed: semSeed(), dbOpts: { indexes: FULL_IDX, noAutoIndex: true } });
   const r = await list(H);
   const keys = Object.keys(byNick(r.body, U.B.email)).sort();
   assert.deepStrictEqual(keys,
-    ['alias', 'at', 'blockedByMe', 'fid', 'inTournament', 'nick', 'requestedByMe', 'roomId', 'status', 'uid', 'uids', 'via'],
+    ['alias', 'at', 'blockedByMe', 'fid', 'inTournament', 'nick', 'play', 'requestedByMe', 'roomId', 'status', 'uid', 'uids', 'via'],
     '回應欄位清單變了：' + keys.join(','));
 });
 
@@ -696,7 +699,7 @@ await T('K4 突變：拿掉 5 秒快照與 in-flight 合併（每發都自己掃
   }, '5 秒內三發竟然查了');
 });
 await T('K5 突變：projection 改成整包（撈 gameState）⇒ C5 必紅', async () => {
-  const bad = mutate(FR, "{ projection: { _id: 1, 'seats.email': 1 } }", '{}');
+  const bad = mutate(FR, "{ projection: { _id: 1, 'seats.email': 1, 'seats.uid': 1, status: 1, visible: 1, spectatorsAllowed: 1, autoMatch: 1, roomName: 1, hostName: 1, createdAt: 1, heartbeats: 1 } }", '{}');
   await mutantMustBreak('撈整包', async () => {
     const H = buildFriends(bad, { seed: semSeed(), dbOpts: { indexes: FULL_IDX, noAutoIndex: true } });
     await list(H);

@@ -1,131 +1,124 @@
+<script module lang="ts">
+  /** 我送出的一筆邀請（auto：這間房是為了這筆邀請開的，值是原本那一頁）。 */
+  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; reach: boolean; auto?: string; hidden?: boolean }
+</script>
+
 <script lang="ts">
   /**
-   * ⭐ v6.726 等待室的「👥 邀請好友」（站長 2026-12-14）。
-   *
-   * ⚠ 效能：只有玩家**按下**「邀請好友」才抓一次好友名單（一發 GET /api/friends/list），
-   *   每按一次「邀請」才送一發 POST /api/friends/room-invite。**沒有任何計時器、沒有輪詢**。
-   * ⚠ 對方要在「線上對戰大廳」才會收到（被邀請方是靠大廳本來就在跑的房間列表輪詢收件，見 room-invite.ts）。
+   * ⭐v6.726 房間裡「👥 邀請好友」；⭐v6.774 每位好友兩顆：⚔️ 邀請對戰、👁 邀請觀戰；對戰中從設定視窗打開時只有邀請觀戰。
+   * ⚠ 效能：打開時才抓一次好友名單，每按一次邀請才送一發。沒有計時器、沒有輪詢（倒數用外面傳進來的 now）。
    */
+  import { onMount } from 'svelte';
   import { friendsCtxFromAuth } from './auth-ctx';
-  import { fetchFriendsList, sendRoomInvite, type FriendRow } from './friends-api';
+  import { fetchFriendsList, type FriendRow } from './friends-api';
 
   let {
-    roomId,
-    /** 非空 ⇒ 不能邀請（例如房間已滿、已開打），按鈕停用並顯示這句話。 */
-    blockedMsg = '',
-  }: { roomId: string; blockedMsg?: string } = $props();
+    battle = false, sent, now, duelBlocked = false, watchBlocked = false, onsend,
+  }: {
+    /** 對戰中（設定視窗裡）：直接展開，只有邀請觀戰。 */
+    battle?: boolean;
+    sent: ReadonlyArray<SentInvite>;
+    now: number;
+    duelBlocked?: boolean;
+    watchBlocked?: boolean;
+    /** 送出邀請；回空字串＝成功，否則是要顯示的原因。 */
+    onsend: (fid: string, nick: string, kind: 'duel' | 'watch') => Promise<string>;
+  } = $props();
 
   let open = $state(false);
   let loading = $state(false);
   let loadErr = $state('');
   let friends = $state<FriendRow[]>([]);
-  /** fid → 狀態文字（已邀請／失敗原因）。 */
-  let sent = $state<Record<string, { ok: boolean; text: string }>>({});
-  let busyFid = $state('');
+  let errs = $state<Record<string, string>>({});
+  let busy = $state('');
   let seq = 0;
+  onMount(() => { if (battle) { open = true; void load(); } return () => { seq++; }; });
 
-  async function toggle() {
-    if (open) { open = false; return; }
-    open = true;
-    await load();
-  }
-
+  function toggle() { open = !open; if (open) void load(); else seq++; }
   async function load() {
     const my = ++seq;
     loading = true; loadErr = '';
     try {
       const ctx = await friendsCtxFromAuth();
       if (my !== seq) return;
-      if (!ctx) { loadErr = '請先以 email 帳號登入，才能邀請好友。'; friends = []; return; }
+      if (!ctx) { loadErr = '請先登入'; friends = []; return; }
       const r = await fetchFriendsList(ctx);
       if (my !== seq) return;
       if (!r.ok) { loadErr = r.message; friends = []; return; }
       friends = r.data.friends.filter((f) => f.status === 'accepted');
-      if (friends.length === 0) loadErr = '你還沒有好友，可以先到「👥 好友名單」加好友。';
+      if (friends.length === 0) loadErr = '還沒有好友';
     } finally {
       if (my === seq) loading = false;
     }
   }
-
-  async function invite(f: FriendRow) {
-    if (busyFid || blockedMsg) return;
-    busyFid = f.fid;
-    try {
-      const ctx = await friendsCtxFromAuth();
-      if (!ctx) { sent = { ...sent, [f.fid]: { ok: false, text: '登入狀態已失效' } }; return; }
-      const r = await sendRoomInvite(ctx, f.fid, roomId);
-      sent = { ...sent, [f.fid]: r.ok ? { ok: true, text: '已邀請 ✓' } : { ok: false, text: r.message } };
-    } finally {
-      busyFid = '';
-    }
+  async function send(f: FriendRow, kind: 'duel' | 'watch') {
+    if (busy) return;
+    busy = f.fid + kind;
+    errs = { ...errs, [f.fid]: '' };
+    try { errs = { ...errs, [f.fid]: await onsend(f.fid, label(f), kind) }; } finally { busy = ''; }
   }
-
-  function label(f: FriendRow): string { return (f.alias || f.nick || '好友').trim(); }
+  const label = (f: FriendRow) => (f.alias || f.nick || '好友').trim();
+  const mine = (fid: string, kind: 'duel' | 'watch') => sent.find((s) => s.fid === fid && s.kind === kind && !s.hidden && s.expAt > now);
+  const mmss = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  /** 對方在真人對戰或比賽 ⇒ 不打擾（按下時伺服器會再查一次）。 */
+  const away = (f: FriendRow) => (f.play?.mine ? '已在房間' : f.play?.k === 'twatch' || f.inTournament ? '🏆 錦標賽對戰中' : f.play?.k === 'watch' || (f.play?.k === 'busy' && !battle) ? '對戰中' : '');
+  function status(f: FriendRow): string {
+    if (errs[f.fid]) return errs[f.fid];
+    const s = mine(f.fid, 'duel') ?? mine(f.fid, 'watch');
+    if (s) return `${s.kind === 'watch' ? '已邀請觀戰' : '已邀請'} ${mmss(s.expAt - now)}${s.reach ? '' : '・對方目前可能收不到'}`;
+    return away(f);
+  }
 </script>
 
-<div class="rif">
-  <button class="rif-toggle" type="button" onclick={toggle} aria-expanded={open}>
-    👥 邀請好友進房{open ? ' ▴' : ' ▾'}
+{#snippet btn(f: FriendRow, kind: 'duel' | 'watch', blocked: boolean)}
+  {@const done = !!mine(f.fid, kind)}
+  <button class="rif-btn" class:main={kind === 'duel' || battle} type="button" disabled={blocked || !!busy || done || !!away(f)} onclick={() => send(f, kind)}>
+    {busy === f.fid + kind ? '送出中…' : done ? '✓ 已邀請' : kind === 'duel' ? '⚔️ 邀請對戰' : '👁 邀請觀戰'}
   </button>
+{/snippet}
+
+<div class="rif" class:battle>
+  {#if !battle}<button class="rif-toggle" type="button" onclick={toggle} aria-expanded={open}><span>👥 邀請好友</span><span>{open ? '▴' : '▾'}</span></button>{/if}
   {#if open}
-    <div class="rif-panel">
-      <p class="rif-tip">好友要在「線上對戰」大廳才會收到邀請（他的畫面會跳出確認按鈕）；邀請 60 秒內有效。</p>
-      {#if blockedMsg}<p class="rif-warn">{blockedMsg}</p>{/if}
-      {#if loading}
-        <p class="rif-muted">載入好友名單中…</p>
-      {:else if loadErr}
-        <p class="rif-warn">{loadErr}</p>
-      {:else}
-        <ul class="rif-list">
-          {#each friends as f (f.fid)}
-            <li class="rif-row">
-              <span class="rif-name" title={label(f)}>{label(f)}</span>
-              {#if sent[f.fid]}<span class="rif-state" class:bad={!sent[f.fid].ok}>{sent[f.fid].text}</span>{/if}
-              <button class="rif-btn" type="button"
-                disabled={!!blockedMsg || !!busyFid || f.inTournament === true}
-                title={f.inTournament === true ? '這位好友正在錦標賽對戰中' : '邀請這位好友進入本房間'}
-                onclick={() => invite(f)}>
-                {f.inTournament === true ? '🏆 比賽中' : busyFid === f.fid ? '送出中…' : (sent[f.fid]?.ok ? '再邀一次' : '邀請')}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
+    {#if loading && !friends.length}<p class="rif-muted">載入中…</p>
+    {:else if loadErr}<p class="rif-muted">{loadErr} <button class="rif-btn" type="button" onclick={() => void load()}>重新整理</button></p>
+    {:else}
+      <ul class="rif-list">
+        {#each friends as f (f.fid)}
+          <li class="rif-row">
+            <span class="rif-who"><span class="rif-name">{label(f)}</span><span class="rif-state" class:bad={!!errs[f.fid]}>{status(f)}</span></span>
+            <span class="rif-acts">{#if !battle}{@render btn(f, 'duel', duelBlocked)}{/if}{@render btn(f, 'watch', watchBlocked)}</span>
+          </li>
+        {/each}
+        <li class="rif-more"><button class="rif-btn" type="button" disabled={loading} onclick={() => void load()}>重新整理</button></li>
+      </ul>
+    {/if}
   {/if}
 </div>
 
 <style>
-  .rif { margin: .6rem 0; }
-  .rif-toggle {
-    width: 100%; text-align: left; padding: .5rem .8rem; border-radius: 6px; cursor: pointer;
-    font-size: .9rem; font-weight: 700; color: #cfe8d6;
-    background: rgba(76, 160, 110, 0.12); border: 1px solid rgba(76, 160, 110, 0.4);
-  }
-  .rif-toggle:hover { background: rgba(76, 160, 110, 0.2); }
-  .rif-panel {
-    margin-top: .4rem; padding: .5rem .7rem; border-radius: 6px;
-    background: rgba(0, 0, 0, 0.18); border: 1px solid rgba(76, 160, 110, 0.25);
-  }
-  .rif-tip { margin: 0 0 .4rem; font-size: .78rem; color: #9fb8a8; }
-  .rif-muted { margin: .2rem 0; font-size: .85rem; color: #9fb8a8; }
-  .rif-warn { margin: .2rem 0; font-size: .85rem; color: #ffcf7a; }
-  .rif-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
-  .rif-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .rif-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; color: #e4efe7; }
-  .rif-state { flex-shrink: 0; font-size: .76rem; color: #8fe0a8; }
-  .rif-state.bad { color: #ff9a8a; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rif-btn {
-    flex-shrink: 0; min-height: 30px; padding: 3px 12px; border-radius: 6px; cursor: pointer;
-    font-size: .82rem; font-weight: 700; color: #fff; background: #2f7d4c; border: 1px solid #4ca06e;
-  }
-  .rif-btn:disabled { opacity: .5; cursor: not-allowed; }
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-toggle { color: #1f4a30; background: #e6f4ea; border-color: #8cc4a0; }
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-panel { background: #f6fbf7; border-color: #b8dcc4; }
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-tip,
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-muted { color: #4f6b5a; }
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-name { color: #1d2b22; }
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-warn { color: #9a5b00; }
-  :global(html[data-theme='light']:not([data-battle-view])) .rif-state { color: #1d7a3f; }
+  .rif { margin: .6rem 0; border-radius: 10px; background: rgba(76, 160, 110, 0.1); border: 1px solid rgba(76, 160, 110, 0.35); color: #dfeee4; }
+  .rif-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 48px; align-items: center; padding: 0 .9rem; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+  .rif-muted { margin: 0; padding: .6rem .9rem; font-size: .9rem; }
+  .rif-list { list-style: none; margin: 0; padding: .5rem; display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; }
+  /* 設定視窗裡：不要自己再捲一層（滑到名單底會卡住），由整個設定視窗一起捲 */
+  .rif.battle { margin: 0; border: 0; background: none; }
+  .battle .rif-list { max-height: none; overflow: visible; padding: 0; }
+  .rif-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: .5rem .6rem; border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
+  .rif-who { flex: 1 1 130px; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 10px; justify-content: space-between; align-items: baseline; }
+  .rif-name { font-weight: 700; overflow-wrap: anywhere; }
+  .rif-state { font-size: .8rem; opacity: .85; }
+  .rif-state.bad { color: #ffb4a8; opacity: 1; }
+  .rif-acts { flex: 1 1 260px; display: flex; gap: 8px; }
+  .battle .rif-acts { flex: 0 0 auto; }
+  .battle .rif-btn { min-width: 124px; }
+  .rif-btn { flex: 1; min-height: 44px; border-radius: 8px; border: 1px solid #4ca06e; background: transparent; color: inherit; font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; }
+  .rif-btn.main { background: #2f7d4c; color: #fff; }
+  .rif-btn:disabled { opacity: .45; cursor: default; }
+  .rif-more { display: flex; }
+  .rif-muted .rif-btn { flex: none; min-height: 36px; padding: 0 12px; }
+  :global(html[data-theme='light']:not([data-battle-view])) .rif { background: var(--ui-bg-elev); border-color: var(--ui-border); color: #1d2b22; }
+  :global(html[data-theme='light']:not([data-battle-view])) .rif-row { background: var(--ui-bg-sunken); }
   :global(html[data-theme='light']:not([data-battle-view])) .rif-state.bad { color: #b3261e; }
+  :global(html[data-theme='light']:not([data-battle-view])) .rif-btn.main { color: #fff; }
 </style>

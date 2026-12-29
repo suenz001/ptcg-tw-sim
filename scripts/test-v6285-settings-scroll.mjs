@@ -353,7 +353,10 @@ function assertFriendsSection(game) {
   assert.ok(/<a class="toggle-btn"[^>]*href="\{base\}\/friends"[^>]*target="_blank"[^>]*rel="noopener"/.test(secText), '好友名單連結不是新分頁（對戰中換頁＝離開房間）');
   assert.strictEqual((secText.match(/<button/g) || []).length, 1, '好友 section 內按鈕數不是 1');
   const noCmt = (x) => x.replace(/<!--[\s\S]*?-->/g, '');   // 註解不算（section 上方那段說明含 friend 字樣）
-  const friendsInSettings = (noCmt(seg).match(/friend/gi) || []).length;
+  // ⭐v6.774（Rule 40，站長 2026-12-29 看過圖）：設定最上面多一塊「👥 邀請好友觀戰」⇒ 這一塊整段剔除後，其餘照舊只准落在好友 section。
+  const WI = /\{#if friendCanInvite && !isTournSpectator && game\?\.phase !== 'game-over'\}\s*<!--[\s\S]*?-->\s*<details class="settings-section"[\s\S]*?<summary>👥 邀請好友觀戰<\/summary>[\s\S]*?<\/details>\s*\{\/if\}/;
+  assert.ok(WI.test(seg) && secs[0].title === '👥 邀請好友觀戰', '邀請好友觀戰不在設定最上面');
+  const friendsInSettings = (noCmt(seg.replace(WI, '')).match(/friend/gi) || []).length;
   const friendsInSection = (noCmt(seg.slice(before.lastIndexOf('{#if friendsEntryOn}'))).match(/friend/gi) || []).length;
   assert.strictEqual(friendsInSettings, friendsInSection, '設定 modal 內有 friend 字樣落在好友 section 之外（' + (friendsInSettings - friendsInSection) + ' 處）');
 }

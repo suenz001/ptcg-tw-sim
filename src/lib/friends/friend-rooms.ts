@@ -259,3 +259,25 @@ export function friendRoomTitle(state: FriendRoomState): string {
     default: return '這位好友目前不在可加入的房間';
   }
 }
+
+// ── ⭐v6.774 新伺服器直接回「可以怎麼按」（play）⇒ 任何頁面都有這顆按鈕，不需要大廳的房間列表 ──
+export interface FriendPlayBtn {
+  label: string;
+  /** null ⇒ 停用（只顯示狀態）。 */
+  act: 'join' | 'watch' | 'twatch' | 'duel' | null;
+  /** 第二行的說明（房名＋房主，或錦標賽）。 */
+  note: string;
+}
+/** 舊伺服器沒有 play ⇒ null（呼叫端退回列表比對）。 */
+export function friendPlayButton(p: { k: string; name?: string; host?: string; priv?: boolean } | null | undefined): FriendPlayBtn | null {
+  if (!p) return null;
+  const where = (p.priv ? '🔒 私密房對戰中' : '🎮 ' + (p.name || p.host || '對戰房')) + '（房主：' + (p.host || '玩家') + '）';
+  switch (p.k) {
+    case 'join': return { label: '🚪 加入', act: 'join', note: where };
+    case 'watch': return { label: '👁 觀戰', act: 'watch', note: where };
+    case 'twatch': return { label: '👁 觀戰', act: 'twatch', note: '🏆 錦標賽對戰中' };
+    case 'wait': return { label: '等待中', act: null, note: '' };
+    case 'busy': return { label: '對戰中', act: null, note: '' };
+    default: return { label: '⚔️ 邀請對戰', act: 'duel', note: '' };   // free、unknown（按下時伺服器再查一次）
+  }
+}

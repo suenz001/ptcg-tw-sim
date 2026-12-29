@@ -7680,26 +7680,29 @@ function ptcgTraceText(now) {
       if (!(await _frTournIdxReady())) return null;
       const evs = await db.collection(FR_EV_COLL).find({ status: 'running' }, { projection: { _id: 1 } }).limit(FR_TOURN_EV_CAP).toArray();
       const evIds = (evs || []).map((e) => e && e._id).filter((v) => v !== undefined && v !== null);
-      if (!evIds.length) return new Set();   // 沒有賽事在進行 ⇒ 全部 false（② ③ 一發都不打）
+      if (!evIds.length) return new Map();   // 沒有賽事在進行 ⇒ 全部 false（② ③ 一發都不打）
       const ms = await db.collection(FR_MATCH_COLL).find({ eventId: { $in: evIds }, status: 'playing' },
-        { projection: { p1uid: 1, p2uid: 1 } }).limit(FR_TOURN_MATCH_CAP).toArray();
+        { projection: { p1uid: 1, p2uid: 1, eventId: 1, roomId: 1 } }).limit(FR_TOURN_MATCH_CAP).toArray();
       const uids = new Set();
+      const at = new Map();   // ⭐v2.38 「賽事｜uid」→ 那一場（同一人可能同時報名兩場賽事，只用 uid 會配錯）
       let k = 0;
       for (const m of (ms || [])) {
         if (m && typeof m.p1uid === 'string' && m.p1uid) uids.add(m.p1uid);
         if (m && typeof m.p2uid === 'string' && m.p2uid) uids.add(m.p2uid);
+        if (m) { const _v = { room: typeof m.roomId === 'string' ? m.roomId : '', a: m.p1uid, b: m.p2uid }; at.set(m.eventId + '|' + m.p1uid, _v); at.set(m.eventId + '|' + m.p2uid, _v); }
         const w = y(++k); if (w) await w;   // ⚠ 每 200 筆讓路（v6.242）
       }
-      if (!uids.size) return new Set();
+      if (!uids.size) return new Map();
       const regs = await db.collection(FR_REG_COLL).find({ eventId: { $in: evIds }, uid: { $in: [...uids] } },
-        { projection: { uid: 1, email: 1 } }).limit(FR_TOURN_REG_CAP).toArray();
-      const out = new Set();
+        { projection: { uid: 1, email: 1, eventId: 1 } }).limit(FR_TOURN_REG_CAP).toArray();
+      const out = new Map();   // ⭐v2.38 email → { room, a, b }（.has() 的意思與原本的 Set 相同）
       let j = 0;
       for (const r of (regs || [])) {
         // ⚠ 再驗一次 uid（$in 是索引外的殘餘過濾，這裡不靠 mongo 幫我保證）＋ email 正規化後才進集合。
         if (r && typeof r.uid === 'string' && uids.has(r.uid)) {
           const e = _frNormEmail(r.email);
-          if (e) out.add(e);
+          const _m = at.get(r.eventId + '|' + r.uid);
+          if (e && (_m || !out.has(e))) out.set(e, _m || null);
         }
         const w = y(++j); if (w) await w;   // ⚠ 每 200 筆讓路（v6.242）
       }
@@ -7754,14 +7757,16 @@ function ptcgTraceText(now) {
     async function _frRoomScan(y) {
       if (!(await _frRoomIdxReady())) return null;
       const rooms = await db.collection(FR_ROOM_COLL)
-        .find({ status: { $in: FR_ROOM_STATUSES } }, { projection: { _id: 1, 'seats.email': 1 } })
+        .find({ status: { $in: FR_ROOM_STATUSES } }, { projection: { _id: 1, 'seats.email': 1, 'seats.uid': 1, status: 1, visible: 1, spectatorsAllowed: 1, autoMatch: 1, roomName: 1, hostName: 1, createdAt: 1, heartbeats: 1 } })
         .limit(FR_ROOM_CAP).sort({ updatedAt: -1 }).toArray();
       const out = new Map();
+      out.info = new Map();   // ⭐v2.38 房號 → 判斷「加入／觀戰／邀請」要的摘要（只留在伺服器記憶體，不整包下發）
       let k = 0;
       for (const r of (rooms || [])) {
         const code = (r && (typeof r._id === 'string' || typeof r._id === 'number')) ? String(r._id) : '';
         const seats = (r && Array.isArray(r.seats)) ? r.seats : [];
         const n = code ? Math.min(FR_ROOM_SEAT_SLOTS, seats.length) : 0;
+        if (n) out.info.set(code, _frRoomBrief(r, seats));
         for (let i = 0; i < n; i++) {
           const e = _frNormEmail(seats[i] && seats[i].email);
           if (e && !out.has(e)) out.set(e, code);
@@ -7770,6 +7775,50 @@ function ptcgTraceText(now) {
       }
       return out;
     }
+    // >>> v238-friend-play
+    // ⭐server v2.38（v6.774，站長 2026-12-29）好友名單直接觀戰、加入、邀請。
+    //   資料全部來自上面兩份**本來就有的** 5 秒共用快照（同一發查詢多取幾個欄位），平常不多任何查詢。
+    /** 一間房的摘要。dead＝房主不在或開太久（與大廳列表 isLobbyHostDead／isLobbyTooOld 同一套門檻：心跳 3 分鐘、開房 10 分鐘）。 */
+    function _frRoomBrief(r, seats) {
+      const now = Date.now();
+      const uidAt = (i) => (seats[i] && seats[i].uid) || null;
+      const hb = r.heartbeats && typeof r.heartbeats[0] === 'number' ? r.heartbeats[0] : 0;
+      const lobby = r.status === 'lobby';
+      let spec = 0;
+      for (let i = FR_ROOM_SEAT_SLOTS; i < seats.length; i++) if (uidAt(i)) spec++;
+      return {
+        lobby,
+        dead: lobby && (!uidAt(0) || (hb > 0 && now - hb > 180000) || (typeof r.createdAt === 'number' && now - r.createdAt > 600000)),
+        priv: r.visible === false, auto: r.autoMatch === true, watchOk: r.spectatorsAllowed !== false && spec < Math.max(0, seats.length - FR_ROOM_SEAT_SLOTS),
+        full: !!(uidAt(0) && uidAt(1)),
+        name: String(r.roomName || r.hostName || '').slice(0, 60), host: String(r.hostName || '').slice(0, 40),
+        who: [_frNormEmail(seats[0] && seats[0].email), _frNormEmail(seats[1] && seats[1].email)],
+      };
+    }
+    /**
+     * 這位好友此刻可以怎麼按（唯一一份判準；名單與邀請都用它）。
+     *   k：join 加入｜watch 觀戰｜twatch 錦標賽觀戰｜wait 私密房還在等人｜busy 在打但不能進｜free 沒在打｜unknown 這次查不出來
+     *   ⚠ 不回 email、uid、對手；私密房只有「對戰中而且可以觀戰」才回房號（站長：好友可以觀戰私密房，但等待中要由房主邀請）。
+     */
+    function _frPlayState(other, me, rmap, tplay) {
+      if (tplay && tplay.has(other)) {
+        const t = tplay.get(other);
+        return (!t || !t.room || t.a === me.uid || t.b === me.uid) ? { k: 'busy' } : { k: 'twatch', room: t.room };
+      }
+      if (!rmap || !rmap.info) return { k: 'unknown' };
+      const code = rmap.get(other);
+      const r = code ? rmap.info.get(code) : null;
+      if (!r || r.dead) return { k: 'free' };
+      if (r.who[0] === me.email || r.who[1] === me.email) return { k: 'busy', mine: 1 };   // 跟我同一間
+      if (r.lobby) {
+        if (r.priv) return { k: 'wait' };
+        if (r.auto || r.full) return { k: 'busy' };
+        return { k: 'join', room: code, name: r.name, host: r.host };
+      }
+      if (!r.watchOk) return { k: 'busy' };
+      return r.priv ? { k: 'watch', room: code, priv: 1, host: r.host } : { k: 'watch', room: code, name: r.name, host: r.host };
+    }
+    // <<< v238-friend-play
     let _frRoomSnap = { at: 0, byEmail: null };
     let _frRoomInflight = null;
     /** 全站共用的 5 秒快照 ＋ in-flight 合併：同時段多少人開好友清單，都只打一發那個 rooms 查詢。 */
@@ -7921,6 +7970,10 @@ function ptcgTraceText(now) {
             //   ⚠⚠ 「欄位不存在」≠「欄位是 null」：rmap 為 null（伺服器答不出來）⇒ 連 key 都不寫；
             //     rmap 有值但這位好友不在任何 lobby／playing 房 ⇒ 明確寫 null。
             if (rmap) p.roomId = rmap.get(_oe) || null;
+            // ⭐v2.38 按鈕要顯示什麼由伺服器決定；私密房、自動配對等待房只有真的可以進去時才回房號（舊欄位 roomId 也一樣）
+            p.play = _frPlayState(_oe, me, rmap, tplay);
+            const _br = p.roomId && rmap.info ? rmap.info.get(p.roomId) : null;
+            if (_br && (_br.priv || (_br.auto && _br.lobby)) && p.play.k !== 'join' && p.play.k !== 'watch') p.roomId = null;
             friends.push(p);
           }
           else if (d.status === 'pending') (d.requester === me.email ? outgoing : incoming).push(p);
@@ -8041,6 +8094,7 @@ function ptcgTraceText(now) {
         }
         const del = await c.deleteOne({ _id: cur._id, $or: [{ a: me.email }, { b: me.email }] });
         // v1.39 站長裁定：解除好友就連對話一起刪 —— 只在那一列**真的刪掉**之後才刪；失敗只 log（_frPurgeDm 不 throw）。
+        if (del && del.deletedCount > 0 && typeof _frRinvPurgePair === 'function') _frRinvPurgePair(cur.a, cur.b);   // ⭐v2.38 兩人之間的邀請一起失效
         if (del && del.deletedCount > 0) await _frPurgeDm(cur.fid || _frFid(cur._id), 'remove');
         res.json({ ok: true, friendsApi: 1, removed: true });
       } catch (e) { _frFail(res, e, 'remove'); }
@@ -8076,6 +8130,7 @@ function ptcgTraceText(now) {
         // v1.37【3】從 rejected 轉成 blocked 時把 rejectedAt 帶著走：unblock 時才有依據把冷卻還原（否則 block→unblock＝繞過冷卻）
         if (cur && cur.status === 'rejected' && typeof cur.rejectedAt === 'number') doc.rejectedAt = cur.rejectedAt;
         await c.replaceOne({ _id: pid }, doc, { upsert: true });
+        if (typeof _frRinvPurgePair === 'function') _frRinvPurgePair(a, b);
         res.json({ ok: true, friendsApi: 1, status: 'blocked', fid: doc.fid });
       } catch (e) { _frFail(res, e, 'block'); }
     });
@@ -8465,44 +8520,192 @@ function ptcgTraceText(now) {
       if (uid) _frRinvUid.set(email, { uid, at: now });
       return uid;
     }
+    // >>> v238-friend-invite
+    // ⭐server v2.38（v6.774）邀請分兩種：duel 對戰、watch 觀戰；新版網頁帶 v:2 ⇒ 3 分鐘有效（舊版維持 60 秒）。
+    //   每筆邀請：{ id, roomId, made（房間建立時間）, from, exp, kind, fid, by, to, room, host }。全部只在記憶體 ⇒ 重啟就失效。
+    const FR_RINV_TTL2_MS = 180000;
+    let _frRelGen = 0;                        // 有人解除或封鎖好友就 +1：送邀請途中關係可能變了，要重新確認
+    function _frRinvPurgePair(x, y) {
+      _frRelGen++;
+      for (const [k, list] of _frRinv) {
+        const keep = list.filter((e) => !((e.by === x && e.to === y) || (e.by === y && e.to === x)));
+        if (keep.length !== list.length) { if (keep.length) _frRinv.set(k, keep); else _frRinv.delete(k); }
+      }
+    }
+    /** 房間此刻收不收這種邀請：null＝可以；否則 [http 狀態, 說明, 代碼]。送邀請與接受共用同一份。 */
+    function _frRinvRoomIssue(room, kind, other) {
+      const seats = room.seats, u = (i) => (seats[i] && seats[i].uid) || null;
+      if (kind === 'watch') {
+        if (room.status !== 'lobby' && room.status !== 'playing') return [409, '這場對戰已經結束了', 'friends-rinv-room-gone'];
+        if (room.spectatorsAllowed === false) return [409, '房主沒有開放觀戰', 'friends-rinv-no-watch'];
+        if (other && seats.some((s) => s && s.uid && _frNormEmail(s.email) === other)) return [409, '這位好友已經在房間裡了', 'friends-rinv-already-in'];
+        for (let i = 2; i < seats.length; i++) if (!u(i)) return null;
+        return [409, '觀戰位已經坐滿了', 'friends-rinv-watch-full'];
+      }
+      if (room.status !== 'lobby' || room.autoMatch === true) return [409, '房間已經開始對戰，或不是一般對戰房', 'friends-rinv-not-lobby'];
+      if (_frNormEmail(seats[0] && seats[0].email) === other || _frNormEmail(seats[1] && seats[1].email) === other) return [409, '這位好友已經在房間裡了', 'friends-rinv-already-in'];
+      if (u(0) && u(1)) return [409, '房間的兩個對戰位都已經有人了', 'friends-rinv-full'];
+      return null;
+    }
+    const FR_RINV_ROOM_PROJ = { projection: { status: 1, autoMatch: 1, spectatorsAllowed: 1, createdAt: 1, roomName: 1, hostName: 1, 'seats.uid': 1, 'seats.email': 1, 'seats.name': 1 } };
+    /** 推播一次。關掉「好友邀請對戰」或沒有登記裝置 ⇒ false。推播失敗絕不影響邀請。 */
+    async function _frRinvPush(uid, entry) {
+      try {
+        if (typeof sendPushToUids !== 'function') return false;
+        const pref = await db.collection('tournamentPushPrefs').findOne({ _id: uid }, { projection: { friendInvite: 1 } });
+        if (pref && pref.friendInvite === false) return false;
+        if (!(await db.collection('tournamentPushSubs').countDocuments({ uid }, { limit: 1 }))) return false;
+        Promise.resolve(sendPushToUids([uid], { title: entry.from + ' 邀請你' + (entry.kind === 'watch' ? '觀戰' : '對戰'), body: '點一下進入房間', tag: 'ptcg-finv', kind: 'friend-invite', id: entry.id })).catch(() => {});
+        return true;
+      } catch (_e) { return false; }
+    }
     app.post('/api/friends/room-invite', async (req, res) => {
       try {
         const me = await _frGate(req, res); if (!me) return;
         const b = req.body || {};
+        const v2 = b.v === 2, kind = v2 && b.kind === 'watch' ? 'watch' : 'duel';
+        const ttl = v2 ? FR_RINV_TTL2_MS : FR_RINV_TTL_MS;
         const code = typeof b.roomId === 'string' ? b.roomId.trim().toUpperCase() : '';
         if (!/^[A-Z0-9]{3,16}$/.test(code)) return res.status(400).json({ error: '房號不正確', code: 'friends-rinv-bad-room', friendsApi: 1 });
         const now = Date.now();
         _frRinvPrune(now);
         const lastMe = _frRinvLast.get('u:' + me.email) || 0;
         if (now - lastMe < FR_RINV_GAP_MS) return res.status(429).json({ error: '邀請太快了，請稍候再試', code: 'friends-rinv-too-fast', friendsApi: 1 });
+        if (v2) _frRinvLast.set('u:' + me.email, now);   // 先佔住：連按兩下時第二發在這裡就擋掉（舊版維持成功才記）
+        const gen0 = _frRelGen;
         const cur = await _frFindMine(db.collection(FR_COLL), me.email, b.fid);
-        // 被對方封鎖：回成功但什麼都不放（不洩漏封鎖，與私聊同一規則）
-        if (cur && cur.status === 'blocked' && cur.blockedBy !== me.email) return res.json({ ok: true, friendsApi: 1, ttlSec: Math.round(FR_RINV_TTL_MS / 1000) });
-        if (!cur || cur.status !== 'accepted') return res.status(403).json({ error: '只能邀請目前的好友', code: 'friends-rinv-not-friends', friendsApi: 1 });
+        const okBody = (extra) => Object.assign({ ok: true, friendsApi: 1, ttlSec: Math.round(ttl / 1000) }, v2 ? { reach: false } : null, extra || null);
+        // 被對方封鎖：限速、房間、座位照樣檢查，最後回成功但什麼都不放（不洩漏封鎖，與私聊同一規則；樣子與「對方可能收不到」相同）
+        const muted = !!cur && cur.status === 'blocked' && cur.blockedBy !== me.email;
+        const fakeOk = () => { const t = Date.now(); _frRinvLast.set('u:' + me.email, t); _frRinvLast.set('p:' + me.email + '|' + String(b.fid), t); return res.json(okBody(v2 ? { id: _frHash('x|' + now + '|' + Math.random()).slice(0, 16) } : null)); };
+        if (!cur || (cur.status !== 'accepted' && !muted)) return res.status(403).json({ error: '只能邀請目前的好友', code: 'friends-rinv-not-friends', friendsApi: 1 });
         const other = cur.a === me.email ? cur.b : cur.a;
         const pairKey = 'p:' + me.email + '|' + String(b.fid);
         if (now - (_frRinvLast.get(pairKey) || 0) < FR_RINV_PAIR_GAP_MS) return res.status(429).json({ error: '剛剛已經邀請過這位好友了，請稍候再試', code: 'friends-rinv-too-fast', friendsApi: 1 });
-        const room = await db.collection('rooms').findOne({ _id: code }, { projection: { status: 1, autoMatch: 1, 'seats.uid': 1, 'seats.email': 1, 'seats.name': 1 } });
+        const room = await db.collection('rooms').findOne({ _id: code }, FR_RINV_ROOM_PROJ);
         if (!room || !Array.isArray(room.seats)) return res.status(404).json({ error: '找不到這個房間', code: 'friends-rinv-room-gone', friendsApi: 1 });
-        if (room.status !== 'lobby' || room.autoMatch === true) return res.status(409).json({ error: '房間已經開始對戰，或不是一般對戰房', code: 'friends-rinv-not-lobby', friendsApi: 1 });
         const s0 = room.seats[0] || {}, s1 = room.seats[1] || {};
+        // 舊順序保留：不在等待中 ⇒ 先回 not-lobby；接著才看我是不是坐在對戰位
+        if (kind === 'duel' && (room.status !== 'lobby' || room.autoMatch === true)) return res.status(409).json({ error: '房間已經開始對戰，或不是一般對戰房', code: 'friends-rinv-not-lobby', friendsApi: 1 });
         const e0 = _frNormEmail(s0.email), e1 = _frNormEmail(s1.email);
         const mine = e0 === me.email ? s0 : (e1 === me.email ? s1 : null);
         if (!mine) return res.status(403).json({ error: '你不在這個房間的對戰位上', code: 'friends-rinv-not-in-room', friendsApi: 1 });
-        if (e0 === other || e1 === other) return res.status(409).json({ error: '這位好友已經在房間裡了', code: 'friends-rinv-already-in', friendsApi: 1 });
-        if (s0.uid && s1.uid) return res.status(409).json({ error: '房間的兩個對戰位都已經有人了', code: 'friends-rinv-full', friendsApi: 1 });
+        const issue = _frRinvRoomIssue(room, kind, other);
+        if (issue) return res.status(issue[0]).json({ error: issue[1], code: issue[2], friendsApi: 1 });
+        if (v2 && !muted) {   // 封鎖我的人在做什麼不可以告訴我
+          // 對方正在真人對戰或比賽 ⇒ 不打擾、不推播（用名單那兩份 5 秒快照；查不出來就照常送）
+          const st = _frPlayState(other, me, await _frRoomsByEmail(me.yield), await _frTournPlayingEmails(me.yield));
+          if (st.k === 'twatch' || st.k === 'watch' || (st.k === 'busy' && !(e0 === other || e1 === other))) return res.status(409).json({ error: '這位好友正在對戰中', code: 'friends-rinv-friend-busy', friendsApi: 1 });
+        }
         const toUid = await _frRinvUidByEmail(other);
+        if (muted) return fakeOk();
         if (!toUid) return res.status(409).json({ error: '暫時找不到這位好友的帳號，請稍後再試', code: 'friends-rinv-no-uid', friendsApi: 1 });
         const key = await _frRinvKeyFor(toUid);
+        if (v2 && kind === 'duel') {
+          // 兩人互相邀請：對方已經邀我了 ⇒ 不再多開一筆，請前端直接顯示對方那一筆
+          const mineIn = _frRinv.get(await _frRinvKeyFor(me.uid)) || [];
+          const x = mineIn.find((e) => e.by === other && e.kind === 'duel' && e.exp > Date.now() && !e.done);
+          if (x) return res.status(409).json({ error: '這位好友剛剛也邀請你對戰', code: 'friends-rinv-mutual', friendsApi: 1, id: x.id });
+        }
+        // 上面有好幾個等待點：這段期間有人解除或封鎖 ⇒ 再確認一次關係
+        if (_frRelGen !== gen0) {
+          const again = await _frFindMine(db.collection(FR_COLL), me.email, b.fid);
+          if (!again || again.status !== 'accepted') return fakeOk();
+        }
         if (!_frRinv.has(key) && _frRinv.size >= FR_RINV_MAX_KEYS) return res.status(503).json({ error: '邀請太多了，請稍後再試', code: 'friends-rinv-busy', friendsApi: 1 });
-        const list = (_frRinv.get(key) || []).filter((e) => e.exp > now && e.roomId !== code);
-        list.push({ id: _frHash(key + '|' + code + '|' + now + '|' + Math.random()).slice(0, 16), roomId: code, from: _frNick(mine.name) || me.nick || '好友', exp: now + FR_RINV_TTL_MS });
+        const t = Date.now();
+        const list = (_frRinv.get(key) || []).filter((e) => e.exp > t && !e.done && !(e.roomId === code && (e.kind || 'duel') === kind));
+        if (list.length >= FR_RINV_PER_KEY) return res.status(409).json({ error: '這位好友目前收到的邀請太多了，請稍候再試', code: 'friends-rinv-inbox-full', friendsApi: 1 });
+        const entry = { id: _frHash(key + '|' + code + '|' + t + '|' + Math.random()).slice(0, 16), roomId: code, made: room.createdAt || 0, from: _frNick(mine.name) || me.nick || '好友', exp: t + ttl,
+          kind, fid: String(cur.fid || b.fid), by: me.email, to: other, room: String(room.roomName || room.hostName || '').slice(0, 60), host: String(room.hostName || '').slice(0, 40) };
+        list.push(entry);
         _frRinv.set(key, list.slice(-FR_RINV_PER_KEY));
-        _frRinvLast.set('u:' + me.email, now);
-        _frRinvLast.set(pairKey, now);
-        res.json({ ok: true, friendsApi: 1, ttlSec: Math.round(FR_RINV_TTL_MS / 1000) });
+        _frRinvLast.set('u:' + me.email, t);
+        _frRinvLast.set(pairKey, t);
+        const reach = v2 ? await _frRinvPush(toUid, entry) : false;
+        res.json(okBody(v2 ? { id: entry.id, reach } : null));
       } catch (e) { _frFail(res, e, 'room-invite'); }
     });
+    /** 找我收到的那一筆（還沒過期）。 */
+    async function _frRinvMine(uid, id) {
+      if (typeof id !== 'string' || !/^[0-9a-z]{4,40}$/.test(id)) return null;
+      const list = _frRinv.get(await _frRinvKeyFor(uid)) || [];
+      return list.find((e) => e.id === id && e.exp > Date.now()) || null;
+    }
+    // POST /api/friends/invite-accept {id, as?}：核對後把房號交給前端，由前端走原本的進房流程。同一筆重複按 ⇒ 結果相同。
+    //   對戰位滿了 ⇒ 409 friends-rinv-full ＋ canWatch（前端問要不要改成觀戰，再帶 as:'watch' 送一次）。
+    app.post('/api/friends/invite-accept', async (req, res) => {
+      try {
+        const me = await _frGate(req, res); if (!me) return;
+        const b = req.body || {};
+        const gone = () => res.status(409).json({ error: '邀請已失效', code: 'friends-rinv-expired', friendsApi: 1 });
+        const e = await _frRinvMine(me.uid, b.id);
+        if (!e || e.to !== me.email) return gone();
+        const room = await db.collection('rooms').findOne({ _id: e.roomId }, FR_RINV_ROOM_PROJ);
+        if (!room || !Array.isArray(room.seats) || (e.made && room.createdAt !== e.made)) return gone();
+        const kind = b.as === 'watch' ? 'watch' : e.kind;
+        const mineAt = room.seats.findIndex((s) => s && s.uid && _frNormEmail(s.email) === me.email);
+        if (mineAt < 0) {
+          const issue = _frRinvRoomIssue(room, kind, '');
+          if (issue) return res.status(issue[0]).json({ error: issue[1], code: issue[2], friendsApi: 1, canWatch: kind === 'duel' && !_frRinvRoomIssue(room, 'watch', '') });
+        }
+        if (!(await _frRinvMine(me.uid, b.id))) return gone();   // 查房間那一下被取消、解除或剛好到期
+        e.done = 1;                                             // 其他分頁、其他裝置下一次查詢就不再顯示
+        res.json({ ok: true, friendsApi: 1, roomId: e.roomId, as: mineAt >= 0 ? (mineAt < 2 ? 'player' : 'watch') : (kind === 'watch' ? 'watch' : 'player') });
+      } catch (e) { _frFail(res, e, 'invite-accept'); }
+    });
+    // POST /api/friends/invite-cancel {id}：邀請人收回自己送出的邀請（離開房間、按取消、時間到都會送）。找不到也回成功。
+    app.post('/api/friends/invite-cancel', async (req, res) => {
+      try {
+        const me = await _frGate(req, res); if (!me) return;
+        const id = req.body && req.body.id;
+        if (typeof id === 'string') for (const [k, list] of _frRinv) {
+          const keep = list.filter((e) => !(e.id === id && e.by === me.email));
+          if (keep.length !== list.length) { if (keep.length) _frRinv.set(k, keep); else _frRinv.delete(k); break; }
+        }
+        res.json({ ok: true, friendsApi: 1 });
+      } catch (e) { _frFail(res, e, 'invite-cancel'); }
+    });
+    // 「好友邀請對戰」推播開關：與社群賽偏好放同一份帳號層級文件，各寫各的欄位。沒有欄位＝開。只在打開通知面板與切換時讀寫。
+    app.get('/api/friends/invite-pref', async (req, res) => {
+      try {
+        const me = await _frGate(req, res); if (!me) return;
+        const p = await db.collection('tournamentPushPrefs').findOne({ _id: me.uid }, { projection: { friendInvite: 1 } });
+        res.json({ ok: true, friendsApi: 1, on: !(p && p.friendInvite === false) });
+      } catch (e) { _frFail(res, e, 'invite-pref'); }
+    });
+    app.post('/api/friends/invite-pref', async (req, res) => {
+      try {
+        const me = await _frGate(req, res); if (!me) return;
+        if (!req.body || typeof req.body.on !== 'boolean') return res.status(400).json({ error: '設定值不正確', code: 'friends-bad-pref', friendsApi: 1 });
+        await db.collection('tournamentPushPrefs').updateOne({ _id: me.uid }, { $set: { friendInvite: req.body.on, updatedAt: Date.now() } }, { upsert: true });
+        res.json({ ok: true, friendsApi: 1, on: req.body.on });
+      } catch (e) { _frFail(res, e, 'invite-pref'); }
+    });
+    /** 給收件人看的樣子（白名單）。舊版網頁（沒帶 ic=2）看不到觀戰邀請：它只會坐對戰位。 */
+    function _frRinvVisible(iv, cap2, now) {
+      return (_frRinv.get(iv) || []).filter((e) => e.exp > now && !e.done && (cap2 || (e.kind || 'duel') === 'duel'));
+    }
+    function _frRinvPublic(list) {
+      const t = Date.now();
+      return list.map((e) => ({ id: e.id, roomId: e.roomId, from: e.from, ttl: Math.max(0, e.exp - t), kind: e.kind || 'duel', fid: e.fid || '', room: e.room || '', host: e.host || '' }));
+    }
+    // 錦標賽 /event 本來就有的查詢順便帶回邀請（對戰頁 60 秒一次、錦標賽頁幾秒一次）。
+    //   ⚠ 只掛在前面包一層，不動錦標賽區塊；沒有任何邀請 ⇒ 第一行放行；有邀請才看收件碼，不查資料庫、不改共用快取的物件。
+    app.use((req, res, next) => {
+      try {
+        if (_frRinv.size === 0) return next();
+        const url0 = String((req && (req.originalUrl || req.url)) || '');
+        const qi = url0.indexOf('?');
+        if (qi < 0 || url0.slice(0, qi) !== '/api/tournament/event' || req.method !== 'GET') return next();
+        const m = /(?:^|&)iv=([0-9a-f]{24})(?:&|$)/.exec(url0.slice(qi + 1));
+        if (!m || !_frRinvVisible(m[1], true, Date.now()).length) return next();
+        const json0 = res.json.bind(res);
+        res.json = (body) => json0(body && typeof body === 'object' && !body.error ? { ...body, inv: _frRinvPublic(_frRinvVisible(m[1], true, Date.now())) } : body);
+        return next();
+      } catch (_e) { return next(); }
+    });
+    // <<< v238-friend-invite
     // 大廳合併輪詢的前置中介層（見上方說明）
     const _frRinvRoomsMw = (req, res, next) => {
       try {
@@ -8514,15 +8717,16 @@ function ptcgTraceText(now) {
         const qi = url0.indexOf('?');
         if (qi < 0 || url0.slice(0, qi) !== '/api/rooms') return next();
         const parts = url0.slice(qi + 1).split('&');
-        let iv = '', st = '', hIdx = -1;
+        let iv = '', st = '', hIdx = -1, cap2 = false;
         for (let i = 0; i < parts.length; i++) {
           const kv = parts[i];
           if (kv.indexOf('iv=') === 0) iv = kv.slice(3);
+          else if (kv === 'ic=2') cap2 = true;
           else if (kv.indexOf('status=') === 0) st = decodeURIComponent(kv.slice(7));
           else if (kv.indexOf('h=') === 0) hIdx = i;
         }
         if (st !== 'lobby,playing' || !/^[0-9a-f]{24}$/.test(iv)) return next();
-        const list = (_frRinv.get(iv) || []).filter((e) => e.exp > now);
+        const list = _frRinvVisible(iv, cap2, now);
         if (!list.length) return next();                                             // ② 沒有給這個人的邀請
         const sig = list.map((e) => e.id).join('.');
         const h0 = hIdx >= 0 ? decodeURIComponent(parts[hIdx].slice(2)) : '';
@@ -8539,9 +8743,7 @@ function ptcgTraceText(now) {
         const json0 = res.json.bind(res);
         res.json = (body) => {
           if (body && body.combined === true && typeof body.h === 'string') {
-            const t = Date.now();
-            body = { ...body, h: body.h + '~' + sig,
-              inv: list.map((e) => ({ id: e.id, roomId: e.roomId, from: e.from, ttl: Math.max(0, e.exp - t) })) };
+            body = { ...body, h: body.h + '~' + sig, inv: _frRinvPublic(list) };
           }
           return json0(body);
         };
@@ -9657,8 +9859,9 @@ function ptcgTraceText(now) {
         const uids = [];
         for (const e of emails) { try { uids.push((await TADMIN.auth().getUserByEmail(e)).uid); } catch (_e) { /* 沒註冊的略過 */ } }
         if (!uids.length) throw new Error('查不到管理員帳號');
+        if (!(await db.collection('tournamentPushSubs').countDocuments({ uid: { $in: uids } }, { limit: 1 }))) throw new Error('管理員沒有登記通知');   // ⭐v2.38 送不到就不可以當成已通知
         await sendPushToUids(uids, { title, body, tag: 'ptcg-ops-' + kind });
-      } catch (e) { _ptAlertAt[kind] = now - 3000000; console.warn('[ops-alert] 推播失敗，10 分鐘後可再試:', e && e.message); }
+      } catch (e) { _ptAlertAt[kind] = now - 3000000; console.warn('[ops-alert] 推播失敗，10 分鐘後可再試:', e && e.message); return false; }
       return true;
     }
     if (app.locals) app.locals._ptLagAlert = (now, lag) => {
@@ -9674,6 +9877,25 @@ function ptcgTraceText(now) {
     }
     { const _t1 = setTimeout(ptcgDiskCheck, 180000), _t2 = setInterval(ptcgDiskCheck, 3600000); if (_t1.unref) _t1.unref(); if (_t2.unref) _t2.unref(); }
     // <<< v237-shutdown-and-alert
+    // >>> v238-backup-check
+    // ⭐v2.38 每週備份（週二 05:00）的結果寫在本機檔案；失敗或超過 8 天沒有新的 ⇒ 推播給管理員，同一次只通知一次。
+    //   檔案不存在、讀不到、格式不對 ⇒ 不通知（不可以誤報成備份失敗）。每小時讀一次小檔案。
+    let _bkTold = null;
+    async function ptcgBackupCheck(file) {
+      let j = null;
+      try { j = JSON.parse(await (await import('node:fs/promises')).readFile(file || '/home/ubuntu/ptcg-weekly-backup/status-real.json', 'utf8')); } catch (_e) { return ''; }
+      if (!j || typeof j.ok !== 'boolean' || !Number.isFinite(j.at) || j.at <= 0) return '';
+      const late = Date.now() - j.at > 8 * 86400000;
+      if (j.ok && !late) { _bkTold = ''; return ''; }
+      const key = (late ? 'late' : 'fail') + j.at, _fsp = await import('node:fs/promises'), _tf = (file || '/home/ubuntu/ptcg-weekly-backup/status-real.json') + '.told';
+      if (_bkTold === null) _bkTold = await _fsp.readFile(_tf, 'utf8').catch(() => '');   // 重啟後不重複通知同一次
+      if (_bkTold === key) return '';
+      const sent = await ptcgAdminAlert('backup', late ? '每週備份沒有執行' : '每週備份失敗', late ? '超過 8 天沒有新的備份' : String(j.msg || '').slice(0, 100));
+      if (sent) { _bkTold = key; await _fsp.writeFile(_tf, key).catch(() => {}); }
+      return key;
+    }
+    { const _b1 = setTimeout(ptcgBackupCheck, 240000), _b2 = setInterval(ptcgBackupCheck, 3600000); if (_b1.unref) _b1.unref(); if (_b2.unref) _b2.unref(); }
+    // <<< v238-backup-check
     /** Mongo 讀回來的二進位（bson Binary／Uint8Array／Buffer）→ Buffer。
      *  ⚠ 一律照 byteOffset／byteLength 取（Buffer 常是大塊共用記憶體的一小段；Binary 的 buffer 可能比內容大，要用 value()）。 */
     function _rsToBuf(g) {

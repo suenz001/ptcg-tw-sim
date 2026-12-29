@@ -197,9 +197,11 @@ chk('D5 名片編輯器、好友名單、通知卡各只出現一次，而且都
   count(G, '<PlayerProfileEditor') === 1 && sProf.includes('<PlayerProfileEditor')
   && count(G, '<FriendsPanel') === 1 && sFr.includes('<FriendsPanel')
   && count(G, '<div class="tourn-nt">') === 1 && sNt.includes('<div class="tourn-nt">') && sNt.includes('onNotifyToggle(el.checked)'));
-chk('D6 好友名單的「加入房間／觀戰」只在休閒線上大廳（還沒進房）給，按了先收起面板',
-  /const acctRoomsOn = \$derived\(!isTournament && !game && mode === 'online' && onlineStep !== 'room'\);/.test(G)
-  && /rooms=\{acctRoomsOn \? openRooms : undefined\}/.test(sFr) && /onjoinroom=\{acctRoomsOn \? \(rc\) => \{ accountPanel\.set\(null\); void handleJoinFromList\(rc\); \} : undefined\}/.test(sFr));
+// ⭐v6.774（Rule 40）：按鈕改由伺服器決定、任何頁面都有 ⇒ 觀測點換成共用的 friendGo；意圖（房間／對戰中不給走、按了先收起面板）不變。
+const GO = R('src/lib/friends/friend-go.ts');
+chk('D6 好友名單的加入／觀戰／邀請走共用的 friendGo：房間、對戰、配對中不放行，按了先收起面板',
+  /ongo=\{friendGo\}/.test(sFr) && /navBlocked\) return '/.test(GO) && /casual\?\.state\.view \|\| v\.ranked\?\.state\.view\) return '/.test(GO)
+  && GO.indexOf('if (why) return why;') > 0 && GO.indexOf('if (why) return why;') < GO.indexOf('accountPanel.set(null);') && GO.indexOf('accountPanel.set(null);') < GO.indexOf('host?.(at)'));
 chk('D7 錦標賽分頁：「👥 好友」分頁拿掉、「🪪 個人」改「📈 戰績」', !/tSwitchTab\('friends'\)/.test(G) && !/>🪪 個人</.test(G) && count(G, ">📈 戰績</button>") === 1
   && !/\{:else if tTab === 'friends'\}/.test(G));
 {

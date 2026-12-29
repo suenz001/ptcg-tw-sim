@@ -269,6 +269,7 @@ export async function createRoom(
 export async function joinRoom(
   roomCode: string,
   guestName: string,
+  _want?: 'player' | 'watch',   // ⭐v6.774 與 room-oracle.ts 同介面；測試站沒有好友功能，不會傳
 ): Promise<Room> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('尚未登入');
@@ -617,6 +618,9 @@ export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1, s
 export async function releaseLobbySeat(_roomCode: string): Promise<boolean> {
   return false;
 }
+/** ⭐v6.774（與 room-oracle.ts 同名，型別用）：測試站沒有好友邀請。 */
+export const SEAT_FULL_MSG = '對戰位已滿';
+export async function closeRoomIfAlone(_roomCode: string): Promise<boolean> { return false; }
 
 // >>> v6687-firestore-leave
 export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {

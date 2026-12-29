@@ -39,8 +39,10 @@
   import {
     buildFriendRoomIndex, buildFriendRoomIdIndex, friendRoomState, friendRoomLabel,
     friendRoomClickable, friendRoomTitle,
+    friendPlayButton,
     type FriendRoomSource,
   } from '$lib/friends/friend-rooms';
+  import type { FriendGo } from '$lib/friends/friend-go';
 
   let {
     /** true＝嵌在大廳分頁裡（不自己畫底色，讓大廳的底透出來）。 */
@@ -62,6 +64,8 @@
      *   （v6.118 效能事故：錦標賽頁每 2 秒兩支 /api/rooms，30 人賽 ≈ 每秒 30 個純浪費的請求）。
      */
     rooms,
+    /** ⭐v6.774 加入／觀戰／邀請對戰（$lib/friends/friend-go.ts 的 friendGo）。回非空字串＝現在不能去的原因。沒給 ⇒ 不顯示這顆按鈕。 */
+    ongo,
     /** 按下「加入房間／觀戰」要走的**既有**流程（大廳的 `handleJoinFromList`）。沒給就不渲染按鈕。 */
     onjoinroom,
     /** 非空 ⇒ 按鈕一律停用，並在好友區掛一行說明（例如玩家名稱還沒填）。 */
@@ -80,6 +84,7 @@
     dmMsg?: string;
     dmActiveFid?: string;
     rooms?: ReadonlyArray<FriendRoomSource | null | undefined> | null;
+    ongo?: ((g: FriendGo) => string) | null;
     onjoinroom?: ((roomId: string) => void) | null;
     joinBlockedMsg?: string;
     onafteract?: ((fid: string) => void) | null;
@@ -170,7 +175,7 @@
       firebaseUser = u;
       authReady = true;
       if (u && !u.isAnonymous) void load();
-      else { list = null; failKind = ''; failMsg = ''; }
+      else { seq++; loading = false; list = null; failKind = ''; failMsg = ''; }   // ⭐v6.774 登出 ⇒ 還沒回來的名單作廢
     });
     return () => { un(); };
   });
@@ -228,6 +233,13 @@
   function cancelConfirm() { confirmFid = ''; confirmKind = ''; }
   // ⭐ v6.406「更多操作」的展開／收合。⚠ 一次只展開一列（與 confirmFid／aliasFid 同一個模式）：
   //   別列的展開狀態會自動收起來，免得整份名單同時長出好幾排。
+  /** ⭐v6.774 加入／觀戰／邀請對戰 */
+  function go(r: FriendRow) {
+    const b = friendPlayButton(r.play);
+    if (!b?.act || !ongo) return;
+    const g: FriendGo = { act: b.act, room: r.play?.room || undefined, fid: r.fid, nick: r.alias || r.nick };
+    actErr = ongo(g);
+  }
   function openMore(fid: string) { moreFid = fid; actErr = ''; }
   function closeMore() { moreFid = ''; }
 
@@ -340,14 +352,13 @@
           <ul class="rows">
             {#each list.friends as r (r.fid)}
               <!-- ⭐⭐⭐ v6.301「加入房間／觀戰」的狀態：沒傳 rooms（showRoomBtn=false）⇒ null ⇒ 整組不渲染。 -->
-              {@const _rs = showRoomBtn ? friendRoomState(r, roomIndex, roomIdIndex) : null}
-              <li class="row">
+              <!-- ⭐v6.774 新伺服器：按鈕要顯示什麼由伺服器算好（play）；舊伺服器沒有 ⇒ 退回 v6.301 用大廳列表比對。 -->
+              {@const _pb = ongo ? friendPlayButton(r.play) : null}
+              {@const _rs = !_pb && showRoomBtn ? friendRoomState(r, roomIndex, roomIdIndex) : null}
+              <li class="row fr-f">
                 <!-- ⭐ v6.296 顯示優先序：有備註名就顯示備註名，並**另外用小字顯示原暱稱**；
                      沒有備註名就只顯示暱稱。⚠ 兩者都是玩家自由輸入 ⇒ 一律走 Svelte 預設 escape。 -->
-                <span class="nick">{r.alias || r.nick}</span>
-                {#if r.alias}<span class="orig-nick">原暱稱：{r.nick}</span>{/if}
-                <span class="meta">{viaLabel(r)}{r.at ? '・' + fmtDate(r.at) : ''}</span>
-                {#if onprofile}<button type="button" class="small fr-prof-btn" title="查看玩家名片" onclick={() => onprofile?.(r)}>🪪 名片</button>{/if}
+                {#if onprofile}<button type="button" class="nick fr-nickbtn" title="查看玩家名片" onclick={() => onprofile?.(r)}>{r.alias || r.nick}</button>{:else}<span class="nick">{r.alias || r.nick}</span>{/if}
                 <span class="spacer"></span>
                 {#if confirmFid === r.fid && confirmKind === 'remove'}
                   <!-- v6.288 站長裁定：解除好友就連對話一起刪 ⇒ 文案必須明講、且不可逆 -->
@@ -363,39 +374,29 @@
                     <span class="hint alias-hint">只有自己看得到，對方不會知道。最多 {FRIENDS_ALIAS_MAX_LEN} 字。</span>
                   </form>
                   {#if aliasErr}<span class="error alias-err">{aliasErr}</span>{/if}
-                {:else if moreFid === r.fid}
-                  <!-- ⭐⭐⭐ v6.406「更多操作」展開：**沒有自己的版面宣告**，完全沿用 .acts
-                       （class="acts acts-more"）⇒ 與一般狀態完全同一個折行行為。
-                       ⚠ 展開時**取代**原本那排按鈕，不是額外長出來 —— 疊加會讓那一列更擠。
-                       ⚠ 展開期間「加入房間／觀戰」與房名那一行會被藏起來（與 .confirm／.alias 兩個分支一致），
-                         按「收起」就回來；另外 act() 成功之後也會自動收起。 -->
-                  <span class="acts acts-more">
-                    {#if showDm}<button class="small dm-open" disabled={dmActiveFid === r.fid} onclick={() => ondm?.(r)} title="私聊">私聊</button>{/if}
-                    <button class="small" disabled={!!actBusy} onclick={() => askConfirm(r.fid, 'remove')}>解除好友</button>
-                    <button class="small danger" disabled={!!actBusy} onclick={() => act('block', r.fid)}>封鎖</button>
-                    <button class="small" disabled={!!actBusy} onclick={closeMore}>收起</button>
-                  </span>
                 {:else}
-                  <!-- ⭐⭐⭐ v6.301「加入房間／觀戰」。四種狀態：等待中的休閒房＝可加入、對戰中的休閒房＝可觀戰、
-                       錦標賽對戰中＝停用並明講、其餘（含資料不足）＝停用。
-                       ⚠ 點下去走的是大廳**既有**的 handleJoinFromList（加入與觀戰同一條路）。 -->
-                  <!-- ⭐⭐⭐ v6.406 按鈕群 wrapper：讓「暱稱區」與「按鈕群」成為兩個**不可再被拆開的整體**。
-                       詳細理由寫在下方 .acts 的 CSS 註解裡。 -->
+                  <!-- ⭐v6.774 每列固定兩顆：主要動作（加入／觀戰／邀請對戰）＋「更多」（名片、私聊、備註名、解除、封鎖）。 -->
                   <span class="acts">
-                  {#if _rs}<button class="small fr-join" disabled={!friendRoomClickable(_rs) || !!joinBlockedMsg} title={friendRoomTitle(_rs)} onclick={() => { if (_rs.room) onjoinroom?.(_rs.room.roomId); }}>{friendRoomLabel(_rs)}</button>{/if}
-                  {#if canAlias(r)}<button class="small" disabled={!!actBusy} onclick={() => startAlias(r)} title="幫這位好友取一個只有自己看得到的名字">✏️ 備註名</button>{/if}
-                  <!-- ⭐ v6.406 私聊／解除好友／封鎖三顆收進這一顆。為什麼連私聊也收：見下方 .acts 的 CSS 註解。 -->
-                  <button class="small fr-more" disabled={!!actBusy} onclick={() => openMore(r.fid)} title={showDm ? '更多操作（私聊／解除好友／封鎖）' : '更多操作（解除好友／封鎖）'}>更多</button>
+                  {#if _pb}<button class="small fr-join" class:primary={_pb.act === 'duel'} disabled={!_pb.act || !!actBusy} onclick={() => go(r)}>{_pb.label}</button>
+                  {:else if _rs}<button class="small fr-join" disabled={!friendRoomClickable(_rs) || !!joinBlockedMsg} title={friendRoomTitle(_rs)} onclick={() => { if (_rs.room) onjoinroom?.(_rs.room.roomId); }}>{friendRoomLabel(_rs)}</button>{/if}
+                  <button class="small fr-more" disabled={!!actBusy} aria-expanded={moreFid === r.fid} onclick={() => (moreFid === r.fid ? closeMore() : openMore(r.fid))} title="更多操作">更多</button>
                   </span>
                 {/if}
-                <!-- ⚠⚠ uid 來源是未驗證的 playerIdentity ⇒ **一定要把房名＋房主名顯示出來**，
-                     讓玩家自己看得到再決定要不要進去（站長已知並接受這個風險）。
-                     ⭐⭐ v6.406 移到 if／else 鏈的**外面**（一份模板，所有狀態共用）：
-                     原本它在 `{:else}` 分支裡 ⇒ 一展開「更多」房名那一行就消失，那一列瞬間變矮
-                     （實測 375：101 → 77；1366：72 → 48），下方整份名單跟著跳一下，收起再跳回來。
-                     「更多」是**常駐入口**（玩家會反覆開關），跟一次性的確認／編輯不同。
-                     ⚠ 寫在分支外面而不是在 acts-more 裡再抄一份：同一段模板寫兩份就是 Rule 38 的毛病。 -->
-                {#if _rs?.room}<span class="fr-room">🎮 {_rs.room.roomName}（房主：{_rs.room.hostName}）</span>{/if}
+                <!-- 第二行：在哪裡打（一定要看得到房名與房主，自己決定要不要進去）、原暱稱、怎麼加入的 -->
+                <span class="fr-sub">
+                  {#if _pb?.note}<span class="fr-room">{_pb.note}</span>{:else if _rs?.room}<span class="fr-room">🎮 {_rs.room.roomName}（房主：{_rs.room.hostName}）</span>{/if}
+                  {#if r.alias}<span class="orig-nick">原暱稱：{r.nick}</span>{/if}
+                  <span class="meta">{viaLabel(r)}{r.at ? '・' + fmtDate(r.at) : ''}</span>
+                </span>
+                {#if moreFid === r.fid && confirmFid !== r.fid && aliasFid !== r.fid}
+                  <span class="acts acts-more">
+                    {#if onprofile}<button class="small" onclick={() => onprofile?.(r)}>🪪 名片</button>{/if}
+                    {#if showDm}<button class="small dm-open" disabled={dmActiveFid === r.fid} onclick={() => ondm?.(r)} title="私聊">私聊</button>{/if}
+                    {#if canAlias(r)}<button class="small" disabled={!!actBusy} onclick={() => startAlias(r)} title="幫這位好友取一個只有自己看得到的名字">✏️ 備註名</button>{/if}
+                    <button class="small" disabled={!!actBusy} onclick={() => askConfirm(r.fid, 'remove')}>解除好友</button>
+                    <button class="small danger" disabled={!!actBusy} onclick={() => act('block', r.fid)}>封鎖</button>
+                  </span>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -618,6 +619,16 @@
      ⚠ 「更多」這顆刻意用**中文字**而不是「⋯」(U+22EF)：那個符號的字型度量與中文不同，
        實測按鈕高度會差 1px（30 vs 31），而 test-v6301 的 H2 有「按鈕等高」與「行數一致」
        兩條斷言 —— 差 1px 會讓垂直置中後的 top 不同，兩條都被誤判。 */
+  /* ⭐v6.774 好友列：名字與按鈕固定同一行（名字太長就在自己那一格換行），狀態放第二行；「更多」展開在最下面整行。 */
+  .fr-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; align-content: start; }
+  .fr-f > .spacer { display: none; }
+  .fr-f > .confirm, .fr-f > .alias-form, .fr-f > .alias-err, .fr-f > .fr-sub, .fr-f > .acts-more { grid-column: 1 / -1; }
+  .fr-f > .acts { flex-wrap: nowrap; }
+  .fr-f > .acts-more { flex-wrap: wrap; justify-content: flex-start; margin: 4px 0 0; }
+  .fr-f .fr-join, .fr-f .fr-more { min-height: 40px; }
+  .fr-f .fr-join { min-width: 108px; }
+  .fr-sub { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
+  .fr-nickbtn { justify-self: start; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
   .confirm { font-size: .8rem; color: var(--fr-gold); flex: 1 1 100%; }
   /* 備註名編輯列：整列另起一行（flex 100%），手機直式也不會把既有按鈕擠爆。 */
   .alias-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex: 1 1 100%; }

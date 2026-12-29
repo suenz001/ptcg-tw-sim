@@ -198,6 +198,9 @@ export async function createRoom(
   return withRoomEntryUid(uid => createRoomForUid(uid, roomName, hostName, allowUndo, visible, extra));
 }
 
+/** ⭐v6.774 對戰位滿了的訊息（畫面用它判斷要不要問「改成觀戰」）。 */
+export const SEAT_FULL_MSG = '對戰位已滿';
+
 async function createRoomForUid(
   uid: string, roomName: string, hostName: string, allowUndo: boolean, visible: boolean, extra?: { autoMatch?: true },
 ): Promise<string> {
@@ -231,12 +234,13 @@ async function createRoomForUid(
   throw new Error('無法產生唯一房號');
 }
 
-export async function joinRoom(roomCode: string, guestName: string): Promise<Room> {
+/** ⭐v6.774 want：'player' 只坐對戰位（滿了就丟 SEAT_FULL_MSG，不自動變觀戰）；'watch' 只坐觀戰位；不給＝原本的規則。 */
+export async function joinRoom(roomCode: string, guestName: string, want?: 'player' | 'watch'): Promise<Room> {
   const code = roomCode.toUpperCase().trim();
-  return withRoomEntryUid(uid => joinRoomForUid(uid, code, guestName));
+  return withRoomEntryUid(uid => joinRoomForUid(uid, code, guestName, want));
 }
 
-async function joinRoomForUid(uid: string, code: string, guestName: string): Promise<Room> {
+async function joinRoomForUid(uid: string, code: string, guestName: string, want?: 'player' | 'watch'): Promise<Room> {
   const room = await oracleGetRoom(code);
   if (!room) throw new Error('找不到房間，請確認房號');
   const data = room as unknown as RoomData;
@@ -249,6 +253,7 @@ async function joinRoomForUid(uid: string, code: string, guestName: string): Pro
     throw new Error('此房對戰中未開放觀戰');
   }
 
+  if (want === 'watch' && data.spectatorsAllowed === false && findMySeatIdx(data.seats ?? [], uid) < 0) throw new Error('房主沒有開放觀戰');   // ⭐v6.774
   return await oracleTx(code, (cur) => {
     const seats = cur.seats ?? [];
     const existingIdx = findMySeatIdx(seats, uid);
@@ -259,12 +264,13 @@ async function joinRoomForUid(uid: string, code: string, guestName: string): Pro
     }
     // v5.127：lobby 階段優先填對戰位 P1/P2（同 room.ts 修法）
     let targetIdx = -1;
-    if (cur.status === 'lobby') {
+    if (cur.status === 'lobby' && want !== 'watch') {
       // lobby：優先填 P1/P2
       for (let i = 0; i < 2; i++) {
         if (seats[i].uid === null) { targetIdx = i; break; }
       }
     }
+    if (targetIdx === -1 && want === 'player') throw new Error(SEAT_FULL_MSG);   // ⭐v6.774 由畫面問要不要改成觀戰
     // 找第一個空觀戰位（lobby 對戰位都滿 / playing 階段才走此路）
     if (targetIdx === -1) {
       for (let i = 2; i < seats.length; i++) {
@@ -469,6 +475,25 @@ export async function releaseLobbySeat(roomCode: string, expected?: { uid: strin
   }
 }
 // <<< v6525-release-lobby
+/** ⭐v6.774 好友邀請沒有人接受：房裡只剩我一個人（對戰位、觀戰位都沒有別人）而且還沒開打，才把座位還回去。剛好有人進來 ⇒ 不動，回 false。 */
+export async function closeRoomIfAlone(roomCode: string): Promise<boolean> {
+  const uid = oracleCurrentUid();
+  if (!uid) return false;
+  const KEEP = new Error('keep');
+  try {
+    await oracleTx(roomCode.toUpperCase(), (cur) => {
+      const seats = cur.seats ?? [];
+      const i = findMySeatIdx(seats, uid);
+      if (cur.status !== 'lobby' || i < 0 || seats.some((s, k) => k !== i && !!s?.uid)) throw KEEP;
+      const ns = seats.map((s, k) => (k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
+      return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
+    }, { expectedUid: uid });
+    return true;
+  } catch (err) {
+    if (err !== KEEP) console.warn('[oracle closeRoomIfAlone]', err);
+    return false;
+  }
+}
 
 export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {
   const uid = oracleCurrentUid();

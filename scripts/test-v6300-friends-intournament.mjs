@@ -299,6 +299,8 @@ console.log('\n【E】隱私：只回布林、零賽事資訊、零 email');
 await T('E1 ⭐⭐⭐ 賽事名稱／房號／matchId／對手 uid 的哨兵在回應中**零**出現；inTournament 一律是布林', async () => {
   const H = buildFriends(FR, { seed: baseSeed(), dbOpts: { indexes: FULL_IDX } });
   const r = await list(H);
+  // ⭐v6.774（站長 2026-12-29：好友可以一鍵觀戰錦標賽）：房號只准出現在 play.room，而且只有正在打的那一場；其餘一律不可以。
+  for (const f of r.body.friends) if (f.play) { assert.ok(!('room' in f.play) || (f.inTournament && f.play.k === 'twatch' && f.play.room === S_ROOM), 'play 帶了不該帶的房號：' + JSON.stringify(f.play)); delete f.play.room; }
   const s = JSON.stringify(r.body);
   for (const [name, sent] of [['賽事名稱', S_EVENT], ['房號', S_ROOM], ['matchId', S_MATCH], ['對手 uid', S_OPPUID]]) {
     assert.strictEqual(s.split(sent).length - 1, 0, '⚠⚠⚠ 回應洩漏了' + name + '：' + s.slice(0, 400));
@@ -342,7 +344,7 @@ await T('F1 ⭐ 250 好友＋250 場 playing＋250 筆報名 ⇒ ticks 恰 4（�
 // ═══════════════════════════════════════════════════════════════════════════
 console.log('\n【G】突變：每一個都要紅在預期那一條');
 await T('G1 突變：只認 pending 的對戰 ⇒ B1 紅', async () => {
-  const bad = mutate(FR, "status: 'playing' },\n        { projection: { p1uid: 1, p2uid: 1 } }", "status: 'pending' },\n        { projection: { p1uid: 1, p2uid: 1 } }");
+  const bad = mutate(FR, "status: 'playing' },\n        { projection: { p1uid: 1, p2uid: 1, eventId: 1, roomId: 1 } }", "status: 'pending' },\n        { projection: { p1uid: 1, p2uid: 1, eventId: 1, roomId: 1 } }");
   await mutantMustBreak('只認 pending', async () => {
     const H = buildFriends(bad, { seed: baseSeed(), dbOpts: { indexes: FULL_IDX } });
     const r = await list(H);
@@ -409,7 +411,7 @@ await T('G7 突變：拿掉報名迴圈的讓路 ⇒ F1 紅', async () => {
   }, '讓路節拍');
 });
 await T('G8 突變：沒有進行中賽事時仍往下查 ⇒ C3 紅在「沒有進行中賽事卻查了」', async () => {
-  const bad = mutate(FR, '      if (!evIds.length) return new Set();', '      if (!evIds.length) evIds.push(null);');
+  const bad = mutate(FR, '      if (!evIds.length) return new Map();', '      if (!evIds.length) evIds.push(null);');
   await mutantMustBreak('空賽事仍往下查', async () => {
     const s = manyFriends(100, 0);
     s.tournamentEvents = [{ _id: 'EVOLD', status: 'finished', name: S_EVENT }];

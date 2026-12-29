@@ -167,12 +167,13 @@ ok('C8 ⭐⭐⭐ 抓不到門檻 ⇒ 維持空字串（fail-open，不擋任何�
 console.log('\n【D】提示視窗（可達性與逃生口）');
 // ⭐ 判準：svelte 模板裡**巢狀的區塊一定有縮排**，只有最外層才頂在行首。
 //   （v6.167 的教訓：視窗寫進某個版面分支 ⇒ 另一個分支永遠畫不出來 ＝ 按了沒反應。）
+// ⭐v6.774（Rule 40）：錦標賽頁接受好友邀請前也會檢查版本 ⇒ 條件拿掉 !isTournament；意圖（在最外層）不變。
 ok('D1 ⭐⭐⭐ 休閒視窗在**最外層**（行首，不在任何版面分支裡）',
-  /^\{#if !isTournament && casualVerModalKey\}$/m.test(PAGE));
+  /^\{#if casualVerModalKey\}$/m.test(PAGE));
 ok('D2 ⭐ 正對照：錦標賽那個視窗也在行首（證明這個判準抓得到「最外層」這件事）',
   /^\{#if isTournament && !isTournSpectator && tVerModalEventId\}$/m.test(PAGE));
 ok('D2b ⭐ 掃描器自我驗證：有縮排（＝巢狀）的話 D1 會判為未修',
-  !/^\{#if !isTournament && casualVerModalKey\}$/m.test('  {#if !isTournament && casualVerModalKey}'));
+  !/^\{#if casualVerModalKey\}$/m.test('  {#if casualVerModalKey}'));
 // ⚠⚠ D1 的行首 regex 有一個 Fable 5（v6.384 獨立審查）指出的盲點：**把視窗搬進某個互斥
 //   分支、但仍然維持行首**（例如整個包進 `{#if !isTournament}`，而按鈕在別的分支）
 //   D1 照樣會綠。⇒ 底下改用 svelte 編譯器的 AST **實跑求值**，判的是

@@ -112,7 +112,7 @@ if (chromium) {
           return {
             docW: document.documentElement.scrollWidth, winW: window.innerWidth,
             rows: rows.map((x) => {
-              const acts = x.querySelector('.acts');
+              const acts = x.querySelector('.acts-more') || x.querySelector('.acts');   // ⭐v6.774 展開的那排在同一列的下面，主要按鈕仍在 ⇒ 展開時量展開那一排
               const isMore = !!x.querySelector('.acts-more');
               const cs = acts ? getComputedStyle(acts) : getComputedStyle(x);
               const btns = [...(acts || x).querySelectorAll('button')]
@@ -147,6 +147,10 @@ if (chromium) {
       const norm = await measure(320, 568);
       const more = await measure(320, 568, { openMore: true });
       const wide = await measure(375, 812);
+      // 正對照：真的把按鈕加寬後重量（不是改算式）
+      const FAT = '.fr-panel .row button { padding-left: 45px !important; padding-right: 45px !important; }';
+      const moreOk = (m, d) => m.btns.length >= 4 && m.btns.every((b) => b.w <= m.inner) && d.docW <= d.winW;
+      const fatN = await measure(320, 568, { extraCss: FAT }), fatM = await measure(320, 568, { openMore: true, extraCss: FAT.replaceAll('45px', '160px') });
       const show = (d) => d.rows.map((r) => `${r.nick}:${r.slack}/${r.need}`).join(' ');
 
       T('B0. 掃描器下限：量到 8 列、每一列都有按鈕（盤面真的搭起來了）', () => {
@@ -174,11 +178,8 @@ if (chromium) {
         assert.ok(Math.abs(t.w - j.w) < 0.5, `錦標賽=${t.w} vs 加入房間=${j.w} —— 不同寬（縮字沒縮到位）`);
       });
       T('B5.【正對照】把按鈕撐寬 20px，B1 的判準必須抓得到（防空真）', () => {
-        // 沒有這一條，B1 在「量不到按鈕」或「判準寫壞」時會恆綠。
-        // ⚠ 這裡不重新 measure（async），改用同一份判準函式餵一個人工加寬的樣本。
-        const fake = JSON.parse(JSON.stringify(norm.rows[2]));   // 錦標賽那一列
-        fake.sum += 40; fake.slack = +(fake.inner - fake.sum).toFixed(2);
-        assert.ok(fake.slack < fake.need, '判準對「明顯超支」的樣本竟然放行 ⇒ B1 是恆真式');
+        // 沒有這一條，B1 在「量不到按鈕」或「判準寫壞」時會恆綠。⭐v6.774 改成真的加寬再量。
+        assert.ok(fatN.rows.some((r) => r.slack < r.need), '真的加寬之後判準仍全部放行 ⇒ B1 是恆真式：' + show(fatN));
       });
       T('B6.【v6.415 起為正式判準】「更多」展開列在 320 寬也必須有足夠餘裕', () => {
         // ⭐⭐v6.415：站長裁示採 (a)「拿掉『💬 私聊』的 emoji」⇒ 餘裕 0.02px → 14px（門檻 12）。
@@ -186,18 +187,17 @@ if (chromium) {
         //   （白名單必須附行為端證明＝安慰劑型態 7；現在連白名單都不需要了。）
         const m = more.rows.find((r) => r.isMore);
         assert.ok(m, '量不到展開列 ⇒ 掃描器壞了（「更多」沒按開？）');
-        assert.ok(m.slack >= m.need,
-          `展開列餘裕不足：${m.slack} < ${m.need}（按鈕文字變長了？）`);
+        // ⭐v6.774（Rule 40）：展開列改成自己一整排、放不下就折到下一行（五顆：名片、私聊、備註名、解除、封鎖）
+        //   ⇒ 意圖改守「每顆都放得進這一列、不會橫向捲動」；一般狀態仍由 B1／B2 守單行。
+        assert.ok(moreOk(m, more), `展開列有按鈕超出寬度：${JSON.stringify(m.btns)}`);
         assert.strictEqual(more.rows.filter((r) => r.isMore).length, 1, '展開列不只一列（一次只能展開一列）');
         // 展開狀態下，其他列也必須守 B1
         const others = more.rows.filter((r) => !r.isMore && r.slack < r.need).map((r) => r.nick);
         assert.deepStrictEqual(others, [], '展開狀態下，**其他**列也超支了：' + others.join('、'));
       });
       T('B6b.【正對照】把展開列的按鈕撐寬，B6 的判準必須抓得到（防恆真）', () => {
-        const m = more.rows.find((r) => r.isMore);
-        const fake = JSON.parse(JSON.stringify(m));
-        fake.sum += 40; fake.slack = +(fake.inner - fake.sum).toFixed(2);
-        assert.ok(fake.slack < fake.need, '判準對「明顯超支」的展開列竟然放行 ⇒ B6 是恆真式');
+        const m = fatM.rows.find((r) => r.isMore);
+        assert.ok(m && !moreOk(m, fatM), '真的加寬之後展開列仍放行 ⇒ B6 是恆真式');
       });
       T('B6c. ⭐ 私聊按鈕不得再加上 emoji（那正是 320 寬超支的原因）', () => {
         const src = readFileSync(join(ROOT, 'src/lib/friends/FriendsPanel.svelte'), 'utf8');
