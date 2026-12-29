@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = '548e2948e961191358da3aba78b57d96cb2dc80e';   // v6.773（上一版）
+const PREV_SHA = 'dbf6b1003078a671810fc4adf6d227b5a7450edf';   // v6.774（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,22 +763,23 @@ const PREV_SHA = '548e2948e961191358da3aba78b57d96cb2dc80e';   // v6.773（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.774 前移：PREV_SHA 從 548e2948（v6.773）起算。
+  // ⚠⚠ v6.775 前移：PREV_SHA 從 dbf6b100（v6.774）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.774：好友觀戰與邀請：好友模組與元件、對戰頁、room-oracle／room 的 joinRoom want、oracle-client 收件碼比對、service-worker 推播點擊。
+  // ⭐v6.775：好友邀請複審修正（進場判準、入座重驗、收件先後、推播點擊）與頁面載入失敗的自救（load-rescue、hooks.client、+error）。
+  'src/hooks.client.ts',
   'src/lib/friends/FriendInvitePref.svelte',
   'src/lib/friends/FriendsPanel.svelte',
   'src/lib/friends/RoomInviteFriends.svelte',
-  'src/lib/friends/RoomInvitePrompt.svelte',
   'src/lib/friends/friend-go.ts',
-  'src/lib/friends/friend-rooms.ts',
   'src/lib/friends/friends-api.ts',
   'src/lib/friends/room-invite.ts',
   'src/lib/game/oracle-client.ts',
   'src/lib/game/room-oracle.ts',
   'src/lib/game/room.ts',
+  'src/lib/load-rescue.ts',
+  'src/lib/notify.ts',
   'src/lib/version.ts',
-  'src/routes/friends/+page.svelte',
+  'src/routes/+error.svelte',
   'src/routes/game/+page.svelte',
   'src/service-worker.ts',
   'static/changelog-archive.html',
@@ -786,6 +787,29 @@ const PREV_ALLOWED = [
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.774）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.774 前移：PREV_SHA 從 548e2948（v6.773）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.774：好友觀戰與邀請：好友模組與元件、對戰頁、room-oracle／room 的 joinRoom want、oracle-client 收件碼比對、service-worker 推播點擊。
+//   'src/lib/friends/FriendInvitePref.svelte',
+//   'src/lib/friends/FriendsPanel.svelte',
+//   'src/lib/friends/RoomInviteFriends.svelte',
+//   'src/lib/friends/RoomInvitePrompt.svelte',
+//   'src/lib/friends/friend-go.ts',
+//   'src/lib/friends/friend-rooms.ts',
+//   'src/lib/friends/friends-api.ts',
+//   'src/lib/friends/room-invite.ts',
+//   'src/lib/game/oracle-client.ts',
+//   'src/lib/game/room-oracle.ts',
+//   'src/lib/game/room.ts',
+//   'src/lib/version.ts',
+//   'src/routes/friends/+page.svelte',
+//   'src/routes/game/+page.svelte',
+//   'src/service-worker.ts',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.773）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.773 前移：PREV_SHA 從 3c2d9455（v6.772）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -871,93 +895,6 @@ const PREV_ALLOWED = [
 //   'static/covers/SVQP.webp',
 //   'static/covers/svhk.webp',
 //   'static/covers/svhm.webp',
-//   'static/site-version.txt',
-// ── 上一版（v6.771）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.771 前移：PREV_SHA 從 4dc71b46（v6.770）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.771：引擎規則總修（站長 2026-12-27 逐題判定 33 題）；卡片詳情大圖退路。
-//   'src/lib/cards/cover-url.ts',
-//   'src/lib/decks/deck-image.ts',
-//   'src/lib/game/ai-eval.ts',
-//   'src/lib/game/ai.ts',
-//   'src/lib/game/as-of-declaration.ts',
-//   'src/lib/game/effects.ts',
-//   'src/lib/game/effects/_shared.ts',
-//   'src/lib/game/effects/cards/draw_supporters.ts',
-//   'src/lib/game/effects/cards/energy_cards.ts',
-//   'src/lib/game/effects/cards/items_misc.ts',
-//   'src/lib/game/effects/cards/m5_j_coverage_fix.ts',
-//   'src/lib/game/effects/cards/m5_preview.ts',
-//   'src/lib/game/effects/cards/m6_wave10.ts',
-//   'src/lib/game/effects/cards/m6a_wave3.ts',
-//   'src/lib/game/effects/cards/m6a_wave4.ts',
-//   'src/lib/game/effects/cards/m6a_wave5.ts',
-//   'src/lib/game/effects/cards/m7_wave2.ts',
-//   'src/lib/game/effects/cards/m7_wave3.ts',
-//   'src/lib/game/effects/cards/maroon_dragon_deck.ts',
-//   'src/lib/game/effects/cards/mega_decks.ts',
-//   'src/lib/game/effects/cards/pokemon_search.ts',
-//   'src/lib/game/effects/cards/six_decks.ts',
-//   'src/lib/game/effects/cards/slowking_lucario_deck.ts',
-//   'src/lib/game/effects/cards/supporters_gust.ts',
-//   'src/lib/game/effects/cards/tools.ts',
-//   'src/lib/game/effects/cards/v155_attacks.ts',
-//   'src/lib/game/effects/cards/v158_energy_chain.ts',
-//   'src/lib/game/effects/cards/v168_supporters.ts',
-//   'src/lib/game/effects/cards/v169_supporters.ts',
-//   'src/lib/game/effects/cards/v172_hij_batch.ts',
-//   'src/lib/game/effects/cards/v2348_j_mark_batch.ts',
-//   'src/lib/game/effects/cards/v2353_j_mark_batch.ts',
-//   'src/lib/game/effects/cards/v2359_j_mark_batch.ts',
-//   'src/lib/game/effects/cards/v2380_j_attacks_batch.ts',
-//   'src/lib/game/effects/cards/v2401_i_wave2_draw_swap_search.ts',
-//   'src/lib/game/effects/cards/v2490_i_wave3a_conditional.ts',
-//   'src/lib/game/effects/cards/v2500_i_wave3b_discard.ts',
-//   'src/lib/game/effects/cards/v2510_i_wave3c_status_self.ts',
-//   'src/lib/game/effects/cards/v2540_i_wave4_misc.ts',
-//   'src/lib/game/effects/cards/v2550_i_wave5_meta.ts',
-//   'src/lib/game/effects/cards/v2610_i_wave11_misc4.ts',
-//   'src/lib/game/effects/cards/v2630_i_wave13_misc6.ts',
-//   'src/lib/game/effects/cards/v2660_i_wave16_misc9.ts',
-//   'src/lib/game/effects/cards/v2750_h_wave2_full.ts',
-//   'src/lib/game/effects/cards/v2760_h_wave3_complex.ts',
-//   'src/lib/game/effects/cards/v2930_high_use_abilities.ts',
-//   'src/lib/game/effects/cards/v2995_g4_wave1.ts',
-//   'src/lib/game/effects/cards/v3000_g3_wave2.ts',
-//   'src/lib/game/effects/cards/v3050_deferred_wave_a.ts',
-//   'src/lib/game/effects/cards/v6191_new_printings.ts',
-//   'src/lib/game/effects/cards/white_lily_akamatsu.ts',
-//   'src/lib/game/effects/swap-immune.ts',
-//   'src/lib/game/engine.ts',
-//   'src/lib/game/selection-ui.ts',
-//   'src/lib/game/trainer-target-registry.ts',
-//   'src/lib/game/types.ts',
-//   'src/lib/game/usable-gates.ts',
-//   'src/lib/img-retry.ts',
-//   'src/lib/version.ts',
-//   'src/routes/card/[id]/+page.svelte',
-//   'src/routes/cards/+page.svelte',
-//   'src/routes/decks/+page.svelte',
-//   'src/routes/game/+page.svelte',
-//   'src/routes/game/MobilePortraitBattle.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.770）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.770 前移：PREV_SHA 從 912cc945（v6.769）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.770：卡圖退路、Google 登入按鈕、下載牌組圖；引擎規則與卡牌效果不動。
-//   'src/lib/auth/GoogleAuthButton.svelte',
-//   'src/lib/auth/in-app-browser.ts',
-//   'src/lib/cards/thumb.ts',
-//   'src/lib/decks/deck-image.ts',
-//   'src/lib/img-retry.ts',
-//   'src/lib/version.ts',
-//   'src/routes/decks/+page.svelte',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
 //   'static/site-version.txt',
 T('★★[玩家端零改動] src/ 與 static/ 的工作樹內容，相對上一版只有 ' + [...PREV_ALLOWED].sort().join(',') + ' 不同', () => {
   if (!hasBaseCommit(ROOT, PREV_SHA)) { shallowSkip('v6272 ⑩ 玩家端逐檔 blob 比對', '需要歷史 commit'); return; }

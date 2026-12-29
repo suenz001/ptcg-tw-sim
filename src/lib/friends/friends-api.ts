@@ -63,6 +63,8 @@ export interface FriendPlay {
   priv: boolean;
   /** 跟我在同一間房。 */
   mine: boolean;
+  /** ⭐v6.775 房間建立時間（進房那一刻核對是不是同一間；沒有＝0）。 */
+  made: number;
 }
 const PLAY_KINDS = ['join', 'watch', 'twatch', 'wait', 'busy', 'free', 'unknown'];
 
@@ -371,7 +373,7 @@ function toRow(r: Record<string, unknown>): FriendRow {
   if (r.play && typeof r.play === 'object') {
     const p = r.play as Record<string, unknown>;
     const k = PLAY_KINDS.includes(p.k as string) ? (p.k as FriendPlay['k']) : 'unknown';
-    row.play = { k, room: toStr(p.room, ''), name: toStr(p.name, ''), host: toStr(p.host, ''), priv: p.priv === 1, mine: p.mine === 1 };
+    row.play = { k, room: toStr(p.room, ''), name: toStr(p.name, ''), host: toStr(p.host, ''), priv: p.priv === 1, mine: p.mine === 1, made: typeof p.made === 'number' ? p.made : 0 };
     if ((k === 'join' || k === 'watch' || k === 'twatch') && !row.play.room) row.play.k = 'busy';
   }
   return row;
@@ -542,43 +544,31 @@ export const FRIENDS_ROOM_INVITE_UNSUPPORTED_MSG = '伺服器還沒有提供「�
 /**
  * POST /api/friends/room-invite {fid, roomId} —— 把好友邀請進我坐著的那間等待中的一般對戰房。
  * 伺服器會驗：是好友、我坐在那間房、房間收得下；對方在線上大廳時，下一次房間列表更新就會跳出確認視窗。
- * ⭐v6.774 kind：duel 邀請對戰、watch 邀請觀戰；3 分鐘有效。reach＝有沒有送出推播（對方關掉通知、沒登記都是 false，不透露原因）。
+ * ⭐v6.774 kind：duel 邀請對戰、watch 邀請觀戰；3 分鐘有效。對方收不收得到（封鎖、關通知、忙碌、收件匣滿）一律不說。
  */
-export async function sendRoomInvite(ctx: FriendsCtx, fid: string, roomId: string, kind: 'duel' | 'watch' = 'duel'): Promise<FriendsResult<{ id: string; ttlSec: number; reach: boolean }>> {
+export async function sendRoomInvite(ctx: FriendsCtx, fid: string, roomId: string, kind: 'duel' | 'watch' = 'duel'): Promise<FriendsResult<{ id: string; ttlSec: number }>> {
   if (!/^[0-9a-f]{8,32}$/.test(fid)) return fail('rejected', '找不到這位好友，請重新整理好友名單。', 'bad-fid', 0);
   const code = String(roomId || '').trim().toUpperCase();
   if (!/^[A-Z0-9]{3,16}$/.test(code)) return fail('rejected', '房號不正確。', 'bad-room', 0);
-  const r = await requestJson<Record<string, unknown>>(ctx, '/api/friends/room-invite', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fid, roomId: code, v: 2, kind }),
-  }, { noNeg: true });
+  const r = await postInvite(ctx, '/api/friends/room-invite', { fid, roomId: code, v: 2, kind });
   if (!r.ok) return r;
-  return { ok: true, data: { id: toStr(r.data.id, ''), ttlSec: typeof r.data.ttlSec === 'number' ? r.data.ttlSec : 60, reach: r.data.reach === true } };
+  return { ok: true, data: { id: toStr(r.data.id, ''), ttlSec: typeof r.data.ttlSec === 'number' ? r.data.ttlSec : 60 } };
 }
 /** ⭐v6.774 共用的 POST（好友邀請相關；不寫負向快取：舊伺服器少這幾支不代表沒有好友功能）。 */
 function postInvite(ctx: FriendsCtx, path: string, body: unknown): Promise<FriendsResult<Record<string, unknown>>> {
-  // 斷線卡住時 15 秒放棄（按「接受」期間大廳的按鈕是鎖住的）。伺服器沒收到的話邀請還在，可以再按；已收到但回應遺失的話邀請會消失，要請好友再邀一次。舊瀏覽器沒有這個功能 ⇒ 照舊等瀏覽器自己放棄
+  // 斷線卡住時 15 秒放棄（按「接受」期間大廳的按鈕是鎖住的）。舊瀏覽器沒有這個功能 ⇒ 照舊等瀏覽器自己放棄
   const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined;
   return requestJson<Record<string, unknown>>(ctx, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }, { noNeg: true });
 }
-/** 接受邀請 ⇒ 房號與要坐哪一種位子。對戰位滿了回 code `friends-rinv-full`，再帶 asWatch 送一次就改成觀戰。 */
-export async function acceptRoomInvite(ctx: FriendsCtx, id: string, asWatch = false): Promise<FriendsResult<{ roomId: string; as: 'player' | 'watch' }>> {
-  const r = await postInvite(ctx, '/api/friends/invite-accept', { id, ...(asWatch ? { as: 'watch' } : {}) });
+/** 接受邀請 ⇒ 房號、要坐哪一種位子，以及入座時要核對的房間與邀請人。對戰位滿了回 code `friends-rinv-full`，再帶 asWatch 送一次就改成觀戰。
+ *  回應遺失 ⇒ 馬上再問一次（已經等很久的不再等）：伺服器第一次核准的結果是固定的，重送拿到的是同一個。 */
+export async function acceptRoomInvite(ctx: FriendsCtx, id: string, asWatch = false): Promise<FriendsResult<{ roomId: string; as: 'player' | 'watch'; made: number; by: string }>> {
+  const body = { id, ...(asWatch ? { as: 'watch' } : {}) };
+  const t0 = Date.now();
+  let r = await postInvite(ctx, '/api/friends/invite-accept', body);
+  if (!r.ok && r.kind === 'network' && Date.now() - t0 < 5000) r = await postInvite(ctx, '/api/friends/invite-accept', body);
   if (!r.ok) return r;
-  return { ok: true, data: { roomId: toStr(r.data.roomId, ''), as: r.data.as === 'watch' ? 'watch' : 'player' } };
+  return { ok: true, data: { roomId: toStr(r.data.roomId, ''), as: r.data.as === 'watch' ? 'watch' : 'player', made: typeof r.data.made === 'number' ? r.data.made : 0, by: toStr(r.data.by, '') } };
 }
 /** 收回自己送出的邀請（找不到也算成功）。 */
 export async function cancelRoomInvite(ctx: FriendsCtx, id: string): Promise<void> { await postInvite(ctx, '/api/friends/invite-cancel', { id }); }
-/** 「好友邀請對戰」推播開關（帳號層級，存在伺服器）。讀不到 ⇒ null。 */
-export async function fetchInvitePref(ctx: FriendsCtx): Promise<boolean | null> {
-  const r = await requestJson<Record<string, unknown>>(ctx, '/api/friends/invite-pref', { method: 'GET' }, { noNeg: true });
-  return r.ok ? r.data.on !== false : null;
-}
-export async function saveInvitePref(ctx: FriendsCtx, on: boolean): Promise<boolean> { return (await postInvite(ctx, '/api/friends/invite-pref', { on })).ok; }
-
-/** ⚠ 只給守衛用：把模組層級狀態清乾淨，讓每一條斷言互不污染。 */
-export function __resetFriendsForTest(): void {
-  sessionAvail.clear();
-  dmAvail = { v: 'unknown', at: 0 };
-}

@@ -113,9 +113,11 @@ await T('C3 後台的內容安全規則涵蓋所有外部來源', () => {
 });
 
 // ── D 重啟與告警 ──
-globalThis.db = { collection: () => ({ countDocuments: async () => 1 }) };   // ⭐v6.774 送通知前先確認管理員有登記裝置
-const ops = (buf, flush, ex, opt = {}) => new Function('_rsJobs', '_rsBuf', 'tReplayStepsFlush', 'process', 'app', 'TADMIN', 'sendPushToUids', 'setTimeout', 'setInterval', 'console', between(SRV, 'let _ptClosing = false;', '// <<< v237-shutdown-and-alert') + ';return { ptcgFlushAndExit, ptcgAdminAlert, ptcgDiskCheck };')(
-  opt.jobs ?? new Set(), buf, flush, { exit: ex, on: opt.on ?? (() => {}), uptime: () => opt.up ?? 999, env: { ADMIN_EMAILS: 'a@x, b@x' } }, opt.app ?? { locals: {} }, { auth: () => ({ getUserByEmail: async (e) => { if (e === 'b@x') throw new Error('none'); return { uid: 'U-' + e }; } }) }, opt.push ?? (async () => {}), opt.st ?? (() => ({})), () => ({}), { warn() {} });
+// ⭐v6.775 改成穿過正式的推播函式：一次查詢取訂閱、逐台送
+const subsDb = (n) => ({ collection: () => ({ find: (q) => ({ limit: () => ({ toArray: async () => Array.from({ length: n }, () => ({ _id: 1, sub: q.uid.$in })) }) }), deleteOne: async () => {} }) });
+globalThis.db = subsDb(1);   // ⭐v6.774 送通知前先確認管理員有登記裝置
+const ops = (buf, flush, ex, opt = {}) => new Function('_rsJobs', '_rsBuf', 'tReplayStepsFlush', 'process', 'app', 'TADMIN', '_webpush', 'ptcgBackupCheck', 'setTimeout', 'setInterval', 'console', between(SRV, 'let _ptClosing = false;', '// <<< v237-shutdown-and-alert') + ';return { ptcgFlushAndExit, ptcgAdminAlert, ptcgDiskCheck };')(
+  opt.jobs ?? new Set(), buf, flush, { exit: ex, on: opt.on ?? (() => {}), uptime: () => opt.up ?? 999, env: { ADMIN_EMAILS: 'a@x, b@x' } }, opt.app ?? { locals: {} }, { auth: () => ({ getUserByEmail: async (e) => { if (e === 'b@x') throw new Error('none'); return { uid: 'U-' + e }; } }) }, { sendNotification: async (u, b) => (opt.push ?? (async () => {}))(u, JSON.parse(b)) }, async () => '', opt.st ?? (() => ({})), () => ({}), { warn() {} });
 await T('D1 重啟：先寫完回放才退出；沒東西就立刻退出；寫不完最多等 1.2 秒', async () => {
   let exits = 0, done; const wrote = [], waits = [], sig = [], jobs = new Set(); const buf = new Map([['m1', { steps: [1] }], ['m2', { steps: [] }]]);
   const o = ops(buf, (id) => { wrote.push(id); jobs.add(new Promise((r) => { done = r; })); }, () => { exits++; }, { jobs, on: (k) => sig.push(k), st: (f, ms) => { waits.push(ms); return {}; } });
@@ -131,7 +133,7 @@ await T('D2 告警：1 分鐘內卡住兩次才推播，1 小時最多一次，�
   eq(sent.length, 1); eq(sent[0][0], ['U-a@x']);
   const s2 = [], a2 = { locals: {} }; ops(new Map(), () => {}, () => {}, { app: a2, up: 30, push: async (u) => s2.push(u) }); a2.locals._ptLagAlert(t, 1500); a2.locals._ptLagAlert(t + 1, 1500); await new Promise((r) => setTimeout(r, 10)); eq(s2.length, 0);
   // ⭐v6.774 管理員沒有登記裝置 ⇒ 回 false、不算已通知
-  const s3 = [], db0 = globalThis.db; globalThis.db = { collection: () => ({ countDocuments: async () => 0 }) }; const o3 = ops(new Map(), () => {}, () => {}, { push: async (u) => s3.push(u) }); eq([await o3.ptcgAdminAlert('x', 't', 'b'), s3.length], [false, 0]); globalThis.db = db0; eq(await ops(new Map(), () => {}, () => {}, { push: async (u) => s3.push(u) }).ptcgAdminAlert('x', 't', 'b'), true);
+  const s3 = [], db0 = globalThis.db; globalThis.db = subsDb(0); const o3 = ops(new Map(), () => {}, () => {}, { push: async (u) => s3.push(u) }); eq([await o3.ptcgAdminAlert('x', 't', 'b'), s3.length], [false, 0]); globalThis.db = db0; eq(await ops(new Map(), () => {}, () => {}, { push: async (u) => s3.push(u) }).ptcgAdminAlert('x', 't', 'b'), true);
   if (!SRV.includes('if (lag >= 1000) app.locals._ptLagAlert?.(now, lag);')) throw new Error('卡頓紀錄沒接上告警');
   return SRV.includes('if (pct < 15) void ptcgAdminAlert(') && SRV.includes('setInterval(ptcgDiskCheck, 3600000)');
 });

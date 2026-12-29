@@ -97,7 +97,7 @@ const mkRow = (e1, e2, status) => {
 const mkRoom = (id, status, emails, at) => ({
   _id: id, status, updatedAt: at === undefined ? 100 : at,
   roomName: S_ROOMNAME + '-' + id, hostName: S_HOSTNAME + '-' + id,
-  seats: emails.map((e) => ({ uid: e ? 'uid_' + e : null, email: e })),
+  seats: [...emails, ...Array(8).fill(null)].map((e) => ({ uid: e ? 'uid_' + e : null, email: e })),   // ⭐v6.775 真實房間固定 10 個座位（8 個觀戰位）；沒有觀戰位就進不去 ⇒ 不回房號
   gameState: { log: [S_GAMESTATE, S_GAMESTATE, S_GAMESTATE] },
 });
 const CFG = { _id: 'friendsConfig', enabled: true, dm: true };
@@ -240,7 +240,8 @@ await T('C1 ⭐⭐⭐ **100 個好友 ⇒ rooms 查詢恰 1 次**（固定一發
   const H = buildFriends(FR, { seed: manyFriends(100, 40), dbOpts: { indexes: FULL_IDX, noAutoIndex: true } });
   const r = await list(H);
   assert.strictEqual(r.body.friends.length, 100, '好友數不對：' + r.body.friends.length);
-  assert.strictEqual(r.body.friends.filter((f) => f.roomId).length, 40, '配對到房間的人數不對：' + r.body.friends.filter((f) => f.roomId).length);
+  assert.strictEqual(r.body.friends.filter((f) => f.roomId).length, 20,   /* ⭐v6.775 另外 20 人在「對戰位坐滿的等待房」：進不去 ⇒ 明確 null */ '配對到房間的人數不對：' + r.body.friends.filter((f) => f.roomId).length);
+  assert.strictEqual(r.body.friends.filter((f) => f.play.k === 'watch' || f.play.k === 'busy').length, 40, '40 位在房裡的好友要全部認得出來');
   assert.strictEqual(roomFinds(H.db).length, 1, '⚠⚠ N+1！rooms 查詢了 ' + roomFinds(H.db).length + ' 次');
   console.log('        100 好友 / 40 人在房 ⇒ rooms find = ' + roomFinds(H.db).length + ' 次');
 });
@@ -256,7 +257,7 @@ await T('C3 ⭐⭐ **併發**三發 list（同一輪事件迴圈一起發）⇒ 
   const H = buildFriends(FR, { seed: manyFriends(100, 40), dbOpts: { indexes: FULL_IDX, noAutoIndex: true, ioDelay: true } });
   const rs = await Promise.all([list(H), list(H), list(H)]);
   for (const r of rs) assert.strictEqual(r.code, 200, 'HTTP ' + r.code);
-  for (const r of rs) assert.strictEqual(r.body.friends.filter((f) => f.roomId).length, 40, '併發時有一發的結果不對');
+  for (const r of rs) assert.strictEqual(r.body.friends.filter((f) => f.roomId).length, 20,   /* ⭐v6.775 另外 20 人在「對戰位坐滿的等待房」：進不去 ⇒ 明確 null */ '併發時有一發的結果不對');
   assert.strictEqual(roomFinds(H.db).length, 1, '併發三發竟然查了 ' + roomFinds(H.db).length + ' 次 ⇒ in-flight 沒有合併');
 });
 await T('C4 ⭐ 連續三發（5 秒內）⇒ rooms 仍恰 1 次（共用快照）', async () => {
@@ -325,7 +326,7 @@ await T('E2 ⭐⭐⭐ 房名／房主只准出現在 play（公開房），其�
   const H = buildFriends(FR, { seed: semSeed(), dbOpts: { indexes: FULL_IDX, noAutoIndex: true } });
   const r = await list(H);
   assert.ok(!JSON.stringify(r.body).includes(S_GAMESTATE), '回應裡出現盤面');
-  for (const f of r.body.friends) if (f.play) { assert.ok(Object.keys(f.play).every((k) => ['k', 'room', 'name', 'host', 'priv', 'mine'].includes(k)), 'play 夾帶別的欄位：' + JSON.stringify(f.play)); delete f.play.name; delete f.play.host; }
+  for (const f of r.body.friends) if (f.play) { assert.ok(Object.keys(f.play).every((k) => ['k', 'room', 'name', 'host', 'priv', 'mine', 'made'].includes(k)), 'play 夾帶別的欄位：' + JSON.stringify(f.play)); delete f.play.name; delete f.play.host; }
   const s = JSON.stringify(r.body);
   for (const sen of [S_ROOMNAME, S_HOSTNAME, S_GAMESTATE]) {
     assert.ok(!s.includes(sen), '回應裡出現哨兵「' + sen + '」');
@@ -673,7 +674,7 @@ await T('K1 突變：把 roomId 寫在 status 判斷**之前**（＝所有關係
   }, '非 accepted 的關係竟然帶了 roomId');
 });
 await T('K2 突變：把「答不出來就不寫欄位」改成「一律寫 null」⇒ D2 必紅（client 會全部灰掉、退不回 uid 比對）', async () => {
-  const bad = mutate(FR, 'if (rmap) p.roomId = rmap.get(_oe) || null;', 'p.roomId = (rmap && rmap.get(_oe)) || null;');
+  const bad = mutate(FR, "if (rmap) p.roomId = p.play.k === 'join'", "p.roomId = p.play.k === 'join'");
   await mutantMustBreak('缺索引仍寫 null', async () => {
     const H = buildFriends(bad, { seed: semSeed(), dbOpts: { indexes: NO_ROOM_IDX, noAutoIndex: true } });
     const r = await list(H);

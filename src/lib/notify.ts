@@ -64,6 +64,19 @@ export async function saveNotifyCommunity(on: boolean, api?: (path: string, body
   try { await api('/push/prefs', { notifyCommunity: on, src: 'user' }); clearCommunityDirty(); }
   catch (e) { console.warn('[notify] 社群賽通知偏好送伺服器失敗（本機已記錄，下次進頁會補送）', e); }
 }
+/** ⭐v6.775「好友邀請對戰」推播開關：以伺服器為準，值跟著 syncNotifyCommunity 那一次讀取帶回來（沒讀過 ⇒ 開）。 */
+const KEY_FRIEND_INVITE = 'ptcg_notify_friend_invite';
+/** 偏好剛從伺服器同步回來（面板可能已經開著）。 */
+export const FRIEND_INVITE_EVENT = 'ptcg-friend-invite-pref';
+export function getNotifyFriendInvite(): boolean { return readKey(KEY_FRIEND_INVITE) !== '0'; }
+function keepFriendInvite(on: boolean): void { if (hasWindow()) { try { localStorage.setItem(KEY_FRIEND_INVITE, on ? '1' : '0'); window.dispatchEvent(new Event(FRIEND_INVITE_EVENT)); } catch { /* 忽略 */ } } }
+export async function saveNotifyFriendInvite(on: boolean, api: (path: string, body?: unknown) => Promise<unknown>): Promise<boolean> {
+  try {
+    const r = (await api('/push/prefs', { friendInvite: on })) as { prefs?: { friendInvite?: boolean } } | null;
+    if (r?.prefs?.friendInvite !== on) return false;   // 舊伺服器不認得這個欄位
+    keepFriendInvite(on); return true;
+  } catch { return false; }
+}
 function clearCommunityDirty(): void {
   if (hasWindow()) { try { localStorage.removeItem(KEY_COMMUNITY_DIRTY); } catch { /* 忽略 */ } }
 }
@@ -93,9 +106,10 @@ export async function syncNotifyCommunity(api: (path: string, body?: unknown) =>
       clearCommunityDirty();
       return on;
     }
-    type SrvPrefs = { prefsApi?: number; known?: boolean; notifyCommunity?: boolean };
+    type SrvPrefs = { prefsApi?: number; known?: boolean; notifyCommunity?: boolean; friendInvite?: boolean };
     const srv = (await api('/push/prefs')) as SrvPrefs | null;
     if (!srv || srv.prefsApi !== 1) return null;
+    if (typeof srv.friendInvite === 'boolean') keepFriendInvite(srv.friendInvite);
     if (srv.known === true && typeof srv.notifyCommunity === 'boolean') {
       if (hasWindow()) { try { localStorage.setItem(KEY_COMMUNITY, srv.notifyCommunity ? '1' : '0'); } catch { /* 忽略 */ } }
       return srv.notifyCommunity;
@@ -539,7 +553,7 @@ export function initNotifyNav(onNavigate: (url: string) => void): () => void {
   // ⭐v6.467 回傳移除函式：對戰頁每次掛載都會呼叫一次，不移除就會一直疊（點一次通知導頁好幾次）。
   const handler = (ev: MessageEvent) => {
     const d = ev.data as { type?: string; url?: string } | null;
-    if (d && d.type === 'ptcg-notify-nav' && d.url) onNavigate(d.url);
+    if (d && (d.type === 'ptcg-notify-nav' || d.type === 'ptcg-friend-invite') && d.url) onNavigate(d.url);
   };
   try {
     navigator.serviceWorker.addEventListener('message', handler);

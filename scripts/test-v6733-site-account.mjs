@@ -200,7 +200,7 @@ chk('D5 名片編輯器、好友名單、通知卡各只出現一次，而且都
 // ⭐v6.774（Rule 40）：按鈕改由伺服器決定、任何頁面都有 ⇒ 觀測點換成共用的 friendGo；意圖（房間／對戰中不給走、按了先收起面板）不變。
 const GO = R('src/lib/friends/friend-go.ts');
 chk('D6 好友名單的加入／觀戰／邀請走共用的 friendGo：房間、對戰、配對中不放行，按了先收起面板',
-  /ongo=\{friendGo\}/.test(sFr) && /navBlocked\) return '/.test(GO) && /casual\?\.state\.view \|\| v\.ranked\?\.state\.view\) return '/.test(GO)
+  /ongo=\{friendGo\}/.test(sFr) && /navBlocked\) return '/.test(GO) && /if \(hubBusy\(v\)\) return '/.test(GO) && /s\.busy \|\| s\.answering \|\| s\.entered \|\| \(!!s\.view/.test(GO)   /* ⭐v6.775 剛按下、正在進場也算忙 */
   && GO.indexOf('if (why) return why;') > 0 && GO.indexOf('if (why) return why;') < GO.indexOf('accountPanel.set(null);') && GO.indexOf('accountPanel.set(null);') < GO.indexOf('host?.(at)'));
 chk('D7 錦標賽分頁：「👥 好友」分頁拿掉、「🪪 個人」改「📈 戰績」', !/tSwitchTab\('friends'\)/.test(G) && !/>🪪 個人</.test(G) && count(G, ">📈 戰績</button>") === 1
   && !/\{:else if tTab === 'friends'\}/.test(G));

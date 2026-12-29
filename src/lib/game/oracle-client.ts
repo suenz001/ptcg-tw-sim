@@ -1210,14 +1210,16 @@ export async function oracleListRoomsCombined(
   //   ⚠ 走 globalThis 上的掛勾、不 import：多支舊守衛把本檔（或這支函式原文）轉成 CJS／new Function 實跑
   //     （test-v6217、test-v6245、test-v6246、test-v6392…），多一個 import 就會在那裡變成 require 而炸掉。
   //     掛勾由 room-invite.ts 載入時自己掛上；沒掛（舊守衛、還沒載入）⇒ 行為與舊版逐字相同。
-  const _rih = (globalThis as { __ptcgRoomInviteHook?: { probeQuery?: () => string; ingest?: (raw: unknown, sentWith?: string) => void } }).__ptcgRoomInviteHook;
-  const _ivq = _rih && typeof _rih.probeQuery === 'function' ? _rih.probeQuery() : '';
+  const _rih = (globalThis as { __ptcgRoomInviteHook?: { probeQuery?: () => string; ticket?: () => { q: string }; ingest?: (raw: unknown, sent?: unknown) => unknown; same?: (t: unknown) => void } }).__ptcgRoomInviteHook;
+  const _ivt = _rih && typeof _rih.ticket === 'function' ? _rih.ticket() : null;   // ⭐v6.775 先後順序的號碼
+  const _ivq = _ivt ? _ivt.q : _rih && typeof _rih.probeQuery === 'function' ? _rih.probeQuery() : '';
   const q = `?status=${encodeURIComponent('lobby,playing')}${h ? `&h=${encodeURIComponent(h)}` : ''}${_ivq}`;
   const res = await oracleApi<{ rooms: OracleRoom[]; combined?: boolean; h?: string; inv?: unknown } | undefined>(`/api/rooms${q}`);
-  if (res === undefined) return ROOMS_UNCHANGED;                       // 204:內容沒變
+  if (res === undefined) { if (_ivt && _rih && typeof _rih.same === 'function') { try { _rih.same(_ivt); } catch { /* 不影響大廳列表 */ } } return ROOMS_UNCHANGED; }   // 204:內容沒變
   if (!res || res.combined !== true) return ROOMS_COMBINED_UNSUPPORTED; // 舊伺服器/middleware 沒生效
-  if (_rih && typeof _rih.ingest === 'function') { try { _rih.ingest(res.inv, _ivq); } catch { /* 邀請壞掉不影響大廳列表 */ } }
-  return { rooms: Array.isArray(res.rooms) ? res.rooms : [], h: String(res.h ?? '') };
+  let _late = false;   // ⭐v6.775 邀請因為晚到沒採用 ⇒ 這一份的 h 不留，下一發重新拿完整的（否則之後一直 204，邀請就漏了）
+  if (_rih && typeof _rih.ingest === 'function') { try { _late = _rih.ingest(res.inv, _ivt ?? _ivq) === false; } catch { /* 邀請壞掉不影響大廳列表 */ } }
+  return { rooms: Array.isArray(res.rooms) ? res.rooms : [], h: _late ? '' : String(res.h ?? '') };
 }
 
 /**

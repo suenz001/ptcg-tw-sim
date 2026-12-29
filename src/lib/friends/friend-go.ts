@@ -10,6 +10,7 @@ import { goto } from '$app/navigation';
 import { auth } from '$lib/firebase';
 import { accountPage, accountPanel } from '$lib/account/account-store';
 import { matchView } from '$lib/casual-match/match-hub-live';
+import { HUB_KINDS, type HubView } from '$lib/casual-match/match-hub';
 
 export type FriendGoAct = 'join' | 'watch' | 'twatch' | 'duel';
 export interface FriendGo {
@@ -19,6 +20,8 @@ export interface FriendGo {
   /** duel 用 */
   fid?: string;
   nick?: string;
+  /** ⭐v6.775 進房那一刻要核對的房間建立時間（好友名單給的）。 */
+  made?: number;
   /** 版本檢查已經做過（接受邀請前就檢查了）。 */
   gated?: boolean;
   /** 從哪一頁來的（邀請沒有人接受時回去） */
@@ -63,10 +66,13 @@ export function friendGoNavigate(g: FriendGo): boolean {
   return true;
 }
 
+/** 配對中、剛按下開始（還沒有畫面）、已經成立正在進場 ⇒ 都算忙。全站共用這一份。 */
+export function hubBusy(v: HubView): boolean { return HUB_KINDS.some((k) => { const s = v[k]?.state; return !!s && (s.busy || s.answering || s.entered || (!!s.view && s.view.state !== 'idle')); }); }
+
 /** 現在能不能去：回空字串＝可以；否則是要顯示的原因。不會自動取消配對，也不會離開房間或比賽。 */
 export function friendGoBlock(): string {
   const v = get(matchView);
-  if (v.casual?.state.view || v.ranked?.state.view) return '正在配對中，請先取消配對。';
+  if (hubBusy(v)) return '正在配對中，請先取消配對。';
   if (get(accountPage)?.navBlocked) return '你正在房間或對戰中，請先離開。';
   return '';
 }

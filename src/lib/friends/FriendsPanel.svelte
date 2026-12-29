@@ -172,6 +172,7 @@
   onMount(() => {
     // ⚠ 登入狀態要等 Firebase 還原完才知道（v6.026 推播的教訓）；非匿名使用者才發那一發 list。
     const un = onAuthStateChanged(auth, (u) => {
+      if (firebaseUser && u?.uid !== firebaseUser.uid) { seq++; loading = false; list = null; stale = false; failKind = ''; failMsg = ''; }   // ⭐v6.775 換了帳號 ⇒ 上一個人的名單先清掉
       firebaseUser = u;
       authReady = true;
       if (u && !u.isAnonymous) void load();
@@ -237,9 +238,11 @@
   function go(r: FriendRow) {
     const b = friendPlayButton(r.play);
     if (!b?.act || !ongo) return;
-    const g: FriendGo = { act: b.act, room: r.play?.room || undefined, fid: r.fid, nick: r.alias || r.nick };
+    const g: FriendGo = { act: b.act, room: r.play?.room || undefined, made: r.play?.made || undefined, fid: r.fid, nick: r.alias || r.nick };
     actErr = ongo(g);
   }
+  /** 頭像用名字的第一個字（不抓名片、不發請求）。 */
+  const ini = (r: FriendRow) => [...(r.alias || r.nick).trim()][0] ?? '好';
   function openMore(fid: string) { moreFid = fid; actErr = ''; }
   function closeMore() { moreFid = ''; }
 
@@ -358,7 +361,7 @@
               <li class="row fr-f">
                 <!-- ⭐ v6.296 顯示優先序：有備註名就顯示備註名，並**另外用小字顯示原暱稱**；
                      沒有備註名就只顯示暱稱。⚠ 兩者都是玩家自由輸入 ⇒ 一律走 Svelte 預設 escape。 -->
-                {#if onprofile}<button type="button" class="nick fr-nickbtn" title="查看玩家名片" onclick={() => onprofile?.(r)}>{r.alias || r.nick}</button>{:else}<span class="nick">{r.alias || r.nick}</span>{/if}
+                {#if onprofile}<button type="button" class="nick fr-nickbtn" data-ini={ini(r)} title="查看玩家名片" onclick={() => onprofile?.(r)}>{r.alias || r.nick}</button>{:else}<span class="nick" data-ini={ini(r)}>{r.alias || r.nick}</span>{/if}
                 <span class="spacer"></span>
                 {#if confirmFid === r.fid && confirmKind === 'remove'}
                   <!-- v6.288 站長裁定：解除好友就連對話一起刪 ⇒ 文案必須明講、且不可逆 -->
@@ -627,6 +630,7 @@
   .fr-f > .acts-more { flex-wrap: wrap; justify-content: flex-start; margin: 4px 0 0; }
   .fr-f .fr-join, .fr-f .fr-more { min-height: 40px; }
   .fr-f .fr-join { min-width: 108px; }
+  .fr-f > .nick::before { content: attr(data-ini); display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 8px; border-radius: 50%; vertical-align: middle; font-size: .85rem; font-weight: 700; background: var(--fr-tab-on-to); border: 1px solid var(--fr-tab-on-bd); box-sizing: border-box; color: var(--fr-tab-on-fg); }
   .fr-sub { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
   .fr-nickbtn { justify-self: start; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
   .confirm { font-size: .8rem; color: var(--fr-gold); flex: 1 1 100%; }

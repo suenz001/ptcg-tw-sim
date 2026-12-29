@@ -234,13 +234,29 @@ async function createRoomForUid(
   throw new Error('無法產生唯一房號');
 }
 
+/** ⭐v6.775 這個後端的進房支援「指定座位＋核對房間」（好友的加入／觀戰／邀請只在這裡開放；Firestore 版沒有，見 room.ts）。 */
+export const FRIEND_SEAT_OK = true;
+/** ⭐v6.775 進房前手上的資料（好友名單或邀請）：made＝房間建立時間、by＝邀請人的座位身分。真正坐下的那次交易用最新資料核對。 */
+export interface SeatExpect { made?: number; by?: string }
+/** 純判準（守衛直接實跑）：指定了座位時，這一刻能不能坐。回空字串＝可以。 */
+export function seatIssue(cur: Pick<RoomData, 'status' | 'seats' | 'createdAt' | 'spectatorsAllowed'> & { autoMatch?: boolean }, uid: string, want: 'player' | 'watch', exp: SeatExpect = {}): string {
+  const seats = cur.seats ?? [], mine = findMySeatIdx(seats, uid);
+  if (exp.made && cur.createdAt !== exp.made) return '這個房間已經關閉了';
+  if (cur.status === 'ended') return '此房對戰已結束';
+  if (mine >= 0) return (want === 'player') === (mine < 2) ? '' : (mine < 2 ? '你已經坐在這間房的對戰位' : cur.status !== 'lobby' ? '房間已經開始對戰' : seats[0]?.uid && seats[1]?.uid ? SEAT_FULL_MSG : '');
+  if (exp.by && seats[0]?.uid !== exp.by && seats[1]?.uid !== exp.by) return '邀請你的人已經離開房間';
+  if (cur.status === 'lobby' && cur.autoMatch === true) return '這是配對的房間，開打之後才能觀戰';
+  if (want === 'watch') return cur.spectatorsAllowed === false ? '房主沒有開放觀戰' : '';
+  if (cur.status !== 'lobby') return '房間已經開始對戰';
+  return seats[0]?.uid && seats[1]?.uid ? SEAT_FULL_MSG : '';
+}
 /** ⭐v6.774 want：'player' 只坐對戰位（滿了就丟 SEAT_FULL_MSG，不自動變觀戰）；'watch' 只坐觀戰位；不給＝原本的規則。 */
-export async function joinRoom(roomCode: string, guestName: string, want?: 'player' | 'watch'): Promise<Room> {
+export async function joinRoom(roomCode: string, guestName: string, want?: 'player' | 'watch', exp?: SeatExpect): Promise<Room> {
   const code = roomCode.toUpperCase().trim();
-  return withRoomEntryUid(uid => joinRoomForUid(uid, code, guestName, want));
+  return withRoomEntryUid(uid => joinRoomForUid(uid, code, guestName, want, exp));
 }
 
-async function joinRoomForUid(uid: string, code: string, guestName: string, want?: 'player' | 'watch'): Promise<Room> {
+async function joinRoomForUid(uid: string, code: string, guestName: string, want?: 'player' | 'watch', exp?: SeatExpect): Promise<Room> {
   const room = await oracleGetRoom(code);
   if (!room) throw new Error('找不到房間，請確認房號');
   const data = room as unknown as RoomData;
@@ -253,11 +269,14 @@ async function joinRoomForUid(uid: string, code: string, guestName: string, want
     throw new Error('此房對戰中未開放觀戰');
   }
 
-  if (want === 'watch' && data.spectatorsAllowed === false && findMySeatIdx(data.seats ?? [], uid) < 0) throw new Error('房主沒有開放觀戰');   // ⭐v6.774
   return await oracleTx(code, (cur) => {
     const seats = cur.seats ?? [];
     const existingIdx = findMySeatIdx(seats, uid);
-    if (existingIdx >= 0) {
+    // ⭐v6.775 每一輪交易都用最新的房間重新核對（第一次讀到之後可能已經關觀戰、結束、換人或同房號換了一間）
+    const issue = want ? seatIssue(cur, uid, want, exp) : '';
+    if (issue) throw new Error(issue);
+    const moveUp = want === 'player' && existingIdx >= 2;   // 我在觀戰位、這次要坐對戰位 ⇒ 換過去，原本的觀戰位還回去
+    if (existingIdx >= 0 && !moveUp) {
       // 殘留座位 → 更新名字
       const newSeats = seats.map((s, i) => i === existingIdx ? { ...s, name: guestName } : s);
       return { ...cur, seats: newSeats, memberUids: computeMemberUids(newSeats) };
@@ -281,6 +300,7 @@ async function joinRoomForUid(uid: string, code: string, guestName: string, want
     // v4.961：寫入 sign-in email
     const myEmail = auth.currentUser?.email ?? null;
     const newSeats = seats.map((s, i) => {
+      if (moveUp && i === existingIdx) return { ...s, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
       if (i !== targetIdx) return s;
       return { ...s, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
     });
@@ -484,7 +504,7 @@ export async function closeRoomIfAlone(roomCode: string): Promise<boolean> {
     await oracleTx(roomCode.toUpperCase(), (cur) => {
       const seats = cur.seats ?? [];
       const i = findMySeatIdx(seats, uid);
-      if (cur.status !== 'lobby' || i < 0 || seats.some((s, k) => k !== i && !!s?.uid)) throw KEEP;
+      if (cur.status !== 'lobby' || i < 0 || cur.hostUid !== uid || seats.some((s, k) => k !== i && !!s?.uid)) throw KEEP;
       const ns = seats.map((s, k) => (k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
       return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
     }, { expectedUid: uid });

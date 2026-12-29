@@ -22,7 +22,10 @@
 export interface RoomInvite {
   /** 邀請識別碼（同一筆邀請重複收到不會重複跳窗）。 */
   id: string;
+  /** 舊伺服器才有；新伺服器按接受、核對過才給房號 ⇒ 空字串。 */
   roomId: string;
+  /** 好友關係的編號（跟好友名單同一個）⇒ 要邀請的人剛好也邀了我時，直接接受他那一筆，不必再開一間房。 */
+  fid: string;
   /** 邀請人顯示名稱（房間座位上的名字）。 */
   from: string;
   /** ⭐v6.774 對戰邀請或觀戰邀請（舊伺服器沒有這個欄位 ⇒ 對戰）。 */
@@ -39,12 +42,25 @@ export const ROOM_INVITE_MAX_TTL_MS = 180_000;
 
 // ── 模組層狀態（大廳列表輪詢讀寫；畫面訂閱）──────────────────────────────────
 let probeKey: string | null = null;
+// ⭐v6.775 兩個來源（大廳列表、/event）共用一個先後順序：每送出一發就領一個號碼，回來時號碼比已採用的舊 ⇒ 丟掉。
+//   epoch：每次登入（含同一帳號登出再登入）加一，舊登入送出的回應全部作廢。
+let epoch = 0, sentSeq = 0, appliedSeq = 0;
+export interface InviteTicket { q: string; epoch: number; seq: number }
+/** 送出一發之前領號碼；q 是要多帶的參數（沒有收件碼 ⇒ 空字串）。 */
+export function inviteTicket(): InviteTicket { return { q: roomInviteProbeQuery(), epoch, seq: ++sentSeq }; }
+function fresh(t: InviteTicket): boolean {
+  if (!probeKey || t.epoch !== epoch || t.q !== roomInviteProbeQuery() || t.seq < appliedSeq) return false;
+  appliedSeq = t.seq;
+  return true;
+}
 let current: RoomInvite[] = [];
 const listeners = new Set<(list: RoomInvite[]) => void>();
 
 /** 設定（或清掉）這個瀏覽器的收件碼。null ⇒ 大廳輪詢不帶 iv（＝收不到邀請，也不多送任何位元組）。 */
 export function setRoomInviteProbe(key: string | null): void {
-  probeKey = key && /^[0-9a-f]{24}$/.test(key) ? key : null;
+  const next = key && /^[0-9a-f]{24}$/.test(key) ? key : null;
+  if (next !== probeKey) { epoch++; appliedSeq = sentSeq; }
+  probeKey = next;
   if (!probeKey && current.length) { current = []; emit(); }
 }
 
@@ -70,9 +86,9 @@ export function sanitizeRoomInvites(raw: unknown, now: number): RoomInvite[] {
     const roomId = typeof o.roomId === 'string' ? o.roomId.toUpperCase() : '';
     const from = typeof o.from === 'string' ? o.from.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '';
     const ttl = typeof o.ttl === 'number' && Number.isFinite(o.ttl) ? Math.max(0, Math.min(ROOM_INVITE_MAX_TTL_MS, o.ttl)) : 0;
-    if (!/^[0-9a-z]{4,40}$/.test(id) || !/^[A-Z0-9]{3,16}$/.test(roomId) || ttl <= 0) continue;
+    if (!/^[0-9a-z]{4,40}$/.test(id) || (roomId && !/^[A-Z0-9]{3,16}$/.test(roomId)) || ttl <= 0) continue;
     const txt = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '');
-    out.push({ id, roomId, from: from || '好友', kind: o.kind === 'watch' ? 'watch' : 'duel', room: txt(o.room), host: txt(o.host), expAt: now + ttl });
+    out.push({ id, roomId, fid: typeof o.fid === 'string' && /^[0-9a-f]{8,32}$/.test(o.fid) ? o.fid : '', from: from || '好友', kind: o.kind === 'watch' ? 'watch' : 'duel', room: txt(o.room), host: txt(o.host), expAt: now + ttl });
     if (out.length >= 5) break;
   }
   return out;
@@ -82,25 +98,18 @@ export function sanitizeRoomInvites(raw: unknown, now: number): RoomInvite[] {
  * 大廳列表輪詢收到 200 回應時呼叫（伺服器回 204 ⇒ 不呼叫，沿用上一份，靠 expAt 自己過期）。
  * 回應裡沒有 `inv` ＝ 此刻沒有給我的邀請。
  */
-export function ingestRoomInvites(raw: unknown, now: number = Date.now(), sentWith?: string): void {
-  if (!probeKey || (sentWith !== undefined && sentWith !== roomInviteProbeQuery())) return;   // ⭐v6.774 送出那一發之後換了帳號 ⇒ 丟掉
-  const next = sanitizeRoomInvites(raw, now);
-  if (next.length === 0 && current.length === 0) return;
-  current = next;
-  emit();
+export function ingestRoomInvites(raw: unknown, now: number = Date.now(), sent?: InviteTicket | string): boolean {
+  const late = !!probeKey && !!sent && typeof sent !== 'string' && sent.epoch === epoch && sent.seq < appliedSeq;   // 只是晚到（不是換帳號、沒登入）⇒ 告訴大廳這一份沒採用
+  if (!probeKey || (typeof sent === 'string' ? sent !== roomInviteProbeQuery() : !!sent && !fresh(sent))) return !late;   // ⭐v6.774 送出那一發之後換了帳號 ⇒ 丟掉
+  adopt(sanitizeRoomInvites(raw, now), now);
+  return true;
 }
-
-/**
- * ⭐v6.774 `/api/tournament/event` 順便帶回來的邀請（錦標賽頁、打 AI、看回放時的收件管道；同一發回應，不多查）。
- *   大廳自己的輪詢也在跑時（lobby=true）只補沒有的，不清掉大廳那一份 —— 兩條來源誰先回來都不會把邀請弄丟。
- *   key：送出那一發時的收件碼；中途換帳號 ⇒ 整份丟掉。
- */
-export function ingestEventInvites(raw: unknown, key: string, lobby: boolean, now: number = Date.now()): void {
-  if (!probeKey || key !== roomInviteProbeQuery()) return;
-  const got = sanitizeRoomInvites(raw, now);
-  const next = lobby ? [...current, ...got.filter((g) => !current.some((c) => c.id === g.id))] : got;
+/** ⭐v6.774 `/api/tournament/event` 順便帶回來的邀請（錦標賽頁、打 AI、看回放時的收件管道；同一發回應，不多查）。⭐v6.775 兩邊給的都是完整清單 ⇒ 較新的那一發整份取代。 */
+export function ingestEventInvites(raw: unknown, t: InviteTicket, now: number = Date.now()): void { if (fresh(t)) adopt(sanitizeRoomInvites(raw, now), now); }
+function adopt(next: RoomInvite[], now: number): void {
   if (next.length === 0 && current.length === 0) return;
-  current = next;
+  // 同一筆沿用比較早到期的那個時間（回應慢的那一發算出來的會偏晚）
+  current = next.map((n) => { const o = current.find((c) => c.id === n.id); return o && o.expAt > now && o.expAt < n.expAt ? { ...n, expAt: o.expAt } : n; });
   emit();
 }
 
@@ -145,7 +154,7 @@ export function pickRoomInvite(
   for (let i = invites.length - 1; i >= 0; i--) {
     const inv = invites[i];
     if (!inv || inv.expAt <= now || dismissed.has(inv.id)) continue;
-    const room = byId.get(inv.roomId);
+    const room = inv.roomId ? byId.get(inv.roomId) : undefined;
     if (!room) {
       if (!inv.host) continue;   // 舊伺服器：一定要在列表裡找得到
       return { invite: inv, roomName: inv.room || inv.host, hostName: inv.host };
@@ -171,9 +180,9 @@ export function pickRoomInvite(
  * （遊戲頁靜態 import 本模組，大廳輪詢開始前一定已經掛好。）
  */
 export const ROOM_INVITE_HOOK_KEY = '__ptcgRoomInviteHook';
-(globalThis as Record<string, unknown>)[ROOM_INVITE_HOOK_KEY] = { probeQuery: roomInviteProbeQuery, ingest: (raw: unknown, sentWith?: string) => ingestRoomInvites(raw, Date.now(), sentWith) };
+(globalThis as Record<string, unknown>)[ROOM_INVITE_HOOK_KEY] = { probeQuery: roomInviteProbeQuery, ticket: inviteTicket, ingest: (raw: unknown, t?: InviteTicket | string) => ingestRoomInvites(raw, Date.now(), t), same: (t: InviteTicket) => { fresh(t); } };
 
 /** ⚠ 只給守衛用。 */
 export function __resetRoomInvitesForTest(): void {
-  probeKey = null; current = []; listeners.clear();
+  probeKey = null; current = []; listeners.clear(); epoch++; sentSeq = appliedSeq = 0;
 }

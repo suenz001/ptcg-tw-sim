@@ -268,14 +268,20 @@ sw.addEventListener('notificationclick', (event) => {
   const url = finv ? new URL('game?finv=' + finv, resolveClickUrl(sw.registration.scope)).href : resolveClickUrl(sw.registration.scope);
   event.waitUntil((async () => {
     const cs = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // ⭐v6.775 好友邀請：先找開著的對戰頁／錦標賽頁，由它檢查能不能進去（正在對戰就不會換頁）；都沒有 ⇒ 另開一個視窗，不蓋掉別的頁面還沒存的內容。
+    //   用新的訊息種類：舊版網頁不認得就忽略，邀請仍會從它原本的輪詢出現。
+    if (finv) {
+      const pages = cs.filter((c) => c.url.startsWith(sw.registration.scope) && /\/(game|tournament)(\.html)?\/?$/.test(new URL(c.url).pathname));
+      const page = pages.find((c) => (c as WindowClient).focused) ?? pages.find((c) => (c as WindowClient).visibilityState === 'visible') ?? pages[0];
+      if (!page) { await sw.clients.openWindow(url); return; }
+      try { await page.focus(); } catch { /* 部分平台 focus 受限 */ }
+      page.postMessage({ type: 'ptcg-friend-invite', url });
+      return;
+    }
     const target = cs.find((c) => c.url.startsWith(sw.registration.scope)) ?? cs[0];
     if (target) {
       try { await target.focus(); } catch { /* 部分平台 focus 受限，仍送導頁訊息 */ }
-      // ⭐v6.774 只有對戰頁與錦標賽頁會處理換頁訊息（正在對戰就不會換）；好友邀請點下去時停在別的頁面 ⇒ 由這裡直接換頁
-      if (finv && !/\/(game|tournament)(\.html)?\/?$/.test(new URL(target.url).pathname)) {
-        const moved = await target.navigate(url).catch(() => null);
-        if (!moved) await sw.clients.openWindow(url);
-      } else target.postMessage({ type: 'ptcg-notify-nav', url });
+      target.postMessage({ type: 'ptcg-notify-nav', url });
     } else {
       await sw.clients.openWindow(url);
     }

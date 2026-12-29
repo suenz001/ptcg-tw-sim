@@ -165,7 +165,7 @@ chk('A2c 輪詢不會多查 DB（邀請中介層不碰 DB）', findsBefore === 0
 const aNoAuth = await invite(null, 'f0000001', 'ROOM1');
 chk('A1a 沒登入 ⇒ 401', aNoAuth.status === 401, aNoAuth.status);
 const aPend = await invite('host@x.com', 'f0000002', 'ROOM1');
-chk('A1b 不是好友（pending）⇒ 403 friends-rinv-not-friends', aPend.status === 403 && aPend.body && aPend.body.code === 'friends-rinv-not-friends', JSON.stringify(aPend));
+chk('A1b 不是好友（pending）⇒ 什麼都不放；回應與一般成功相同（v6.775：不能從回應分辨解除、封鎖、查無此人）', aPend.status === 200 && aPend.body && aPend.body.ok === true && !aPend.body.code, JSON.stringify(aPend));
 skew += 4000;
 const aBad = await invite('host@x.com', 'f0000001', 'ab');
 chk('A1c 房號格式錯 ⇒ 400', aBad.status === 400, aBad.status);

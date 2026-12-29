@@ -65,8 +65,9 @@ function staticChecks(s) {
   };
   // ⭐v6.774 好友觀戰與邀請：確認之後重新檢查帳號與所在位置（比賽可進場、配對成功、已在房間）
   if (gs.includes('async function friendEnter(')) {
-    RECHECK['async function friendEnter('] = [/await uiConfirm\('對戰位已滿[\s\S]*?\n\s*const moved = firebaseUser\?\.uid !== uid0 [^\n]*friendWhere\(\);[^\n]*\n\s*if \(moved\) \{ void uiAlert\(moved\); return false; \}/];
-    RECHECK['async function acceptFriendCommit('] = [/await uiConfirm\('對戰位已滿[\s\S]*?\n\s*const moved = firebaseUser\?\.uid !== c\.uid [^\n]*friendWhere\(\);[^\n]*\n\s*if \(moved\) \{ void uiAlert\(moved\); return; \}/];
+    RECHECK['async function friendSeat('] = [/await uiConfirm\('對戰位已滿[\s\S]*?\n\s*const moved = friendStill\(uid0\);[^\n]*\n\s*if \(moved\) \{ void uiAlert\(moved\); return null; \}/];   // ⭐v6.775 帳號＋進場判準收斂成 friendStill
+    if (!/const friendStill = \(uid: string \| undefined\) => \(firebaseUser\?\.uid !== uid \? '[^']+' : friendWhere\(\)\);/.test(gs)) throw new Error('friendStill 沒有同時核對帳號與進場判準');
+    RECHECK['async function acceptFriendCommit('] = [/await uiConfirm\('對戰位已滿[\s\S]*?\n\s*const moved = friendStill\(c\.uid\);[^\n]*\n\s*if \(moved\) \{ void uiAlert\(moved\); return; \}/];
     RECHECK['async function friendFromPush('] = [/await uiConfirm\('要結束目前這一局[\s\S]*?\n\s*await acceptFriendInvite\(id\);/];
   }
   // 不必重新檢查的（理由寫清楚）：送出的對象在 await 之前就固定成參數，而且伺服器會再驗一次狀態

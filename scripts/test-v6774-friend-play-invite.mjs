@@ -40,8 +40,8 @@ async function mk(rooms, o = {}) {
   app.get('/api/rooms', (q, s) => s.json({ rooms: [], core: 1 }));
   const st0 = app._router.stack; const ev = st0.splice(st0.findIndex((l) => l.route?.path === '/api/tournament/event'), 2);   // 正式主機：好友中介層註冊在前、這些端點在後
   await new Function('app', 'db', 'console', 'return (async()=>{' + RC + '\n})()')(app, db, con);
-  const X = await new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'TADMIN', 'console', 'sendPushToUids', 'return (async()=>{' + FR + '\nreturn { keyFor: _frRinvKeyFor, map: _frRinv };})()')(app, db, fakeTournIdentity, () => false,
-    { apps: [1], auth: () => ({ getUserByEmail: async (e) => { const u = L.find((x) => x.email === e); if (!u) throw new Error('nf'); return { uid: u.uid }; } }) }, con, async (u, p) => { pushes.push([u, p]); });
+  const X = await new Function('app', 'db', 'tournIdentity', 'isTournAdmin', 'TADMIN', 'console', 'ptcgPushTo', 'return (async()=>{' + FR + '\nreturn { keyFor: _frRinvKeyFor, map: _frRinv };})()')(app, db, fakeTournIdentity, () => false,
+    { apps: [1], auth: () => ({ getUserByEmail: async (e) => { const u = L.find((x) => x.email === e); if (!u) throw new Error('nf'); return { uid: u.uid }; } }) }, con, async (u, p) => { if (db._store.get('tournamentPushSubs')?.size && [...db._store.get('tournamentPushSubs').values()].some((x) => u.includes(x.uid))) pushes.push([u, p]); return 1; });
   app._router.stack.push(...ev);
   const srv = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
   const base = 'http://127.0.0.1:' + srv.address().port;
@@ -62,7 +62,7 @@ console.log('A 名單：每位好友可以怎麼按');
   { events: [{ _id: 'E1', status: 'running' }, { _id: 'E2', status: 'running' }], matches: [{ _id: 'm', eventId: 'E1', status: 'playing', p1uid: 'fbi', p2uid: 'zz', roomId: 'T1' }],
     regs: [{ _id: 'E2__fbi', eventId: 'E2', uid: 'fbi', email: 'i@x.com' }, { _id: 'E1__fbi', eventId: 'E1', uid: 'fbi', email: 'i@x.com' }] });
   const r = await S.list(); const p = (k) => r.of(k).play;
-  chk('A1 公開等待房 ⇒ 加入（房號、房名、房主）', JSON.stringify(p('b')) === JSON.stringify({ k: 'join', room: 'JOIN', name: '房JOIN', host: '玩家b' }), p('b'));
+  chk('A1 公開等待房 ⇒ 加入（房號、房名、房主）', JSON.stringify(p('b')) === JSON.stringify({ k: 'join', room: 'JOIN', name: '房JOIN', host: '玩家b', made: S.R.get('JOIN').createdAt }), p('b'));
   chk('A2 公開對戰中 ⇒ 觀戰', p('c').k === 'watch' && p('c').room === 'WATC' && !p('c').priv, p('c'));
   chk('A3 私密房對戰中（好友坐第二位）⇒ 觀戰、標私密、不給房名', p('d').k === 'watch' && p('d').priv === 1 && p('d').room === 'PRIV' && !('name' in p('d')), p('d'));
   chk('A4 私密房還在等人 ⇒ wait，play 與舊欄位 roomId 都不給房號', JSON.stringify(p('e')) === '{"k":"wait"}' && r.of('e').roomId === null && !r.t.includes('PWAI'), r.of('e'));
@@ -84,16 +84,18 @@ console.log('A 名單：每位好友可以怎麼按');
 console.log('B 送邀請');
 {
   const S = await mk([room('RM01', 'lobby', 'a', null, { visible: false }), room('PL01', 'playing', 'a', 'j'), room('BUSY', 'playing', 'c')], { rows: [...'bcdefg'].map((k) => row('a', k)).concat([row('a', 'h', 'blocked', { blockedBy: 'h@x.com' }), row('a', 'i', 'pending'), row('a', 'j')]), subs: [{ _id: 's', uid: 'fbb' }, { _id: 't', uid: 'fbd' }], prefs: [{ _id: 'fbd', friendInvite: false }] });
+  const idle = () => new Promise((ok) => setTimeout(ok, 30));   // 推播在回應之後才送
   const go = async (...x) => { skew += 3100; return S.inv(...x); };
   const r = await go('a', 'b', 'RM01');
-  chk('B1 對戰邀請：180 秒、有 ID、推播一次（只帶種類與 ID，不帶房號）', r.s === 200 && r.b.ttlSec === 180 && r.b.reach === true && S.pushes.length === 1 && S.pushes[0][0][0] === 'fbb' && S.pushes[0][1].kind === 'friend-invite' && S.pushes[0][1].id === r.b.id && !JSON.stringify(S.pushes).includes('RM01'), r.b);
-  chk('B2 對方正在真人對戰 ⇒ 409，不推播', (await go('a', 'c', 'RM01')).b.code === 'friends-rinv-friend-busy' && S.pushes.length === 1);
+  chk('B1 對戰邀請：180 秒、有 ID、推播一次（只帶種類與 ID，不帶房號）', r.s === 200 && r.b.ttlSec === 180 && !('reach' in r.b) && (await idle(), S.pushes.length === 1) && S.pushes[0][0][0] === 'fbb' && S.pushes[0][1].kind === 'friend-invite' && S.pushes[0][1].id === r.b.id && !JSON.stringify(S.pushes).includes('RM01'), r.b);
+  const bz = await go('a', 'c', 'RM01'); await idle();
+  chk('B2 對方正在真人對戰 ⇒ 不推播，回應與一般好友相同（v6.775 不說明對方的狀況）', bz.s === 200 && Object.keys(bz.b).sort().join() === Object.keys(r.b).sort().join() && S.pushes.length === 1, bz.b);
   const d = await go('a', 'd', 'RM01'), h = await go('a', 'h', 'RM01');
-  chk('B3 對方關掉通知 ⇒ 仍成立但 reach=false；被封鎖 ⇒ 回應長得完全一樣、什麼都不放', d.b.reach === false && h.s === 200 && JSON.stringify(Object.keys(d.b).sort()) === JSON.stringify(Object.keys(h.b).sort()) && !(await S.X.map.get(await S.X.keyFor('fbh'))) && S.pushes.length === 1, [d.b, h.b]);
+  await idle(); chk('B3 對方關掉通知 ⇒ 仍成立但不推播；被封鎖 ⇒ 回應長得完全一樣、什麼都不放', d.s === 200 && h.s === 200 && JSON.stringify(Object.keys(d.b).sort()) === JSON.stringify(Object.keys(h.b).sort()) && !(await S.X.map.get(await S.X.keyFor('fbh'))) && S.pushes.length === 1, [d.b, h.b]);
   const h2 = [(skew += 3100, await S.inv('a', 'h', 'RM01')), (skew += 10100, await S.inv('a', 'h', 'NOPE')), (skew += 3100, await S.inv('a', 'h', 'PL01'))].map((x) => x.s + (x.b.code ?? ''));
   const d2 = [(skew += 10100, await S.inv('a', 'd', 'RM01'), skew += 3100, await S.inv('a', 'd', 'RM01')), (skew += 10100, await S.inv('a', 'd', 'NOPE')), (skew += 3100, await S.inv('a', 'd', 'PL01'))].map((x) => x.s + (x.b.code ?? ''));
   chk('B3b 被封鎖的人連續邀請、用不存在的房號、用對戰中的房 ⇒ 錯誤與一般好友相同，分辨不出來', JSON.stringify(h2) === JSON.stringify(d2) && h2[0].startsWith('429'), [h2, d2]);
-  chk('B4 不是好友 ⇒ 403', (await go('a', 'i', 'RM01')).s === 403);
+  { const n4 = [await go('a', 'i', 'RM01'), (skew += 3100, await S.req('POST', '/api/friends/room-invite', 'a', { fid: 'abcdef0123456789', roomId: 'RM01', v: 2, kind: 'duel' }))]; chk('B4 不是好友（待確認、已解除、查無此人）⇒ 與被封鎖完全相同，什麼都不放', n4.every((x) => x.s === 200 && Object.keys(x.b).sort().join() === Object.keys(h.b).sort().join()) && !(await S.X.map.get(await S.X.keyFor('fbi'))), n4.map((x) => x.b)); }
   skew += 3100; const two = await Promise.all([S.inv('a', 'e', 'RM01'), S.inv('a', 'f', 'RM01')]);
   chk('B5 同一瞬間連按兩下 ⇒ 只有一筆成立', two.map((x) => x.s).sort().join() === '200,429', two.map((x) => x.s));
   chk('B6 對戰中不能邀請對戰，但可以邀請觀戰', (await go('a', 'g', 'PL01')).b.code === 'friends-rinv-not-lobby' && (skew += 10100, (await S.inv('a', 'g', 'PL01', 'watch')).s === 200));
@@ -104,7 +106,7 @@ console.log('B 送邀請');
   await M.inv('a', 'b', 'RM01'); const x = await M.inv('b', 'a', 'RM02');
   chk('B9 兩人互邀 ⇒ 後按的人收到 mutual，不成立第二筆', x.s === 409 && x.b.code === 'friends-rinv-mutual' && [...M.X.map.values()].flat().length === 1 && x.b.id === [...M.X.map.values()].flat()[0].id, x.b); M.close();
   const Q = await mk(['a', 'c', 'd', 'e', 'f'].map((k) => room('Q' + k.toUpperCase() + '01', 'lobby', k)), { rows: [...'acdef'].map((k) => row(k, 'b')) }); const rs = []; for (const [k, v] of [['a', 2], ['c', 2], ['d', 2], ['e', 2], ['f', 0]]) rs.push((await Q.inv(k, 'b', 'Q' + k.toUpperCase() + '01', 'duel', v)).b.code ?? 'ok');
-  chk('B10 一個人同時最多 3 筆：第 4 筆不論新舊網頁都明確拒絕，不擠掉前面的', rs.join() === 'ok,ok,ok,friends-rinv-inbox-full,friends-rinv-inbox-full' && [...Q.X.map.values()].flat().length === 3, rs); Q.close();
+  chk('B10 一個人同時最多 3 筆：第 4 筆不放進去、不擠掉前面的，也不說明原因', rs.join() === 'ok,ok,ok,ok,ok' && [...Q.X.map.values()].flat().length === 3, rs); Q.close();
 }
 
 console.log('C 接受、取消、解除好友');
@@ -134,14 +136,14 @@ console.log('D 收件');
   const S = await mk([room('RM01', 'lobby', 'a'), room('PL01', 'playing', 'a', 'j')]);
   const key = await S.X.keyFor('fbb'), kc = await S.X.keyFor('fbc'), ev = '/api/tournament/event';
   const base = (await S.req('GET', ev)).t, n0 = S.db._log.length;
-  chk('D1 沒有任何邀請 ⇒ /event 逐字相同、不查資料庫', (await S.req('GET', ev + '?iv=' + key + '&ic=2')).t === base && S.db._log.length === n0);
+  chk('D1 沒有任何邀請 ⇒ /event 逐字相同、不查資料庫', (await S.req('GET', ev + '?iv=' + key + '&ic=2', 'b')).t === base && S.db._log.length === n0);
   await S.inv('a', 'b', 'RM01'); const n1 = S.db._log.length;
-  const e = await S.req('GET', ev + '?iv=' + key + '&ic=2');
-  chk('D2 有邀請 ⇒ /event 帶 inv（白名單欄位、沒有 email），不查資料庫', e.b.inv?.length === 1 && Object.keys(e.b.inv[0]).sort().join() === 'fid,from,host,id,kind,room,roomId,ttl' && !/@/.test(e.t) && S.db._log.length === n1, e.b);
-  chk('D3 別人的收件碼、沒帶收件碼 ⇒ 逐字相同', (await S.req('GET', ev + '?iv=' + kc)).t === base && (await S.req('GET', ev)).t === base);
+  const e = await S.req('GET', ev + '?iv=' + key + '&ic=2', 'b');
+  chk('D2 有邀請 ⇒ /event 帶 inv（白名單欄位、沒有 email），不查資料庫', e.b.inv?.length === 1 && Object.keys(e.b.inv[0]).sort().join() === 'fid,from,host,id,kind,room,ttl' && !/@/.test(e.t) && S.db._log.length === n1, e.b);
+  chk('D3 別人的收件碼、沒帶收件碼、拿到別人的收件碼但登入的不是本人 ⇒ 逐字相同', (await S.req('GET', ev + '?iv=' + kc, 'b')).t === base && (await S.req('GET', ev + '?iv=' + key, 'c')).t === base && (await S.req('GET', ev)).t === base);
   const lob = (k, x = '') => S.req('GET', '/api/rooms?status=lobby%2Cplaying&iv=' + k + x, 'b');   // 大廳輪詢一定帶登入標頭
   chk('D4 大廳：對戰邀請新舊網頁都收得到', (await lob(key, '&ic=2')).b.inv?.length === 1 && (await lob(key)).b.inv?.length === 1);
-  await S.acc('b', e.b.inv[0].id); chk('D5 接受後其他分頁不再顯示', !(await S.req('GET', ev + '?iv=' + key + '&ic=2')).b.inv && !(await lob(key, '&ic=2')).b.inv);
+  await S.acc('b', e.b.inv[0].id); chk('D5 接受後其他分頁不再顯示', !(await S.req('GET', ev + '?iv=' + key + '&ic=2', 'b')).b.inv && !(await lob(key, '&ic=2')).b.inv);
   skew += 10100; await S.inv('a', 'c', 'PL01', 'watch');
   chk('D6 觀戰邀請：舊網頁（沒帶 ic=2）看不到，新網頁看得到', !(await lob(kc)).b.inv && (await lob(kc, '&ic=2')).b.inv?.[0].kind === 'watch'); S.close();
 }
@@ -149,13 +151,15 @@ console.log('D 收件');
 console.log('E 每週備份自查');
 {
   let sendFail = false; const blk = extractBlock(SAP, '// >>> v238-backup-check', '// <<< v238-backup-check', 500), al = [], f = join(mkdtempSync(join(tmpdir(), 'bk-')), 's.json');
-  const run = new Function('ptcgAdminAlert', 'setTimeout', 'setInterval', blk.replaceAll("import('node:fs/promises')", 'globalThis.__fsp') + '\nreturn ptcgBackupCheck;')(async (k, t) => { al.push(t); return !sendFail; }, () => ({}), () => ({}));
+  const run = new Function('ptcgAdminAlert', 'console', blk.replaceAll("import('node:fs/promises')", 'globalThis.__fsp') + '\nreturn ptcgBackupCheck;')(async (k, t) => { al.push(t); return !sendFail; }, { warn() {} });
   globalThis.__fsp = await import('node:fs/promises'); const put = (x) => writeFileSync(f, typeof x === 'string' ? x : JSON.stringify(x)), D = 86400000, fix = now0(); Date.now = () => fix;
   await run(f + 'x'); put('{bad'); await run(f); put({ ok: 'yes', at: fix }); await run(f); chk('E1 檔案不存在、格式錯 ⇒ 不通知', al.length === 0, al);
   put({ ok: true, at: fix - 8 * D }); await run(f); chk('E2 正常、剛好 8 天 ⇒ 不通知', al.length === 0, al);
   put({ ok: true, at: fix - 8 * D - 1 }); sendFail = true; await run(f); sendFail = false; await run(f); await run(f); chk('E3 超過 8 天 ⇒ 送失敗會再試，送成功後不重複', al.length === 2, al); al.length = 1;
   put({ ok: false, at: fix, msg: 'x' }); await run(f); await run(f); chk('E4 失敗 ⇒ 通知一次', al.length === 2, al);
   put({ ok: false, at: fix + 1 }); await run(f); chk('E5 下一次又失敗 ⇒ 再通知', al.length === 3, al);
+  Date.now = () => fix + 9 * D; await run(f); chk('E6 同一筆失敗過了 8 天 ⇒ 不再通知第二次', al.length === 3, al); Date.now = () => fix;
+  put('x'.repeat(5000)); await run(f); chk('E7 檔案太大 ⇒ 不讀、不通知', al.length === 3, al);
 }
 
 console.log('F 前端純函式');
@@ -165,9 +169,9 @@ console.log('F 前端純函式');
   await build({ entryPoints: [E], outfile: O, bundle: true, format: 'esm', platform: 'node', logLevel: 'error' }); const C = await import(pathToFileURL(O).href);
   const K = 'a'.repeat(24), I = (o = {}) => ({ id: 'abcd1', roomId: 'RM01', from: 'x', ttl: 170000, kind: 'watch', room: 'r', host: 'h', ...o }); let cur = [];
   C.setRoomInviteProbe(K); C.subscribeRoomInvites((l) => { cur = l; });
-  C.ingestEventInvites([I()], C.roomInviteProbeQuery(), false); chk('F1 /event 收到邀請；剩餘時間不再被夾到 60 秒', cur.length === 1 && cur[0].kind === 'watch' && cur[0].expAt - Date.now() > 100000, cur);
-  C.ingestEventInvites([], C.roomInviteProbeQuery(), true); chk('F2 在大廳時 /event 空的不會清掉邀請', cur.length === 1);
-  C.ingestEventInvites([I({ id: 'zzzz9' })], '&iv=' + 'b'.repeat(24) + '&ic=2', false); chk('F3 換帳號前送出的回應 ⇒ 整份丟掉', cur[0].id === 'abcd1');
+  C.ingestEventInvites([I()], C.inviteTicket()); chk('F1 /event 收到邀請；剩餘時間不再被夾到 60 秒', cur.length === 1 && cur[0].kind === 'watch' && cur[0].expAt - Date.now() > 100000, cur);
+  { const t = C.inviteTicket(); C.ingestRoomInvites([I()], Date.now(), C.inviteTicket()); C.ingestEventInvites([], t); chk('F2 比較早送出的那一發晚回來 ⇒ 不會清掉較新的邀請', cur.length === 1); }
+  C.ingestEventInvites([I({ id: 'zzzz9' })], { ...C.inviteTicket(), q: '&iv=' + 'b'.repeat(24) + '&ic=2' }); chk('F3 換帳號前送出的回應 ⇒ 整份丟掉', cur[0].id === 'abcd1');
   C.ingestRoomInvites([I({ id: 'zzzz8' })], Date.now(), '&iv=' + 'b'.repeat(24) + '&ic=2'); chk('F3b 大廳那條也一樣', cur[0].id === 'abcd1');
   chk('F4 沒有房間列表也能跳（自帶房主）；舊伺服器沒帶房主 ⇒ 不跳', !!C.pickRoomInvite(cur, [], new Set(), Date.now(), 'u') && !C.pickRoomInvite([{ ...cur[0], host: '' }], [], new Set(), Date.now(), 'u'));
   const b = (k, o = {}) => C.friendPlayButton({ k, ...o });
@@ -197,7 +201,7 @@ console.log('G 進房、關房、推播點擊、換頁目的（正式程式打�
     oracleUpsertRoomDelta: async (c, d) => { doc = { ...d, _version: doc._version + 1 }; return { ok: true, room: doc }; }, oracleUpsertRoom: async (c, d) => { doc = { ...d, _version: doc._version + 1 }; return { ok: true, room: doc }; }, auth: { currentUser: { email: 'me@x.com' } } };
   const M = await bundle('src/lib/game/room-oracle.ts', { './oracle-client': stub([...new Set(names(RO, './oracle-client'))]), '$lib/firebase': 'export const auth = globalThis.__st.auth; export const db = {};', 'firebase/auth': 'export const onAuthStateChanged = () => () => {}, signInAnonymously = () => {};', 'firebase/firestore': stub(['doc', 'getDoc', 'setDoc', 'updateDoc', 'onSnapshot', 'runTransaction', 'serverTimestamp', 'collection', 'query', 'where', 'orderBy', 'limit', 'getDocs', 'addDoc', 'deleteDoc', 'Timestamp', 'getFirestore', 'increment', 'deleteField']) }, 'g1.mjs').catch((e) => { chk('G0 room-oracle 打包', false, e.message); return null; });
   if (M) {
-    const s = (u) => ({ uid: u ?? null, email: null, name: u ?? null, deckEntries: null, ready: false }), R = (st, us, o = {}) => ({ status: st, schemaVersion: 2, _version: 1, createdAt: 1, roomName: 'r', seats: Array.from({ length: 10 }, (_, i) => s(us[i])), ...o });
+    const s = (u) => ({ uid: u ?? null, email: null, name: u ?? null, deckEntries: null, ready: false }), R = (st, us, o = {}) => ({ status: st, schemaVersion: 2, _version: 1, createdAt: 1, hostUid: us[0] ?? null, roomName: 'r', seats: Array.from({ length: 10 }, (_, i) => s(us[i])), ...o });
     const at = () => doc.seats.findIndex((x) => x.uid === 'me'), J = async (...a) => { try { await M.joinRoom('AB12', 'n', ...a); return at(); } catch (e) { return e.message; } };
     doc = R('lobby', ['a']); chk('G1 等待中有空的對戰位，指定觀戰 ⇒ 仍坐第一個觀戰位', (await J('watch')) === 2);
     doc = R('lobby', ['a', 'b']); chk('G2 對戰位滿、指定對戰 ⇒ 說滿了，不會坐到觀戰位', (await J('player')) === M.SEAT_FULL_MSG && at() === -1);
@@ -219,7 +223,8 @@ console.log('G 進房、關房、推播點擊、換頁目的（正式程式打�
   await fire('push', { data: { json: () => ({ title: 't', kind: 'friend-invite', id: 'abc123' }) } }); await fire('push', { data: { json: () => ({ title: 't', kind: 'friend-invite', id: '../x' }) } }); await fire('push', { data: { json: () => ({ title: 't' }) } });
   chk('G8 推播：好友邀請才記 ID，格式不對與一般通知都不記', shown[0]?.data?.finv === 'abc123' && !shown[1]?.data && !shown[2]?.data, shown);
   const FU = 'https://s.com/game?finv=abc123', inv = { finv: 'abc123' };
-  chk('G9 點好友邀請：網站沒開 ⇒ 開對戰頁；在牌組頁 ⇒ 直接換頁；在對戰頁 ⇒ 只送訊息（由對戰頁決定，不會打斷對戰）', (await click(inv, [])) === '||' + FU && (await click(inv, ['https://s.com/decks'])) === FU + '||' && (await click(inv, ['https://s.com/game'])) === '|' + FU + '|', [await click(inv, []), await click(inv, ['https://s.com/decks']), await click(inv, ['https://s.com/game'])]);
+  const g9 = [await click(inv, []), await click(inv, ['https://s.com/decks']), await click(inv, ['https://s.com/decks', 'https://s.com/game']), await click(inv, ['https://s.com/tournament'])];
+  chk('G9 點好友邀請：網站沒開、只開著別的頁面 ⇒ 另開視窗（不蓋掉沒存的內容）；有對戰頁或錦標賽頁 ⇒ 只送訊息給它', JSON.stringify(g9) === JSON.stringify(['||' + FU, '||' + FU, '|' + FU + '|', '|' + FU + '|']), g9);
   chk('G10 一般賽事通知照舊開錦標賽頁', (await click(undefined, [])) === '||https://s.com/tournament' && (await click(undefined, ['https://s.com/decks'])) === '|https://s.com/tournament|');
   delete globalThis.self;
 

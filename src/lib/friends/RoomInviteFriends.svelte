@@ -1,6 +1,9 @@
 <script module lang="ts">
+  import type { FriendRow } from './friends-api';
   /** 我送出的一筆邀請（auto：這間房是為了這筆邀請開的，值是原本那一頁）。 */
-  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; reach: boolean; auto?: string; hidden?: boolean }
+  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; auto?: string; hidden?: boolean }
+  /** ⭐v6.775 同一個帳號 30 秒內再展開 ⇒ 用上一次讀到的名單，不重讀（按「重新整理」一定重讀）。 */
+  let kept: { uid: string; at: number; friends: FriendRow[] } | null = null;
 </script>
 
 <script lang="ts">
@@ -10,7 +13,7 @@
    */
   import { onMount } from 'svelte';
   import { friendsCtxFromAuth } from './auth-ctx';
-  import { fetchFriendsList, type FriendRow } from './friends-api';
+  import { fetchFriendsList } from './friends-api';
 
   let {
     battle = false, sent, now, duelBlocked = false, watchBlocked = false, onsend,
@@ -32,20 +35,22 @@
   let errs = $state<Record<string, string>>({});
   let busy = $state('');
   let seq = 0;
-  onMount(() => { if (battle) { open = true; void load(); } return () => { seq++; }; });
+  onMount(() => { if (battle) { open = true; void load(true); } return () => { seq++; }; });
 
-  function toggle() { open = !open; if (open) void load(); else seq++; }
-  async function load() {
+  function toggle() { open = !open; if (open) void load(true); else seq++; }
+  async function load(reuse = false) {
     const my = ++seq;
     loading = true; loadErr = '';
     try {
       const ctx = await friendsCtxFromAuth();
       if (my !== seq) return;
       if (!ctx) { loadErr = '請先登入'; friends = []; return; }
+      if (reuse && kept && kept.uid === ctx.uid && Date.now() - kept.at < 30000) { friends = kept.friends; return; }
       const r = await fetchFriendsList(ctx);
       if (my !== seq) return;
       if (!r.ok) { loadErr = r.message; friends = []; return; }
       friends = r.data.friends.filter((f) => f.status === 'accepted');
+      kept = { uid: ctx.uid, at: Date.now(), friends };
       if (friends.length === 0) loadErr = '還沒有好友';
     } finally {
       if (my === seq) loading = false;
@@ -65,14 +70,14 @@
   function status(f: FriendRow): string {
     if (errs[f.fid]) return errs[f.fid];
     const s = mine(f.fid, 'duel') ?? mine(f.fid, 'watch');
-    if (s) return `${s.kind === 'watch' ? '已邀請觀戰' : '已邀請'} ${mmss(s.expAt - now)}${s.reach ? '' : '・對方目前可能收不到'}`;
+    if (s) return `${s.kind === 'watch' ? '已邀請觀戰' : '已邀請'} ${mmss(s.expAt - now)}`;
     return away(f);
   }
 </script>
 
 {#snippet btn(f: FriendRow, kind: 'duel' | 'watch', blocked: boolean)}
   {@const done = !!mine(f.fid, kind)}
-  <button class="rif-btn" class:main={kind === 'duel' || battle} type="button" disabled={blocked || !!busy || done || !!away(f)} onclick={() => send(f, kind)}>
+  <button class="rif-btn" class:main={kind === 'duel' || battle} type="button" disabled={blocked || (kind === 'watch' && !f.play) || !!busy || done || !!away(f)} onclick={() => send(f, kind)}>
     {busy === f.fid + kind ? '送出中…' : done ? '✓ 已邀請' : kind === 'duel' ? '⚔️ 邀請對戰' : '👁 邀請觀戰'}
   </button>
 {/snippet}

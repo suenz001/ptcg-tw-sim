@@ -620,6 +620,8 @@ export async function releaseLobbySeat(_roomCode: string): Promise<boolean> {
 }
 /** ⭐v6.774（與 room-oracle.ts 同名，型別用）：測試站沒有好友邀請。 */
 export const SEAT_FULL_MSG = '對戰位已滿';
+/** ⭐v6.775 Firestore 版的進房不支援「指定座位＋核對房間」⇒ 好友的加入／觀戰／邀請在這個後端不開放（對戰頁先看這個，不會誤走 Firestore）。 */
+export const FRIEND_SEAT_OK = false;
 export async function closeRoomIfAlone(_roomCode: string): Promise<boolean> { return false; }
 
 // >>> v6687-firestore-leave
