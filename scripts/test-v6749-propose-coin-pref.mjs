@@ -55,7 +55,8 @@ await t('A5 兩張表單：送出途中鎖住先後攻與牌組選單（送出�
   // ⭐v6.755（Rule 40）：先後攻選單換成全站共用的 FirstPrefPicker；意圖不變：送出途中兩種控制項都要鎖住
   if (GAME.includes('<FirstPrefPicker')) {
     const p = GAME.match(/<FirstPrefPicker [^\n]*tCoinPref[^\n]*/g) ?? []; assert.equal(p.length, 2); for (const x of p) assert.ok(x.includes(' value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />'), x);
-    const d = GAME.match(/<select\b[^\n]*bind:value=\{tDeckId\}[^\n]*pickMyDeck\([^\n]*/g) ?? []; assert.equal(d.length, 2);   // ⭐v6.778 改走共用的選牌組（裡面照樣帶入先後攻）
+    // ⭐v6.780 Rule 40：兩張表單都只讀共用牌組列，送出時仍鎖住牌組與先後攻。
+    const d = GAME.match(/<select\b[^\n]*bind:value=\{tDeckId\}[^\n]*/g) ?? []; assert.equal(d.length, 0);
     // ⭐v6.779（Rule 40）：三個子分頁共用一個 DeckBar，送出中仍須同時鎖住兩種操作。
     assert.ok(/tApplyDeckCoinPref\(id\);/.test(GAME)); { const b = GAME.match(/<DeckBar deck=\{tDeckObj \?\? null\}[^\n]*/g) ?? []; assert.equal(b.length, 1); for (const x of b) assert.ok(x.includes('disabled={tBusy}') && x.includes('onpick={pickMyDeck}') && x.includes('pref={tCoinPref}'), x); } for (const x of d) assert.ok(/ disabled=\{tBusy\}>/.test(x), x.slice(0, 120));
     assert.equal((GAME.match(/tCoinPref = /g) ?? []).length, GAME.includes('<BattleTabs ') ? 5 : 4 /* ⭐v6.779 只留一個共用 DeckBar */, '改 tCoinPref 的地方多了 ⇒ 要確認送出途中不會走到'); assert.equal(GAME.split('輸的話由對手決定').length - 1 >= 2, true); return;

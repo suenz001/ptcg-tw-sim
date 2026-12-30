@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build as esbuildBuild } from 'esbuild';
+import { build as esbuildBuild, transformSync } from 'esbuild';
 import { compile as svelteCompile } from 'svelte/compiler';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
@@ -808,6 +808,8 @@ async function buildLobbyTemplateBundle(gameSrc, apiSrc) {
   const waitUl = extractLobbyUlBlock(gameSrc, V778 ? '<ul class="be-rooms">' : '<ul class="open-room-list">');
   const playUl = extractLobbyUlBlock(gameSrc, V778 ? '<ul class="be-rooms be-playing" class:all={roomsAll}>' : '<ul class="open-room-list playing-list">');
   const snip = V778 ? gameSrc.slice(gameSrc.indexOf('{#snippet profName('), gameSrc.indexOf('{/snippet}', gameSrc.indexOf('{#snippet profName(')) + 10) : '';
+  // ⭐v6.780 Rule 40：列表新增標題函式，連同原版模板一起抽出，名片判準不變。
+  const label = gameSrc.match(/  function playingRoomLabel\([\s\S]*?\n  \}/)?.[0] ?? '';
   const svelteHarness = [
     '<script>',
     "  import { buildLobbyHostProfileTarget, buildLobbySeatProfileTarget } from './profile-api.ts';",
@@ -821,6 +823,7 @@ async function buildLobbyTemplateBundle(gameSrc, apiSrc) {
     '  function openLobbySeatProfile(r, seatIdx) { const t = buildLobbySeatProfileTarget(r, seatIdx); if (t) openProfileModal(t); }',
     '  function handleJoinFromList(roomId) { onJoin(roomId); }',
     '  const joinFromHub = handleJoinFromList, hubLocked = false, roomsAll = true;',
+    transformSync(label, { loader: 'ts' }).code,
     '</script>',
     snip,
     '<div class="lobby"><div class="online-form lobby-unified">',

@@ -2390,6 +2390,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // v3.992：把 openRooms 依 status 分組（lobby = 等待中可加入；playing = 對戰中可觀戰）
   const lobbyRooms = $derived(openRooms.filter(r => r.status === 'lobby'));
   const playingRooms = $derived(openRooms.filter(r => r.status === 'playing'));
+  // ⭐v6.780 只縮短配對房的列表標題，手動命名的房間保留原名。
+  function playingRoomLabel(room: Room): string {
+    if (room.autoMatch) {
+      if (room.roomName?.startsWith('🏆 積分賽：')) return '🏆 積分賽：' + room.roomId;
+      if (room.roomName?.startsWith('⚡ 自動配對：')) return '⚡ 自動配對：' + room.roomId;
+    }
+    return (room.roomName ?? room.hostName) + ' · ' + room.roomId;
+  }
   /**
    * v6.115 大廳「對戰中房間」的牌組原型名稱：roomId → { p1, p2 }。
    * 值是伺服器比對 admin「牌組原型」規則後回傳的**名稱字串**（含 '未分類'）；
@@ -5774,9 +5782,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   /** 登出（回到匿名狀態） */
   async function handleSignOut() {
+    const signOutUid = auth.currentUser?.uid;
     if ($googleAuthBusy) return;
     if (!(await uiConfirm('確定登出？登出後將以匿名模式繼續使用。', { okText: '登出' }))) return;
     if ($googleAuthBusy) return;   // ⭐v6.715 視窗開著時可能已經在登入／登出中
+    // ⭐v6.780 確認視窗開啟期間另一分頁可能已換帳號，不能清掉新帳號的牌組。
+    if (!signOutUid || auth.currentUser?.uid !== signOutUid) return;
     const iso = isolateCrossAccountLocalStorage(null);
     if (!iso.save.ok) { void uiAlert(iso.save.error); return; }
     decks = iso.isolatedDecks;
@@ -13804,18 +13815,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <option value={60}>60 分鐘</option>
               </select>
             </label>
-            <label class="tourn-field">你的牌組（需 60 張）
-              <select class="deck-select" bind:value={tDeckId} onchange={(e) => pickMyDeck((e.target as HTMLSelectElement).value)} disabled={tBusy}>
-                <option value="" disabled>— 請選擇牌組 —</option>
-                {#if decks.length > 0}<optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
-                {#if PRESET_DECKS.length > 0}<optgroup label="🎴 內建預組">{#each PRESET_DECKS as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
-              </select>
-            </label>
+            <p class="tourn-field">報名牌組：<b>{tDeckObj?.name ?? '尚未選擇牌組'}</b></p>
             {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
             <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
               <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-              <button class="btn-primary tourn-join" onclick={tPropose} disabled={tBusy || !tDeckId || !tNickname.trim() || !tProposeName.trim()}>{tBusy ? '發起中…' : '📣 確認發起（你會自動報名）'}</button>
+              <button class="btn-primary tourn-join" onclick={tPropose} disabled={tBusy || !tDeckObj || !tNickname.trim() || !tProposeName.trim()}>{tBusy ? '發起中…' : '📣 確認發起（你會自動報名）'}</button>
               <button class="btn-secondary small" onclick={() => { tProposeOpen = false; tError = ''; }} disabled={tBusy}>取消</button>
             </div>
           </div>
@@ -13827,22 +13832,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
       {#snippet regForm(ev, lateJoin)}
               <div class="tourn-reg-form">
                 <p class="tourn-field">報名名稱：<b>{tNickname}</b></p>
-                <label class="tourn-field">選擇牌組（需 60 張）
-                  <select class="deck-select" bind:value={tDeckId} onchange={(e) => pickMyDeck((e.target as HTMLSelectElement).value)} disabled={tBusy}>
-                    <option value="" disabled>— 請選擇牌組 —</option>
-                    {#if decks.length > 0}
-                      <optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-                    {/if}
-                    {#if PRESET_DECKS.length > 0}
-                      <optgroup label="🎴 內建預組">{#each PRESET_DECKS as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-                    {/if}
-                  </select>
-                </label>
+                <p class="tourn-field">報名牌組：<b>{tDeckObj?.name ?? '尚未選擇牌組'}</b></p>
                 {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
                 <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
               <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
                 <div class="tourn-reg-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                  <button class="btn-primary tourn-join" onclick={() => (lateJoin ? tLateJoin(ev._id) : tournEnroll(ev._id))} disabled={tBusy || !tDeckId || !tNickname.trim()}>{tBusy ? (lateJoin ? '補報名中…' : '報名中…') : (lateJoin ? '✅ 確認補報名並直接報到' : '✅ 確認報名（鎖定名稱與牌組）')}</button>
+                  <button class="btn-primary tourn-join" onclick={() => (lateJoin ? tLateJoin(ev._id) : tournEnroll(ev._id))} disabled={tBusy || !tDeckObj || !tNickname.trim()}>{tBusy ? (lateJoin ? '補報名中…' : '報名中…') : (lateJoin ? '✅ 確認補報名並直接報到' : '✅ 確認報名（鎖定名稱與牌組）')}</button>
                   <button class="btn-secondary small" onclick={() => { tRegFormEventId = ''; tError = ''; }} disabled={tBusy}>取消</button>
                 </div>
               </div>
@@ -14534,7 +14529,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                     <!-- v6.115 牌組原型標籤：名稱由伺服器比對「牌組原型」規則後回傳，前端拿不到任何牌表內容。
                          ⚠ 只有「對戰中」的房間有，且伺服器在開局放置階段不回（那時對手還看不到你的場面）。 -->
                     {#if _arch?.p1 || _arch?.p2}<span class="be-r-s be-arch">{_arch?.p1 || '？'} vs {_arch?.p2 || '？'}</span>{/if}
-                    <span class="be-r-s">{r.roomName ?? r.hostName} · {r.roomId}{#if r.allowUndo}<span title="此房為練習模式">{' · '}🎯 練習</span>{/if}</span>
+                    <span class="be-r-s">{playingRoomLabel(r)}{#if r.allowUndo}<span title="此房為練習模式">{' · '}🎯 練習</span>{/if}</span>
                   </div>
                   <button class="btn-secondary" onclick={() => joinFromHub(r.roomId)} disabled={hubLocked || !myName.trim()}>觀戰</button>
                 </li>

@@ -459,6 +459,10 @@ console.log('\n⑨ 【B】三種桌機版面：unused CSS 警告集合必須與�
     '.setup-card h2', '.setup-card h2', '.setup-card-header h2', '.lobby-unified .name-row .name-input', '.cm-block .cm-cta .cri-title', '.cm-block .cm-cta .cri-chevron',
     ...['.setup-card h2', '.cm-block .cm-cta .cri-title', '.cm-block .cm-cta .cri-chevron'].map((x) => ":global(html[data-theme='light']:not([data-battle-view])) " + x),
   ];
+  // ⭐v6.780（Rule 40）：移除兩張報名表的重複牌組選單後，編譯器多報這四項。
+  // 與 v6.779 比對確認，仍逐條比對完整集合（含出現次數）。
+  BASELINE.push('.setup-card select', '.setup-card select', '.online-form select',
+    ":global(html[data-theme='light']:not([data-battle-view])) .setup-card select");
   BASELINE.sort();
   const r = compile(PAGE, { filename: 'game/+page.svelte', generate: 'client' });
   const got = r.warnings.filter(w => w.code === 'css_unused_selector')

@@ -11,7 +11,7 @@
   import { afterNavigate } from '$app/navigation';
   import {
     accountPage, accountPanel, accountCache, accountInitial,
-    acctMenuAction, acctView, accountMenuRequest, type AcctIntent,
+    acctMenuAction, acctView, accountMenuRequest, markAccountSignOut, type AcctIntent,
   } from './account-store';
   import { runHardRefresh, type UiTheme } from '$lib/site-theme';
   import { VERSION } from '$lib/version';
@@ -56,6 +56,39 @@
   // ── 頭像元件（動態載入；⭐審查 P3-7 只有「已登入且有名片頭像」才載，匿名訪客不多下載）──
   let Avatar = $state<any>(null);
   let GoogleBtn = $state<any>(null);
+  let fallbackUser = $state.raw<import('firebase/auth').User | null>(null);
+  let googleFailed = $state(false);
+  let googleAttempt = $state(0);
+  const googleAllowed = $derived(loggedIn && (!reg || !!reg.onGoogleComplete));
+  const googleUser = $derived(reg ? reg.googleUser : fallbackUser);
+
+  // ⭐v6.780 選單開著時也能等到登入還原。已註冊的頁面只採用頁面自己的資料。
+  $effect(() => {
+    const uid = reg ? reg.uid : $accountCache?.uid;
+    const registered = !!reg;
+    const ready = !reg || (reg.ready && !!reg.googleUser);
+    if (!open || !googleAllowed || !ready || !uid) return;
+    void googleAttempt;
+    let cancelled = false;
+    googleFailed = false;
+    fallbackUser = null;
+    async function loadGoogle() {
+      if (!registered) {
+        const { auth } = await import('$lib/firebase');
+        await auth.authStateReady();
+        if (cancelled) return;
+        const user = auth.currentUser;
+        if (!user || user.isAnonymous || user.uid !== uid) throw new Error('登入狀態已變更');
+        fallbackUser = user;
+      }
+      if (!GoogleBtn) {
+        const module = await import('$lib/auth/GoogleAuthButton.svelte');
+        if (!cancelled) GoogleBtn = module.default;
+      }
+    }
+    void loadGoogle().catch(() => { if (!cancelled) googleFailed = true; });
+    return () => { cancelled = true; fallbackUser = null; googleFailed = false; };
+  });
   $effect(() => {
     if (!loggedIn || !avatar || Avatar) return;
     let cancelled = false;
@@ -102,9 +135,6 @@
     if (open) {
       // ⭐（審查 P2-3）手機上帳號面板開著時按帳號分頁：先收起面板，選單才不會被面板蓋住
       accountPanel.set(null);
-      if (reg?.googleUser && reg?.onGoogleComplete && !GoogleBtn) {
-        import('$lib/auth/GoogleAuthButton.svelte').then((m) => { GoogleBtn = m.default; }).catch(() => {});
-      }
     }
   }
   function closeMenu() { open = false; }
@@ -147,7 +177,12 @@
       // 已經在目的頁（例：在 /friends 按「好友」）⇒ 不重新載入
       const noSlash = (x: string) => x.replace(/\/+$/, '') || '/';   // （複審 P3-B）結尾斜線不影響同頁判斷
       if (noSlash(target.split('?')[0]) === noSlash(location.pathname) && !a.href.includes('?')) return;
-      location.assign(target);
+      if (intent === 'signout') markAccountSignOut($accountCache?.uid ?? '');
+      try { location.assign(target); }
+      catch (e) {
+        if (intent === 'signout') markAccountSignOut('');
+        throw e;
+      }
     }
   }
   const busy = $derived(!!reg?.busy);
@@ -187,8 +222,16 @@
   {#if variant === 'bottom'}<button class="sa-item" role="menuitem" type="button" onclick={refresh}>🔄 更新到最新版本<small class="sa-ver">目前 v{VERSION}</small></button>{/if}
   {#if loggedIn}
     {#if v.showPassword}<button class="sa-item" role="menuitem" type="button" onclick={() => run('password')} disabled={busy}>🔑 更改密碼</button>{/if}
-    {#if GoogleBtn && reg?.googleUser && reg?.onGoogleComplete}
-      <div class="sa-google"><GoogleBtn user={reg.googleUser} linkOnly disabled={busy} oncomplete={reg.onGoogleComplete} /></div>
+    {#if googleAllowed}
+      <div class="sa-google">
+        {#if googleFailed}
+          <button type="button" class="sa-item" onclick={() => { googleAttempt++; }}>Google 讀取失敗，重試</button>
+        {:else if GoogleBtn && googleUser && (!reg || reg.ready)}
+          <GoogleBtn user={googleUser} linkOnly disabled={busy} oncomplete={reg?.onGoogleComplete} />
+        {:else}
+          <span role="status">Google 讀取中…</span>
+        {/if}
+      </div>
     {/if}
     {#if v.showSignOut}<button class="sa-item sa-out" role="menuitem" type="button" onclick={() => run('signout')} disabled={busy}>🚪 登出</button>{/if}
   {/if}
@@ -271,7 +314,8 @@
   .sa-ver { margin-left: auto; color: var(--ui-text-muted, #5b6472); font-size: 12px; }
   .sa-primary { color: var(--ui-accent, #22684a); font-weight: 700; }
   .sa-out { color: var(--ui-danger, #b3261e); }
-  .sa-google { padding: 4px 8px; }
+  .sa-google { box-sizing: border-box; height: 80px; padding: 4px 8px; display: grid; align-items: center; overflow-y: auto; }
+  .sa-google > span { font-size: 14px; color: var(--ui-text-muted); }
   .sa-sw { margin-left: auto; width: 34px; height: 20px; border-radius: 10px; background: #c3cbc6; position: relative; flex: none; }
   .sa-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
   .sa-sw.on { background: var(--ui-accent, #22684a); }

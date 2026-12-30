@@ -250,6 +250,26 @@ export function acctIntentFromLocation(search: string, pathname: string, base: s
   return acctIntentAllowedOn(it, path) ? it : null;
 }
 
+// ⭐v6.780 只在本站按下登出且需要跨頁時留下記號。每次換頁都取走，
+// 網址單獨不能觸發登出，過期、換帳號、無法使用 sessionStorage 都回到手動選單。
+const SIGNOUT_KEY = 'ptcg:account-signout';
+export function markAccountSignOut(uid: string, now = Date.now()): void {
+  try {
+    if (uid) sessionStorage.setItem(SIGNOUT_KEY, JSON.stringify({ uid, at: now }));
+    else sessionStorage.removeItem(SIGNOUT_KEY);
+  } catch { /* 無法儲存時由目的頁打開選單 */ }
+}
+export function takeAccountSignOut(now = Date.now()): string | null {
+  try {
+    const raw = sessionStorage.getItem(SIGNOUT_KEY);
+    sessionStorage.removeItem(SIGNOUT_KEY);
+    if (!raw) return null;
+    const mark = JSON.parse(raw);
+    return typeof mark.uid === 'string' && mark.uid && Number.isFinite(mark.at)
+      && now >= mark.at && now - mark.at < 60000 ? mark.uid : null;
+  } catch { return null; }
+}
+
 export type AcctAction =
   | { kind: 'panel'; panel: AcctPanel }
   | { kind: 'menu' }
@@ -275,6 +295,7 @@ function regFn(reg: AccountPageReg, i: AcctIntent): (() => void) | undefined {
 export function acctMenuAction(reg: AccountPageReg | null, intent: AcctIntent): AcctAction {
   // ⭐（複審 P3-A）頁面有註冊、但登入狀態還沒還原：面板與 navBlocked 都還沒算出來 ⇒ 先什麼都不做（不可以導頁把人帶走）
   if (reg && !reg.ready) return { kind: 'none' };
+  if (intent === 'signout' && reg && (reg.navBlocked || reg.anonymous || !reg.uid)) return { kind: 'none' };
   if (isPanel(intent)) {
     if (reg?.panels?.[intent]) return { kind: 'panel', panel: intent };
     if (reg?.navBlocked) return { kind: 'none' };

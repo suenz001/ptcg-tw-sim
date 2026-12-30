@@ -48,7 +48,11 @@
   :global(html:not([data-battle-view]) .be-r-t) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   :global(html:not([data-battle-view]) .be-r-t b) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--ui-text); }
   :global(html:not([data-battle-view]) .be-r-s) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ui-text-muted); }
-  :global(html:not([data-battle-view]) .be-r-s.be-arch) { color: var(--ui-text); }
+  :global(html:not([data-battle-view]) .be-r-s.be-arch) {
+    align-self: flex-start; max-width: 100%; box-sizing: border-box;
+    padding: 2px 8px; border-radius: 6px; font-weight: 600;
+    background: var(--ui-accent-soft); color: var(--ui-text);
+  }
   :global(html:not([data-battle-view]) body .lobby .be-rooms .or-prof-link) { color: inherit; font-weight: inherit; }
   :global(html:not([data-battle-view]) body .be-hub .be-rooms > li > button) { flex: none; min-width: 60px; min-height: 44px; margin: 0; padding: 6px 14px; font-size: 15px; font-weight: 700; }
   :global(html:not([data-battle-view]) body .lobby .be-more.be-more) { display: none; width: 100%; min-height: 44px; margin: 10px 0 0; font-weight: 700; }

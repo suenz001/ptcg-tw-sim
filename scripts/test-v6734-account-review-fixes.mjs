@@ -152,10 +152,11 @@ chk('E0 守衛會用 esbuild 直接打包的模組（account-store、dm-opener�
   ['src/lib/account/account-store.ts', 'src/lib/friends/dm-opener.ts'].every((f) => { const t = strip(R(f)); return t.length > 0 && !/from ['"`]\$lib\//.test(t) && !/import\(['"`]\$lib\//.test(t); }));
 chk('E1 tracking.ts 既有的 onAuthStateChanged 一進來就呼叫 accountCacheFromAuth（每一頁都有、零新請求）',
   /onAuthStateChanged\(auth, async \(user\) => \{\s*try \{ accountCacheFromAuth\(user\); \}/.test(TR) && /import \{ accountCacheFromAuth \} from '\.\/account\/account-store';/.test(TR));
-chk('E2 Host：參數先從網址拿掉，只有目的頁才收（判讀只走 acctIntentFromLocation）；登出只打開選單',
+chk('E2 Host：參數先從網址拿掉，只有目的頁才收（判讀只走 acctIntentFromLocation）；沒有同帳號的一次性記號只打開選單',
   /pending = acctIntentFromLocation\(location\.search, location\.pathname, base\);/.test(H) && H.indexOf('acctIntentFromLocation(location.search') < H.indexOf("searchParams.delete('acct')")
   && !/acctIntentAllowedOn/.test(H)
-  && /else if \(a\.kind === 'menu'\) accountMenuRequest\.update\(\(n\) => n \+ 1\);/.test(H));
+  && /signOutUid = takeAccountSignOut\(\);/.test(H)
+  && /if \(signOutUid && signOutUid === reg\?\.uid && reg\.onSignOut\) untrack\(\(\) => reg\.onSignOut\?\.\(\)\);\s*else accountMenuRequest\.update\(\(n\) => n \+ 1\);/.test(H));
 chk('E3 SiteAccount 選單生命週期：換頁收起；開著時監看牌桌畫面屬性與 1024px 斷點，任一成立就收起',
   /afterNavigate\(\(\) => \{ open = false; \}\);/.test(SA) && /attributeFilter: \['data-battle-view'\]/.test(SA)
   && /if \(html\.hasAttribute\('data-battle-view'\) \|\| !isMyBreakpoint\(\)\) open = false;/.test(SA));

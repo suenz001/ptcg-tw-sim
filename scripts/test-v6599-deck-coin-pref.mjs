@@ -182,23 +182,28 @@ else {
         await pg.goto(`http://localhost:${port}/decks`, { waitUntil: 'load' });
         const add = pg.locator('button', { hasText: '+ 新增' }).first();
         await add.waitFor({ timeout: 30000 }); await add.click(); await pg.waitForTimeout(200); await add.click();
-        await pg.waitForSelector('.dcp-select', { timeout: 15000 }); await pg.waitForTimeout(300);
+        // ⭐v6.780 Rule 40：v6.755 改成共用按鈕，從實際選中狀態讀回偏好。
+        const labels = { '不設定': '', '隨機': 'random', '先攻': 'first', '後攻': 'second', '對手決定': 'opponent' };
+        const selected = async (selector) => labels[(await pg.locator(selector).innerText()).trim().split(' ').pop()];
+        await pg.waitForSelector('.dcp .fp button', { timeout: 15000 }); await pg.waitForTimeout(300);
         const stored = () => pg.evaluate(() => { try { return JSON.parse(localStorage.getItem('ptcg-tw-sim:decks') || '[]'); } catch { return []; } });
         const out = { errs };
         out.title = await pg.$eval('.deck-title', (x) => x.value);
-        out.v0 = await pg.$eval('.dcp-select', (x) => x.value);
-        await pg.selectOption('.dcp-select', 'second'); await pg.waitForTimeout(200);
+        out.v0 = await selected('.dcp button[aria-pressed=true]');
+        await pg.locator('.dcp button', { hasText: '後攻' }).click(); await pg.waitForTimeout(200);
         out.afterSet = (await stored()).find((x) => x.name === '牌組 2')?.coinPref;
         out.other = (await stored()).find((x) => x.name === '牌組 1')?.coinPref ?? null;
         // 換到另一副：顯示那副牌組自己的值（不沿用上一副）；再換回來：仍是剛才設的值
         await pg.locator('.deck-pick', { hasText: '牌組 1' }).first().click(); await pg.waitForTimeout(300);
-        out.v1 = await pg.$eval('.dcp-select', (x) => x.value);
+        out.v1 = await selected('.dcp button[aria-pressed=true]');
         await pg.locator('.deck-pick', { hasText: '牌組 2' }).first().click(); await pg.waitForTimeout(300);
-        out.v2 = await pg.$eval('.dcp-select', (x) => x.value);
-        await pg.selectOption('.dcp-select', ''); await pg.waitForTimeout(200);
+        out.v2 = await selected('.dcp button[aria-pressed=true]');
+        await pg.locator('.dcp button', { hasText: '不設定' }).click(); await pg.waitForTimeout(200);
         out.afterNone = 'coinPref' in ((await stored()).find((x) => x.name === '牌組 2') || { coinPref: 'missing-deck' });
         out.geo = await pg.evaluate(() => {
-          const s = document.querySelector('.dcp-select'); const r = s.getBoundingClientRect(); const cs = getComputedStyle(s);
+          const buttons = [...document.querySelectorAll('.dcp .fp button')];
+          const r = { height: Math.min(...buttons.map(b => b.getBoundingClientRect().height)), right: Math.max(...buttons.map(b => b.getBoundingClientRect().right)) };
+          const cs = getComputedStyle(buttons[0]);
           const box = document.querySelector('.dcp').getBoundingClientRect();
           return { h: Math.round(r.height), fs: cs.fontSize, right: Math.round(Math.max(r.right, box.right)), vw: innerWidth, sw: document.documentElement.scrollWidth };
         });
@@ -210,18 +215,28 @@ else {
         const ctx = await mkCtx({ width: 390, height: 844 }, 'light', JSON.stringify(DECKS));
         const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
         await pg.goto(`http://localhost:${port}/game`, { waitUntil: 'load' });
-        await pg.waitForSelector('.mode-card:not([disabled])', { timeout: 60000 });
-        await pg.click('.mode-card'); await pg.waitForSelector('select[aria-label="玩家 1 牌組"]', { timeout: 15000 });
-        const p1 = () => pg.evaluate(() => { const card = document.querySelector('select[aria-label="玩家 1 牌組"]').closest('.setup-card'); return card?.querySelector('input[type=radio]:checked')?.value ?? null; });
+        // ⭐v6.780 Rule 40：v6.778 入口合併後直接操作大廳共用牌組列。
+        await pg.waitForSelector('.db .db-b.main:not([disabled])', { timeout: 60000 });
+        const choose = async (name) => {
+          await pg.locator('.db .db-b.main').click();
+          await pg.locator('.dp-it', { hasText: name }).click();
+        };
+        const p1 = async () => {
+          await pg.locator('.db .db-b').first().click();
+          const text = (await pg.locator('.db-pref button[aria-pressed=true]').innerText()).trim().split(' ').pop();
+          await pg.keyboard.press('Escape');
+          return { '對手決定': 'opponent', '後攻': 'second', '先攻': 'first', '隨機': 'random' }[text];
+        };
         const out = { errs };
         out.start = await p1();
-        await pg.selectOption('select[aria-label="玩家 1 牌組"]', 'dk_b'); await pg.waitForTimeout(200);
+        await choose('沒設定的牌組'); await pg.waitForTimeout(200);
         out.noSetting = await p1();
-        await pg.selectOption('select[aria-label="玩家 1 牌組"]', 'dk_a'); await pg.waitForTimeout(200);
+        await choose('設定後攻的牌組'); await pg.waitForTimeout(200);
         out.withSetting = await p1();
         out.lastAfterAuto = await pg.evaluate(() => localStorage.getItem('ptcg-tw-sim:lastFirstPref'));
         // 手動改 ⇒ 以手動為準，且不反存回牌組
-        await pg.locator('.setup-card').first().locator('input[type=radio][value="first"]').check(); await pg.waitForTimeout(200);
+        await pg.locator('.db .db-b').first().click();
+        await pg.locator('.db-pref button', { hasText: '先攻' }).click(); await pg.waitForTimeout(200);
         out.manual = await p1();
         out.deckAfter = await pg.evaluate(() => JSON.parse(localStorage.getItem('ptcg-tw-sim:decks') || '[]').find((x) => x.id === 'dk_a')?.coinPref);
         out.lastAfterManual = await pg.evaluate(() => localStorage.getItem('ptcg-tw-sim:lastFirstPref'));
@@ -234,7 +249,7 @@ else {
     ok('★★★ B1 桌機（淺色）：新牌組預設「不設定」；改了寫進那副牌組；換牌組顯示各自的值；「不設定」刪掉欄位', good(res.desk), JSON.stringify(res.desk));
     ok('★★★ B2 手機（深色）：同樣行為', good(res.mob), JSON.stringify(res.mob));
     const gm = res.mob?.geo;
-    ok('★★★ B3 手機排版：選單觸控高度 ≥44px、字級 16px（iOS 不放大）、不撐出橫向捲動', !!gm && gm.h >= 44 && gm.fs === '16px' && gm.right <= gm.vw && gm.sw <= gm.vw, JSON.stringify(gm));
+    ok('★★★ B3 手機排版：按鈕觸控高度 ≥44px、共用按鈕字級 13px、不撐出橫向捲動', !!gm && gm.h >= 44 && gm.fs === '13px' && gm.right <= gm.vw && gm.sw <= gm.vw, JSON.stringify(gm));
     const gg = res.game;
     ok('★★★ B4 對戰頁（本機）：沒設定的牌組不動原本的選擇（對手決定）；設定後攻的牌組帶入後攻且不記成「上次選的」；手動改以手動為準、記成上次選的、不反存',
       !!gg && gg.start === 'opponent' && gg.noSetting === 'opponent' && gg.withSetting === 'second' && gg.manual === 'first' && gg.deckAfter === 'second'

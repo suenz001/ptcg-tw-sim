@@ -166,8 +166,8 @@ chk('C3 ?acct= 讀完就從網址拿掉（重新整理不會再觸發），而�
 chk('C4 牌桌畫面不顯示面板（CSS）＋ 面板內容不在就自動收起', /html\[data-battle-view\]\) \.aph/.test(APH) && /if \(panel && !content && !sharedOn\) accountPanel\.set\(null\)/.test(APHc));
 chk('C5 登入狀態寫本機存檔要等 ready（避免初始化時把頭像清掉）', /if \(!r \|\| !r\.ready\) return;\s*writeAccountCache\(/.test(APHc));
 chk('C6 顯示只走 acctView（不在元件裡自己判斷登入）；?acct= 只在第一次進頁讀、站內換頁就丟掉並收起面板',
-  /const v = \$derived\(acctView\(reg, \$accountCache\)\);/.test(SAc) && !/reg\.anonymous|reg\?\.uid/.test(SAc)
-  && /afterNavigate\(\(nav\) => \{\s*if \(nav\.type !== 'enter'\) \{ pending = null; accountPanel\.set\(null\); return; \}/.test(APHc)
+  /const v = \$derived\(acctView\(reg, \$accountCache\)\);/.test(SAc) && !/reg\.anonymous|reg\?\.uid/.test(SAc.replace('reg ? reg.uid : $accountCache?.uid', ''))
+  && /afterNavigate\(\(nav\) => \{\s*signOutUid = takeAccountSignOut\(\);\s*if \(nav\.type !== 'enter'\) \{ pending = null; accountPanel\.set\(null\); return; \}/.test(APHc)
   && /untrack\(\(\) => a\.fn\(\)\)/.test(APHc));
 chk('C7 手機選單搬到 body 底下（不被底部選單的疊層困住）且背景不捲動；打開選單先收起帳號面板',
   // ⭐v6.736（Rule 40）背景不捲動改用 pageScrollLock 的 body:false 模式（把 body 改成 fixed 會讓 iOS 整頁上跳）；意圖不變，細節由 test-v6736 守

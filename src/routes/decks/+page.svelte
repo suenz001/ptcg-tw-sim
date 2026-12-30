@@ -2158,12 +2158,15 @@
 
   /** 登出（回到匿名狀態） */
   async function handleSignOut() {
+    const signOutUid = auth.currentUser?.uid;
     if ($googleAuthBusy) return;
     const msg = dirtyDeckIds.size > 0
       ? `尚有 ${dirtyDeckIds.size} 個牌組尚未同步至雲端，確定要登出嗎？登出後將改回匿名本機模式。`
       : '確定登出？登出後將以匿名模式繼續使用。';
     if (!(await uiConfirm(msg, { okText: '登出' }))) return;
     if ($googleAuthBusy) return;   // ⭐v6.717 視窗開著時已經在登入／登出中
+    // ⭐v6.780 確認視窗開啟期間另一分頁可能已換帳號，不能清掉新帳號的牌組。
+    if (!signOutUid || auth.currentUser?.uid !== signOutUid) return;
     _authSessionEpoch++;
     authGeneration.invalidate();
     for (const timer of pushTimers.values()) clearTimeout(timer);

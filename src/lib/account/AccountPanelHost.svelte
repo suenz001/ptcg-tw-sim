@@ -13,7 +13,7 @@
   import { pageScrollLock } from '$lib/page-scroll-lock';
   import { isChunkLoadError } from '$lib/sw-policy';
   import {
-    accountPage, accountPanel, writeAccountCache, maskEmail, parseAcctIntent,
+    accountPage, accountPanel, writeAccountCache, maskEmail, parseAcctIntent, takeAccountSignOut,
     accountCache, acctView, acctMenuAction, acctIntentAction, acctIntentFromLocation, accountMenuRequest, type AcctPanel, type AcctIntent,
   } from './account-store';
 
@@ -72,7 +72,9 @@
   //   ⭐（審查 P3-1／P3-2）用 afterNavigate：第一次進頁（type 'enter'）才讀參數，這時路由已經就緒，可以安全地 replaceState；
   //     之後站內換頁 ⇒ 丟掉還沒執行的 intent（不可以帶到下一頁才執行，例如在錯的頁面跳出登出確認），也收起帳號面板。
   let pending = $state<AcctIntent | null>(null);
+  let signOutUid: string | null = null;
   afterNavigate((nav) => {
+    signOutUid = takeAccountSignOut();
     if (nav.type !== 'enter') { pending = null; accountPanel.set(null); return; }
     if (!parseAcctIntent(location.search)) return;
     // ⭐v6.734（sol 審查 P1）不管有沒有效都先從網址拿掉；只在自己的目的頁才收下（/tournament?acct=signout 之類一律忽略）
@@ -87,8 +89,11 @@
     if (a.kind === 'wait') return;
     pending = null;
     if (a.kind === 'panel') accountPanel.set(a.panel);
-    // 登出：只打開帳號選單，讓玩家自己按「登出」（絕不由網址直接登出）
-    else if (a.kind === 'menu') accountMenuRequest.update((n) => n + 1);
+    // 只有站內點擊且仍是同一個帳號才交給頁面原本的確認流程。
+    else if (a.kind === 'menu') {
+      if (signOutUid && signOutUid === reg?.uid && reg.onSignOut) untrack(() => reg.onSignOut?.());
+      else accountMenuRequest.update((n) => n + 1);
+    }
     // 頁面的流程函式讀到的狀態不可以變成這個 effect 的依賴
     else if (a.kind === 'call') untrack(() => a.fn());
   });
