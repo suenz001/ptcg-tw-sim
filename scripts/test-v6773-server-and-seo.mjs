@@ -107,7 +107,9 @@ await T('C3 後台的內容安全規則涵蓋所有外部來源', () => {
   const dir = Object.fromEntries(csp.split(';').map((x) => { const [k, ...v] = x.trim().split(/\s+/); return [k, v]; }));
   for (const u of [...ADMIN.matchAll(/from "(https:\/\/[^/"]+)/g)].map((m) => m[1])) if (!dir['script-src'].includes(u)) throw new Error('script-src 少 ' + u);
   for (const u of new Set([...ADMIN.replace(csp, '').matchAll(/https:\/\/[a-z0-9.-]+/g)].map((m) => m[0]))) if (!dir['connect-src'].includes(u)) throw new Error('connect-src 少 ' + u);
-  if (!ADMIN.includes('<title>PTCG 後台 v2.09</title>') || !ADMIN.includes('class="small">v2.09<')) throw new Error('後台版本號');
+  // ⭐v6.779 Rule 40：後台升版後仍須同時更新標題與頁首，且不能倒退。
+  const version = ADMIN.match(/<title>PTCG 後台 v(\d+)\.(\d{2})<\/title>/);
+  if (!version || Number(version[1]) * 100 + Number(version[2]) < 209 || !ADMIN.includes('class="small">v' + version[1] + '.' + version[2] + '<')) throw new Error('後台版本號');
   for (const u of ['https://*.googleapis.com', "'self'"]) if (!dir['connect-src'].includes(u)) throw new Error('後台連不上 Firebase：' + u);   // SDK 自己連的，檔案裡看不到
   return dir['object-src'][0] === "'none'" && !csp.includes("script-src *") && !csp.includes('unsafe-eval');
 });

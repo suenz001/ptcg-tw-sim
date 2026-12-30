@@ -227,16 +227,18 @@ T('D1b 自我驗證：上一條不是恆真（把 toast 那一行改一個字元
   assert.throws(() => assertToastIntact(bad), assert.AssertionError, 'D1 是恆真式');
 });
 const LOBBY_COND = "isTournament && tStep !== 'playing'";
+// ⭐v6.779（Rule 40）：大廳加共用版面類別，原條件和突變仍檢查同一個 main。
+const LOBBY_MAIN = '<main class="lobby tourn-lobby" class:be-hub={tStep !== \'waiting\'}>';
 function assertSwitchTabLobbyOnly(src) {
   // ① 大廳版面的渲染條件在**對戰中**求值為 false ⇒ 分頁列（唯一的呼叫點）根本不存在
-  const cond = "{#if " + LOBBY_COND + "}\n  <main class=\"lobby tourn-lobby\">";
+  const cond = "{#if " + LOBBY_COND + "}\n  " + LOBBY_MAIN;
   assert.ok(src.includes(cond), '⚠⚠ 錦標賽大廳 <main> 的渲染條件被改了（找不到「' + LOBBY_COND + '」）'
     + ' ⇒ tSwitchTab 可能在對戰中也被呼叫得到，會誤清 .tourn-toast');
   assert.strictEqual(evalExpr(LOBBY_COND, { isTournament: true, tStep: 'playing' }), false,
     '⚠⚠ 對戰中大廳版面竟然會被畫出來');
   assert.strictEqual(evalExpr(LOBBY_COND, { isTournament: true, tStep: 'lobby' }), true, '大廳竟然畫不出來');
   // ② 所有呼叫點都落在那個 <main> 裡（定義本身在 <script>，不算呼叫點）
-  const mStart = src.indexOf('<main class="lobby tourn-lobby">');
+  const mStart = src.indexOf(LOBBY_MAIN);
   const mEnd = src.indexOf('</main>', mStart);
   assert.ok(mStart > 0 && mEnd > mStart, '抽不到錦標賽大廳的 <main> 區間 —— 抽取器瞎了');
   const calls = [...src.matchAll(/tSwitchTab\(/g)].map((m) => m.index)
@@ -376,8 +378,8 @@ mutantMustBreak('M2 關閉鈕不清 state（只是個裝飾）',
     'onclick={() => { /* noop */ }}>✕</button>')),
   '關閉鈕點下去之後 tError 還在');
 mutantMustBreak('M3 大廳版面的條件放寬成只看 isTournament ⇒ 對戰中也畫得出分頁列（會誤清 toast）',
-  () => assertSwitchTabLobbyOnly(mutate(GAME, "{#if isTournament && tStep !== 'playing'}\n  <main class=\"lobby tourn-lobby\">",
-    '{#if isTournament}\n  <main class="lobby tourn-lobby">')),
+  () => assertSwitchTabLobbyOnly(mutate(GAME, "{#if isTournament && tStep !== 'playing'}\n  " + LOBBY_MAIN,
+    '{#if isTournament}\n  ' + LOBBY_MAIN)),
   '大廳 <main> 的渲染條件被改了');
 mutantMustBreak('M4 對戰中的 toast 也被塞了一顆會清 tError 的關閉鈕',
   () => assertToastIntact(mutate(GAME, TOAST_LINE,

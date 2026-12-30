@@ -127,15 +127,20 @@
   <title>積分賽 — PTCG 實體賽事演練</title>
 </svelte:head>
 
-<main class="rk-page" class:wide>
+<main class="rk-page be-hub" class:wide>
   <BattleTabs active="ranked" />
-  <div class="chips">
+  {#snippet seasonChips()}
+    <div class="chips">
       {#if status?.season || board?.season}<span class="chip">{(status?.season ?? board?.season)?.name}</span>{/if}
       {#if status}
         {#if status.open}<span class="chip open">● 開放中 {rankedWindowText(status.windows)}</span>
         {:else}<span class="chip">休息中（開放時段 {rankedWindowText(status.windows)}）</span>{/if}
       {/if}
-  </div>
+    </div>
+  {/snippet}
+  {#if loading || offline || !visible || !casualMatchAvailable() || !status?.visible}
+    {@render seasonChips()}
+  {/if}
 
   {#if loading}
     <p class="rk-muted">讀取中…</p>
@@ -152,7 +157,7 @@
       <!--   測試站沒有連線伺服器 ⇒ 不顯示 -->
       {#if casualMatchAvailable()}
         <div class="c-match">
-          {#if status?.visible}<RankedMatchPanel {status} {uid} onrecheck={recheck} />
+          {#if status?.visible}<RankedMatchPanel {status} {uid} onrecheck={recheck} {seasonChips} />
           {:else if !status}<section class="card"><p class="rk-muted">暫時讀不到積分賽的狀態。</p><button type="button" class="rk-retry" onclick={() => { void recheck(); }}>重新讀取</button></section>{/if}
         </div>
       {/if}
@@ -329,12 +334,12 @@
 {/snippet}
 
 <style>
-  .rk-page { max-width: 1200px; margin: 0 auto; padding: calc(16px + var(--safe-top, 0px)) 12px 24px; color: var(--ui-text); }
-  .rk-page.wide { padding: 24px 24px 40px; }
+  .rk-page { color: var(--ui-text); }
   .rk-muted { color: var(--ui-text-muted); margin: 4px 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--ui-bg-elev); font-size: 13px; color: var(--ui-text-muted); max-width: 100%; overflow-wrap: anywhere; }
   .chip.open { color: var(--ui-accent); border-color: var(--ui-accent); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 12px; }
+  .chips:empty { display: none; }
   .chips .chip { margin: 0; min-height: 32px; box-sizing: border-box; }
   .grid.wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
   .grid.wide > .c-match { grid-column: 1 / -1; }

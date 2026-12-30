@@ -1,6 +1,7 @@
 // v6.778 還原表（工具產生：比對 BASE blob 與本版，逐 hunk 取最小唯一上下文，當場驗證依序套用後逐位元等於 v6.777）。
 //   歷史守衛的還原鏈由新到舊：revert-v6777 先呼叫本檔，把 v6.778 的改動退回 v6.777。
 import assert from 'node:assert/strict';
+import { revertV6779IfPresent } from './revert-v6779-battle-alignment-rematch.mjs';
 import { normEol } from './eol-agnostic.mjs';
 
 export const V6778_EDITS = {
@@ -482,7 +483,7 @@ export const V6778_EDITS = {
 
 export function revertV6778IfPresent(path, source) {
   const edit = V6778_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6779IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     assert.equal(text.split(from).length, 2, 'v6778 還原錨點：' + path);

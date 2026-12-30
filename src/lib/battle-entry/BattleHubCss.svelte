@@ -58,9 +58,6 @@
   :global(html:not([data-battle-view]) body .be-hub .replay-list li > :not(.replay-actions)) { flex: 1 1 100%; min-width: 0; }
   :global(html:not([data-battle-view]) body .be-hub .replay-actions button) { min-height: 40px; }
 
-  /* 錦標賽頁：牌組列電腦放最上面、手機放在可報名的賽事前面 */
-  :global(html:not([data-ui-wide]) .tourn-lobby .be-w), :global(html[data-ui-wide] .tourn-lobby .be-n) { display: none; }
-
   /* 錦標賽頁的卡片、分頁、聊天室：跟另外兩個分頁同一套顏色與圓角 */
   :global(html:not([data-battle-view]) body main.lobby.tourn-lobby.tourn-lobby.tourn-lobby :is(.tourn-event, .tourn-chat, .tourn-bracket, .tourn-hof)) { background: var(--ui-bg-elev); border: 1px solid var(--ui-border); border-radius: 14px; }
   :global(html:not([data-battle-view]) body main.lobby.tourn-lobby.tourn-lobby.tourn-lobby :is(.tourn-chat-head, .tourn-chat-input)) { background: transparent; border-color: var(--ui-border); }

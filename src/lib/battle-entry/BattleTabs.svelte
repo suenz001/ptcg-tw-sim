@@ -21,6 +21,17 @@
 </div>
 
 <style>
+  /* ⭐v6.779 由分頁列統一大廳外框，保留桌面捲軸空間，避免短頁和長頁切換時橫移。 */
+  :global(html:not([data-battle-view]):has(main > .bt)) { scrollbar-gutter: stable; }
+  :global(html:not([data-battle-view]) body main.be-hub) {
+    box-sizing: border-box;
+    max-width: 1248px !important; /* 蓋過 LobbyUnify 的 1200px，扣除兩側內距後內容仍有 1200px。 */
+    margin: 0 auto !important;
+    padding: 24px 24px 40px;
+  }
+  :global(html:not([data-battle-view]):not([data-ui-wide]) body main.be-hub) {
+    padding: calc(12px + var(--safe-top, 0px)) 12px 24px !important;
+  }
   .bt { margin: 0 0 16px; font-family: system-ui, -apple-system, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif; }
   .bt-top { display: none; }
   .bt-h1 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

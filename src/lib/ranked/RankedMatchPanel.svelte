@@ -24,7 +24,9 @@
   import { ensureMyProfileCached } from '$lib/profile/my-profile-cache';
 
   // uid：登入的帳號（沒登入／匿名 ⇒ 空字串）；onrecheck：只重讀狀態（開放時間到了）
-  let { status, uid, onrecheck }: { status: RankedStatus; uid: string; onrecheck: () => Promise<void> } = $props();
+  let { status, uid, onrecheck, seasonChips }: {
+    status: RankedStatus; uid: string; onrecheck: () => Promise<void>; seasonChips: import('svelte').Snippet;
+  } = $props();
   const back = $derived(uid && RANKED_ROOM_RE.test(status.unfinished ?? '') ? status.unfinished! : '');   // ⭐v6.764（站長 2026-12-25）正在對戰中 ⇒ 不顯示配對表單，直接給「回到對戰」（換裝置、過了開放時段都一樣）
   const usable = $derived(!!uid && !!status.season && status.open === true);
 
@@ -146,8 +148,9 @@
   <DeckBar {deck} decks={decks ?? []} {presets} loading={!decks} random={false} issues={null} options={FIRST_PREF_BATTLE} {pref} disabled={starting || m.busy} onpick={pickDeck} onpref={(v) => pickPref(v as RankedFirstPref)} onopen={() => { void pullDecks(); }} />
 {/if}
 
-<section class="mt" class:idle={usable && !back && !m.view && !m.entered} aria-label="積分賽配對" onfocusin={() => { if (decks) void pullDecks(); }} onpointerdown={() => { if (decks) void pullDecks(); }}>
+<section class="mt" class:idle={usable && !back && !m.view && !m.entered} aria-label="積分賽配對" onfocusin={(e) => { if (decks && !(e.target as Element).closest('.mt-season')) void pullDecks(); }} onpointerdown={(e) => { if (decks && !(e.target as Element).closest('.mt-season')) void pullDecks(); }}>
   <h2><span aria-hidden="true">🎖️</span> 積分賽配對 <small>標準賽{#if status.clockMin}・每人每場 {status.clockMin} 分鐘{/if}</small></h2>
+  <div class="mt-season">{@render seasonChips()}</div>
   {#if m.entered}
     <div class="srch" role="status"><div class="ring" aria-hidden="true"></div><b>雙方都接受了</b><p class="hint">正在進入對戰…</p></div>
   {:else if m.view}
@@ -201,6 +204,9 @@
   .go:disabled, .cx:disabled { opacity: 0.55; cursor: default; }
   .mt.idle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; background: var(--ui-accent-soft); }
   .mt.idle h2 { flex: 1 1 auto; margin: 0; font-size: 19px; }
+  .mt-season { min-width: 0; max-width: 100%; }
+  .mt.idle .mt-season :global(.chips) { margin: 0; }
+  @media (max-width: 599px) { .mt-season { flex-basis: 100%; } }
   .mt.idle > .go { flex: 0 1 240px; width: auto; margin: 0; }
   .mt.idle > :is(.hint, .err, .uf, .two) { flex-basis: 100%; margin-top: 0; }
   @media (max-width: 599px) { .mt.idle { padding: 14px; } .mt.idle > .go { flex: 1 1 130px; } .mt.idle h2 { flex-wrap: wrap; gap: 2px 8px; } .mt.idle h2 small { flex-basis: 100%; margin: 0; } }

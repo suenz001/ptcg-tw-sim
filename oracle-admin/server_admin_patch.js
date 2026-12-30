@@ -12633,6 +12633,10 @@ function ptcgTraceText(now) {
       matchRange: 100,                // 配對：初始分數差
       matchRangeStep: 50,             // 每等 15 秒放寬
       matchRangeMax: 400,
+      // >>> v243-ranked-repeat
+      repeatMinutes: 0,              // 滾動時間窗，0 只避開上一場對手
+      repeatLimit: 1,                 // 時間窗內同一組最多交手幾場
+      // <<< v243-ranked-repeat
       blockSameIp: true,              // 同 IP 不配對
       reportButton: false,            // 「回報問題」按鈕（預設關）
       fleeCooldownSec: 0,             // ⭐v2.23 雙方都接受後（看得到對手名稱、階級了）沒開打就離開 ⇒ 幾秒後才能再排（站長 2026-12-23；0＝不罰）
@@ -12700,6 +12704,8 @@ function ptcgTraceText(now) {
       out.matchRangeMax = Math.max(out.matchRange, _rkClampInt(r.matchRangeMax, 10, 5000, D.matchRangeMax));
       out.blockSameIp = r.blockSameIp === undefined ? D.blockSameIp : r.blockSameIp === true;
       out.reportButton = r.reportButton === true;
+      out.repeatMinutes = _rkClampInt(r.repeatMinutes, 0, 60, D.repeatMinutes);
+      out.repeatLimit = _rkClampInt(r.repeatLimit, 1, 10, D.repeatLimit);
       out.fleeCooldownSec = _rkClampInt(r.fleeCooldownSec, 0, 3600, D.fleeCooldownSec);
       out.saveReplays = r.saveReplays !== false;
       out.keepPrevSeasonFrames = r.keepPrevSeasonFrames === true;
@@ -12934,6 +12940,15 @@ function ptcgTraceText(now) {
     /** 這一個計分日到什麼時候結束（與 _rkDayKey 同一個換日時刻）。 */
     const _rkDayEnd = (ms, resetHour) => { const off = (RK_TZ_OFFSET_MIN - (resetHour || 0) * 60) * 60000; return (Math.floor((ms + off) / 86400000) + 1) * 86400000 - off; };
     const _rkDayKey = (ms, resetHour) => new Date(ms + (RK_TZ_OFFSET_MIN - (resetHour || 0) * 60) * 60000).toISOString().slice(0, 10);
+    // >>> v243-ranked-repeat
+    // 只在既有的玩家 CAS 寫入追加本場，永久的結算計畫不複製交手歷史。
+    // 版本不符或已套用的重試不會再追加。只留最後 120 場，時間窗在配對當下判定。
+    function _rkPlayerUpdate(m, i, set) {
+      const opponent = i === 0 ? m.b : m.a;
+      if (!opponent || set.lastMatch !== m._id) return { $set: set };
+      return { $set: set, $push: { recentOpponents: { $each: [[opponent, set.lastPlayedAt]], $slice: -120 } } };
+    }
+    // <<< v243-ranked-repeat
     function _rkNewPlayer(season, email, nowMs, seed) {
       const doc = { _id: _rkPlayerId(season._id, email), seasonId: season._id, email, rating: RK_INIT.rating, rd: RK_INIT.rd, vol: RK_INIT.vol,
         games: 0, wins: 0, losses: 0, peakTier: -1, peakRating: null, createdAt: nowMs, lastPlayedAt: null, ver: 0, lastMatch: null };
@@ -13146,7 +13161,7 @@ function ptcgTraceText(now) {
         if (m[flag]) continue;
         const pl = m.plan[i];
         _rkPeakMark(pl.pid, pl.set);   // ⭐v2.23
-        const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pl.pid, ver: pl.fromVer }, { $set: pl.set });
+        const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pl.pid, ver: pl.fromVer }, _rkPlayerUpdate(m, i, pl.set));
         if (!r || !r.matchedCount) {
           const cur = await db.collection(RK_PLAYER_COLL).findOne({ _id: pl.pid }, { projection: { lastMatch: 1, ver: 1 } });
           if (!cur || cur.lastMatch !== m._id) {
@@ -13258,14 +13273,14 @@ function ptcgTraceText(now) {
         const curVer = Number.isInteger(cur.ver) ? cur.ver : null;
         if (!done && want && Array.isArray(m.plan) && pl.set && curVer === (pl.fromVer == null ? null : pl.fromVer)) {
           _rkPeakMark(pl.pid, pl.set);
-          const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pl.pid, ver: curVer }, { $set: { ...pl.set, ..._rkMarkSet(cur, mark) } });
+          const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pl.pid, ver: curVer }, _rkPlayerUpdate(m, i, { ...pl.set, ..._rkMarkSet(cur, mark) }));
           if (!r || !r.matchedCount) return { ok: false, error: '玩家資料在處置期間有變動，請重試' };
         } else if (!done) {
           // ⭐v1.99 增量的算法抽成 _rkDeltaSet（管理員作廢已計分的比賽共用同一份，Rule 38）
           const dx = _rkDeltaSet(m, i, cur, want, mark, cfg, nowMs);
           if (dx.inexact) inexact[i === 0 ? 'a' : 'b'] = dx.inexact;
           _rkPeakMark(pl.pid, dx.set);
-          const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pl.pid, ver: Number.isInteger(cur.ver) ? cur.ver : null }, { $set: dx.set });
+          const r = await db.collection(RK_PLAYER_COLL).updateOne({ _id: pl.pid, ver: Number.isInteger(cur.ver) ? cur.ver : null }, _rkPlayerUpdate(m, i, dx.set));
           if (!r || !r.matchedCount) return { ok: false, error: '玩家資料在處置期間有變動，請重試' };
         }
         // 非精確欄位跟著這一方的旗標一起寫進比賽（中途中斷重來時，已套用的那一方不會再算一次，紀錄仍留著）
@@ -15689,6 +15704,28 @@ function ptcgTraceText(now) {
       const steps = cfg.matchRangeStep > 0 ? Math.floor(Math.max(0, now - e.joinedAt) / RQ_RANGE_STEP_MS) : 0;
       return Math.min(cfg.matchRangeMax, cfg.matchRange + steps * cfg.matchRangeStep);
     }
+    // >>> v243-ranked-repeat
+    // 預設只比較上一人。管理員開啟時間窗時，才把排隊快照整理成查表，
+    // 即使等候中改設定也不重讀資料。陣列以結算順序存，從最新一場往前找。
+    function _rqRepeatBlocked(cfg, entry, opponent, now) {
+      const rows = entry.recentOpponents;
+      if (!rows?.length) return false;
+      if (rows[rows.length - 1]?.[0] === opponent) return true;
+      if (!cfg.repeatMinutes) return false;
+      if (!entry.repeatTimes) {
+        const times = new Map();
+        for (let i = rows.length - 1; i >= 0; i--) {
+          const row = rows[i];
+          if (!Array.isArray(row) || typeof row[0] !== 'string' || !Number.isFinite(row[1])) continue;
+          if (!times.has(row[0])) times.set(row[0], []);
+          times.get(row[0]).push(row[1]);
+        }
+        entry.repeatTimes = times;
+      }
+      const at = entry.repeatTimes.get(opponent)?.[cfg.repeatLimit - 1];
+      return at > now - cfg.repeatMinutes * 60000;
+    }
+    // <<< v243-ranked-repeat
     /** 這兩個人可不可以配：分數差在任一方目前的範圍內、不同 email、同 IP 擋（設定開啟時）、同一賽季。 */
     function _rqCanPair(cfg, x, y, now) {
       if (x.email === y.email || x.seasonId !== y.seasonId) return false;
@@ -15696,6 +15733,7 @@ function ptcgTraceText(now) {
       const diff = Math.abs(x.rating - y.rating);
       if (diff > Math.max(_rqRange(cfg, x, now), _rqRange(cfg, y, now))) return false;
       // ⭐v2.30 同一組對手今天的計分場數已經打滿 ⇒ 不再配在一起（配了也不計分）
+      if (_rqRepeatBlocked(cfg, x, y.email, now) || _rqRepeatBlocked(cfg, y, x.email, now)) return false;
       const full = (e) => !!e.full && e.full.keys.length > 0 && e.full.until > now;
       if (!full(x) && !full(y)) return true;
       const k = _rkPairKey([x.email, y.email]);
@@ -15937,7 +15975,7 @@ function ptcgTraceText(now) {
         { const _left = _rqFledLeft(cfg, me.email, Date.now()); if (_left) return _rqFledErr(res, _left); }   // ⭐v2.23 剛才作廢的那一場可能就是他跑掉的
         // 結算完才讀分數與場數（補算後的最新值）
         const p = await db.collection(RK_PLAYER_COLL).findOne({ _id: _rkPlayerId(season._id, me.email) },
-          { projection: { rating: 1, games: 1, banned: 1, holds: 1, daily: 1 } });
+          { projection: { rating: 1, games: 1, banned: 1, holds: 1, daily: 1, recentOpponents: 1 } });
         if (p && p.banned === true) return _rqErr(res, 403, 'ranked-banned', '這個帳號目前不能參加積分賽');
         // ⭐v2.30 今天的計分場數已經打滿 ⇒ 不能再排（以前照樣配對，結果連對手那一場都不計分）
         const _day = _rkDayKey(Date.now(), cfg.dayResetHour), _daily = p && p.daily && p.daily.day === _day ? p.daily : null;
@@ -15976,6 +16014,7 @@ function ptcgTraceText(now) {
         if (_rqQueue.size >= RQ_QUEUE_MAX) return _rqErr(res, 503, 'ranked-full', '目前排隊的人太多，請稍後再試');
         const rating = p && Number.isFinite(p.rating) ? p.rating : _seedRating;
         const ent = { uid: me.uid, email: me.email, nick: _cmNick(body.name), joinedAt: now2, lastSeen: now2, rating, games: (p && p.games) || 0, ip: _rqIp(req), seasonId: season._id, deck: _rqDeckSig(entries), cid: f.cid, fn: f.n,
+          recentOpponents: p && Array.isArray(p.recentOpponents) ? p.recentOpponents : null,
           full: _daily ? { until: _rkDayEnd(now2, cfg.dayResetHour), keys: Object.keys(_daily.pairs || {}).filter((k) => _daily.pairs[k] >= cfg.pairDailyScoredCap) } : null };   // ⭐v2.30 今天已經打滿計分場數的對手
         _rqQueue.set(me.uid, ent);
         _rqTryPairOne(cfg2, now2, season, ent);   // ⭐v1.93 只拿新來的人配一次

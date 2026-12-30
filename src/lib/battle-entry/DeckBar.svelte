@@ -46,7 +46,7 @@
   .db-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; }
   .db-st { flex: none; color: var(--ui-link); font-size: 14px; font-weight: 700; }
   .db-st.bad { color: var(--ui-danger); }
-  .db-act { display: flex; gap: 12px; }
+  .db-act { display: grid; grid-template-columns: 184px 108px; gap: 12px; }
   .db-pop { position: relative; min-width: 0; }
   .db-b { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(--ui-border); border-radius: 11px; background: var(--ui-bg); color: var(--ui-text); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
   .db-b.main { border-color: var(--ui-accent); color: var(--ui-link); }
@@ -57,14 +57,17 @@
   .db-pref { position: absolute; z-index: 45; right: 0; top: calc(100% + 6px); width: min(440px, 90vw); box-sizing: border-box; padding: 6px 14px; border: 2px solid var(--ui-accent); border-radius: 14px; background: var(--ui-bg-elev); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.32); }
   .db-iss { flex-basis: 100%; margin: 0; padding-left: 1.3em; color: var(--ui-danger); font-size: 13px; }
   :global(html:not([data-ui-wide])) .db { margin-bottom: 10px; padding: 10px 12px; }
-  @media (max-width: 599px) {
-    .db-deck { flex-basis: 100%; flex-wrap: wrap; gap: 4px 12px; }
+  @media (max-width: 699px) {
+    .db-deck { flex-basis: 100%; display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-rows: 42px 18px; gap: 4px 12px; }
+    .db-deck > :global(.dt) { grid-row: 1 / 3; }
+    .db-st { grid-column: 2; }
     .db-t { flex: 1; }
     .db-t b { font-size: 17px; }
-    .db-st { flex-basis: 100%; font-size: 13px; }
-    .db-act { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .db-st { font-size: 13px; }
+    .db-act { flex: 1 1 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .db-b { padding-inline: 4px; }
     .db-act > :last-child { order: -1; }
     .db-w { display: none; } .db-n { display: inline; }
-    .db-pref { width: calc(100vw - 48px); }
+    .db-pref { width: min(440px, calc(100vw - 56px)); }
   }
 </style>

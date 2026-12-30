@@ -13681,7 +13681,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 {/snippet}
 
 {#if isTournament && tStep !== 'playing'}
-  <main class="lobby tourn-lobby">
+  <main class="lobby tourn-lobby" class:be-hub={tStep !== 'waiting'}>
     <!-- ⭐v6.507 全站頁首統一：「← 回到首頁」拿掉（手機底部導覽列／網頁版頂端列都有首頁）；
          「已登入：email 登出」改成卡片底部的帳號列（等待進場、未登入時不顯示，與原本一樣） -->
     {#if tStep === 'waiting'}
@@ -13719,8 +13719,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <button class="btn-secondary" onclick={tournRegister} disabled={tBusy || $googleAuthBusy}>註冊新帳號</button>
       </div>
     {:else}
-      <!-- ⭐v6.778 我的牌組：電腦在最上面，手機在聊天室與進行中的賽事後面（同一個元件，由 CSS 只顯示其中一個） -->
-      {#if tTab === 'events'}<div class="be-w"><DeckBar deck={tDeckObj ?? null} {decks} presets={PRESET_DECKS} loading={authInitializing} random={false} issues={tDeckIssues} options={FIRST_PREF_TOURN} pref={tCoinPref} disabled={tBusy} onpick={pickMyDeck} onpref={(v) => { tCoinPref = v; }} /></div>{/if}
+      <!-- ⭐v6.779 賽事、排行、戰績共用同一列，換分頁時保留選擇與位置。 -->
+      <DeckBar deck={tDeckObj ?? null} {decks} presets={PRESET_DECKS} loading={authInitializing} random={false} issues={tDeckIssues} options={FIRST_PREF_TOURN} pref={tCoinPref} disabled={tBusy} onpick={pickMyDeck} onpref={(v) => { tCoinPref = v; }} />
       <div class="tourn-tabs" role="tablist">
         <button class="tourn-tab" class:active={tTab === 'events'} role="tab" aria-selected={tTab === 'events'} onclick={() => tSwitchTab('events')}>🏆 賽事</button>
         <button class="tourn-tab" class:active={tTab === 'leaderboard'} role="tab" aria-selected={tTab === 'leaderboard'} onclick={() => tSwitchTab('leaderboard')}>📊 排行</button>
@@ -14067,7 +14067,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </div>
       {/if}
       <!-- v5.620：報名中／籌備中的賽事（下一場、下下場…）排在進行中賽事與觀戰之下 -->
-      <div class="be-n"><DeckBar deck={tDeckObj ?? null} {decks} presets={PRESET_DECKS} loading={authInitializing} random={false} issues={tDeckIssues} options={FIRST_PREF_TOURN} pref={tCoinPref} disabled={tBusy} onpick={pickMyDeck} onpref={(v) => { tCoinPref = v; }} /></div>
       {#each tUpcomingEvents as ev (ev._id)}{@render eventCard(ev)}{/each}
       <!-- v5.652 名人堂分兩段下拉：網站賽（在前、預設展開「直接呈現」）與社群自辦賽（在後、預設收摺「點選才看」）。
            v6.110 更名：使用者可見文字一律「網站賽」，不再用「官方賽」——本站是非官方同好站，

@@ -68,7 +68,9 @@ const C = {
   },
   /** 排隊中跨過換日時刻 ⇒ 同組限制解除；分數差的規則不受影響。 */
   capDay(src) {
-    const L = loadPages(src, base()), f = new Function('_rkDayKey', '_rkPairKey', '_rqRange', src.match(/ {4}function _rqCanPair\(cfg, x, y, now\) \{[\s\S]*?\n {4}\}/)[0] + '\nreturn _rqCanPair;')(L.api._rkDayKey, (e) => [...e].sort().join('|'), () => 100);
+    // ⭐v6.779 Rule 40：加入新判準後一起載入正式函式，原有換日測試不改。
+    const repeat = src.match(/ {4}function _rqRepeatBlocked\(cfg, entry, opponent, now\) \{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    const L = loadPages(src, base()), f = new Function('_rkDayKey', '_rkPairKey', '_rqRange', repeat + src.match(/ {4}function _rqCanPair\(cfg, x, y, now\) \{[\s\S]*?\n {4}\}/)[0] + '\nreturn _rqCanPair;')(L.api._rkDayKey, (e) => [...e].sort().join('|'), () => 100);
     const e = (n, o) => ({ email: 'p' + n, seasonId: 's', rating: 1500, ...o }), full = { until: 1000, keys: ['p1|p2'] }, c = {}; assert.equal(f(c, e(1, { full }), e(2), 999), false); assert.equal(f(c, e(2), e(1, { full }), 999), false); assert.equal(f(c, e(1, { full }), e(3), 999), true); assert.equal(f(c, e(1, { full }), e(2), 1000), true); assert.equal(f(c, e(1), e(2, { rating: 1601 }), 1), false);
     const m = src.match(/const _rkDayEnd = [^\n]+/)[0], end = new Function('RK_TZ_OFFSET_MIN', m + '\nreturn _rkDayEnd;')(480); for (const h of [0, 3]) for (const at of [NOW, NOW + 7200000 * 5]) { const z = end(at, h); assert.notEqual(L.api._rkDayKey(z, h), L.api._rkDayKey(at, h)); assert.equal(L.api._rkDayKey(z - 1, h), L.api._rkDayKey(at, h)); }
   },
