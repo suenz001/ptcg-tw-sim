@@ -23,9 +23,11 @@ export interface FriendGo {
   /** ⭐v6.775 進房那一刻要核對的房間建立時間（好友名單給的）。 */
   made?: number;
   /** ⭐v6.776 換頁之前已經坐下的座位（哪個房間身分、哪一間）⇒ 換過去只接手，不再進房一次。 */
-  own?: { uid: string; made: number };
+  own?: { uid: string; made: number; at?: number };
   /** 那個座位是這一次才坐下的 ⇒ 到了那一頁不能進時要還回去（原本就坐著的不動）。 */
   fresh?: boolean;
+  /** ⭐v6.777 玩家已經同意「先不去打」的那一場錦標賽 ⇒ 換過去不再因為它擋下。 */
+  due?: string;
   /** 版本檢查已經做過（接受邀請前就檢查了）。 */
   gated?: boolean;
   /** 從哪一頁來的（邀請沒有人接受時回去） */
@@ -48,6 +50,7 @@ export function parseFriendGo(raw: string | null, uid: string, now: number): Fri
     if (!g || !['join', 'watch', 'twatch', 'duel'].includes(g.act)) return null;
     if (g.act === 'duel' ? !/^[0-9a-f]{8,32}$/.test(String(g.fid)) : !/^[A-Za-z0-9_-]{3,80}$/.test(String(g.room))) return null;
     if (g.own && (typeof g.own.uid !== 'string' || typeof g.own.made !== 'number')) return null;
+    if (g.due !== undefined && typeof g.due !== 'string') return null;
     return g;
   } catch { return null; }
 }
@@ -60,6 +63,10 @@ export function takeFriendGo(uid: string): FriendGo | null {
   } catch { return null; }
 }
 
+/** 這個瀏覽器能不能記住要去哪裡（無痕模式、關掉網站資料時不能）。 */
+export function friendGoCanStore(): boolean {
+  try { sessionStorage.setItem(KEY + '-try', '1'); sessionStorage.removeItem(KEY + '-try'); return true; } catch { return false; }
+}
 /** 換到能處理的那一頁（錦標賽觀戰 ⇒ 錦標賽頁；其餘 ⇒ 對戰大廳）。已經在同一個網址 ⇒ 整頁載入，舊對局的計時器才會全部停掉。 */
 export function friendGoNavigate(g: FriendGo): boolean {
   const uid = auth.currentUser?.uid ?? '';

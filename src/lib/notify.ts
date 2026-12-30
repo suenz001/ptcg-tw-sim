@@ -107,6 +107,7 @@ export async function syncNotifyCommunity(api: (path: string, body?: unknown) =>
       const on = local !== '0';
       await api('/push/prefs', { notifyCommunity: on, src: 'user' });
       clearCommunityDirty();
+      if (who && readKey(KEY_FRIEND_INVITE + ':' + who) === null) { const p = (await api('/push/prefs')) as { friendInvite?: boolean } | null; if (typeof p?.friendInvite === 'boolean') keepFriendInvite(p.friendInvite, who); }   // ⭐v6.777 只有「上次沒存成、而且這個帳號在這台還沒讀過」才多讀這一次
       return on;
     }
     type SrvPrefs = { prefsApi?: number; known?: boolean; notifyCommunity?: boolean; friendInvite?: boolean };

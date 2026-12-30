@@ -310,7 +310,7 @@ async function judgeClient(files) {
       if (ret && rel) {
         const h = new Function('reclaimCasualSeat', 'oracleAuth', 'releaseLobbySeat', 'handleJoinRoom', 'ctx',
           'const releasableOldRooms = ctx.releasableOldRooms, LOBBY_HOST_AWAY_MS = 90000;\n'
-          + 'let onlineLoading = false, onlineError = "", myUid = ctx.myUid, myName = { trim: () => "我" }, joinInput = "", myOldRoomsByUid = [1], myEmailOldRoom = { x: 1 };\n'
+          + 'let onlineLoading = false, onlineError = "", myUid = ctx.myUid, myName = { trim: () => "我" }, joinInput = "", myOldRoomsByUid = [{ roomId: "L1" }, { roomId: "LATE" }], myEmailOldRoom = { roomId: "N1" };\n'
           + transformSync(ret + '\n' + rel, { loader: 'ts', target: 'node18' }).code + '\n'
           + 'return { ret: handleReturnToOldRoom, rel: releaseOldLobbyRooms, st: () => ({ onlineError, joinInput, myOldRoomsByUid, myEmailOldRoom }) };');
         const log = [];
@@ -336,7 +336,7 @@ async function judgeClient(files) {
         const s4 = D.st();
         const L = log.join('|');
         c5 = L === 'reclaim E1 U9|join|reclaim E2 U9|join|release L1'
-          && s1.joinInput === 'E1' && s2.onlineError === '不行' && s2.joinInput === '' && s4.myOldRoomsByUid.length === 0 && s4.myEmailOldRoom === null;
+          && s1.joinInput === 'E1' && s2.onlineError === '不行' && s2.joinInput === '' && s4.myOldRoomsByUid.map((x) => x.roomId).join() === 'LATE' && s4.myEmailOldRoom === null;   // ⭐v6.777 只拿掉這一批；等待期間才出現的別間房留著
         d5 = L;
       }
       const wire = /\(rooms, raw\) => \{[\s\S]{0,400}myOldRoomsByUid = myRoomsFromList\(raw, myUid\)/.test(P)

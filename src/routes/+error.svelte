@@ -11,8 +11,9 @@
   async function rescue(auto = false) {
     if (busy) return;
     busy = true;
+    if (!markRescued() && auto) { busy = false; return; }   // 記不住已經修過 ⇒ 不自動修，免得一直重來
     const r = await repairAssets(new URL(base + '/', location.href).href).catch(() => 'failed' as const);
-    if ((!markRescued() || r === 'failed') && auto) { busy = false; return; }   // 沒修好、或記不住已經修過 ⇒ 不自動重新整理
+    if (r === 'failed' && auto) { busy = false; return; }   // 沒修好 ⇒ 不自動重新整理
     if (r === 'newer') await hardRefreshNow(); else location.reload();
     setTimeout(() => { busy = false; }, 6000);   // 沒有換頁成功 ⇒ 按鈕要能再按
   }

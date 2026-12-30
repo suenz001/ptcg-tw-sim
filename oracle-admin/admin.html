@@ -3462,6 +3462,7 @@ window.manualRefresh = async function(btn) {
 const CL_SITE_BASE = 'https://suenz001.github.io/ptcg-tw-sim';
 // 只隨admin發布，永不寫入玩家首頁／公開更新檔。
 const CL_ADMIN_ONLY_ENTRIES = [
+  { ver:'v6.777', internal:true, dup:true, summaryHtml:'<b>好友邀請第三次複審的伺服器端（server v2.41）</b>', bodyHtml:'對戰中（含積分賽、錦標賽）的好友也照樣推播邀請，要不要過去由玩家決定。收件格式不同就重送一次。頁面載入失敗改用建置時的檔案指紋判斷，只重抓壞掉的檔。' },
   { ver:'v6.776', internal:true, dup:true, summaryHtml:'<b>好友邀請第二次複審的伺服器端（server v2.40）</b>', bodyHtml:'舊版網頁的私密房與邀請用同一份送出當下的授權；v6.774 網頁照給房號；別人的私密房有動靜時大廳照樣回 204；限速紀錄寫入時守住上限。頁面載入失敗改成逐檔修復，不再清掉全部快取。' },
   { ver:'v6.775', internal:true, dup:true, summaryHtml:'<b>好友邀請複審修正的伺服器端（server v2.39）</b>', bodyHtml:'大廳列表的原始資料不再帶別人的私密房；接受邀請的結果固定、邀請人離開就失效；封鎖、解除、忙碌對外都是同一種回應；通知偏好併入原本的讀取；每週備份自查跟硬碟檢查同一個排程，真的有裝置收到才算已通知。手機頁面載入失敗會自動重抓並顯示代碼。' },
   { ver:'v6.774', internal:true, dup:true, summaryHtml:'<b>好友邀請與觀戰的伺服器端、每週備份自查（server v2.38）</b>', bodyHtml:'好友名單直接回可以加入／觀戰／邀請；私密房還在等人時不再把房號交給網頁；邀請只放記憶體，沒有人邀請時不多查資料庫。每小時檢查每週備份的結果，失敗或超過 8 天沒有新備份會推播給管理員。' },
@@ -5872,7 +5873,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.776';
+window.SITE_VERSION_HINT = '6.777';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。

@@ -32,6 +32,8 @@ export interface MyOldRoom {
   via: 'uid' | 'email';
   /** 我那個座位最後一次心跳（ms）；不知道＝null。用來判斷「是不是還有分頁開著這間房」。 */
   lastSeenAt: number | null;
+  /** ⭐v6.777 房間建立時間：釋放時核對，同房號的新房不動。 */
+  made?: number;
 }
 
 function hbMs(hbs: unknown, idx: number): number | null {
@@ -60,7 +62,7 @@ export function myRoomsFromList(raw: readonly Partial<Room>[] | null | undefined
     const idx = findMySeatIdx((r.seats ?? []) as Room['seats'], uid);
     if (idx !== 0 && idx !== 1) continue;
     seen.add(id);
-    out.push({ roomId: id, roomName: String(r.roomName || id), status: r.status, seatIdx: idx, via: 'uid', lastSeenAt: hbMs((r as { heartbeats?: unknown }).heartbeats, idx) });
+    out.push({ roomId: id, roomName: String(r.roomName || id), status: r.status, seatIdx: idx, via: 'uid', lastSeenAt: hbMs((r as { heartbeats?: unknown }).heartbeats, idx), ...(typeof r.createdAt === 'number' ? { made: r.createdAt } : null) });
   }
   return out;
 }

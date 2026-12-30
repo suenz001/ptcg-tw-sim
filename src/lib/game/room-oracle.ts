@@ -237,9 +237,10 @@ async function createRoomForUid(
 /** ⭐v6.775 這個後端的進房支援「指定座位＋核對房間」（好友的加入／觀戰／邀請只在這裡開放；Firestore 版沒有，見 room.ts）。 */
 export const FRIEND_SEAT_OK = true;
 /** ⭐v6.775 進房前手上的資料（好友名單或邀請）：made＝房間建立時間、by＝邀請人的座位身分。真正坐下的那次交易用最新資料核對。 */
-export interface SeatExpect { made?: number; by?: string }
+/** ⭐v6.777 first：坐對戰位時一起寫入的先後攻偏好（不必坐下後再寫一次）；note：這次有沒有真的送出「坐下」、坐哪一個位子（失敗時呼叫端才知道能不能還）。 */
+export interface SeatExpect { made?: number; by?: string; first?: 'random' | 'first' | 'second' | 'opponent'; note?: { own?: SeatOwn } }
 /** ⭐v6.776 這個座位是「哪個房間身分、在哪一間（建立時間）」坐下的 ⇒ 之後要把它還回去，只能動這一個。 */
-export interface SeatOwn { uid: string; made: number }
+export interface SeatOwn { uid: string; made: number; at?: number }
 /** 指定座位進房的結果：own＝坐下的身分與房間；fresh＝這一次才坐下（不是本來就在裡面）。 */
 export type SeatedRoom = Room & { own?: SeatOwn; fresh?: boolean };
 /** 純判準（守衛直接實跑）：指定了座位時，這一刻能不能坐。回空字串＝可以。 */
@@ -278,10 +279,12 @@ async function joinRoomForUid(uid: string, code: string, guestName: string, want
   // ⭐v6.776 指定了座位、而且已經坐在那個位子（重試、換頁接手）⇒ 不再寫一次
   if (want) {
     const at = findMySeatIdx(data.seats ?? [], uid);
-    if (at >= 0 && (want === 'player') === (at < 2) && !seatIssue(data, uid, want, exp)) return { ...(data as Room), roomId: code, own: { uid, made: Number(data.createdAt) || 0 }, fresh: false };
+    if (at >= 0 && (want === 'player') === (at < 2) && !seatIssue(data, uid, want, exp)) return { ...(data as Room), roomId: code, own: { uid, made: Number(data.createdAt) || 0, at }, fresh: false };
   }
   const was = findMySeatIdx(data.seats ?? [], uid);   // 進來之前坐哪裡（逾時重做時第二輪會看到自己已經坐著，不能在交易裡判斷）
+  const note = exp?.note;
   return await oracleTx(code, (cur) => {
+    if (note) delete note.own;   // 每一輪重算：上一輪沒寫進去的不算
     const seats = cur.seats ?? [];
     const existingIdx = findMySeatIdx(seats, uid);
     // ⭐v6.775 每一輪交易都用最新的房間重新核對（第一次讀到之後可能已經關觀戰、結束、換人或同房號換了一間）
@@ -314,18 +317,19 @@ async function joinRoomForUid(uid: string, code: string, guestName: string, want
     const newSeats = seats.map((s, i) => {
       if (moveUp && i === existingIdx) return { ...s, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
       if (i !== targetIdx) return s;
-      return { ...s, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+      return { ...s, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: (i < 2 && exp?.first) || ('random' as const) };
     });
+    if (note) note.own = { uid, made: Number(cur.createdAt) || 0, at: targetIdx };
     return { ...cur, seats: newSeats, memberUids: computeMemberUids(newSeats) };
     // ⚠v6.245 進場＝「失敗有狀態副作用」⇒ 逾時放寬到 60 秒（慢網路不該被誤殺）。
-  }, { timeoutMs: ORACLE_SIDEEFFECT_TIMEOUT_MS, expectedUid: uid }).then(updated => ({ ...updated, roomId: code, own: { uid, made: Number(updated.createdAt) || 0 }, fresh: findMySeatIdx(updated.seats ?? [], uid) !== was }));
+  }, { timeoutMs: ORACLE_SIDEEFFECT_TIMEOUT_MS, expectedUid: uid }).then(updated => ({ ...updated, roomId: code, own: { uid, made: Number(updated.createdAt) || 0, at: findMySeatIdx(updated.seats ?? [], uid) }, fresh: findMySeatIdx(updated.seats ?? [], uid) !== was }));
 }
 
 /** ⭐v6.776 入座失敗是不是「連線問題」（可以再按一次）；房間沒了、滿了、關觀戰這些不是。 */
 export function seatRetryable(err: unknown): boolean {
   return isOracleTimeout(err) || err instanceof TypeError || (oracleErrorStatus(err) ?? 0) >= 500 || /max retries exhausted/.test(String((err as Error)?.message ?? ''));
 }
-/** ⭐v6.776 剛剛坐下、但不該進去了 ⇒ 只把「那一次坐下的那個座位」還回去：身分換了、同房號換了一間、對戰已經開始的對戰位，一律不動。 */
+/** ⭐v6.776 剛剛坐下、但不該進去了 ⇒ 只把「那一次坐下的那個座位」還回去：身分換了、同房號換了一間、對戰已經開始的對戰位、已經換到別的位子，一律不動。 */
 export async function undoSeat(roomCode: string, own: SeatOwn | undefined): Promise<boolean> {
   if (!own?.uid || !own.made || oracleCurrentUid() !== own.uid) return false;
   const KEEP = new Error('keep');
@@ -333,7 +337,7 @@ export async function undoSeat(roomCode: string, own: SeatOwn | undefined): Prom
     await oracleTx(roomCode.toUpperCase(), (cur) => {
       const seats = cur.seats ?? [];
       const i = findMySeatIdx(seats, own.uid);
-      if (cur.createdAt !== own.made || i < 0 || (i < 2 && cur.status !== 'lobby')) throw KEEP;
+      if (cur.createdAt !== own.made || i < 0 || i !== own.at || (i < 2 && cur.status !== 'lobby')) throw KEEP;
       const ns = seats.map((s, k) => (k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
       return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
     }, { expectedUid: own.uid });
@@ -409,10 +413,11 @@ export async function setSeatReady(roomCode: string, ready: boolean): Promise<vo
   });
 }
 
-export async function setSeatFirstChoice(roomCode: string, choice: 'random' | 'first' | 'second' | 'opponent'): Promise<void> {
+export async function setSeatFirstChoice(roomCode: string, choice: 'random' | 'first' | 'second' | 'opponent', made?: number): Promise<void> {
   const uid = await getMyUid();
   await oracleTx(roomCode.toUpperCase(), (data) => {
     const myIdx = findMySeatIdx(data.seats, uid);
+    if (made && data.createdAt !== made) throw new Error('這個房間已經換了一間');   // ⭐v6.777 同房號的新房不動
     if (myIdx < 0) throw new Error('你不在此房間');
     if (data.seats[myIdx].role === 'spectator') throw new Error('觀戰位不能設先後攻偏好');
     const newSeats = data.seats.map((s, i) =>
@@ -513,13 +518,13 @@ export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1, s
  *   ⚠ 清空後不刪房：房主位空了大廳就不列（isLobbyHostDead），伺服器 5 分鐘後清掉；
  *     刪房要另外一發、中間有人加入就會把他的房刪掉（leaveRoom 既有的競態，這裡不複製）。
  */
-export async function releaseLobbySeat(roomCode: string, expected?: { uid: string; room: OracleRoom }): Promise<boolean> {
+export async function releaseLobbySeat(roomCode: string, expected?: { uid: string; room: OracleRoom }, made?: number): Promise<boolean> {
   const uid = expected?.uid ?? oracleCurrentUid();
   if (!uid || oracleCurrentUid() !== uid) return false;
   const NOT_LOBBY = new Error('not-lobby');
   try {
     await oracleTx(roomCode.toUpperCase(), (cur) => {
-      if (cur.status !== 'lobby' || (expected && cur.createdAt !== expected.room.createdAt)) throw NOT_LOBBY;
+      if (cur.status !== 'lobby' || (expected && cur.createdAt !== expected.room.createdAt) || (made && cur.createdAt !== made)) throw NOT_LOBBY;   // ⭐v6.777 made：同房號的新房不動
       const seats = cur.seats ?? [];
       const i = findMySeatIdx(seats, uid);
       if (i < 0) throw NOT_LOBBY;

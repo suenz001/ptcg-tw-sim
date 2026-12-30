@@ -18,7 +18,7 @@ export async function friendServer() {
   const T = { hold: null, holdList: null };
   const mk = async (rooms, o = {}) => {
     const pushes = [];
-    const db = makeFakeDb({ tournamentConfig: [{ _id: 'friendsConfig', enabled: true }], friendships: ['ab', 'ac', 'ad'].map(([x, y]) => row(x, y)), rooms, tournamentRegistrations: [], tournamentEvents: [], tournamentMatches: [], tournamentPushPrefs: o.prefs ?? [], tournamentPushSubs: [] }, { indexes: IDX });
+    const db = makeFakeDb({ tournamentConfig: [{ _id: 'friendsConfig', enabled: true }], friendships: ['ab', 'ac', 'ad'].map(([x, y]) => row(x, y)), rooms, tournamentRegistrations: o.regs ?? [], tournamentEvents: o.events ?? [], tournamentMatches: o.matches ?? [], tournamentPushPrefs: o.prefs ?? [], tournamentPushSubs: [] }, { indexes: IDX });
     const slowList = { collection: (n) => { const c = db.collection(n); return n !== 'rooms' ? c : new Proxy(c, { get: (t, k) => (k === 'find' ? (...a) => { const q = t.find(...a), w = new Proxy(q, { get: (x, m) => (m === 'toArray' ? async () => { const r = await x.toArray(); if (T.holdList) await T.holdList.p; return r; } : typeof x[m] === 'function' ? (...z) => { x[m](...z); return w; } : x[m]) }); return w; } : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }); } };
     const slow = { collection: (n) => { const c = db.collection(n); return n !== 'rooms' ? c : new Proxy(c, { get: (t, k) => (k === 'findOne' ? async (...a) => { const r = await t.findOne(...a); if (T.hold) await T.hold.p; return r; } : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }); } };
     const app = express(); app.use(express.json()); app.locals._adminScanYield = makeYield(200); const con = { log() {}, warn() {}, error() {} };

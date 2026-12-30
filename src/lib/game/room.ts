@@ -270,7 +270,7 @@ export async function joinRoom(
   roomCode: string,
   guestName: string,
   _want?: 'player' | 'watch',   // ⭐v6.774 與 room-oracle.ts 同介面；測試站沒有好友功能，不會傳
-  _exp?: { made?: number; by?: string },
+  _exp?: { made?: number; by?: string; first?: 'random' | 'first' | 'second' | 'opponent'; note?: { own?: SeatOwn } },
 ): Promise<Room & { own?: SeatOwn; fresh?: boolean }> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('尚未登入');
@@ -424,6 +424,7 @@ export async function setSeatReady(
 export async function setSeatFirstChoice(
   roomCode: string,
   choice: 'random' | 'first' | 'second' | 'opponent',
+  _made?: number,
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('尚未登入');
@@ -616,7 +617,7 @@ export async function claimOpponentForfeit(roomCode: string, mySeatIdx: 0 | 1, s
 }
 
 /** ⭐v6.525（與 room-oracle.ts 同名，型別用）：Firestore 版（測試站）不自動釋放舊房 ⇒ 一發 Firestore 讀寫都不做（讀取額度很緊）。 */
-export async function releaseLobbySeat(_roomCode: string): Promise<boolean> {
+export async function releaseLobbySeat(_roomCode: string, _expected?: unknown, _made?: number): Promise<boolean> {
   return false;
 }
 /** ⭐v6.774（與 room-oracle.ts 同名，型別用）：測試站沒有好友邀請。 */
@@ -625,7 +626,7 @@ export const SEAT_FULL_MSG = '對戰位已滿';
 export const FRIEND_SEAT_OK = false;
 export async function closeRoomIfAlone(_roomCode: string, _own?: SeatOwn): Promise<boolean> { return false; }
 /** ⭐v6.776（與 room-oracle.ts 同名，型別用）：這個後端沒有好友進房。 */
-export interface SeatOwn { uid: string; made: number }
+export interface SeatOwn { uid: string; made: number; at?: number }
 export function seatRetryable(_err: unknown): boolean { return false; }
 export async function undoSeat(_roomCode: string, _own: SeatOwn | undefined): Promise<boolean> { return false; }
 export async function seatedRoom(_roomCode: string, _own: SeatOwn): Promise<{ room: Room; idx: number } | null> { return null; }

@@ -129,7 +129,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   // ⭐v6.726 好友邀請進房：等待室的「邀請好友」與被邀請方的確認視窗（收件靠大廳既有的房間列表輪詢，零新請求）
   import RoomInviteFriends, { type SentInvite } from '$lib/friends/RoomInviteFriends.svelte';
   import FriendInvitePref from '$lib/friends/FriendInvitePref.svelte';   // ⭐v6.774
-  import { friendGo, friendGoNavigate, hubBusy, NO_STORE_MSG, setFriendGoHost, takeFriendGo, type FriendGo } from '$lib/friends/friend-go';
+  import { friendGo, friendGoNavigate, friendGoCanStore, hubBusy, NO_STORE_MSG, setFriendGoHost, takeFriendGo, type FriendGo } from '$lib/friends/friend-go';
   import { sendRoomInvite, acceptRoomInvite, cancelRoomInvite } from '$lib/friends/friends-api';
   import RoomInvitePrompt from '$lib/friends/RoomInvitePrompt.svelte';
   import { setRoomInviteProbe, subscribeRoomInvites, pickRoomInvite, ingestEventInvites, inviteTicket, ROOM_INVITE_MAX_TTL_MS, type RoomInvite } from '$lib/friends/room-invite';   // ⭐ v6.296 大廳第二個分頁「👥 好友名單」；與 /friends 頁**共用同一份**（不要兩份漂移）
@@ -1205,12 +1205,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!isTournament && firebaseUser && !isAnonymous) {
       if (!tAlertPollTimer) {
         const poll = async () => {
-          const _u0 = firebaseUser?.uid;
+          const _u0 = firebaseUser;
           try {
             const _ivt = inviteTicket();   // ⭐v6.774 好友邀請順便帶回來（同一發，不多查）
             const r = await tApi('/event' + (_ivt.q && '?' + _ivt.q.slice(1)));
             ingestEventInvites(r?.inv, _ivt);
-            if (isTournament || firebaseUser?.uid !== _u0) return;   // ⭐v6.776 等待期間換了帳號或到錦標賽頁 ⇒ 這一份是舊的
+            if (isTournament || firebaseUser !== _u0) return;   // ⭐v6.776 等待期間換了帳號或到錦標賽頁 ⇒ 這一份是舊的
             friendEvSeen = true;
             tAlertEvent = r?.event ?? null;
             tAlertMatch = r?.myMatch ?? null;
@@ -5897,7 +5897,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const on = FRIEND_SEAT_OK && !!u && !u.isAnonymous;   // ⭐v6.774 錦標賽頁、看回放也收得到（走 /event）；⭐v6.776 這個後端不支援指定座位 ⇒ 根本不收
     setNotifyUid(u && !u.isAnonymous ? u.uid : '');
     setRoomInviteProbe(on ? myRoomInviteKey : null);
-    return () => { inviteKept = null; setRoomInviteProbe(null); };   // 換了帳號 ⇒ 上一個人的邀請不可以留下
+    return () => { inviteKept = null; sentInvites = []; setRoomInviteProbe(null); };   // 換了帳號 ⇒ 上一個人的邀請不可以留下
   });
   /** ⭐v6.775 按了接受但回應沒回來的那一筆：伺服器可能已經核准、清單裡不會再有 ⇒ 期限內留著，再按一次會拿到同一個結果。 */
   let inviteKept: (RoomInvite & { seat?: { code: string; own: SeatOwn } }) | null = null;
@@ -5967,14 +5967,30 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function friendTournReady(): boolean { const m = isTournament ? tMyMatch : tAlertMatch; return !!m && (m.enterOpenAt ?? Infinity) <= (isTournament ? tNow : tAlertNow); }
   /** 現在能不能去別的房間。不會自動取消配對、離開房間或比賽。 */
   function friendBlocked(): string { return onlineLoading || friendBusy ? '正在處理中，請稍候。' : friendWhere(); }
+  /** ⭐v6.777 站長：對戰中也收得到推播，要不要離開去好友那裡由玩家決定（一般對戰、積分賽、錦標賽都一樣）。
+   *  記「玩家剛剛同意放下的是哪一局（here）、哪一場在等他的錦標賽（due）」，只在接受那一次有效；期間換了房、輪到另一場比賽都不算同意過。 */
+  let friendLeaveOk: { here: string; due: string; play: string } | null = null;
+  /** 上一次接受成功的邀請是哪一間（同一則推播再點一次 ⇒ 已經在裡面了，不可以把自己踢出去）。 */
+  let friendDone = { id: '', room: '' };
+  /** 我現在在哪一間（錦標賽對戰／觀戰、一般與積分賽房間）；大廳、打 AI、同機、看回放 ⇒ 空字串。 */
+  function friendHere(): string {
+    if (isTReplay) return '';
+    if (isTournament) return tStep === 'lobby' ? '' : 't:' + (isTournSpectator ? 's:' + tSpectateRoom : tActiveRoom);
+    return mode === 'online' && (!!game || onlineStep === 'room') ? 'c:' + roomCode : '';
+  }
+  /** 等我去打的那一場錦標賽（已經開放進場、還沒打完）；沒有 ⇒ 空字串。 */
+  function friendDue(): string { return tAlertReady || friendTournReady() ? String((isTournament ? tMyMatch : tAlertMatch)?.matchId ?? '?') : ''; }
   /** 同上，但不看「我自己這個流程正在跑」（跳出確認視窗之後重新檢查用）。 */
   function friendWhere(): string {
     if (!firebaseUser || isAnonymous) return '請先登入。';
-    if (tAlertReady || friendTournReady()) return '你有一場錦標賽對戰正在進行，請先完成比賽。';
+    const due = friendDue(), here = friendHere();
+    if (due && due !== friendLeaveOk?.due) return '你有一場錦標賽對戰正在進行，請先完成比賽。';
     if (cmBusy || cmActive || cmRoomOverlay || rkHandoffWait || hubBusy($matchView)) return '正在配對中，請先取消配對。';
     if (isTournament && tBusy) return '正在進入比賽，請稍候。';   // ⭐v6.775 進場那一發已經送出、畫面還沒換
     // 打 AI、同機、看回放不算（接受邀請前會先問要不要結束）；真人對戰、觀戰、房間、等待進場才擋
-    if (!isTReplay && (isTournament ? tStep !== 'lobby' : mode === 'online' && (!!game || onlineStep === 'room'))) return '你正在房間或對戰中，請先離開。';
+    if (here && here !== friendLeaveOk?.here) return '你正在房間或對戰中，請先離開。';
+    const play = friendPlaying() ? game!.id : '';
+    if (here && play && play !== friendLeaveOk?.play) return '對戰已經開始，所以沒有離開。打完後邀請還沒過期的話會再出現。';   // 同意的是離開等待房、或上一局
     return '';
   }
   async function friendCtx() { const c = await friendsCtxFromAuth(); return c && c.uid === firebaseUser?.uid ? c : null; }
@@ -5989,14 +6005,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const friendStill = (uid: string | undefined) => (firebaseUser?.uid !== uid ? '登入的帳號已經換了。' : friendWhere());
   const FRIEND_NO_SEAT_MSG = '這個網站不提供好友對戰，請到正式站使用。';
   async function friendRun(g: FriendGo) {
+    if (g.own) friendLeaveOk = { here: '', due: g.due ?? '', play: '' };   // ⭐v6.777 換頁前已經同意過先不去打那一場
     const why = friendBlocked(), uid0 = firebaseUser?.uid;
-    if (why) { friendUnseat(g); void uiAlert(why); return; }   // 換頁前坐下的座位也要還
+    if (why) { friendLeaveOk = null; friendUnseat(g); void uiAlert(why); return; }   // 換頁前坐下的座位也要還
     if (g.act === 'twatch') {
       if (tMyMatch?.roomId === g.room) { void uiAlert('這是你自己的比賽，請從「進入對戰」進場。'); return; }   // 觀戰不可以變成進場
       await tSpectate(g.room!); if (tError) void uiAlert(tError); return;
     }
     if (!FRIEND_SEAT_OK) { void uiAlert(FRIEND_NO_SEAT_MSG); return; }
-    if (g.own) { await friendTake(g, g.own); return; }
+    if (g.own) { try { await friendTake(g, g.own); } finally { friendLeaveOk = null; } return; }
     mode = 'online'; onlineStep = 'join';
     if (!myName.trim()) myName = '玩家';
     const go = () => (g.act === 'duel' ? friendDuel(g) : friendEnter(g.room!, g.act === 'watch' ? 'watch' : 'player', { made: g.made }));
@@ -6007,11 +6024,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (again) { void uiAlert(again); return; }
     await go();
   }
-  /** retry：上一次可能已經坐下、只是回應沒回來 ⇒ 這次看到自己坐著，也算「這一次坐下的」。 */
-  type SeatKey = { made?: number; by?: string; retry?: boolean };
+  /** back：上一次已經送出「坐下」、只是回應沒回來 ⇒ 這次看到自己剛好坐在那個位子，才算「這一次坐下的」。 */
+  type SeatKey = { made?: number; by?: string; back?: SeatOwn };
   type SeatGot = { as: 'player' | 'watch'; room: Room; own?: SeatOwn; fresh: boolean };
   /** 上一次沒坐成是不是可以再按一次（連線問題、剛好在忙）；房間沒了、滿了這些不是。 */
   let seatAgain = false;
+  /** ⭐v6.777 上一次失敗時，有沒有可能其實已經坐下了（真的送出過才有值；讀房間就失敗、本來就坐著 ⇒ 沒有）。 */
+  let seatLeft: SeatOwn | undefined;
   /** 換頁帶過來的座位不用了 ⇒ 只還「這一次才坐下」的。 */
   function friendUnseat(g: FriendGo) { if (g.own && g.fresh) void undoSeat(g.room!, g.own); }
   /** ⭐v6.776 換頁之前已經坐好了 ⇒ 只讀一次房間確認座位還在，直接接手；不再進房、不再寫。 */
@@ -6026,6 +6045,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const late = friendStill(uid0);
       if (late) { friendUnseat(g); void uiAlert(late); return; }
       if (!r) { void uiAlert('這個房間已經關閉了'); return; }
+      // ⭐v6.777 等待期間在別的分頁換了位子 ⇒ 不接手、也不動那個位子
+      if (r.idx !== own.at || (g.act === 'watch') !== (r.idx >= 2)) { void uiAlert('你在這間房的座位已經換了，請從大廳回到房間。'); return; }
       friendShow(code, r.idx);
     } catch (e: any) { friendUnseat(g); void uiAlert(String(e?.message ?? '進房失敗')); }   // 大廳的「回到房間」不列觀戰位 ⇒ 還回去，不留空座
     finally { onlineLoading = false; }
@@ -6037,13 +6058,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     amIHost = idx === 0;
     onlineStep = 'room';
     startRoomSubscription();
-    if (idx === 0 || idx === 1) setSeatFirstChoice(code, _readLastFirstPref()).catch(() => { /* best-effort */ });
   }
   /** ⭐v6.775 只負責「坐下」，不動畫面：打 AI、看回放、在錦標賽頁接受邀請時，先坐成功才離開原本那一局。
    *  對戰位滿了先問要不要改成觀戰。失敗 ⇒ 說明原因、回 null，原本那一局還在。 */
   async function friendSeat(code: string, want: 'player' | 'watch', exp: SeatKey): Promise<SeatGot | null> {
     const uid0 = firebaseUser?.uid;
-    seatAgain = false;
+    seatAgain = false; seatLeft = exp.back;
+    const note: { own?: SeatOwn } = {};
     try {
       if (myEmailOldRoom && myEmailOldRoom.roomId === code) {
         const o = myUid || (await oracleAuth()).uid;
@@ -6051,13 +6072,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
       }
       const w = friendStill(uid0);
       if (w) { seatAgain = true; void uiAlert(w); return null; }
-      const room = await joinRoom(code, myName.trim() || '玩家', want, exp);
+      const room = await joinRoom(code, myName.trim() || '玩家', want, { made: exp.made, by: exp.by, first: _readLastFirstPref(), note });
+      const b = exp.back, fresh = room.fresh === true || (!!b && !!room.own && b.uid === room.own.uid && b.made === room.own.made && b.at === room.own.at);
       const late = friendStill(uid0);   // 入座那一發在路上時輪到比賽、配對成立或換了帳號 ⇒ 把座位還回去
-      if (late) { seatAgain = true; if (room.fresh || exp.retry) void undoSeat(code, room.own); void uiAlert(late); return null; }   // 只還「這一次坐下的那個座位」
-      return { as: want, room, own: room.own, fresh: room.fresh === true || exp.retry === true };
+      if (late) { seatAgain = true; seatLeft = undefined; if (fresh) void undoSeat(code, room.own); void uiAlert(late); return null; }   // 只還「這一次坐下的那個座位」
+      return { as: want, room, own: room.own, fresh };
     } catch (e: any) {
       const msg = String(e?.message ?? '進房失敗');
-      if (want !== 'player' || msg !== SEAT_FULL_MSG) { seatAgain = seatRetryable(e); void uiAlert(/max retries/.test(msg) ? '房間忙碌中，請再按一次。' : msg); return null; }
+      if (want !== 'player' || msg !== SEAT_FULL_MSG) { seatAgain = seatRetryable(e); seatLeft = seatAgain ? note.own ?? exp.back : undefined; void uiAlert(/max retries/.test(msg) ? '房間忙碌中，請再按一次。' : msg); return null; }
       if (!(await uiConfirm('對戰位已滿，要改成觀戰嗎？', { okText: '👁 觀戰' }))) return null;
       const moved = friendStill(uid0);   // 視窗開著的時候狀況可能變了
       if (moved) { seatAgain = true; void uiAlert(moved); return null; }
@@ -6092,7 +6114,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       amIHost = true;
       onlineStep = 'room';
       startRoomSubscription();
-      setSeatFirstChoice(code, _readLastFirstPref()).catch(() => { /* best-effort */ });
+      { const p = _readLastFirstPref(); if (p !== 'random') setSeatFirstChoice(code, p, own?.made).catch(() => { /* best-effort */ }); }   // 新房預設就是隨機
       setIdleTimeout(code, _readLastIdle()).catch(() => { /* best-effort */ });
     } catch (e: any) { void uiAlert(e?.message ?? '建立房間失敗'); return; }
     finally { onlineLoading = false; }
@@ -6102,24 +6124,27 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // 兩人互相邀請 ⇒ 收掉這間、留在大廳，對方那一筆馬上就會跳出來
     const mutual = friendMutual;
     if (mutual) inviteDismissed = new Map([...inviteDismissed].filter((x) => x[0] !== mutual));   // 之前按過「先不要」也要重新跳出來
-    if (roomCode !== code) return;
+    if (!sameRoom(code, own?.made)) return;
     // 只有「還是只有我一個人」才收掉；剛好有人進來 ⇒ 房間留著，只說明沒送出去
-    if (await closeRoomIfAlone(code, own)) await friendLeave(code, uid0, mutual ? '' : g.from, mutual ? '' : err);
-    else if (roomCode === code) void uiAlert(err);
+    if (await closeRoomIfAlone(code, own)) await friendLeave(code, uid0, mutual ? '' : g.from, mutual ? '' : err, own?.made);
+    else if (sameRoom(code, own?.made)) void uiAlert(err);
   }
+  /** ⭐v6.777 畫面上還是「那一間」嗎：房號會被重複使用 ⇒ 連建立時間一起比（房間資料還沒到就只比房號）。 */
+  const roomMade = () => (roomData as { createdAt?: number } | null)?.createdAt;
+  function sameRoom(code: string, made?: number): boolean { const m = roomMade(); return !!code && roomCode === code && (!made || !m || m === made); }
   /** 送出一筆邀請。回空字串＝成功；null＝等待期間換了帳號或離開了房間，這一筆作廢（呼叫端什麼都不要再做）；auto＝這間房是為了這筆邀請開的（沒有人接受就收掉），值是原本那一頁。 */
   async function sendFriendInvite(fid: string, nick: string, kind: 'duel' | 'watch', auto?: string, own?: SeatOwn): Promise<string | null> {
-    const code = roomCode, uid0 = firebaseUser?.uid;
+    const code = roomCode, made = own?.made ?? roomMade(), uid0 = firebaseUser?.uid;
     const c = await friendCtx();
-    if (roomCode !== code || firebaseUser?.uid !== uid0) return null;
+    if ((code && !sameRoom(code, made)) || firebaseUser?.uid !== uid0) return null;
     if (!c || !code) return '登入狀態已失效，請重新登入。';
     const r = await sendRoomInvite(c, fid, code, kind);
-    if (roomCode !== code || firebaseUser?.uid !== c.uid) { if (r.ok) void cancelRoomInvite(c, r.data.id); return null; }   // 等待期間已經離開房間或換了帳號
+    if (!sameRoom(code, made) || firebaseUser?.uid !== c.uid) { if (r.ok) void cancelRoomInvite(c, r.data.id); return null; }   // 等待期間已經離開房間或換了帳號
     friendMutual = !r.ok && r.code === 'friends-rinv-mutual' ? r.id ?? '' : '';
     if (!r.ok) return r.message;
     if (kind === 'watch' && !r.data.id) return '伺服器還沒有更新，暫時不能邀請觀戰。';   // 舊伺服器會把觀戰當成對戰
     friendNow = Date.now();
-    sentInvites = [...sentInvites.filter((x) => !(x.fid === fid && x.kind === kind)), { id: r.data.id, fid, nick, kind, room: code, expAt: friendNow + r.data.ttlSec * 1000, auto, own }];
+    sentInvites = [...sentInvites.filter((x) => !(x.fid === fid && x.kind === kind)), { id: r.data.id, fid, nick, kind, room: code, expAt: friendNow + r.data.ttlSec * 1000, auto, own, made }];
     return '';
   }
   function dropInvites(which: (x: SentInvite) => boolean) {
@@ -6129,8 +6154,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     void friendCtx().then((c) => { if (c) for (const x of gone) if (x.expAt > Date.now()) void cancelRoomInvite(c, x.id); });
   }
   /** 收掉為了邀請開的房，回到原本那一頁。 */
-  async function friendLeave(code: string, uid: string | undefined, from?: string, why = '') {
-    if (roomCode !== code || firebaseUser?.uid !== uid) return;   // ⭐v6.776 畫面已經是別間房或別的帳號 ⇒ 不動
+  async function friendLeave(code: string, uid: string | undefined, from?: string, why = '', made?: number) {
+    if (!sameRoom(code, made) || firebaseUser?.uid !== uid) return;   // ⭐v6.776 畫面已經是別間房或別的帳號 ⇒ 不動
     await leaveOnlineGame();
     if (why) await uiAlert(why);   // 視窗在對戰頁裡：先說明原因，按掉之後才換頁
     if (roomCode || friendStill(uid)) return;   // 說明視窗開著的時候已經去做別的 ⇒ 不換頁
@@ -6138,7 +6163,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   async function cancelFriendInvite(x: SentInvite) {
     dropInvites((y) => y.id === x.id);
-    if (x.auto && roomData?.status === 'lobby' && !friendOppSeated) { const u = firebaseUser?.uid; if (await closeRoomIfAlone(x.room, x.own)) await friendLeave(x.room, u, x.auto); }
+    if (x.auto && roomData?.status === 'lobby' && !friendOppSeated) { const u = firebaseUser?.uid; if (await closeRoomIfAlone(x.room, x.own)) await friendLeave(x.room, u, x.auto, '', x.made); }
   }
   const friendOppSeated = $derived(!!roomData && roomData.seats.slice(0, 2).every((s) => !!s?.uid));
   // 離開房間 ⇒ 全部收回；開打 ⇒ 對戰邀請收回；倒數結束再等 10 秒（對方可能正在進房）才收掉沒有人來的房
@@ -6146,14 +6171,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!sentInvites.length) return;
     const now = friendNow, code = roomCode, started = !!roomData && roomData.status !== 'lobby'; void friendOppSeated;
     untrack(() => {
-      dropInvites((x) => x.room !== code || (x.kind === 'duel' && started));
+      dropInvites((x) => x.room !== code || !sameRoom(code, x.made) || (x.kind === 'duel' && started));
       // 對戰位坐滿：只在畫面上收起；不向伺服器取消，晚一步的人才會看到「要改成觀戰嗎」
       if (friendOppSeated && sentInvites.some((x) => x.kind === 'duel' && !x.hidden)) sentInvites = sentInvites.map((x) => (x.kind === 'duel' ? { ...x, hidden: true, auto: undefined } : x));
       const over = sentInvites.filter((x) => now > x.expAt + (x.auto ? 10000 : 0));
       if (!over.length) return;
       sentInvites = sentInvites.filter((x) => !over.includes(x));
       const a = over.find((x) => x.auto);
-      if (a && !sentInvites.some((x) => x.expAt > now)) { const u = firebaseUser?.uid; void closeRoomIfAlone(a.room, a.own).then(async (closed) => { if (closed) await friendLeave(a.room, u, a.auto, '對方沒有回應，房間已關閉。'); }); }
+      if (a && !sentInvites.some((x) => x.expAt > now)) { const u = firebaseUser?.uid; void closeRoomIfAlone(a.room, a.own).then(async (closed) => { if (closed) await friendLeave(a.room, u, a.auto, '對方沒有回應，房間已關閉。', a.made); }); }
     });
   });
   // ⭐v6.775 重新整理後只恢復倒數（同一個帳號、同一間房）；自動收房不恢復，交給原本的清房規則
@@ -6181,6 +6206,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
   const friendCanInvite = $derived(!isTournament && !isTReplay && mode === 'online' && FRIEND_SEAT_OK && !!roomCode && !!roomData && (mySeatIdx === 0 || mySeatIdx === 1) && !!firebaseUser && !isAnonymous);
   const friendWatchFull = $derived(!roomData || roomData.spectatorsAllowed === false || (roomData.status === 'lobby' && (roomData as { autoMatch?: boolean }).autoMatch === true) || roomData.seats.slice(2).every((s) => !!s?.uid));
 
+  /** 坐好了 ⇒ 帶著座位換到對戰大廳；換不了就把這次坐下的還回去。 */
+  function friendMove(room: string, r: SeatGot) {
+    if (!friendGoNavigate({ act: r.as === 'watch' ? 'watch' : 'join', room, gated: true, own: r.own, fresh: r.fresh, due: friendLeaveOk?.due || undefined })) { if (r.fresh) void undoSeat(room, r.own); void uiAlert(NO_STORE_MSG); }
+  }
+  /** 正在打、還沒分出勝負（離開算投降）。 */
+  const friendPlaying = () => !!friendHere() && !!game && canAct && game.phase !== 'game-over';
+  /** 玩家同意之後離開目前這一間，跟畫面上的「投降離開／離開觀戰」走同一套；積分賽不回積分賽頁（要去好友房）。 */
+  async function friendQuit() {
+    if (isTournament) { if (isTournSpectator) tLeaveSpectate(); else if (friendPlaying()) await tForfeitAndLeave(); else tLeaveMatch(); return; }
+    rkStay = true;
+    try { await leaveOnlineGame(friendPlaying() ? game!.id : undefined); } finally { rkStay = false; }
+  }
   /** 接受邀請。先問伺服器（還有效嗎、位子還在嗎），成功了才離開目前這一局。 */
   async function acceptFriendInvite(id: string) {
     const uid0 = firebaseUser?.uid;
@@ -6188,7 +6225,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (why) { void uiAlert(why); return; }
     // 版本檢查放在接受之前：要更新的人重新整理之後，邀請還在
     friendBusy = true;
-    try { if (await casualVerGate('accept:' + id, () => acceptFriendCommit(id, uid0))) return; } finally { friendBusy = false; }
+    const ok = friendLeaveOk;
+    try { if (await casualVerGate('accept:' + id, async () => { friendLeaveOk = ok; try { await acceptFriendCommit(id, uid0); } finally { friendLeaveOk = null; } })) return; } finally { friendBusy = false; }
     await acceptFriendCommit(id, uid0);
   }
   async function acceptFriendCommit(id: string, who = firebaseUser?.uid) {
@@ -6196,7 +6234,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const why = FRIEND_SEAT_OK ? friendBlocked() : FRIEND_NO_SEAT_MSG;
     if (why) { void uiAlert(why); return; }
     friendBusy = true;
-    const retry = inviteKept?.id === id && !!inviteKept.seat;
+    const back = inviteKept?.id === id ? inviteKept.seat?.own : undefined;
     let to: { roomId: string; as: 'player' | 'watch'; made: number; by: string } | null = null, uid0 = '';
     // 點推播進來的，清單裡可能還沒有這一筆 ⇒ 先用最少的資料頂著
     const inv: RoomInvite = roomInvites.find((x) => x.id === id) ?? { id, roomId: '', fid: '', from: '好友', kind: 'duel', room: '', host: '好友', expAt: Date.now() + 60000 };
@@ -6220,24 +6258,52 @@ function _setupSelfPending(g: any, seat: number): string | null {
       inviteKept = null;
       dismissRoomInvite(id);
       to = r.data;
+      friendDone = { id, room: to.roomId.toUpperCase() };
     } finally { friendBusy = false; }
     if (!to?.roomId) return;
     // ⭐v6.775 等回應的時候可能已經按了「進入對戰」、配對成立或開始別的對戰 ⇒ 不進房，更不可以把人帶離比賽
     const now = friendStill(uid0);
     if (now) { inviteKeep(inv); void uiAlert(now); return; }
-    const exp: SeatKey = { made: to.made, by: to.by, ...(retry ? { retry } : null) };
+    const exp: SeatKey = { made: to.made, by: to.by, ...(back ? { back } : null) };
+    const ok = friendLeaveOk, from = friendHere();
+    if (from === 'c:' + to.roomId.toUpperCase()) {   // 就是現在這一間 ⇒ 絕對不可以離開；頂多從觀戰位換到對戰位
+      if (!sameRoom(to.roomId.toUpperCase(), to.made)) { inviteKeep(inv); void uiAlert('這個房號剛換成新的房間，請稍候再試一次。'); return; }   // 畫面還是同房號的舊房
+      if (to.as === 'watch' || (mySeatIdx >= 0 && mySeatIdx < 2)) { void uiAlert('你已經在這個房間裡了。'); return; }
+      friendBusy = true;
+      try {
+        const r = await friendSeat(to.roomId, 'player', exp);
+        if (!r) { if (seatAgain && firebaseUser?.uid === uid0) inviteKeep(seatLeft ? { ...inv, seat: { code: to.roomId, own: seatLeft } } : inv); }
+        else if (r.own && friendHere() === from) friendShow(to.roomId.toUpperCase(), findMySeatIdx(r.room.seats ?? [], r.own.uid));
+      } finally { friendBusy = false; }
+      return;
+    }
+    // 要換頁才能過去的：先確定這個瀏覽器記得住座位，免得比賽都離開了才發現換不了頁
+    if ((isTournament || isTReplay || game) && !(ok && from && !isTournament) && !friendGoCanStore()) { void uiAlert(NO_STORE_MSG); return; }
+    if (ok && from && from === ok.here) {   // ⭐v6.777 玩家同意離開目前這間 ⇒ 先坐下，成功才離開；沒坐成就繼續原本那一局
+      friendBusy = true;
+      try {
+        const r = await friendSeat(to.roomId, to.as === 'watch' ? 'watch' : 'player', exp);
+        if (!r) { if (seatAgain && firebaseUser?.uid === uid0) inviteKeep(seatLeft ? { ...inv, seat: { code: to.roomId, own: seatLeft } } : inv); return; }
+        if (friendHere() === from) await friendQuit();
+        const late = friendStill(uid0);   // 離開那一發在路上時輪到另一場比賽或換了帳號
+        if (late) { if (r.fresh) void undoSeat(to.roomId, r.own); void uiAlert(late); return; }
+        if (isTournament) { friendMove(to.roomId, r); return; }
+        friendShow(to.roomId.toUpperCase(), r.own ? findMySeatIdx(r.room.seats ?? [], r.own.uid) : -1);
+      } finally { friendBusy = false; }
+      return;
+    }
     if (!isTournament && !isTReplay && !game) {   // 在大廳 ⇒ 原地進房
       mode = 'online'; onlineStep = 'join';
       if (!myName.trim()) myName = '玩家';
-      if (!(await friendEnter(to.roomId, to.as === 'watch' ? 'watch' : 'player', exp)) && seatAgain && firebaseUser?.uid === uid0) inviteKeep({ ...inv, seat: { code: to.roomId, own: { uid: myUid ?? '', made: to.made } } });
+      if (!(await friendEnter(to.roomId, to.as === 'watch' ? 'watch' : 'player', exp)) && seatAgain && firebaseUser?.uid === uid0) inviteKeep(seatLeft ? { ...inv, seat: { code: to.roomId, own: seatLeft } } : inv);
       return;
     }
     // 正在打 AI、看回放、在錦標賽頁 ⇒ 先坐下，成功了才整頁換過去（原本那一局的計時器全部停掉）；失敗就留在原局
     friendBusy = true;
     try {
       const r = await friendSeat(to.roomId, to.as === 'watch' ? 'watch' : 'player', exp);
-      if (!r) { if (seatAgain && firebaseUser?.uid === uid0) inviteKeep({ ...inv, seat: { code: to.roomId, own: { uid: myUid ?? '', made: to.made } } }); return; }
-      if (!friendGoNavigate({ act: r.as === 'watch' ? 'watch' : 'join', room: to.roomId, gated: true, own: r.own, fresh: r.fresh })) { if (r.fresh) void undoSeat(to.roomId, r.own); void uiAlert(NO_STORE_MSG); }
+      if (!r) { if (seatAgain && firebaseUser?.uid === uid0) inviteKeep(seatLeft ? { ...inv, seat: { code: to.roomId, own: seatLeft } } : inv); return; }
+      friendMove(to.roomId, r);
     } finally { friendBusy = false; }
   }
   // 從別的頁面換過來（fgo＝好友名單的按鈕；finv＝點了推播）：等登入狀態回來做一次；網址參數馬上拿掉
@@ -6255,16 +6321,37 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!friendEvSeen || !friendUrl || !firebaseUser || isAnonymous || authInitializing || (!isTournament && !myUid) || (isTournament && !tAuthResolved)) return;
     const x = friendUrl; friendUrl = null;
     untrack(() => {
-      if (x.finv) { void acceptFriendInvite(x.finv); return; }
+      if (x.finv) { void friendFromPush(x.finv); return; }
       const g = takeFriendGo(firebaseUser!.uid);
       if (g && !friendGoHere(g)) { friendUnseat(g); void uiAlert('現在不能進入那個房間。'); }
     });
   });
   async function friendFromPush(id: string) {
+    if (onlineLoading || friendBusy) { void uiAlert(friendBlocked()); return; }   // 上一則還在處理 ⇒ 不可以動到它的同意
+    const here = friendHere(), due = friendDue();
+    if (friendDone.id === id && here === 'c:' + friendDone.room) { void uiAlert('你已經在這個房間裡了。'); return; }
+    if (here || due) {   // ⭐v6.777 對戰、觀戰、房間裡，或有一場比賽在等我 ⇒ 由玩家決定
+      const playing = friendPlaying(), ok = { here, due, play: playing ? game!.id : '' }, rank = !isTournament && rkGame;
+      friendLeaveOk = ok; const why = friendBlocked(); friendLeaveOk = null;
+      if (why) { void uiAlert(why); return; }
+      // 後果全部講清楚：手上這一局、還有一場在等我的錦標賽（可能同時有）
+      const lines: string[] = [], own = isTournament && !!here && !isTournSpectator;
+      if (playing) lines.push(isTournament ? '錦標賽正在進行，現在離開會判輸這一場。' : rank ? '積分賽正在進行，現在離開算輸，會扣積分。' : '現在離開目前的對戰算投降。');
+      if (due && !(own && (playing || game?.phase === 'game-over'))) lines.push('你有一場錦標賽對戰等你進場，沒有進場會判輸。');
+      const lose = lines.length > 0;
+      if (!lose) lines.push('要離開目前的房間。');
+      if (!(await uiConfirm(lines.join('\n') + '\n確定要進入好友的房間嗎？', { okText: '離開並進房', cancelText: playing ? '繼續對戰' : '留在這裡', danger: lose }))) return;
+      if (onlineLoading || friendBusy) { void uiAlert(friendBlocked()); return; }
+      if (friendHere() === here && friendDue() === due) {
+        friendLeaveOk = ok;
+        try { await acceptFriendInvite(id); } finally { friendLeaveOk = null; }
+        return;
+      }
+    }
     if (game && !friendBlocked() && !(await uiConfirm('要結束目前這一局，進入好友的房間嗎？', { okText: '結束並進房' }))) return;
-    await acceptFriendInvite(id);   // 一開始就會重新檢查；真人對戰、觀戰中 ⇒ 說明不能進入
+    await acceptFriendInvite(id);   // 一開始就會重新檢查；配對中、正在進場 ⇒ 說明不能進入
   }
-  /** 點推播時這一頁開著：對戰中不換頁，只提示；其餘直接接受。 */
+  /** 點推播時這一頁開著：對戰中先問要不要離開；其餘直接接受。 */
   function friendNotifyNav(url: string): boolean {
     let id = '';
     try { id = new URL(url).searchParams.get('finv') ?? ''; } catch { /* 不是我們的網址 */ }
@@ -6323,9 +6410,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
    *  ⚠ 用 releaseLobbySeat（交易當下仍是 lobby 才動），不用 leaveRoom（剛好開打時會變成投降）。（Fable 審查 P2-3） */
   function releaseOldLobbyRooms(list: MyOldRoom[], newCode: string) {
     for (const r of releasableOldRooms(list, newCode, Date.now(), LOBBY_HOST_AWAY_MS)) {
-      void releaseLobbySeat(r.roomId).catch(() => false);   // best-effort：失敗就交給伺服器 5 分鐘後清掉
+      void releaseLobbySeat(r.roomId, undefined, r.made).catch(() => false);   // best-effort：失敗就交給伺服器 5 分鐘後清掉
     }
-    myOldRoomsByUid = []; myEmailOldRoom = null;
+    // ⭐v6.777 只拿掉這一批；等待期間才出現的別間房留著
+    const gone = new Set(list.map((r) => r.roomId));
+    myOldRoomsByUid = myOldRoomsByUid.filter((r) => !gone.has(r.roomId));
+    if (myEmailOldRoom && gone.has(myEmailOldRoom.roomId)) myEmailOldRoom = null;
   }
   // <<< v6525-my-old-rooms
 
@@ -6674,6 +6764,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // ⭐v6.642（審查 P1-1）：賽程表裡的 mine（我的對局）是依帳號算的 ⇒ 登出時一併清掉，換帳號不沿用上一個人的（伺服器 bv 也混入 uid，雙保險）。
     tBrackets = []; tBracketsStale = false; tBracketsEverOk = false; _tBracketSeq++;
     // <<< v6642-bracket-version
+    tMyMatch = null; tIsAdmin = false; _tBusyOp++; tBusy = false;   // ⭐v6.777 這兩個也是依帳號算的；在路上的進場／觀戰一律作廢
     _profileBootUid = ''; profileSelf = null; profileModalTarget = null; profileModalPreview = null; battleSeatAvatars = [null, null]; battleSeatFrames = [null, null]; _battleAvRoomKey = '';
     const iso = isolateCrossAccountLocalStorage(null);
     if (!iso.save.ok) { void uiAlert(iso.save.error); return; }
@@ -6853,16 +6944,21 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // <<< v6729-tourn-chat-send
 
+  let _tEvSeq = 0, _tEvDone = 0;
   async function tournLoadEvent() {
     // ⭐⭐⭐v6.161 降頻的「立即恢復」判準：先記下套用這一發回應**之前**的輪次/狀態/我的對戰，
     //   套用後若有任何一項變了，就是「輪次推進／我有新比賽」⇒ 立刻回正常頻率並馬上再抓一次。
     //   ⚠ 必須在覆寫 tEvents/tMyMatch **之前**取，否則永遠比不出差異（「改了卻沒生效」的典型形式）。
     const _prevSig = tEvents.map((e: any) => (e && e._id) + ':' + (e && e.currentRound) + ':' + (e && e.status)).join('|');
     const _prevMatchId = (tMyMatch && tMyMatch.matchId) || '';
+    const _evUser = firebaseUser, _evNo = ++_tEvSeq;
     try {
       const _ivt = inviteTicket();   // ⭐v6.774 同上
       const r = await tApi('/event' + (_ivt.q && '?' + _ivt.q.slice(1)));
-      ingestEventInvites(r?.inv, _ivt); friendEvSeen = true;
+      ingestEventInvites(r?.inv, _ivt);
+      if (firebaseUser !== _evUser || _evNo < _tEvDone) return;   // ⭐v6.777 等待期間換了帳號（含同帳號重新登入）、或比較晚送的那一發已經先回來 ⇒ 這一份不採用
+      _tEvDone = _evNo;
+      friendEvSeen = true;
       if (r && typeof r.serverNow === 'number') tClockOffset = r.serverNow - Date.now();
       // ⭐⭐⭐v6.177 回應形狀不對（壞回應／代理回了 HTML／舊版伺服器）⇒ **整發不採納**：
       //   保留畫面上已顯示的賽事卡，也**不**刷新 _tEventOkAt —— 讓 tPollDesiredMs 判成
@@ -6959,14 +7055,20 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } catch { /* ignore */ }
   }
   // 進入我本輪的對戰（伺服器建/取對戰房，鎖定的牌組）
+  /** ⭐v6.777 進場、觀戰各自的序號：舊的那一次晚回來，不可以解除新的那一次的「處理中」。 */
+  let _tBusyOp = 0;
   async function tEnterMatch() {
-    tError = ''; tBusy = true;
+    tError = ''; tBusy = true; const _op = ++_tBusyOp, _u = firebaseUser;
+    const stale = () => _op !== _tBusyOp || firebaseUser !== _u;   // 等待期間登出、換人 ⇒ 這一份作廢
+    const drop = () => { if (_op === _tBusyOp && tStep === 'waiting') tStep = 'lobby'; };   // 從別的分頁登出（沒走 tournLogout）⇒ 不要停在等待進場
     try {
       const r = await tApi('/match/enter', {}, { timeoutMs: 20000 });  // v6.135 失敗會踢回大廳 → 放寬
+      if (stale()) return;
       if (r.error) { tError = r.error; return; }
       // ⚠⭐v6.180 換房間＝合法的版本重置（見 decideBoardAdopt 的 `first`）。
       tActiveRoom = r.roomId; tVersion = -1; mySeatIdx = r.seat; myPlayerIndex = r.seat as 0 | 1; mode = 'online'; tStep = 'waiting'; isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0;
       const sst = await tApi(`/state?room=${tActiveRoom}&v=-1`, undefined, { timeoutMs: 20000 });  // v6.135 同上
+      if (stale()) { drop(); return; }
       if (sst && sst.names) tSyntheticRoom(sst.seats, sst.names);
       if (sst && sst.gameState) tAdopt(sst.gameState, sst.version);
       if (sst && typeof sst.lastActionAt === 'number') tLastActionAt = sst.lastActionAt;
@@ -6977,8 +7079,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (sst && typeof sst.serverNow === 'number') tClockOffset = sst.serverNow - Date.now();
       tNow = Date.now() + tClockOffset;
       startTournamentPoll();
-    } catch (e: any) { tError = '進場失敗：' + (e?.message ?? e); tStep = 'lobby'; }
-    finally { tBusy = false; }
+    } catch (e: any) { if (stale()) { drop(); return; } tError = '進場失敗：' + (e?.message ?? e); tStep = 'lobby'; }
+    finally { if (_op === _tBusyOp) tBusy = false; }
   }
   // 對戰結束 → 返回賽事大廳（清本地對局、刷新賽程）
   function tLeaveMatch() {
@@ -7560,6 +7662,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // ⭐v6.747 積分賽房離開後回積分賽頁（只走一次；取代這一筆瀏覽紀錄 ⇒ 按返回不會又回到空的對戰頁）
   let rkLeaving = $state(false), rkWent = false;
+  let rkStay = false;
   function rkGoBack() {
     if (!rkLeaving || rkWent) return;
     rkSetLive('');   // ⭐v6.764 自己離開（投降或打完）⇒ 不再自動接回
@@ -7623,18 +7726,18 @@ function _setupSelfPending(g: any, seat: number): string | null {
     // v5.604 防呆：若這是「我自己參賽」的對戰 → 走進場(看自己手牌)而非觀戰(redact 手牌)。
     //   伺服器 /spectate/list v0.43 已排除自己的場，這裡再保險一層(防快取/stale 清單誤點)。
     if (tMyMatch && tMyMatch.roomId && tMyMatch.roomId === roomId) { return tEnterMatch(); }
-    tError = ''; tBusy = true;
+    tError = ''; tBusy = true; const _op = ++_tBusyOp, _spUser = firebaseUser;
     try {
       // ⚠⭐v6.180 同 tEnterMatch：換房間是合法的版本重置，一定要歸 -1（見中央閘 `first`）。
       isTournSpectator = true; tSpectateRoom = roomId; tVersion = -1; mySeatIdx = 2; myPlayerIndex = null; mode = 'online'; tStep = 'waiting';
       const sst = await tApi(`/spectate/state?room=${roomId}&v=-1`);
-      if (!isTournSpectator || tSpectateRoom !== roomId || tStep !== 'waiting') return;   // ⭐v6.776 等待期間已經離開觀戰或換到別場
+      if (_op !== _tBusyOp || firebaseUser !== _spUser || !isTournSpectator || tSpectateRoom !== roomId || tStep !== 'waiting') return;   // ⭐v6.776 等待期間已經離開觀戰或換到別場
       if (sst && sst.waiting && !sst.gameState) { tError = '這場對戰已結束或尚未開始，無法觀戰'; isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0; tSpectateRoom = ''; mySeatIdx = -1; tStep = 'lobby'; return; }  // v5.937 殘留/已結束房快速失敗,不卡 waiting
       if (sst && sst.names) tSyntheticRoom(sst.seats, sst.names);
       if (sst && sst.gameState) tAdopt(sst.gameState, sst.version);
       startSpectatePoll();
-    } catch (e: any) { if (!isTournSpectator || tSpectateRoom !== roomId) return; tError = tournRoomLockText(e) ?? ('觀戰失敗：' + (e?.message ?? e)); isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0; tStep = 'lobby'; }
-    finally { tBusy = false; }
+    } catch (e: any) { if (_op !== _tBusyOp || firebaseUser !== _spUser || !isTournSpectator || tSpectateRoom !== roomId) return; tError = tournRoomLockText(e) ?? ('觀戰失敗：' + (e?.message ?? e)); isTournSpectator = false; isTReplay = false; tReplay = null; tReplayStep = 0; tStep = 'lobby'; }
+    finally { if (_op === _tBusyOp) tBusy = false; }
   }
   function startSpectatePoll() {
     if (tPollTimer) clearInterval(tPollTimer);
@@ -9919,7 +10022,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     notifyEnabled = want && getNotifyPermission() === 'granted';
     saveNotifyEnabled(notifyEnabled);
     notifyPerm = getNotifyPermission();
-    if (notifyEnabled) void (async () => { try { const r = await subscribePush(tApi); if (r.ok) { _pushSubDone = true; notifyCommunity = getNotifyCommunity(); }   /* ⭐v6.566 登記後勾選框跟伺服器同步 */ await refreshNotifyDiag(); } finally { _pushSubTried = true; } })();   /* ⭐v6.674（複審 P2-a）玩家自己開啟後登記失敗 ⇒ 提醒要留著 */
+    if (notifyEnabled) void (async () => { const u = firebaseUser; try { const r = await subscribePush(tApi); if (r.ok && firebaseUser === u) { _pushSubDone = true; notifyCommunity = getNotifyCommunity(); }   /* ⭐v6.566 登記後勾選框跟伺服器同步 */ await refreshNotifyDiag(); } finally { _pushSubTried = true; } })();   /* ⭐v6.674（複審 P2-a）玩家自己開啟後登記失敗 ⇒ 提醒要留著 */
     else { _pushSubDone = false; void unsubscribePush(tApi); void refreshNotifyDiag(); }
   }
 
@@ -10001,7 +10104,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (u && _pushSubUid !== u.uid) { if (_pushSubUid) _pushSubDone = false; _pushSubUid = u.uid; }   // ⭐v6.776 換帳號 ⇒ 登記與偏好要換成這個帳號的
     if (!isTournament || _pushSubDone || !u || isAnonymous) return;
     if (!getNotifyEnabled() || getNotifyPermission() !== 'granted') return;
-    void (async () => { try { const r = await subscribePush(tApi); if (r.ok) { _pushSubDone = true; notifyCommunity = getNotifyCommunity(); }   /* ⭐v6.566 登記後勾選框跟伺服器同步 */ } finally { await refreshNotifyDiag(); _pushSubTried = true; } })();   /* ⭐v6.674（複審 P2-b）先重讀再標記：不閃、也不被舊的成功紀錄蓋掉 */
+    void (async () => { try { const r = await subscribePush(tApi); if (r.ok && firebaseUser === u) { _pushSubDone = true; notifyCommunity = getNotifyCommunity(); }   /* ⭐v6.566 登記後勾選框跟伺服器同步；⭐v6.777 換了帳號 ⇒ 不算新帳號的 */ } finally { await refreshNotifyDiag(); _pushSubTried = true; } })();   /* ⭐v6.674（複審 P2-b）先重讀再標記：不閃、也不被舊的成功紀錄蓋掉 */
   });
   async function notifyPromptAccept() {
     showNotifyPrompt = false;
@@ -10009,7 +10112,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     notifyEnabled = getNotifyEnabled();
     // v6.023：同時訂閱 Web Push（分頁關閉/iOS 凍結時仍收得到報到與進場通知）
     // v6.026：立即試一次；若此刻登入尚未就緒而失敗，上面依賴 firebaseUser 的 $effect 會補做。
-    if (notifyEnabled) void (async () => { try { const r = await subscribePush(tApi); if (r.ok) { _pushSubDone = true; notifyCommunity = getNotifyCommunity(); }   /* ⭐v6.566 登記後勾選框跟伺服器同步 */ } finally { await refreshNotifyDiag(); _pushSubTried = true; } })();   /* ⭐v6.674（複審 P2-a） */
+    if (notifyEnabled) void (async () => { const u = firebaseUser; try { const r = await subscribePush(tApi); if (r.ok && firebaseUser === u) { _pushSubDone = true; notifyCommunity = getNotifyCommunity(); }   /* ⭐v6.566 登記後勾選框跟伺服器同步 */ } finally { await refreshNotifyDiag(); _pushSubTried = true; } })();   /* ⭐v6.674（複審 P2-a） */
   }
   function notifyPromptDecline() { showNotifyPrompt = false; markPrompted(true); }
 
@@ -12612,7 +12715,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   ⚠ roomCode 先存進區域變數再清空 —— 清完才有東西可以送給 leaveRoom。
     const _leavingRoomCode = roomCode;
     // ⭐v6.747 積分賽房 ⇒ 離開後回積分賽頁：等離房（棄賽）寫完再換頁，最多等 2 秒（整頁載入時換太早會把請求切斷）
-    const _rkBack = (typeof rkRoomCode !== 'undefined') && !!rkRoomCode && rkRoomCode === roomCode;
+    const _rkStay = typeof rkStay !== 'undefined' && rkStay;   // ⭐v6.777 離開是為了去好友房 ⇒ 不回積分賽頁，也不要自動接回這一局
+    if (_rkStay) rkSetLive('');
+    const _rkBack = !_rkStay && (typeof rkRoomCode !== 'undefined') && !!rkRoomCode && rkRoomCode === roomCode;
     if (_rkBack) { rkLeaving = true; rkWent = false; setTimeout(rkGoBack, 2000); }
     // ⭐v6.582（審查 P2-1）：我有一個還在等回應的重新開局提議（例如剛「認輸並提議重新開局」）⇒ 離開前撤回，
     //   否則對手按同意會開出一局我根本不在的新局。（typeof 防衛：test-v6197 會抽這支函式原文實跑）
@@ -14394,7 +14499,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                   <FirstPrefPicker options={FIRST_PREF_BATTLE} value={cmFirstPref} onpick={(v) => { cmFirstPref = v as typeof cmFirstPref; _saveFirstPref(cmFirstPref); }} />
                   {#if cmFormKind === 'ranked' && rkStatus?.clockMin}<p class="cm-notice">⏱ 每人每場 {rkStatus.clockMin} 分鐘</p>{/if}
                   <div class="form-btns">
-                    <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
+                    <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || friendBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
                   </div>
                 {/if}
               </div>

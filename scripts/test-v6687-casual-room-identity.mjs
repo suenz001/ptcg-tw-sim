@@ -251,7 +251,7 @@ const mutations = [
   ['concurrentAuth', 'api', 'if (_token && _uid) return { uid: _uid, token: _token };\n  if (session', 'if (session'],
   ['late401', 'api', 'if (_token === token) oracleSignOut();', 'oracleSignOut();'],
   ['noImplicitForfeit', 'oracle', 'if (forfeitGameId !== undefined) {', 'forfeitGameId ??= data.gameState?.id;\n    if (forfeitGameId !== undefined) {'],
-  ['lobbyBecamePlaying', 'oracle', "if (cur.status !== 'lobby' || (expected && cur.createdAt !== expected.room.createdAt)) throw NOT_LOBBY;", ''],
+  ['lobbyBecamePlaying', 'oracle', "if (cur.status !== 'lobby' || (expected && cur.createdAt !== expected.room.createdAt) || (made && cur.createdAt !== made)) throw NOT_LOBBY;", ''],
   ['lobbyNoExtraGet', 'oracle', '(attempt === 0 ? opts?.initialRoom : undefined) ?? await oracleGetRoom(roomCode)', 'await oracleGetRoom(roomCode)'],
 ];
 for (const [key, file, from, to] of mutations) {

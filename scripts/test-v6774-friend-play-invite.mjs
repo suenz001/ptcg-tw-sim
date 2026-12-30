@@ -89,7 +89,7 @@ console.log('B 送邀請');
   const r = await go('a', 'b', 'RM01');
   chk('B1 對戰邀請：180 秒、有 ID、推播一次（只帶種類與 ID，不帶房號）', r.s === 200 && r.b.ttlSec === 180 && !('reach' in r.b) && (await idle(), S.pushes.length === 1) && S.pushes[0][0][0] === 'fbb' && S.pushes[0][1].kind === 'friend-invite' && S.pushes[0][1].id === r.b.id && !JSON.stringify(S.pushes).includes('RM01'), r.b);
   const bz = await go('a', 'c', 'RM01'); await idle();
-  chk('B2 對方正在真人對戰 ⇒ 不推播，回應與一般好友相同（v6.775 不說明對方的狀況）', bz.s === 200 && Object.keys(bz.b).sort().join() === Object.keys(r.b).sort().join() && S.pushes.length === 1, bz.b);
+  chk('B2 對方正在真人對戰 ⇒ 回應與一般好友相同（v6.775 不說明對方的狀況；要不要推播見 test-v6777）', bz.s === 200 && Object.keys(bz.b).sort().join() === Object.keys(r.b).sort().join() && S.pushes.length === 1, bz.b);
   const d = await go('a', 'd', 'RM01'), h = await go('a', 'h', 'RM01');
   await idle(); chk('B3 對方關掉通知 ⇒ 仍成立但不推播；被封鎖 ⇒ 回應長得完全一樣、什麼都不放', d.s === 200 && h.s === 200 && JSON.stringify(Object.keys(d.b).sort()) === JSON.stringify(Object.keys(h.b).sort()) && !(await S.X.map.get(await S.X.keyFor('fbh'))) && S.pushes.length === 1, [d.b, h.b]);
   const h2 = [(skew += 3100, await S.inv('a', 'h', 'RM01')), (skew += 10100, await S.inv('a', 'h', 'NOPE')), (skew += 3100, await S.inv('a', 'h', 'PL01'))].map((x) => x.s + (x.b.code ?? ''));

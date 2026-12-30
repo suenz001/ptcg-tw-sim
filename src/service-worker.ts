@@ -136,7 +136,7 @@ sw.addEventListener('fetch', (event) => {
   if (url.origin !== sw.location.origin) return;
 
   // ⭐v6.776 頁面載入失敗時的逐檔修復（load-rescue.ts）網址帶 _r：要拿主機上的那一份，這裡完全不經手
-  if (url.searchParams.has('_r')) return;
+  if (url.searchParams.has('_r') || (event.request.cache === 'reload' && url.pathname.includes('/_app/immutable/'))) return;
 
   // 跳過開發伺服器 hot reload 通道
   if (url.pathname.startsWith('/@vite') || url.pathname.startsWith('/__vite')) return;

@@ -1,7 +1,7 @@
 <script module lang="ts">
   import type { FriendRow } from './friends-api';
   /** 我送出的一筆邀請（auto：這間房是為了這筆邀請開的，值是原本那一頁）。 */
-  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; auto?: string; hidden?: boolean; own?: { uid: string; made: number } }
+  export interface SentInvite { id: string; fid: string; nick: string; kind: 'duel' | 'watch'; room: string; expAt: number; auto?: string; hidden?: boolean; own?: { uid: string; made: number; at?: number }; made?: number }
   /** ⭐v6.775 同一個帳號 30 秒內再展開 ⇒ 用上一次讀到的名單，不重讀（按「重新整理」一定重讀）。 */
   let kept: { uid: string; at: number; friends: FriendRow[] } | null = null;
 </script>
@@ -38,7 +38,7 @@
   let busy = $state('');
   let seq = 0;
   let shown = '';
-  $effect(() => { const u = uid; untrack(() => { if (shown && shown !== u) { seq++; loading = false; friends = []; errs = {}; loadErr = ''; if (open && u) void load(true); } shown = u; }); });
+  $effect(() => { const u = uid; untrack(() => { if (shown && shown !== u) { seq++; loading = false; friends = []; errs = {}; busy = ''; loadErr = ''; if (open && u) void load(true); } shown = u; }); });
   onMount(() => { if (battle) { open = true; void load(true); } return () => { seq++; }; });
 
   function toggle() { open = !open; if (open) void load(true); else seq++; }
@@ -62,20 +62,22 @@
   }
   async function send(f: FriendRow, kind: 'duel' | 'watch') {
     if (busy) return;
+    const u = uid;
     busy = f.fid + kind;
     errs = { ...errs, [f.fid]: '' };
-    try { errs = { ...errs, [f.fid]: await onsend(f.fid, label(f), kind) }; } finally { busy = ''; }
+    let e = '';
+    try { e = await onsend(f.fid, label(f), kind); } finally { if (u === uid) { busy = ''; errs = { ...errs, [f.fid]: e }; } }   // ⭐v6.777 等待期間換了帳號 ⇒ 不寫到新帳號的畫面
   }
   const label = (f: FriendRow) => (f.alias || f.nick || '好友').trim();
   const mine = (fid: string, kind: 'duel' | 'watch') => sent.find((s) => s.fid === fid && s.kind === kind && !s.hidden && s.expAt > now);
   const mmss = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-  /** 對方在真人對戰或比賽 ⇒ 不打擾（按下時伺服器會再查一次）。 */
-  const away = (f: FriendRow) => (f.play?.mine ? '已在房間' : f.play?.k === 'twatch' || f.inTournament ? '🏆 錦標賽對戰中' : f.play?.k === 'watch' || (f.play?.k === 'busy' && !battle) ? '對戰中' : '');
+  /** 不能邀的只有已經在這間房的。⭐v6.777 站長：對戰中（含積分賽、錦標賽）也可以邀，要不要過來由對方決定，名單只標示狀態。 */
+  const away = (f: FriendRow) => (f.play?.mine ? '已在房間' : '');
   function status(f: FriendRow): string {
     if (errs[f.fid]) return errs[f.fid];
     const s = mine(f.fid, 'duel') ?? mine(f.fid, 'watch');
     if (s) return `${s.kind === 'watch' ? '已邀請觀戰' : '已邀請'} ${mmss(s.expAt - now)}`;
-    return away(f);
+    return away(f) || (f.play?.k === 'twatch' || f.inTournament ? '🏆 錦標賽對戰中' : f.play?.k === 'watch' || (f.play?.k === 'busy' && !battle) ? '對戰中' : '');
   }
 </script>
 

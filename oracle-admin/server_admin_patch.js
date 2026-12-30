@@ -6782,7 +6782,7 @@ function ptcgTraceText(now) {
           const _auth = String((req && req.headers && req.headers.authorization) || '');
           if (_auth.indexOf('Bearer ') !== 0) return next();
           const { dg: _dgAll, pub: _dgPub, rooms: _out } = await _roomsCombinedShared();   // ⭐v1.54 見 v154-rooms-inflight
-          const _seen = _roomsForReq(_out, req);
+          const _seen = _dgAll === _dgPub ? _out : _roomsForReq(_out, req);   // 這一份裡沒有私密房 ⇒ 不必過濾
           const _dg = _seen === _out || _seen.some((r) => r && r.visible === false) ? _dgAll : _dgPub;
           if (_h && _h === _dg) return res.status(204).end();  // 內容沒變 → 零 body
           return res.status(200).json({ rooms: _seen, combined: true, h: _dg });
@@ -8591,9 +8591,7 @@ function ptcgTraceText(now) {
     /** 推播一次（送邀請的人不等它，也不知道結果）。關掉「好友邀請對戰」⇒ 不送。推播失敗絕不影響邀請。 */
     async function _frRinvPush(uid, entry, me) {
       try {
-        // 對方正在真人對戰或比賽 ⇒ 不推播（用名單那兩份 5 秒共用快照）；邀請照樣留著，他打完還在期限內就看得到
-        const st = _frPlayState(entry.to, me, await _frRoomsByEmail(me.yield), await _frTournPlayingEmails(me.yield));
-        if (st.k === 'twatch' || st.k === 'watch' || (st.k === 'busy' && !st.mine)) return;
+        // ⭐v2.41 站長 2026-12-30：對方在對戰中（一般、積分賽、錦標賽）照樣推播，要不要過去由玩家自己決定 ⇒ 不必再查他在做什麼
         const pref = await db.collection('tournamentPushPrefs').findOne({ _id: uid }, { projection: { friendInvite: 1 } });
         if (pref && pref.friendInvite === false) return;
         await ptcgPushTo([uid], { title: entry.from + ' 邀請你' + (entry.kind === 'watch' ? '觀戰' : '對戰'), body: '點一下進入房間', tag: 'ptcg-finv', kind: 'friend-invite', id: entry.id });
@@ -8786,7 +8784,8 @@ function ptcgTraceText(now) {
         if (st !== 'lobby,playing' || !/^[0-9a-f]{24}$/.test(iv)) return next();
         const list = _frRinvVisible(iv, cap2, now);
         if (!list.length) return next();                                             // ② 沒有給這個人的邀請
-        const sig = list.map((e) => e.id).join('.');
+        const fmt = noRoom ? 'n' : cap2 ? 'w' : 'o';   // ⭐v2.41 三種網頁拿到的欄位不同 ⇒ 簽章也要分開
+        const sig = [fmt, ...list.map((e) => e.id)].join('.');
         const h0 = hIdx >= 0 ? decodeURIComponent(parts[hIdx].slice(2)) : '';
         const tl = h0.indexOf('~');
         const hBase = tl >= 0 ? h0.slice(0, tl) : h0;
@@ -8806,7 +8805,7 @@ function ptcgTraceText(now) {
         res.json = (body) => {
           if (body && body.combined === true && typeof body.h === 'string') {
             const cur = live();   // ⭐v2.39 查房間那一下被取消、解除的，不可以再送出去
-            if (cur.length) body = { ...body, h: body.h + '~' + cur.map((e) => e.id).join('.'), inv: _frRinvPublic(cur, noRoom) };
+            if (cur.length) body = { ...body, h: body.h + '~' + [fmt, ...cur.map((e) => e.id)].join('.'), inv: _frRinvPublic(cur, noRoom) };
           }
           return json0(body);
         };
