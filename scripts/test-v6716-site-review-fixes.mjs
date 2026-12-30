@@ -38,7 +38,7 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS ' + n); } else { 
 
 function staticChecks(s) {
   const out = [];
-  out.push(['[A1] 開始對戰頁的本機卡片看得出可以和 AI 練習（v6.772 起直接寫在標題）', s.G.includes('<div class="mode-title">AI 練習・同機雙人</div>')]);
+  out.push(['[A1] 開始對戰頁的本機卡片看得出可以和 AI 練習（v6.772 起直接寫在標題）', s.G.includes('<div class="mode-title">AI 練習・同機雙人</div>') || /\{aiPlayerIndex === 1 \? 'AI 練習' : '同機雙人'\}<\/h2>/.test(s.G)]);
   const go = s.G.slice(s.G.indexOf('class="gameover-modal"'), s.G.indexOf('class="gameover-modal"') + 20000);
   out.push(['[A3a] 勝負視窗標題中文（勝利！／落敗／平手），沒有 Victory／Defeat／Draw', /勝利！/.test(s.G) && /'落敗'/.test(s.G) && />平手</.test(s.G) && !/Victory!|'Defeat'|>Draw</.test(go + s.G.slice(s.G.indexOf('gameover-title'), s.G.indexOf('gameover-title') + 4000))]);
   const logStrings = [...s.E.matchAll(/addLog\([^,]+,\s*(`[^`]*`|'[^']*')/g)].map((m) => m[1]);

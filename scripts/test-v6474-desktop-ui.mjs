@@ -57,7 +57,7 @@ function judge(M) {
   r.A1 = hidden.every(([p, b]) => M.showTopBar(p, b) === false) && shown.every(([p, b]) => M.showTopBar(p, b) === true);
   r.A2 = M.activeNavHref('/cards', '') === '/cards' && M.activeNavHref('/card/19378/', '') === '/cards'
     && M.activeNavHref('/deck-posts', '') === '/deck-posts' && M.activeNavHref('/decks', '') === '/decks'
-    && M.activeNavHref('/', '') === '' && M.activeNavHref('/friends', '') === '' && M.activeNavHref('/b/tournament', '/b') === '/tournament'
+    && M.activeNavHref('/', '') === '' && M.activeNavHref('/friends', '') === '' && M.activeNavHref('/b/tournament', '/b') === '/game'   // ⭐v6.778 三個入口合成一個「對戰」
     && M.activeNavHref('/cardsx', '') === '';
   // 已接主題的頁面（v6.477 起全站：首頁、卡牌、單卡、牌組、公布欄、對戰大廳、錦標賽大廳、好友）；後台不在清單；
   //   牌桌畫面另由 data-battle-view 排除（見 test-v6477-lobby-light）
@@ -74,7 +74,7 @@ function judge(M) {
     && M.resolveTheme(null, true) === 'dark' && M.resolveTheme(null, false) === 'light'
     && M.resolveTheme('light', true) === 'light' && M.resolveTheme('dark', false) === 'dark';
   // Rule 40（v6.743）：站長 2026-12-21 新增「積分賽」分頁（對戰演練與錦標賽之間）⇒ 意圖仍是「導覽項目＝這份清單、同順序」
-  r.A5 = Array.isArray(M.NAV_ITEMS) && M.NAV_ITEMS.map((x) => x.href).join(',') === '/cards,/decks,/deck-posts,/game,/ranked,/tournament';
+  r.A5 = Array.isArray(M.NAV_ITEMS) && M.NAV_ITEMS.map((x) => x.href).join(',') === '/cards,/decks,/deck-posts,/game'   // ⭐v6.778 積分賽、錦標賽併進「對戰」;
   return r;
 }
 

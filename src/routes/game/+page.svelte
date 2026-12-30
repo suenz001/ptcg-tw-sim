@@ -89,7 +89,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { runKbdShortcut } from '$lib/game/kbd-shortcuts';   // ⭐v6.488 電腦版鍵盤快捷鍵（預設關閉）
   import KbdShortcutsSetting from '$lib/game/KbdShortcutsSetting.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';   // ⭐v6.507 全站頁首統一
-  import { registerAccountPage, accountPanel, writeAccountCache } from '$lib/account/account-store';
+  import { registerAccountPage, accountPanel, writeAccountCache, readAccountCache, playerNameOf } from '$lib/account/account-store';
   import { createDmOpener } from '$lib/friends/dm-opener';   // ⭐v6.734 私聊動態載入競態   // ⭐v6.733 帳號列搬到全站帳號區塊
   import { goto } from '$app/navigation';   // v6.284 修：initNotifyNav 的回呼一直呼叫 goto 卻沒 import（ReferenceError 被 try/catch 吞掉 ⇒ 通知點擊導頁靜默失效）
   import type { Card } from '$lib/cards/types';
@@ -133,6 +133,13 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { sendRoomInvite, acceptRoomInvite, cancelRoomInvite } from '$lib/friends/friends-api';
   import RoomInvitePrompt from '$lib/friends/RoomInvitePrompt.svelte';
   import { setRoomInviteProbe, subscribeRoomInvites, pickRoomInvite, ingestEventInvites, inviteTicket, ROOM_INVITE_MAX_TTL_MS, type RoomInvite } from '$lib/friends/room-invite';   // ⭐ v6.296 大廳第二個分頁「👥 好友名單」；與 /friends 頁**共用同一份**（不要兩份漂移）
+  import BattleTabs from '$lib/battle-entry/BattleTabs.svelte';   // ⭐v6.778 對戰入口整併
+  import DeckBar from '$lib/battle-entry/DeckBar.svelte';
+  import DeckPicker from '$lib/battle-entry/DeckPicker.svelte';
+  import DeckThumb from '$lib/battle-entry/DeckThumb.svelte';
+  import BattleHubCss from '$lib/battle-entry/BattleHubCss.svelte';
+  import { readPick, savePick } from '$lib/battle-entry/selection';
+  import { learnCovers } from '$lib/battle-entry/deck-cover';
   import LobbyUnify from '$lib/LobbyUnify.svelte';   // ⭐v6.505 全站版面統一：大廳頁首與模式卡片（只有樣式，牌桌不受影響）
   import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';   // ⭐ v6.297 私聊內嵌：取身分的中央出口（匿名回 null ⇒ 一發請求都不發）
   import PlayerProfileModal from '$lib/profile/PlayerProfileModal.svelte';
@@ -360,8 +367,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   let tStep = $state<'lobby' | 'waiting' | 'playing'>('lobby');
   let tVersion = $state(-1);
   let tDeckId = $state('');
-  let tNickname = $state(''); // 錦標賽暱稱（對戰/聊天/賽程表都用它顯示）
-  let tCoinPref = $state('random'); // v5.572 硬幣勝出時要先攻/後攻/隨機
+  let tCoinPref = $state<string>((() => { const p = _readLastFirstPref(); return p === 'opponent' ? 'random' : p; })()); // v5.572 硬幣勝出時要先攻/後攻/隨機
   // v5.724：報名顯示先後攻偏好。server /event 未回傳 myCoinPref 時用 localStorage(玩家報名時本機存的)fallback。
   const COIN_PREF_LABEL: Record<string, string> = { random: '隨機', first: '先攻', second: '後攻', opponent: '對手決定' };
   function coinPrefLabel(p: string | undefined | null): string { return COIN_PREF_LABEL[p ?? 'random'] ?? '隨機'; }
@@ -1429,7 +1435,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ── 本機 Lobby ───────────────────────────────────────────────────────────────
   let p1DeckId = $state('');
   let p2DeckId = $state('');
-  let p1Name = $state('玩家 1');
   // v5.005 admin matchRecords — 防同場多次 fire POST /api/match-result
   let recordedMatchId = $state<string | null>(null);
 
@@ -1461,7 +1466,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     try { localStorage.setItem('ptcg_fable_card_scale', String(fableCardScale)); } catch { /* ignore */ }
   }
   // v5.051: 預組永遠顯示在下拉內（移除 toggle） — Android Chrome 對動態 {#if} optgroup 有 bug
-  let p2Name = $state('AI 對手');
   // v3.75：本機/AI 模式先後攻偏好（贏擲幣時生效；AI 模式直接生效）
   let p1FirstPref = $state<'random' | 'first' | 'second' | 'opponent'>(_readLastFirstPref());
   let p2FirstPref = $state<'random' | 'first' | 'second' | 'opponent'>('random');
@@ -1831,7 +1835,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     profileSelf = p;
     // ⭐v6.733 帳號圖示用的名片頭像／暱稱：只寫本機存檔（全站帳號區塊讀它，零新請求）
     if (firebaseUser && !firebaseUser.isAnonymous) {
-      writeAccountCache({ uid: firebaseUser.uid, anon: false, nick: p.nick || p.defaultNick || '', avatar: p.avatar ?? null, frame: p.avatarFrame ?? null });
+      writeAccountCache({ uid: firebaseUser.uid, anon: false, nick: p.nick || p.defaultNick || '', avatar: p.avatar ?? null, frame: p.avatarFrame ?? null, named: !!p.nick });
     }
     const nextNick = p.nick || p.defaultNick || '';
     if (nextNick) {
@@ -1845,6 +1849,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       _profileBootUid = '';
       profileSelf = null;
       myRoomInviteKey = null;   // v6.726
+      // ⭐v6.778 好友功能暫時不能用時，名稱還是要讀得到（這台讀過就不再讀）
+      if (u && !u.isAnonymous) { const id = u.uid; _profileBoot = import('$lib/profile/my-profile-cache').then((m) => m.ensureMyProfileCached(id)).then(() => { if (firebaseUser?.uid === id) myName = playerNameOf(id); }).catch(() => {}); }
       if (wasBooted) {
         profileModalTarget = null;
         profileModalPreview = null;
@@ -1863,7 +1869,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     profileSelf = null;
     myRoomInviteKey = null;   // v6.726
     _profileBootUid = bootUid;
-    void (async () => {
+    const boot = _profileBoot = (async () => {
       const ctx = await friendsCtxFromAuth();
       if (!ctx || firebaseUser?.uid !== bootUid) return;
       const r = await fetchMyProfile(ctx);
@@ -1873,7 +1879,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         // ⭐v6.726 好友邀請進房的收件碼：伺服器用秘密算好發給本人（client 不自己算，別人也算不出來）
         myRoomInviteKey = typeof r.data.roomInviteKey === 'string' ? r.data.roomInviteKey : null;
       }
-    })();
+    })().catch(() => { /* 讀不到就用暫時的名稱 */ }).finally(() => { if (_profileBoot === boot) _profileBoot = null; });
   });
   $effect(() => {
     const t0 = mode === 'online' && game ? resolveBattleSeatTarget(0) : null;
@@ -2020,27 +2026,31 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   function _saveIdle(s: number) { try { localStorage.setItem('ptcg-tw-sim:lastIdleTimeout', String(s)); } catch { /* ignore */ } }
   // v5.311: 載入上次的玩家名稱 / 房間名稱 (localStorage), 玩家不用每次重打
-  const _lastMyName = (() => { try { return typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastMyName') ?? '') : ''; } catch { return ''; } })();
   const _lastRoomName = (() => { try { return typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastRoomName') ?? '') : ''; } catch { return ''; } })();
-  let myName      = $state(_lastMyName);
-  /** v6.772 訪客名稱：確定沒登入、又沒填過名稱才給 ⇒ 大廳的按鈕直接能按。只放記憶體、不存檔（積分賽頁讀同一格存檔，不可以把它帶進登入帳號）。 */
+  /** ⭐v6.778 對戰、報名都用這個名稱＝玩家檔案的名稱（說明在 account-store.ts 的 playerNameOf）。沒有欄位可以改。 */
+  let myName      = $state((() => { const c = readAccountCache(); return c && !c.anon ? c.nick : ''; })());
+  /** 錦標賽用的名稱（賽程表、聊天都用它）：⭐v6.778 就是玩家檔案的名稱，沒有欄位可以改；報名後那一場不跟著改名變動。 */
+  const tNickname = $derived(Array.from(myName.trim()).slice(0, 16).join(''));
+  /** v6.772 訪客名稱：確定沒登入才給 ⇒ 大廳的按鈕直接能按。只放這個分頁，不帶進登入帳號。 */
   let guestName = '';
   function useGuestName(anon: boolean) {
     if (!anon) { if (guestName && myName === guestName) myName = ''; guestName = ''; return; }
     try { guestName ||= sessionStorage.getItem('ptcg-tw-sim:guestName') ?? ''; } catch { /* 隱私模式 */ }   // 同一個分頁重新整理後名稱不變
     guestName ||= '訪客' + String(1000 + Math.floor(Math.random() * 9000));
     try { sessionStorage.setItem('ptcg-tw-sim:guestName', guestName); } catch { /* 同上 */ }
-    if (!myName.trim()) myName = guestName;
+    myName = guestName;
   }
   let myDeckId    = $state('');           // 在房間內選牌組用
   // 訪客當場綁定 Google 時 onAuthStateChanged 不一定會再叫一次 ⇒ 看登入狀態，變成會員就收掉訪客名稱
-  $effect(() => { if (firebaseUser && !isAnonymous) untrack(() => useGuestName(false)); });
+  $effect(() => { const u = firebaseUser?.uid; if (!u && !authInitializing) untrack(() => useGuestName(true)); else if (u && !isAnonymous) untrack(() => { useGuestName(false); myName = playerNameOf(u); }); });
+  /** 名片還在路上 ⇒ 等它回來再進房、報名（最多 2 秒），免得用到暫時的名稱。 */
+  let _profileBoot: Promise<void> | null = null;
+  function nameSettled(): Promise<unknown> { return _profileBoot ? Promise.race([_profileBoot, new Promise((r) => setTimeout(r, 2000))]) : Promise.resolve(); }
   let roomNameInput = $state(_lastRoomName);  // v5.311: 預設沿用上次房間名
   // v5.311: 自動把當前玩家名/房間名持久化 (玩家編輯後立刻存, 不需點按鈕)
   $effect(() => {
     if (typeof localStorage === 'undefined') return;
     try {
-      if (myName && !guestName.includes(myName)) localStorage.setItem('ptcg-tw-sim:lastMyName', myName);   // 逐字刪訪客名稱時的殘字也不存
       if (roomNameInput) localStorage.setItem('ptcg-tw-sim:lastRoomName', roomNameInput);
     } catch { /* localStorage 滿 / 隱私模式 — 略過 */ }
   });
@@ -2690,14 +2700,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   onMount(() => {
     // v5.939 分享回放連結:?treplay=<matchId> 進頁直接進回放(公開端點免登入)
-    try { const _rid = new URLSearchParams(window.location.search).get('treplay'); if (_rid) tStartReplay(_rid); } catch { /* ignore */ }
+    try { const _rid = new URLSearchParams(window.location.search).get('treplay'); if (_rid) { replayLoading = true; void tStartReplay(_rid).finally(() => { replayLoading = false; }); } }   // ⭐v6.778 讀取期間大廳按鈕先鎖住
+    catch { /* ignore */ }
     // >>> v6583-dp-replay-open
     // ⭐v6.583 從牌組公布欄打開的對戰紀錄：?dpreplay=<附件 id>（一般對戰復盤，伺服器已把對手名字改成「對手」）；
     //   ?dpfrom=<投稿 id> ⇒ 離開回放時回到那一篇投稿（錦標賽回放用既有的 ?treplay= 也會帶這個參數）。
     try {
       dpReturnPost = dpFromOfSearch(window.location.search);
       const _dpr = dpReplayIdOfSearch(window.location.search);
-      if (_dpr) void openDeckPostReplay(_dpr);
+      if (_dpr) { replayLoading = true; void openDeckPostReplay(_dpr).finally(() => { replayLoading = false; }); }
       const _rkr = rankedReplayIdOf(window.location.search);   // ⭐v6.747 從積分賽頁「▶ 回放」進來：這台瀏覽器存的回放，看完回積分賽頁
       if (_rkr) void playSavedReplay(_rkr, true);
     } catch { /* ignore */ }
@@ -3852,9 +3863,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   現況：github.io 當 beta 測試站（Firebase backend），.com 當正式站（Oracle backend）。
   //   build-time ORACLE_MODE 已自動切後端，按鈕只需切 mode='online' 即可。
   //   兩個站資料庫不互通 — beta 測試房間不會影響正式站玩家，正是設計上想要的隔離。
-  function onClickOnlineMode() {
-    mode = 'online';
-  }
 
   function openZoomByName(cardName: string, hintSourceIid?: string, hintPlayerIdx?: 0 | 1 | null) {
     // v5.955：log 卡名點擊 → 共用 resolveLogCard 解析到「本場實體卡」(正確印刷/卡圖)。
@@ -5476,7 +5484,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   Oracle build 額外取 Oracle JWT（給房間 API 用）。myUid 在 ORACLE_MODE
     //   下仍走 Oracle JWT uid，避免房間 memberUid 比對失敗。
     // ⭐v6.509 保險：8 秒內都沒收到登入狀態（例：網路擋掉 Google 登入服務）⇒ 照舊顯示登入表單，不讓玩家卡在「確認中」
-    setTimeout(() => { if (!tAuthResolved) tAuthResolved = true; }, 8000);
+    setTimeout(() => { if (!tAuthResolved) tAuthResolved = true; if (!firebaseUser && !pickUid()) useGuestName(true); }, 8000);   // ⭐v6.778 登入服務連不上也要有名稱可用（沒有欄位可以自己填了）
     _unsubAuth = onAuthStateChanged(auth, async u => {   // ⭐v6.307 存退訂函式（onDestroy 解除）
       const authCurrent = authGeneration.begin(u?.uid ?? null);
       cmAccountCheck(u?.uid ?? '');   // ⭐v6.752
@@ -5592,7 +5600,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         if (params.get('mode') === 'online') {
-          mode = 'online';
+          if (!game && !localStarting && mode === null) mode = 'online';   // ⭐v6.778 雲端牌組比對完才走到這裡，可能已經按了 AI「開始」
           // 清 URL query string（保留 pathname + hash）
           const url = new URL(window.location.href);
           url.searchParams.delete('mode');
@@ -5841,6 +5849,108 @@ function _setupSelfPending(g: any, seat: number): string | null {
     return map[code] ?? `操作失敗（${code}）`;
   }
 
+  // >>> v6778-entry
+  // ⭐v6.778 對戰入口：三個分頁共用的牌組與先後攻（記在這台瀏覽器，見 $lib/battle-entry/selection.ts）。
+  //   p1DeckId（本機）、cmDeckId（配對）、tDeckId（報名）永遠是同一副；進到房間後照舊各自選，不會自動套用、也不會自動準備。
+  const myPickDeck = $derived(p1DeckObj ?? null);
+  /** 登入狀態還沒回來 ⇒ 先用上次的帳號（牌組本來就存在這台瀏覽器，畫面不必等）。 */
+  const pickUid = () => { if (firebaseUser || !authInitializing) return firebaseUser && !isAnonymous ? firebaseUser.uid : ''; const c = readAccountCache(); return c && !c.anon ? c.uid : ''; };
+  let aiDeckPick = '', hotDeckPick = '';
+  let p2PickOpen = $state(false), localStarting = $state(false), joinOpen = $state(false), roomsAll = $state(false);
+  function usePick(id: string) {
+    p1DeckId = id; tDeckId = id; cmDeckId = id;
+    const d = allDecks.find((x) => x.id === id);   // 牌組有設定先後攻 ⇒ 帶入；沒設定 ⇒ 不動（不寫進「上次選的偏好」）
+    p1FirstPref = deckCoinPrefOr(d, p1FirstPref); tApplyDeckCoinPref(id);
+  }
+  function pickMyDeck(val: string) { const id = resolveDeckSelection(val); if (!id) return; usePick(id); savePick(pickUid(), 'my', id); }
+  function pickMyPref(v: string) { p1FirstPref = v as typeof p1FirstPref; _saveFirstPref(v); }
+  function useP2(id: string) { p2DeckId = id; p2FirstPref = deckCoinPrefOr(allDecks.find((d) => d.id === id), p2FirstPref); }
+  function pickP2Deck(val: string) {
+    const id = resolveDeckSelection(val); if (!id) return;
+    if (aiPlayerIndex === 1) aiDeckPick = id; else hotDeckPick = id;
+    savePick(pickUid(), aiPlayerIndex === 1 ? 'ai' : 'hot', id);
+    useP2(id);
+  }
+  /** AI 練習 ↔ 同機雙人：兩邊的牌組分開記。 */
+  function setLocalTwo(two: boolean) { p2PickOpen = false; aiPlayerIndex = two ? null : 1; useP2(two ? hotDeckPick : aiDeckPick); }
+  // 帶入上次用的牌組：登入狀態定下來、換帳號時各一次；牌組清單後到 ⇒ 到的時候才套它的先後攻設定
+  let pickedFor: string | null = null, pickPrefDue = '';
+  $effect(() => {
+    const u = pickUid();
+    untrack(() => {
+      if (pickedFor === u) return;
+      pickedFor = u;
+      const id = readPick(u, 'my');
+      aiDeckPick = readPick(u, 'ai'); hotDeckPick = readPick(u, 'hot');
+      usePick(id); pickPrefDue = id && !allDecks.some((d) => d.id === id) ? id : '';
+      if (!isTournament) useP2(aiPlayerIndex === 1 ? aiDeckPick : hotDeckPick);   // 錦標賽頁用不到，不多載卡包
+    });
+  });
+  $effect(() => {
+    const list = allDecks;
+    untrack(() => {
+      if (pickPrefDue && list.some((d) => d.id === pickPrefDue)) { const id = pickPrefDue; pickPrefDue = ''; if (p1DeckId === id) usePick(id); }
+      // 從來沒選過 AI 的牌組 ⇒ 先放第一副內建預組，按「開始」就能打
+      if (!isTournament && pickedFor !== null && !aiDeckPick && PRESET_DECKS.length) { aiDeckPick = PRESET_DECKS[0].id; if (aiPlayerIndex === 1 && !p2DeckId) useP2(aiDeckPick); }
+    });
+  });
+  // 卡片資料載好了 ⇒ 順便記下牌組縮圖用哪一張卡（積分賽頁沒有卡片資料，讀這份紀錄）
+  $effect(() => { if (!poolReady || game) return; const l = [...decks, ...[p1DeckObj, p2DeckObj].filter((d) => !!d)]; void pool.size; untrack(() => learnCovers(l, (id) => pool.get(id))); });
+  /** 大廳同一時間只做一件事：建房、進房、配對、開練習、開回放互相鎖住（否則晚到的那一個會蓋掉剛點進去的畫面）。 */
+  const hubLocked = $derived(replayLoading || onlineLoading || localStarting || friendBusy || cmBusy);
+  async function startLocal() {
+    if (hubLocked || !poolReady) return;
+    localStarting = true; mode = 'local';
+    try { await startLocalGame(); } finally { localStarting = false; if (!game && mode === 'local') mode = null; }
+  }
+  function cmGo(kind: MatchKind) {
+    if (hubLocked) return;
+    cmFormKind = kind; cmError = '';
+    if (isAnonymous) { cmOpen = true; return; }
+    cmDeckId = p1DeckId; cmFirstPref = p1FirstPref; mode = 'online';
+    void cmStart(kind);
+  }
+  const defaultRoomName = $derived((myName.trim() || '玩家') + '的房間');
+  function createFromHub() {
+    if (hubLocked) return;
+    // 手機：第一下只展開欄位；電腦的欄位一直都在，直接建立
+    if (!showCreateForm && !document.documentElement.hasAttribute('data-ui-wide')) { showCreateForm = true; onlineError = ''; return; }
+    mode = 'online'; void handleCreateRoom();
+  }
+  function joinFromHub(rc: string) { if (hubLocked) return; mode = 'online'; void handleJoinFromList(rc); }
+  const inOnlineRoom = $derived(mode === 'online' && onlineStep === 'room');
+  /** 人在「對戰」分頁（還沒進房、沒在打、沒在看回放）。 */
+  const atHub = $derived(!isTournament && !isTReplay && !game && !inOnlineRoom);
+  // 房間列表什麼時候要更新（不可以比改版前多請求）：
+  //   正式站：進來先讀一次；之後分頁在前景、2 分鐘內有操作才更新（列表在畫面上 4 秒、不在畫面上 12 秒）。
+  //   測試站：按了「載入房間列表」才訂閱，之後不拆（重新訂閱要整份重讀，計次數）。停著的時候，好友邀請由全站本來就有的那一支補收。
+  let roomsEl = $state<HTMLElement | null>(null), roomsSeen = $state(false), roomsAwake = $state(true), roomsAsked = $state(false);
+  $effect(() => {
+    const el = roomsEl;
+    if (!el) { roomsSeen = false; return; }
+    if (typeof IntersectionObserver === 'undefined') { roomsSeen = true; return; }
+    const io = new IntersectionObserver((es) => { roomsSeen = es[es.length - 1].isIntersecting; });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+  $effect(() => {
+    if (!atHub) return;
+    let last = Date.now();
+    const shown = () => document.visibilityState !== 'hidden';
+    const bump = () => { last = Date.now(); if (!roomsAwake && shown()) roomsAwake = true; };
+    const vis = () => { if (shown()) bump(); else roomsAwake = false; };
+    const evs = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const;
+    roomsAwake = shown();
+    for (const e of evs) window.addEventListener(e, bump, { passive: true });
+    document.addEventListener('visibilitychange', vis);
+    const t = setInterval(() => { if (Date.now() - last > 120000) roomsAwake = false; }, 10000);
+    return () => { clearInterval(t); for (const e of evs) window.removeEventListener(e, bump); document.removeEventListener('visibilitychange', vis); };
+  });
+  const roomsOn = $derived(atHub && !!myUid && (ORACLE_MODE ? !openRoomsReady || roomsAwake : roomsAsked));
+  /** 列表在畫面上 4 秒；捲開了、手機還沒捲到 12 秒（好友邀請、「之前的房間」靠同一發帶回來，不可以整個停掉）。 */
+  const roomsPace = () => (roomsSeen ? 4000 : 12000);
+  // <<< v6778-entry
+
   // 在線上 Lobby 的 join 步驟訂閱開放房間列表
   //
   // ⚠⚠⚠ v6.118 效能事故修正：這裡以前**沒有 `!isTournament` gate**。
@@ -5854,7 +5964,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //     疊在錦標賽本身的輪詢上就是玩家回報的「人一多就很 lag」。
   //   錦標賽頁根本不顯示休閒大廳列表，這些資料一筆都用不到。
   $effect(() => {
-    if (!isTournament && !isTReplay && mode === 'online' && onlineStep === 'join' && myUid) {   // ⭐v6.560 復盤也借 mode='online'，不可以在背景輪詢休閒大廳
+    if (roomsOn) {   // ⭐v6.778 條件見 v6778-entry（只有「對戰」分頁、不含錦標賽頁與復盤）
       unsubOpenRooms?.();
       openRoomsErr = '';
       unsubOpenRooms = subscribeOpenRooms(
@@ -5872,12 +5982,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
             ? '房間查詢需要 Firestore 索引（尚未部署），已退回手動房號。'
             : `房間列表載入失敗：${err?.message ?? '未知錯誤'}`;
         },
+        roomsPace,
       );
     } else {
       unsubOpenRooms?.();
       unsubOpenRooms = null;
+      if (atHub && myUid) return;   // ⭐v6.778 只是暫停更新（捲開、閒置）⇒ 畫面上的列表留著
       openRooms = [];
-      openRoomsErr = '';
+      openRoomsErr = ''; openRoomsReady = false;
       _openRoomsRaw = []; myOldRoomsByUid = [];
       inviteRooms = [];
     }
@@ -5966,7 +6078,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   /** 我有一場比賽已經開放進場、還沒打完（進過場又回到大廳也算）。 */
   function friendTournReady(): boolean { const m = isTournament ? tMyMatch : tAlertMatch; return !!m && (m.enterOpenAt ?? Infinity) <= (isTournament ? tNow : tAlertNow); }
   /** 現在能不能去別的房間。不會自動取消配對、離開房間或比賽。 */
-  function friendBlocked(): string { return onlineLoading || friendBusy ? '正在處理中，請稍候。' : friendWhere(); }
+  function friendBlocked(): string { return onlineLoading || friendBusy || (typeof replayLoading !== 'undefined' && replayLoading) || (typeof localStarting !== 'undefined' && localStarting) ? '正在處理中，請稍候。' : friendWhere(); }
   /** ⭐v6.777 站長：對戰中也收得到推播，要不要離開去好友那裡由玩家決定（一般對戰、積分賽、錦標賽都一樣）。
    *  記「玩家剛剛同意放下的是哪一局（here）、哪一場在等他的錦標賽（due）」，只在接受那一次有效；期間換了房、輪到另一場比賽都不算同意過。 */
   let friendLeaveOk: { here: string; due: string; play: string } | null = null;
@@ -6258,7 +6370,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       inviteKept = null;
       dismissRoomInvite(id);
       to = r.data;
-      friendDone = { id, room: to.roomId.toUpperCase() };
+      if (friendHere() !== 'c:' + to.roomId.toUpperCase()) friendDone = { id, room: to.roomId.toUpperCase() };   // ⭐v6.778 就在這一間換位子的 ⇒ 坐好了才記，斷線了可以再點一次
     } finally { friendBusy = false; }
     if (!to?.roomId) return;
     // ⭐v6.775 等回應的時候可能已經按了「進入對戰」、配對成立或開始別的對戰 ⇒ 不進房，更不可以把人帶離比賽
@@ -6268,12 +6380,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const ok = friendLeaveOk, from = friendHere();
     if (from === 'c:' + to.roomId.toUpperCase()) {   // 就是現在這一間 ⇒ 絕對不可以離開；頂多從觀戰位換到對戰位
       if (!sameRoom(to.roomId.toUpperCase(), to.made)) { inviteKeep(inv); void uiAlert('這個房號剛換成新的房間，請稍候再試一次。'); return; }   // 畫面還是同房號的舊房
-      if (to.as === 'watch' || (mySeatIdx >= 0 && mySeatIdx < 2)) { void uiAlert('你已經在這個房間裡了。'); return; }
+      if (to.as === 'watch' || (mySeatIdx >= 0 && mySeatIdx < 2)) { friendDone = { id, room: to.roomId.toUpperCase() }; void uiAlert('你已經在這個房間裡了。'); return; }
       friendBusy = true;
       try {
         const r = await friendSeat(to.roomId, 'player', exp);
         if (!r) { if (seatAgain && firebaseUser?.uid === uid0) inviteKeep(seatLeft ? { ...inv, seat: { code: to.roomId, own: seatLeft } } : inv); }
-        else if (r.own && friendHere() === from) friendShow(to.roomId.toUpperCase(), findMySeatIdx(r.room.seats ?? [], r.own.uid));
+        else if (r.own && friendHere() === from) { friendDone = { id, room: to.roomId.toUpperCase() }; friendShow(to.roomId.toUpperCase(), findMySeatIdx(r.room.seats ?? [], r.own.uid)); }
       } finally { friendBusy = false; }
       return;
     }
@@ -6376,10 +6488,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   $effect(() => {
     const loggedIn = !!(firebaseUser && !isAnonymous && accountAuthState.email);
-    if (!isTournament && !isTReplay && mode === 'online' && onlineStep === 'join' && loggedIn) {   // ⭐v6.560 同上
+    if (atHub && loggedIn) {   // ⭐v6.778 同上
       void refreshMyEmailOldRoom();
       if (_myRoomTimer) clearInterval(_myRoomTimer);
-      _myRoomTimer = setInterval(() => { void refreshMyEmailOldRoom(); }, 30000);
+      _myRoomTimer = setInterval(() => { if (roomsOn) void refreshMyEmailOldRoom(); }, 30000);
       return () => { if (_myRoomTimer) { clearInterval(_myRoomTimer); _myRoomTimer = null; } };
     }
     myEmailOldRoom = null;
@@ -6974,13 +7086,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // v6.160：舊版伺服器沒有這個欄位 ⇒ 維持 '' ⇒ 不擋任何人（fail-open）。
       tMinClientVer = (typeof r.minClientVer === 'string') ? r.minClientVer : '';
       notifyScan(tEvents, tMyMatch, Date.now() + tClockOffset);   // v6.022 報到開始 / 可進場（僅背景時發）
-      // 預填暱稱：用任一已報名賽事的暱稱
-      if (!tNickname) {
-        const mine = tEvents.find((e: any) => e.registered && e.myName);
-        if (mine) tNickname = mine.myName;
-        else if (tMe.registered && tMe.name) tNickname = tMe.name;
-        else if (tMe.lastName) tNickname = tMe.lastName;  // v5.941 未報名任何賽事也預填「最近一次報名暱稱」(或帳號顯示名),免每次重打
-      }
     } catch { /* ignore */ }
   }
   // 載入賽程表（admin seed 後才有 matches）
@@ -7411,6 +7516,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // ⭐v6.560 回放的共用入口（錦標賽 /replay 與一般對戰的復盤檔都走這裡，畫面只有一套）。
   async function openReplayData(data: any, kind: 'tournament' | 'casual') {
+    if (typeof inOnlineRoom !== 'undefined' && inOnlineRoom && !isTournament) { replayLobbyMsg = '你已經在房間裡了，離開後再看回放。'; return; }   // ⭐v6.778 讀檔的時候進了房 ⇒ 不蓋掉房間
+    if (typeof onlineLoading !== 'undefined' && !isTournament && (onlineLoading || friendBusy || localStarting)) return;   // ⭐v6.778 正在進房或開局 ⇒ 不蓋掉
     replayKind = kind;
     // 一般對戰的復盤：檔案說沒攤開（線上對戰、admin 開關關閉）⇒ 獎賞卡維持蓋著、視角固定在記錄者那一側
     replayRevealAll = data?.meta?.revealed !== false;   // ⭐v6.767 錦標賽也看伺服器給的標記（社群賽預設遮住）；沒有標記＝全部攤開
@@ -7620,7 +7727,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ⭐v6.563 開始對戰頁直接列出復盤清單（不再有第三張「復盤」卡）＋自己最近的錦標賽對戰
   let myTournMatches = $state<MyTournMatches | null>(null);
   let replayFromCasualLobby = false;   // 從開始對戰頁打開錦標賽回放 ⇒ 離開時回開始對戰頁（不是錦標賽大廳）
-  let _myTournAt = 0;
+  let _myTournAt = 0, _myTournFor = '';
   let _myTournSeq = 0;
   let replayLoading = $state(false);   // ⭐（Opus 審查 P3-1）回放載入中：鎖住清單與兩張卡，避免載入完成後蓋掉玩家剛點進去的畫面
   // ⭐v6.564 站長：「線上對戰連線 和 我的錦標賽 幫我增加收摺的功能」——預設展開，收合狀態記在這台瀏覽器
@@ -7647,9 +7754,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   $effect(() => {
     // 回到「開始對戰」畫面（mode===null、不在錦標賽頁）就刷新清單；登入狀態改變時也重抓錦標賽那一區
-    if (mode !== null || isTournament) return;
+    if (!atHub) return;
     const _u = (firebaseUser?.uid ?? '') + '|' + isAnonymous;
-    untrack(() => { replayLobbyOpen = true; void refreshReplayList(); _myTournAt = 0; void loadMyTournMatches(); });
+    // ⭐v6.778 打完一場、離開房間也會回到這裡 ⇒ 只有換了登入身分才不受 30 秒節流
+    untrack(() => { replayLobbyOpen = true; void refreshReplayList(); if (_u !== _myTournFor) { _myTournFor = _u; _myTournAt = 0; } void loadMyTournMatches(); });
     void _u;
   });
   async function playMyTournReplay(matchId: string) {
@@ -7677,12 +7785,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
     dpReturnPost = null;   // ⭐v6.583（審查 P3-6）
     rkReplayBack = false;
     replayLobbyMsg = '';
+    replayLoading = true;
+    try {
     const data = await loadReplay(id);
     if (!data && fromRanked) { saveRankedNotice('讀不到這份回放（可能已被較新的對戰取代，或瀏覽器資料被清除）'); void goto(base + '/ranked', { replaceState: true }); return; }
     if (!data) { replayLobbyMsg = '讀不到這份復盤（可能已被刪除或瀏覽器資料被清除）'; return; }
     rkReplayBack = fromRanked;
     replayLobbyOpen = false;
     await openReplayData(data, 'casual');
+    } finally { replayLoading = false; }
   }
   async function downloadSavedReplay(id: string) {
     const data = await loadReplay(id);
@@ -7696,7 +7807,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const input = ev.target as HTMLInputElement;
     const f = input.files?.[0];
     input.value = '';
-    if (!f) return;
+    if (!f || replayLoading) return;
+    replayLoading = true;
+    try {
     replayLobbyMsg = '';
     dpReturnPost = null;   // ⭐v6.583（審查 P3-6）
     if (f.size > replayImportByteLimit(new Uint8Array(await f.slice(0, 2).arrayBuffer()))) { replayLobbyMsg = '匯入失敗：檔案太大，不像是復盤檔'; return; }   // ⭐v6.681 先看大小再讀進記憶體（gzip 與原文上限不同）
@@ -7704,6 +7817,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if ('error' in r) { replayLobbyMsg = '匯入失敗：' + r.error; return; }
     replayLobbyOpen = false;
     await openReplayData(r.data, 'casual');
+    } finally { replayLoading = false; }
   }
   /** 復盤列表的一行說明 */
   function replayInfoLine(m: any): string {
@@ -7779,8 +7893,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     tournLoadEvent(); tBracketLoad();
   }
   async function tournEnroll(eventId: string) {
+    if (typeof nameSettled === 'function') await nameSettled();
     const nick = (tNickname || '').trim();
-    if (!nick) { tError = '請先填寫錦標賽暱稱'; return; }
+    if (!nick) { tError = '還沒讀到玩家名稱，請稍候再試'; return; }
     const deck = allDecks.find(d => d.id === tDeckId);
     if (!deck) { tError = '請先選擇牌組'; return; }
     const total = deck.entries.reduce((s: number, e: any) => s + (e.count || 0), 0);
@@ -7798,8 +7913,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   ⚠ 前置驗證與 tournEnroll **逐條相同**（後端也是複用 /register 那一套），這裡只是換一支端點；
   //     任何一邊放寬條件都會讓另一邊變成假訊息，改動請兩邊一起改。
   async function tLateJoin(eventId: string) {
+    if (typeof nameSettled === 'function') await nameSettled();
     const nick = (tNickname || '').trim();
-    if (!nick) { tError = '請先填寫錦標賽暱稱'; tCheckinErrId = eventId; return; }
+    if (!nick) { tError = '還沒讀到玩家名稱，請稍候再試'; tCheckinErrId = eventId; return; }
     const deck = allDecks.find(d => d.id === tDeckId);
     if (!deck) { tError = '請先選擇牌組'; tCheckinErrId = eventId; return; }
     const total = deck.entries.reduce((s: number, e: any) => s + (e.count || 0), 0);
@@ -7831,8 +7947,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // v5.629 玩家發起社群賽
   async function tPropose() {
+    if (typeof nameSettled === 'function') await nameSettled();
     const nick = (tNickname || '').trim();
-    if (!nick) { tError = '請先填寫錦標賽暱稱'; return; }
+    if (!nick) { tError = '還沒讀到玩家名稱，請稍候再試'; return; }
     if (!tProposeName.trim()) { tError = '請填寫賽事名稱'; return; }
     const deck = allDecks.find(d => d.id === tDeckId);
     if (!deck) { tError = '請先選擇牌組'; return; }
@@ -10503,7 +10620,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (!game || game.id !== gid || mode === 'online') { notifyStaleConfirm(); return; }   // ⭐v6.715 這一局已經被換掉 ⇒ 不再結束它
       aiThinking = false;
       if (aiTimer !== null) { clearTimeout(aiTimer); aiTimer = null; }
-      game = null;
+      game = null; mode = null;   // ⭐v6.778 回到對戰頁
     }
   }
   function handleAcceptOppReturnRoom() {
@@ -10585,9 +10702,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // 本機雙人：擲幣 + 雙方偏好
       createOpts = { firstChoicePreferences: [p1FirstPref, p2FirstPref] };
     }
+    if (mode !== 'local') return;   // ⭐v6.778 載卡片的時候被帶去別的地方了 ⇒ 不要蓋上去
     game = createGame(
-      { name: p1Name || d1.name, entries: d1.entries },
-      { name: aiPlayerIndex === 1 ? '🤖 ' + (p2Name || d2.name) : (p2Name || d2.name), entries: d2.entries },
+      { name: myName.trim() || '玩家 1', entries: d1.entries },
+      { name: aiPlayerIndex === 1 ? '🤖 AI 對手' : '玩家 2', entries: d2.entries },
       pool,
       createOpts,
     );
@@ -10662,6 +10780,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   /** 三個入口共用的前置：先確保門檻抓過（**有上限**），再判定。 */
   async function casualVerGate(key: string, action: () => Promise<void>): Promise<boolean> {
+    if (typeof nameSettled === 'function') await nameSettled();   // ⭐v6.778 建房、進房、配對、接受邀請都經過這裡
     // ⚠⚠ 1.5 秒上限：端點慢、隧道黑洞或伺服器還沒更新時，寧可不擋，
     //   也絕不能讓按鈕看起來「按了沒反應」——那是 v6.167 事故的核心症狀。
     try {
@@ -10705,7 +10824,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   async function handleCreateRoomCommit() {
     if (!myName.trim()) { onlineError = '請輸入玩家名稱'; return; }
-    if (!roomNameInput.trim()) { onlineError = '請輸入房間名稱'; return; }
+    const _name = roomNameInput.trim() || (typeof defaultRoomName === 'string' ? defaultRoomName : '');   // ⭐v6.778 沒填 ⇒ 用「○○的房間」，不存成上次的房名
+    if (!_name) { onlineError = '請輸入房間名稱'; return; }
     if (typeof cmActive !== 'undefined' && cmActive) cmStop();   // ⭐v6.645 自己開房／進房 ⇒ 取消自動配對（typeof：守衛會單獨抽這支函式實跑）
     if (typeof matchHub !== 'undefined') matchHub.stopAll('已經進入對戰房間，配對已取消');   // ⭐v6.755
     onlineLoading = true; onlineError = '';
@@ -10714,7 +10834,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       // v5.003：第 4 個參數是 visible — !private 即「公開房 = true」「私密房 = false」
       const _oldRooms = myOldRooms.slice();   // v6.525：建好之後把還沒開打的舊房釋放掉
       rkRoomCode = '';   // ⭐v6.693 手動開的房不是積分賽房
-      roomCode = await createRoom(roomNameInput.trim(), myName.trim(), roomAllowUndoInput, !roomPrivateInput);
+      roomCode = await createRoom(_name, myName.trim(), roomAllowUndoInput, !roomPrivateInput);
       releaseOldLobbyRooms(_oldRooms, roomCode);
       amIHost = true;
       onlineStep = 'room';
@@ -10908,7 +11028,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let rkHandoffDeck: { gen: number; deck: Deck } | null = null;
   /** ⭐v6.755 雙方都接受時人就在對戰頁 ⇒ 原地接手，不必重新載入；正在看回放、觀戰、錦標賽 ⇒ 不接（由管理員整頁換過去）。 */
   function cmHostHere(h: RankedHandoff): boolean {
-    if (isTournament || isTReplay || game || onlineStep === 'room' || rkHandoffWait || !firebaseUser || firebaseUser.uid !== h.uid) return false;
+    if (isTournament || isTReplay || game || onlineStep === 'room' || localStarting || replayLoading || rkHandoffWait || !firebaseUser || firebaseUser.uid !== h.uid) return false;
     mode = 'online'; onlineStep = 'join';
     cmTakeOver(h);
     return true;
@@ -11318,7 +11438,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let cmQNow = $state(Date.now());
   const cmQWaited = $derived(Math.floor(((cmQ?.state.view?.waitedMs ?? 0) + Math.max(0, cmQNow - (cmQ?.at ?? cmQNow))) / 1000));
   $effect(() => { if (!cmQ?.state.view) return; cmQNow = Date.now(); const cmTick = setInterval(() => { cmQNow = Date.now(); }, 1000); return () => clearInterval(cmTick); });
-  $effect(() => { if (mode === 'online' && !isTournament && !game && onlineStep !== 'room' && cmQ?.state.view) return showMatchInline(cmQKind); });
+  $effect(() => { if (atHub && cmQ?.state.view) return showMatchInline(cmQKind); });
   // <<< v6755-match-hub
   // >>> v6751-ranked-return
   /**
@@ -12687,8 +12807,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (game?.id) leaveOnlineGame(game.id);
   }
   async function tForfeitAndLeave() {
-    try { await tApi('/match/forfeit', { room: tActiveRoom }); } catch (e) { console.warn('[tForfeit]', e); }
-    tLeaveMatch();
+    const room = tActiveRoom, uid = firebaseUser?.uid;
+    try { await tApi('/match/forfeit', { room }); } catch (e) { console.warn('[tForfeit]', e); }
+    if (tActiveRoom === room && firebaseUser?.uid === uid) tLeaveMatch();   // ⭐v6.778 等回應時已經進了下一場、換了帳號 ⇒ 不動現在的畫面
   }
   // >>> v6687-seat-recovery
   function reloadCasualSeat() {
@@ -12725,6 +12846,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     chatMessages = []; chatInput = '';
     game = null; roomCode = ''; roomData = null;
     onlineStep = 'join'; showCreateForm = false; onlineError = ''; myPlayerIndex = null; mySeatIdx = -1;
+    // ⭐v6.778（複審 P2-1）下面這幾個要在等離房寫完之前就設好：大廳這時已經看得到，玩家可能馬上按 AI「開始」或進另一間，寫完才設會蓋掉他剛做的事
+    //   v5.130：留在對戰大廳；v5.321：房間名稱沿用上次的
+    mode = 'online'; myDeckId = '';
+    try { roomNameInput = typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastRoomName') ?? '') : ''; } catch { roomNameInput = ''; }
     if (typeof roomGone !== 'undefined') roomGone = false;   // ⭐v6.568（審查 P3）離開就清掉「房間已不存在」狀態，不帶到下一間
     if (_leavingRoomCode) {
       if (_cancelMyRestart && typeof cancelRestart === 'function') {
@@ -12734,17 +12859,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       catch (e) { console.warn('[leaveRoom] failed:', e); }
     }
     if (_rkBack) rkGoBack();   // ⭐v6.747 離房寫完了
-    // v5.321: 不清空 roomNameInput, 從 localStorage 讀回上次值
-    // (v5.311 onMount 讀過, 但 leaveRoom 後若清成空 → 下次建房又要重打字)
-    try {
-      roomNameInput = typeof localStorage !== 'undefined' ? (localStorage.getItem('ptcg-tw-sim:lastRoomName') ?? '') : '';
-    } catch { roomNameInput = ''; }
-    myDeckId = '';
     if (ORACLE_MODE && !roomCode) myUid = oracleCurrentUid() ?? myUid;
-    // v5.130：保留 mode='online' — 玩家離開房間後留在線上對戰大廳（看其他房間列表），
-    //   不要跳回首頁逼玩家重新點「線上連線對戰」按鈕。
-    //   onlineStep='join' 已會顯示大廳房間列表。
-    mode = 'online';
   }
 
   // v2.272：發送聊天訊息
@@ -13355,6 +13470,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   {@html '<style>html, body { margin: 0; background-color: #162816 !important; min-height: 100vh; }</style>'}
 </svelte:head>
 <LobbyUnify />
+<BattleHubCss />
 
 <svelte:window onkeydown={onGlobalKey} onpointermove={onWindowPointerMove} onpointerup={onWindowPointerUp} />
 <PresetCatalog onupdate={(items) => { PRESET_DECKS = items; }} />
@@ -13568,8 +13684,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <main class="lobby tourn-lobby">
     <!-- ⭐v6.507 全站頁首統一：「← 回到首頁」拿掉（手機底部導覽列／網頁版頂端列都有首頁）；
          「已登入：email 登出」改成卡片底部的帳號列（等待進場、未登入時不顯示，與原本一樣） -->
-    <PageHeader title="🏆 錦標賽對戰" sub="賽事報名與對戰、排行榜、個人戰績" />
     {#if tStep === 'waiting'}
+      <PageHeader title="🏆 錦標賽對戰" />
       <!-- v5.597：waiting 畫面依情境分流。原本寫死「測試房」文案＋重置鈕，進真實對戰(tActiveRoom='mr_…')
            時 tEnterMatch 先設 waiting 就會閃這個錯畫面；若進場競態卡住更會困在此(重置鈕對真實對戰無用、
            又無返回鈕)。觀戰/測試房/真實對戰各給對應文案，真實對戰附「返回賽事大廳」逃生鈕。 -->
@@ -13583,7 +13699,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <p class="tourn-wait">⏳ 進場中，正在載入對戰…</p>
         <button class="btn-secondary" onclick={tLeaveMatch} disabled={tBusy}>返回賽事大廳</button>
       {/if}
-    {:else if !tAuthResolved}
+    {:else}
+    <BattleTabs active="tournament" />
+    {#if !tAuthResolved}
       <!-- ⭐v6.509 還在讀回登入狀態：不先顯示登入表單（玩家回報「停在登入畫面」） -->
       <p class="tourn-wait">⏳ 正在確認登入狀態…</p>
     {:else if isAnonymous}
@@ -13601,6 +13719,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
         <button class="btn-secondary" onclick={tournRegister} disabled={tBusy || $googleAuthBusy}>註冊新帳號</button>
       </div>
     {:else}
+      <!-- ⭐v6.778 我的牌組：電腦在最上面，手機在聊天室與進行中的賽事後面（同一個元件，由 CSS 只顯示其中一個） -->
+      {#if tTab === 'events'}<div class="be-w"><DeckBar deck={tDeckObj ?? null} {decks} presets={PRESET_DECKS} loading={authInitializing} random={false} issues={tDeckIssues} options={FIRST_PREF_TOURN} pref={tCoinPref} disabled={tBusy} onpick={pickMyDeck} onpref={(v) => { tCoinPref = v; }} /></div>{/if}
       <div class="tourn-tabs" role="tablist">
         <button class="tourn-tab" class:active={tTab === 'events'} role="tab" aria-selected={tTab === 'events'} onclick={() => tSwitchTab('events')}>🏆 賽事</button>
         <button class="tourn-tab" class:active={tTab === 'leaderboard'} role="tab" aria-selected={tTab === 'leaderboard'} onclick={() => tSwitchTab('leaderboard')}>📊 排行</button>
@@ -13684,9 +13804,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <option value={60}>60 分鐘</option>
               </select>
             </label>
-            <label class="tourn-field">你的暱稱<input class="name-input" maxlength="16" bind:value={tNickname} placeholder="輸入暱稱（最多 16 字）" /></label>
             <label class="tourn-field">你的牌組（需 60 張）
-              <select class="deck-select" bind:value={tDeckId} onchange={(e) => tApplyDeckCoinPref((e.target as HTMLSelectElement).value)} disabled={tBusy}>
+              <select class="deck-select" bind:value={tDeckId} onchange={(e) => pickMyDeck((e.target as HTMLSelectElement).value)} disabled={tBusy}>
                 <option value="" disabled>— 請選擇牌組 —</option>
                 {#if decks.length > 0}<optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
                 {#if PRESET_DECKS.length > 0}<optgroup label="🎴 內建預組">{#each PRESET_DECKS as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
@@ -13707,11 +13826,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
            lateJoin=true ⇒ 送 /register-and-checkin（報名＋報到單筆一次到位）；否則走原本的 /register。 -->
       {#snippet regForm(ev, lateJoin)}
               <div class="tourn-reg-form">
-                <label class="tourn-field">錦標賽暱稱（對戰／聊天室／賽程表都以此顯示）
-                  <input class="name-input" maxlength="16" bind:value={tNickname} placeholder="輸入暱稱（最多 16 字）" />
-                </label>
+                <p class="tourn-field">報名名稱：<b>{tNickname}</b></p>
                 <label class="tourn-field">選擇牌組（需 60 張）
-                  <select class="deck-select" bind:value={tDeckId} onchange={(e) => tApplyDeckCoinPref((e.target as HTMLSelectElement).value)} disabled={tBusy}>
+                  <select class="deck-select" bind:value={tDeckId} onchange={(e) => pickMyDeck((e.target as HTMLSelectElement).value)} disabled={tBusy}>
                     <option value="" disabled>— 請選擇牌組 —</option>
                     {#if decks.length > 0}
                       <optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
@@ -13725,7 +13842,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
               <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
                 <div class="tourn-reg-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                  <button class="btn-primary tourn-join" onclick={() => (lateJoin ? tLateJoin(ev._id) : tournEnroll(ev._id))} disabled={tBusy || !tDeckId || !tNickname.trim()}>{tBusy ? (lateJoin ? '補報名中…' : '報名中…') : (lateJoin ? '✅ 確認補報名並直接報到' : '✅ 確認報名（鎖定暱稱與牌組）')}</button>
+                  <button class="btn-primary tourn-join" onclick={() => (lateJoin ? tLateJoin(ev._id) : tournEnroll(ev._id))} disabled={tBusy || !tDeckId || !tNickname.trim()}>{tBusy ? (lateJoin ? '補報名中…' : '報名中…') : (lateJoin ? '✅ 確認補報名並直接報到' : '✅ 確認報名（鎖定名稱與牌組）')}</button>
                   <button class="btn-secondary small" onclick={() => { tRegFormEventId = ''; tError = ''; }} disabled={tBusy}>取消</button>
                 </div>
               </div>
@@ -13746,6 +13863,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
           </div>
           {#if !_evOpen}
             <p class="tourn-evstat tourn-ev-fold">{tEventStatusLabel(ev.status)} ｜ 報名 {ev.regCount ?? 0}{ev.maxPlayers ? ' / ' + ev.maxPlayers : ''} 人{#if ev.createdByPlayer} ｜ 📣 社群賽{/if}{#if ev.registered} ｜ ✅ 已報名{/if} ｜ 點此展開</p>
+            <!-- ⭐v6.778 收合著也能直接報名：按了展開並打開確認表單（不會直接送出） -->
+            {#if ev.status === 'registration' && !ev.registered}<button class="btn-primary tourn-join be-reg" onclick={() => { tToggleEv(ev._id); tRegFormEventId = ev._id; tError = ''; }} disabled={tBusy}>{tDeckObj ? '用這副牌組' : ''}{ev.createdByPlayer ? '響應' : '報名'}</button>{/if}
           {:else}
           {#if ev.createdByPlayer}<p class="muted small" style="margin:2px 0;color:#8fdcc0;">📣 玩家社群賽{#if ev.proposerName}（{ev.proposerName} 發起）{/if}{#if ev.minPlayers} ｜ 響應 {ev.regCount ?? 0}/{ev.minPlayers} 人{/if}</p>{/if}
           <p class="tourn-evstat">狀態：<b>{tEventStatusLabel(ev.status)}</b> ｜ 報名 {ev.regCount ?? 0}{ev.maxPlayers ? ' / ' + ev.maxPlayers : '（不限）'} 人 ｜ {ev.format === 'swiss-then-cut' ? '瑞士制 + Top Cut Bo1' : '單敗淘汰 Bo1'} ｜ 每場 {ev.roundLimitMin} 分</p>
@@ -13805,7 +13924,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             {#if tRegFormEventId === ev._id}
               {@render regForm(ev, false)}
             {:else}
-              <button class="btn-primary tourn-join" onclick={() => { tRegFormEventId = ev._id; tError = ''; }} disabled={tBusy}>{ev.createdByPlayer ? '✋ 我要響應（報名）' : '📝 報名這一場'}</button>
+              <button class="btn-primary tourn-join" onclick={() => { tRegFormEventId = ev._id; tError = ''; }} disabled={tBusy}>{ev.createdByPlayer ? (tDeckObj ? '✋ 用這副牌組響應' : '✋ 我要響應（報名）') : (tDeckObj ? '📝 用這副牌組報名' : '📝 報名這一場')}</button>
             {/if}
           {/if}
           {/if}
@@ -13948,6 +14067,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </div>
       {/if}
       <!-- v5.620：報名中／籌備中的賽事（下一場、下下場…）排在進行中賽事與觀戰之下 -->
+      <div class="be-n"><DeckBar deck={tDeckObj ?? null} {decks} presets={PRESET_DECKS} loading={authInitializing} random={false} issues={tDeckIssues} options={FIRST_PREF_TOURN} pref={tCoinPref} disabled={tBusy} onpick={pickMyDeck} onpref={(v) => { tCoinPref = v; }} /></div>
       {#each tUpcomingEvents as ev (ev._id)}{@render eventCard(ev)}{/each}
       <!-- v5.652 名人堂分兩段下拉：網站賽（在前、預設展開「直接呈現」）與社群自辦賽（在後、預設收摺「點選才看」）。
            v6.110 更名：使用者可見文字一律「網站賽」，不再用「官方賽」——本站是非官方同好站，
@@ -14168,6 +14288,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
              （chromium 實測：scripts/measure-v6299-warn-close.mjs）。 -->
       {#if tError}<p class="warn">{tError}<button class="warn-x" type="button" aria-label="關閉這則訊息" title="關閉" onclick={() => { tError = ''; tCheckinErrId = ''; }}>✕</button></p>{/if}
     {/if}
+    {/if}
   </main>
 {:else}
 {#if isTournament && tError}<div class="tourn-toast">{tError}</div>{/if}
@@ -14225,188 +14346,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
     <div class="admin-spy-banner">🔒 ADMIN 隱身觀戰中（房間 {roomCode}） · 玩家不會看到你</div>
   {/if}
 
-  {#if mode === null}
-  <!-- ─── 模式選擇 ─── -->
-  <main class="lobby">
-    <!-- ⭐v6.507 全站頁首統一：標題 → 副標（v6.733 帳號列搬到全站帳號區塊） -->
-    <PageHeader title="⚔️ 開始對戰" />
-    {#if !poolReady}<p class="muted">載入卡池中…</p>{/if}
-    <div class="mode-cards">
-      <button class="mode-card" onclick={() => mode='local'} disabled={!poolReady || replayLoading}>
-        <div class="mode-icon">🤖</div>
-        <div class="mode-title">AI 練習・同機雙人</div>
-      </button>
-      <button class="mode-card online" onclick={onClickOnlineMode} disabled={!poolReady || replayLoading}>
-        <div class="mode-icon">🌐</div>
-        <div class="mode-title">線上連線對戰</div>
-      </button>
-    </div>
-    <!-- ⭐v6.563 站長：拿掉「復盤」卡，開始對戰頁直接列出最近的對戰（只留本機／線上兩個按鈕） -->
-    {#if replayLobbyOpen}
-      <section class="replay-lobby">
-        <h3>🎞️ 最近的對戰復盤 <label class="btn-secondary replay-import small">📂 匯入復盤檔<input type="file" accept=".ptcgreplay,.json,application/json,application/octet-stream" onchange={onReplayFileChosen} hidden /></label></h3>
-        {#if replayLobbyMsg}<p class="replay-msg">{replayLobbyMsg}</p>{/if}
-        <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.online} onclick={() => toggleReplayFold('online')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.online ? '▾' : '▸'}</span>🌐 線上連線對戰<span class="muted replay-hint">（{replayList.length} 場）</span></button></h4>
-        {#if !replayFold.online}
-          <!-- 收合中 -->
-        {:else if replayList.length === 0}
-          <p class="muted replay-hint">還沒有存下的復盤。打完一場線上連線對戰後就會出現在這裡。</p>
-        {:else}
-          <ul class="replay-list">
-            {#each replayList as r (r.id)}
-              <li>
-                <ReplayRowLabel meta={r.meta} />   <!-- ⭐v6.600 勝敗＋雙方牌組 -->
-                <div class="muted replay-hint">{replayInfoLine(r.meta)}</div>
-                <div class="replay-actions">
-                  <button class="btn-primary small" onclick={() => playSavedReplay(r.id)} disabled={replayLoading}>▶ 觀看</button>
-                  <button class="small" onclick={() => downloadSavedReplay(r.id)}>💾 下載</button>
-                  <button class="small" onclick={() => removeSavedReplay(r.id)}>🗑 刪除</button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if myTournMatches}
-          <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.tourn} onclick={() => toggleReplayFold('tourn')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.tourn ? '▾' : '▸'}</span>🏆 我的錦標賽對戰<span class="muted replay-hint">{myTournMatches.needLogin ? '' : `（${myTournMatches.matches.length} 場）`}</span></button></h4>
-          {#if !replayFold.tourn}
-            <!-- 收合中 -->
-          {:else if myTournMatches.needLogin}
-            <p class="muted replay-hint">用 email 帳號登入後，這裡會列出自己最近的錦標賽對戰。</p>
-          {:else if myTournMatches.matches.length === 0}
-            <p class="muted replay-hint">還沒有打完的錦標賽對戰。</p>
-          {:else}
-            <ul class="replay-list">
-              {#each myTournMatches.matches as tm (tm.matchId)}
-                <li>
-                  <ReplayRowLabel meta={{ kind: 'tournament', p1name: tm.p1name, p2name: tm.p2name, result: tm.result }} />   <!-- ⭐v6.601 勝／敗／雙敗（伺服器 v1.74 起才有） -->
-                  <div class="muted replay-hint">{myTournMatchLine(tm)}</div>
-                  <div class="replay-actions"><button class="btn-primary small" onclick={() => playMyTournReplay(tm.matchId)} disabled={replayLoading}>{replayLoading ? '載入中…' : '▶ 觀看'}</button></div>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        {/if}
-      </section>
+  <!-- ⭐v6.778 對戰入口整併（站長 2026-12-30 確認的版面）：AI 練習、同機雙人、自動配對、開房間、房間列表、復盤都在同一頁；進房後是原本的房間畫面 -->
+  <main class="lobby" class:be-hub={!inOnlineRoom}>
+    {#if inOnlineRoom}
+      <!-- v2.276：房間裡不放返回鈕（跳離但沒呼叫 leaveRoom 會留下空房）；離開走房間內的「離開房間」 -->
+      <PageHeader title="🌐 線上連線對戰" />
+    {:else}
+      <BattleTabs active="game" />
     {/if}
-  </main>
-
-  {:else if mode === 'local'}
-  <!-- ─── 本機 Lobby ─── -->
-  <main class="lobby">
-    <!-- ⭐v6.507 全站頁首統一：「← 返回」放右上捷徑 -->
-    <PageHeader title={aiPlayerIndex === 1 ? '🤖 和 AI 對戰' : '🖥️ 本機雙人對戰'}>
-      {#snippet actions()}<button class="back-btn" onclick={() => mode=null}>← 返回</button>{/snippet}
-    </PageHeader>
-    <!-- v5.051: 移除預組 toggle — Android Chrome select bug 改永遠顯示 -->
-    <div class="player-setup">
-      <div class="setup-card">
-        <h2>玩家 1</h2>
-        <input class="name-input" placeholder="玩家名稱" aria-label="玩家 1 名稱" bind:value={p1Name} />
-        <select aria-label="玩家 1 牌組" bind:value={p1DeckId} onchange={() => { p1DeckId = resolveDeckSelection(p1DeckId); p1FirstPref = deckCoinPrefOr(allDecks.find((d) => d.id === p1DeckId), p1FirstPref); }}>
-          <option value="">— 選擇牌組 —</option>
-          <option value="__random__" disabled={decks.length === 0}>🎲 隨機牌組（從「我的牌組」抽選）{decks.length === 0 ? '— 尚無我的牌組' : ''}</option>
-          {#if decks.length > 0}
-            <optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-          {/if}
-          <!-- v5.051: 預組永遠顯示（移除 toggle） — Android Chrome native select 對動態 {#if} optgroup 有 reconciliation bug，玩家勾選後 picker 點不開 -->
-          {#if PRESET_DECKS.length > 0}
-            <optgroup label="🎴 內建預組">{#each PRESET_DECKS as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-          {/if}
-        </select>
-        {#if p1DeckId}
-          {#if p1DeckCount === 60 && p1DeckHasIllegalMark}
-            <!-- v5.216：60 張到位但含不能使用的卡 → 黃字警告
-                 ⚠ v6.340：文字不再寫死「G 標」——現在也包含「卡包未開放」與「無標收藏卡」 -->
-            <div class="deck-count-info bad">⚠ 含有不能使用的卡</div>
-          {:else if p1DeckCount === 60 && (p1DeckIssues?.length ?? 0) > 0}
-            <div class="deck-count-info bad">⚠ 牌組不符合規則</div>
-          {:else if p1DeckCount === 60}
-            <div class="deck-count-info ok">✓ 60 張</div>
-          {:else if p1DeckCount < 60}
-            <div class="deck-count-info bad">⚠ 不足 60 張（目前 {p1DeckCount} 張）</div>
-          {:else}
-            <div class="deck-count-info bad">⚠ 超過 60 張（目前 {p1DeckCount} 張）</div>
-          {/if}
-          {#if issuesExceptCount(p1DeckIssues).length > 0}
-            <ul class="deck-issue-list">{#each issuesExceptCount(p1DeckIssues) as iss}<li>{iss}</li>{/each}</ul>
-          {/if}
-        {/if}
-        <!-- v3.75：先後攻偏好 -->
-        <FirstPrefPicker options={FIRST_PREF_BATTLE} value={p1FirstPref} label={aiPlayerIndex === 1 ? '🪙 先後攻偏好' : undefined} onpick={(v) => { p1FirstPref = v as typeof p1FirstPref; _saveFirstPref(p1FirstPref); }} />
-      </div>
-      <div class="vs-badge">VS</div>
-      <div class="setup-card" class:ai-card={aiPlayerIndex===1}>
-        <!-- v4.983: h2 + ai-toggle 並排，與玩家 1 卡片高度對齊 -->
-        <div class="setup-card-header">
-          <h2>玩家 2{#if aiPlayerIndex===1}<span class="ai-tag">🤖 AI</span>{/if}</h2>
-          <label class="ai-toggle">
-            <input type="checkbox" checked={aiPlayerIndex===1} onchange={(e)=>{
-              aiPlayerIndex = (e.currentTarget as HTMLInputElement).checked ? 1 : null;
-              if (aiPlayerIndex === 1) p2Name = 'AI 對手';
-            }} />
-            由 AI 控制
-          </label>
-        </div>
-        {#if aiPlayerIndex !== 1}
-          <input class="name-input" placeholder="玩家名稱" aria-label="玩家 2 名稱" bind:value={p2Name} />
-        {/if}
-        <select aria-label="玩家 2 牌組" bind:value={p2DeckId} onchange={() => { p2DeckId = resolveDeckSelection(p2DeckId); p2FirstPref = deckCoinPrefOr(allDecks.find((d) => d.id === p2DeckId), p2FirstPref); }}>
-          <option value="">— 選擇牌組 —</option>
-          <option value="__random__" disabled={decks.length === 0}>🎲 隨機牌組（從「我的牌組」抽選）{decks.length === 0 ? '— 尚無我的牌組' : ''}</option>
-          {#if decks.length > 0}
-            <optgroup label="📁 我的牌組">{#each decks as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-          {/if}
-          <!-- v5.051: 預組永遠顯示（移除 toggle） — Android Chrome native select 對動態 {#if} optgroup 有 reconciliation bug，玩家勾選後 picker 點不開 -->
-          {#if PRESET_DECKS.length > 0}
-            <optgroup label="🎴 內建預組">{#each PRESET_DECKS as d}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-          {/if}
-        </select>
-        {#if p2DeckId}
-          {#if p2DeckCount === 60 && p2DeckHasIllegalMark}
-            <!-- v5.216：60 張到位但含不能使用的卡 → 黃字警告
-                 ⚠ v6.340：文字不再寫死「G 標」——現在也包含「卡包未開放」與「無標收藏卡」 -->
-            <div class="deck-count-info bad">⚠ 含有不能使用的卡</div>
-          {:else if p2DeckCount === 60 && (p2DeckIssues?.length ?? 0) > 0}
-            <div class="deck-count-info bad">⚠ 牌組不符合規則</div>
-          {:else if p2DeckCount === 60}
-            <div class="deck-count-info ok">✓ 60 張</div>
-          {:else if p2DeckCount < 60}
-            <div class="deck-count-info bad">⚠ 不足 60 張（目前 {p2DeckCount} 張）</div>
-          {:else}
-            <div class="deck-count-info bad">⚠ 超過 60 張（目前 {p2DeckCount} 張）</div>
-          {/if}
-          {#if issuesExceptCount(p2DeckIssues).length > 0}
-            <ul class="deck-issue-list">{#each issuesExceptCount(p2DeckIssues) as iss}<li>{iss}</li>{/each}</ul>
-          {/if}
-        {/if}
-        <!-- v3.75：P2 先後攻偏好（AI 模式不顯示，因為由 P1 的偏好直接決定） -->
-        {#if aiPlayerIndex !== 1}
-          <FirstPrefPicker options={FIRST_PREF_BATTLE} value={p2FirstPref} onpick={(v) => { p2FirstPref = v as typeof p2FirstPref; }} />
-        {/if}
-      </div>
-    </div>
-    <button class="btn-primary" disabled={!p1DeckValid || !p2DeckValid} onclick={startLocalGame}>
-      {aiPlayerIndex !== null ? '🤖 開始 vs AI' : '🎮 開始遊戲'}
-    </button>
-    <!-- v2.70：移除「雙人請選不同牌組」警告；本機/線上對戰皆允許兩位玩家使用同一牌組 -->
-
-  </main>
-
-  {:else}
-  <!-- ─── 線上 Lobby ─── -->
-  <main class="lobby">
-    <!-- v2.276：'room' step 不顯示返回鈕（避免使用者跳離但沒呼叫 leaveRoom，造成空房殘留）；
-         在房間內要走右上「離開房間」按鈕（onclick=leaveOnlineGame）才會清座位 -->
-    <!-- ⭐v6.507 全站頁首統一：「← 返回」放右上捷徑（在房間裡不顯示，理由同上） -->
-    <PageHeader title="🌐 線上連線對戰">
-      {#snippet actions()}
-        {#if onlineStep !== 'room'}
-          <button class="back-btn" onclick={() => { mode=null; onlineStep='join'; showCreateForm=false; onlineError=''; }}>← 返回</button>
-        {/if}
-      {/snippet}
-    </PageHeader>
-    <!-- ⭐v6.733 大廳分頁列拿掉：「👥 好友」「🪪 個人」搬到全站帳號面板，只剩一個分頁就不需要分頁列 -->
-
     <!-- ⭐v6.646 自動配對：配對成功後直接顯示「正在進入對戰」，蓋住房間畫面直到開局 -->
     {#if (rkHandoffWait || rkLeaving || rkReturning) && !cmRoomOverlay}
       <div class="cm-enter-backdrop cm-found-backdrop" role="status"><div class="cm-found"><h3>{rkLeaving ? '正在回到積分賽…' : rkReturning ? '正在回到對戰…' : '⚔️ 配對成功！'}</h3>{#if !rkLeaving && !rkReturning}<p class="cm-left">正在進入對戰…</p>{/if}</div></div>
@@ -14430,18 +14377,39 @@ function _setupSelfPending(g: any, seat: number): string | null {
       </div>
     {/if}
     <!-- ⭐v6.755「找到對手」視窗改由全站的 MatchDock 顯示（在哪一頁都看得到） -->
-    {#if onlineStep === 'join' || onlineStep === 'choose' || onlineStep === 'create'}
-      <!-- ⭐v6.733 原本包在「🌐 對戰」分頁條件裡；分頁列拿掉後大廳一律顯示（內容逐字不動） -->
-      <!-- v5.008：統一大廳頁面 — 建立 / 加入 / 房間列表 合併單頁顯示 -->
-      <div class="online-form lobby-unified">
-        <label class="name-row">
-          <span class="name-label">玩家名稱</span>
-          <input class="name-input" placeholder="輸入你的名稱" aria-label="你的名稱" bind:value={myName} onblur={() => { if (guestName && !myName.trim()) myName = guestName; }} />
-        </label>
+    {#if !inOnlineRoom}
+      <DeckBar deck={myPickDeck} {decks} presets={PRESET_DECKS} loading={authInitializing} random={true} issues={p1DeckIssues}
+        options={FIRST_PREF_BATTLE} pref={p1FirstPref} disabled={localStarting} onpick={pickMyDeck} onpref={(v) => pickMyPref(v)} />
 
-        <!-- ⭐v6.645 自動配對（標準賽）：只有正式站（有連線對戰伺服器）才顯示；限定登入玩家 -->
+      <div class="be-cards">
+        <!-- 🤖 AI 練習／同機雙人 -->
+        <section class="be-card be-ai" aria-label="AI 練習">
+          <h2><span class="be-ico" aria-hidden="true">{aiPlayerIndex === 1 ? '🤖' : '🖥️'}</span>{aiPlayerIndex === 1 ? 'AI 練習' : '同機雙人'}</h2>
+          <div class="be-p2">
+            <button type="button" class="be-pick" aria-expanded={p2PickOpen} disabled={localStarting} onclick={() => { p2PickOpen = !p2PickOpen; }}>
+              <DeckThumb deck={p2DeckObj ?? null} w={30} />
+              <span class="be-pick-t"><small>{aiPlayerIndex === 1 ? 'AI 的牌組' : '玩家 2 的牌組'}</small><b>{p2DeckObj?.name ?? '還沒選牌組'}</b></span>
+              <span class="be-chg">{p2DeckObj ? '更換' : '選擇'} ▾</span>
+            </button>
+            {#if p2PickOpen}<DeckPicker title={aiPlayerIndex === 1 ? '選 AI 的牌組' : '選玩家 2 的牌組'} {decks} presets={PRESET_DECKS} value={p2DeckObj?.id ?? ''} random={true} loading={authInitializing} align="left" onpick={pickP2Deck} onclose={() => { p2PickOpen = false; }} />{/if}
+          </div>
+          {#if p2DeckObj && p2DeckCount !== 60}<p class="warn small">⚠ {p2DeckCount} 張，要剛好 60 張</p>{/if}
+          {#if issuesExceptCount(p2DeckIssues).length > 0}
+            <ul class="deck-issue-list">{#each issuesExceptCount(p2DeckIssues) as iss}<li>{iss}</li>{/each}</ul>
+          {/if}
+          {#if aiPlayerIndex !== 1}
+            <FirstPrefPicker options={FIRST_PREF_BATTLE} value={p2FirstPref} label="🪙 玩家 2 贏得擲硬幣時" onpick={(v) => { p2FirstPref = v as typeof p2FirstPref; }} />
+          {/if}
+          <div class="be-btns">
+            <button class="btn-primary" disabled={!poolReady || hubLocked || !p1DeckValid || !p2DeckValid} onclick={startLocal}>{!poolReady || localStarting ? '載入中…' : '開始'}</button>
+            <button class="btn-secondary" disabled={localStarting} onclick={() => setLocalTwo(aiPlayerIndex === 1)}>{aiPlayerIndex === 1 ? '同機雙人' : 'AI 練習'}</button>
+          </div>
+        </section>
+
+        <!-- ⚡ 自動配對（標準賽）：只有正式站（有連線對戰伺服器）才顯示；限定登入玩家 -->
         {#if cmAvailable}
-          <div class="cm-block" class:expanded={cmOpen || cmActive || !!cmQ?.state.view}>
+          <section class="be-card be-match" class:searching={cmActive || !!cmQ?.state.view} aria-label="自動配對">
+            <h2><span class="be-ico" aria-hidden="true">⚡</span>自動配對 <small>標準賽</small></h2>
             {#if cmActive}
               <div class="cm-status"><span class="cm-text">配對成功（對手：<b>{cmView?.opponentNick}</b>），正在建立房間…</span></div>
             {:else if cmQ?.state.view}
@@ -14451,101 +14419,57 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <button class="btn-sm cm-cancel" onclick={() => matchHub.stop(cmQKind)}>取消配對</button>
               </div>
               <p class="cm-notice">換頁也會繼續配對{#if cmQKind === 'casual'}，<a href="{base}/ranked">同時排積分賽 →</a>{/if}</p>
-            {:else if !cmOpen}
-              <button class="btn-create-room-cta cm-cta" onclick={() => { cmFormKind = 'casual'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
-                <span class="cri-icon">⚡</span>
-                <span class="cri-text">
-                  <span class="cri-title">自動配對（標準賽）</span>
-                </span>
-                <span class="cri-chevron">▾</span>
-              </button>
+            {:else if isAnonymous && cmOpen}
+              <p class="warn">請先使用 Google 或 Email 登入，再開始自動配對。</p>
+              <GoogleAuthButton user={firebaseUser} disabled={authInitializing || authLoading || cpLoading} oncomplete={(user) => { firebaseUser = user; }} />
+              <button class="btn-link" onclick={openAuthModal} disabled={$googleAuthBusy}>使用 Email 登入</button>
+            {:else}
+              <div class="be-btns">
+                <button class="btn-primary" onclick={() => cmGo('casual')} disabled={hubLocked || authInitializing || (!isAnonymous && !myPickDeck)}>{cmBusy ? '準備中…' : '開始配對'}</button>
+              </div>
               <!-- ⭐v6.693 積分賽；⭐v6.746 起只有從積分賽頁進來（?ranked=1）才出現，而且伺服器要回「看得到」（總開關開或在測試名單） -->
               {#if rkEntry && rkStatus?.visible}
-                <button class="btn-create-room-cta cm-cta rk-cta" onclick={() => { cmFormKind = 'ranked'; cmOpen = true; cmError = ''; if (!cmDeckId) cmFirstPref = _readLastFirstPref(); }}>
-                  <span class="cri-icon">🏆</span>
-                  <span class="cri-text">
-                    <span class="cri-title">積分賽{rkStatus.enabled ? '' : '（測試中）'}{rkStatus.season ? '｜' + rkStatus.season.name : ''}</span>
+                <div class="be-rk">
+                  <span class="cri-title">積分賽{rkStatus.enabled ? '' : '（測試中）'}{rkStatus.season ? '｜' + rkStatus.season.name : ''}</span>
                     <span class="cri-sub">{#if !rkStatus.season}目前沒有進行中的賽季{:else if !rkStatus.open}目前不是開放時段{#if rkStatus.nextOpenAt}，下次開放：{rkTimeText(rkStatus.nextOpenAt)}{/if}{:else if rkStatus.me}本季 {rkStatus.me.rating} 分｜{rkStatus.me.placement ? '定級中' : rkTierName(rkStatus.me.tier)}｜{rkStatus.me.wins} 勝 {rkStatus.me.losses} 敗{:else}依分數配對對手，結果計入本季積分{/if}</span>
-                  </span>
-                  <span class="cri-chevron">▾</span>
-                </button>
-                <!-- ⭐v6.743 站長 2026-12-21：大廳的積分賽卡片下方加「我的積分・排行榜」連結（沿用既有 btn-link 樣式，不新增 CSS） -->
-                <a class="btn-link rk-board-link" href="{base}/ranked">📊 我的積分・排行榜 →</a>
+                  {#if rkStatus.clockMin}<span class="cri-sub">⏱ 每人每場 {rkStatus.clockMin} 分鐘</span>{/if}
+                  <div class="be-btns"><button class="btn-secondary" onclick={() => cmGo('ranked')} disabled={hubLocked || !rkStatus.season || !rkStatus.open || (!isAnonymous && !myPickDeck)}>開始積分賽配對</button></div>
+                  <a class="btn-link rk-board-link" href="{base}/ranked">📊 我的積分・排行榜 →</a>
+                </div>
               {:else if rkEntryUrl && rkStatusFailed}
                 <p class="warn">暫時讀不到積分賽，上面的「自動配對」不是積分賽。<button class="btn-link" onclick={() => { rkStatusLoaded = false; rkStatusFailed = false; rkStatusNonce++; }}>重試</button></p>
               {/if}
-            {:else}
-              <div class="create-room-inline">
-                <div class="cri-header">
-                  <h3>{cmFormKind === 'ranked' ? '🏆 積分賽（標準賽）' : '⚡ 自動配對（標準賽）'}</h3>
-                  <button class="btn-link cri-collapse" onclick={() => { cmOpen = false; cmError = ''; }} title="收合">▴ 收合</button>
-                </div>
-                {#if isAnonymous}
-                  <p class="warn">請先使用 Google 或 Email 登入，再開始自動配對。</p>
-                  <GoogleAuthButton user={firebaseUser} disabled={authInitializing || authLoading || cpLoading} oncomplete={(user) => { firebaseUser = user; }} />
-                  <button class="btn-link" onclick={openAuthModal} disabled={$googleAuthBusy}>使用 Email 登入</button>
-                {:else}
-                  <label>使用牌組
-                    <select class="name-input" value={cmDeckId} onchange={(e) => cmPickDeck((e.currentTarget as HTMLSelectElement).value)}>
-                      <option value="">— 選擇牌組 —</option>
-                      {#if decks.length > 0}
-                        <optgroup label="📁 我的牌組">{#each decks as d (d.id)}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-                      {/if}
-                      {#if PRESET_DECKS.length > 0}
-                        <optgroup label="🎴 內建預組">{#each PRESET_DECKS as d (d.id)}<option value={d.id}>{d.name}</option>{/each}</optgroup>
-                      {/if}
-                    </select>
-                  </label>
-                  <FirstPrefPicker options={FIRST_PREF_BATTLE} value={cmFirstPref} onpick={(v) => { cmFirstPref = v as typeof cmFirstPref; _saveFirstPref(cmFirstPref); }} />
-                  {#if cmFormKind === 'ranked' && rkStatus?.clockMin}<p class="cm-notice">⏱ 每人每場 {rkStatus.clockMin} 分鐘</p>{/if}
-                  <div class="form-btns">
-                    <button class="btn-primary" onclick={() => cmStart(cmFormKind)} disabled={cmBusy || friendBusy || !cmDeckId}>{cmBusy ? '準備中…' : (cmFormKind === 'ranked' ? '開始積分賽配對' : '開始配對')}</button>
-                  </div>
-                {/if}
-              </div>
             {/if}
             {#if cmError || cmQErr}<p class="warn">{cmError || cmQErr}</p>{/if}
             {#if cmUnfinished}<button class="btn-primary" onclick={() => { rkBackCode = cmUnfinished; matchHub.message(cmQKind, ''); void rkReturnToUnfinished(false); }}>⚔️ 回到那一場對戰</button>{/if}
             {#if (cmNotice || cmQNote) && !cmError}<p class="cm-notice">{cmNotice || cmQNote}</p>{/if}
-          </div>
+          </section>
         {/if}
 
-        <!-- 建立新房間：折疊式 inline 表單（預設收合，點按鈕展開）-->
-        <div class="create-room-block" class:expanded={showCreateForm}>
-          {#if !showCreateForm}
-            <button class="btn-create-room-cta" onclick={() => { showCreateForm = true; onlineError=''; }}>
-              <span class="cri-icon">🏠</span>
-              <span class="cri-text">
-                <span class="cri-title">建立新房間</span>
-              </span>
-              <span class="cri-chevron">▾</span>
-            </button>
-          {:else}
-            <div class="create-room-inline">
-              <div class="cri-header">
-                <h3>🏠 建立新房間</h3>
-                <button class="btn-link cri-collapse" onclick={() => { showCreateForm = false; onlineError=''; }} title="收合表單">▴ 收合</button>
-              </div>
-              <label>房間名稱<input class="name-input" placeholder="輸入房間名稱" bind:value={roomNameInput} /></label>
-              <!-- v4.75 練習模式：勾選後此房雙方可請求悔棋（對手同意制）。預設不勾。 -->
-              <label class="check-row">
-                <input type="checkbox" bind:checked={roomAllowUndoInput} />
-                <span>🎯 練習模式（允許悔棋）— 對戰中雙方可請求悔棋，需對手同意才會生效</span>
-              </label>
-              <!-- v5.003 私密房：勾選後不會出現在大廳列表，朋友需透過房號加入 -->
-              <label class="check-row">
-                <input type="checkbox" bind:checked={roomPrivateInput} />
-                <span>🔒 私密房 — 不在大廳列表公開顯示，朋友需透過分享房號才能加入</span>
-              </label>
-              {#if onlineError}<p class="warn">{onlineError}</p>{/if}
-              <div class="form-btns">
-                <button class="btn-primary" onclick={handleCreateRoom} disabled={onlineLoading || friendBusy}>
-                  {onlineLoading ? '建立中…' : '建立房間'}
-                </button>
-              </div>
+        <!-- 🏠 開房間：電腦直接顯示欄位；手機按「建立」才展開 -->
+        <section class="be-card be-room" class:open={showCreateForm} aria-label="開房間">
+          <h2><span class="be-ico" aria-hidden="true">🏠</span>開房間{#if showCreateForm}<button type="button" class="be-fold" aria-label="收合" onclick={() => { showCreateForm = false; onlineError = ''; }}>▴</button>{/if}</h2>
+          <div class="be-form">
+            <label class="be-f">房間名稱<input class="name-input" maxlength="30" placeholder={defaultRoomName} bind:value={roomNameInput} /></label>
+            <div class="be-chks">
+              <!-- v4.75 練習模式：此房雙方可請求悔棋（對手同意制）。v5.003 私密房：不出現在大廳列表，朋友用房號加入 -->
+              <label title="對戰中雙方可請求悔棋，需對手同意才會生效"><input type="checkbox" bind:checked={roomAllowUndoInput} />🎯 練習模式（允許悔棋）</label>
+              <label title="不在房間列表顯示，朋友用房號加入"><input type="checkbox" bind:checked={roomPrivateInput} />🔒 私密房</label>
             </div>
+          </div>
+          <div class="be-btns">
+            <button class="btn-primary" onclick={createFromHub} disabled={hubLocked || !myName.trim()}>{onlineLoading ? '處理中…' : '建立房間'}</button>
+            <button class="btn-secondary" aria-expanded={joinOpen} onclick={() => { joinOpen = !joinOpen; }}>🔑 輸入房號</button>
+          </div>
+          {#if joinOpen}
+            <form class="be-code" onsubmit={(e) => { e.preventDefault(); if (joinInput.trim()) joinFromHub(joinInput); }}>
+              <input class="name-input code-input" placeholder="房號（4碼）" aria-label="房號（4碼）" maxlength="4" autocapitalize="characters" autocomplete="off" bind:value={joinInput} />
+              <button class="btn-primary" type="submit" disabled={hubLocked || !joinInput.trim() || !myName.trim()}>{onlineLoading ? '加入中…' : '加入'}</button>
+            </form>
           {/if}
-        </div>
+        </section>
+      </div>
+      {#if onlineError}<p class="warn" role="alert">{onlineError}</p>{/if}
 
         <!-- v6.525 你之前的房間（房主關掉頁面／換瀏覽器後回得去；自己的房不套大廳的死房過濾） -->
         {#if myOldRooms.length > 0}
@@ -14556,100 +14480,119 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <span class="mor-name">🎮 {r.roomName}</span>
                 <code class="mor-code">{r.roomId}</code>
                 {#if r.status}<span class="mor-st">{r.status === 'playing' ? '對戰中' : '等待中'}</span>{/if}
-                <button class="btn-sm primary mor-act" onclick={() => handleReturnToOldRoom(r)} disabled={onlineLoading || friendBusy || !myName.trim()}>回到房間</button>
+                <button class="btn-sm primary mor-act" onclick={() => { mode = 'online'; void handleReturnToOldRoom(r); }} disabled={hubLocked || !myName.trim()}>回到房間</button>
               </div>
             {/each}
           </div>
         {/if}
 
+      {#snippet profName(target, name)}{#if target}<span class="prof-link or-prof-link" role="button" tabindex="0" title="查看玩家名片" onclick={(e) => { e.stopPropagation(); openProfileModal(target); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openProfileModal(target); } }}>{name || '?'}</span>{:else}{name ?? '?'}{/if}{/snippet}
+      <div bind:this={roomsEl}>
+        <!-- 測試站（Firestore）列一次要計次數 ⇒ 按了才載入 -->
+        {#if !ORACLE_MODE && !roomsAsked}
+          <section class="be-card"><h2>🌐 房間列表</h2><button class="btn-secondary" disabled={!myUid} onclick={() => { roomsAsked = true; }}>載入房間列表</button></section>
+        {:else}
         <!-- v3.992 公開房間列表：分兩區（等待中可加入 + 對戰中可觀戰）-->
-        <div class="open-rooms-section">
-          <h3>🌐 等待中的房間{#if openRoomsReady}（{lobbyRooms.length}）{/if}</h3>
+        <section class="be-card open-rooms-section">
+          <h2>🌐 等待中的房間{#if openRoomsReady}（{lobbyRooms.length}）{/if}</h2>
           {#if openRoomsErr}
             <p class="warn small">⚠️ {openRoomsErr}</p>
           {/if}
           {#if lobbyRooms.length === 0 && !openRoomsErr}
             <p class="muted small">{openRoomsReady ? '目前沒有等待中的房間' : '⏳ 讀取中…'}</p>
           {:else if lobbyRooms.length > 0}
-            <ul class="open-room-list">
+            <ul class="be-rooms">
               {#each lobbyRooms as r (r.roomId)}
                 {@const _bothSeated = !!(r.seats?.[0]?.uid && r.seats?.[1]?.uid)}
                 {@const _host = hostPresence(r)}
-                {@const _hostTarget = buildLobbyHostProfileTarget(r)}
-                <li class="open-room-row" class:practice-room={r.allowUndo} class:room-full={_bothSeated}>
-                  <!-- v6.114 第一行：房名 + 標籤 + 主要動作鈕（手機自動折行） -->
-                  <div class="or-main">
-                    <span class="or-host">🎮 {r.roomName ?? r.hostName}</span>
-                    {#if r.allowUndo}<span class="or-practice-tag" title="此房為練習模式 — 雙方同意可悔棋">🎯 練習</span>{/if}
-                    {#if _bothSeated}<span class="or-waiting-tag" title="雙方就坐，等待開戰中 — 進去只能加入觀戰位">⏳ 等待開戰</span>{/if}
-                    <button class="btn-sm primary or-act" onclick={() => handleJoinFromList(r.roomId)} disabled={onlineLoading || friendBusy || !myName.trim()}>
-                      {_bothSeated ? '👁 觀戰' : '加入'}
-                    </button>
-                  </div>
-                  <!-- v6.114 第二行：次要資訊縮成一行小字 -->
-                  <div class="or-meta">
-                    <span class="or-host-name" title={_host === 'online' ? '房主在線' : '房主可能已離開（心跳逾時）'}>{_host === 'online' ? '🟢' : '⚪'} 房主：{#if _hostTarget}<span class="prof-link or-prof-link" role="button" tabindex="0" title="查看玩家名片" onclick={(e) => { e.stopPropagation(); openProfileModal(_hostTarget); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openProfileModal(_hostTarget); } }}>{r.hostName || '?'}</span>{:else}{r.hostName}{/if}</span>
-                    <span class="or-age">· {fmtRoomAge(r.createdAt)}</span>
-                    <span class="or-code">房號 {r.roomId}</span>
+                <li class:practice={r.allowUndo} class:full={_bothSeated}>
+                  <div class="be-r-t">
+                    <b>🎮 {r.roomName ?? r.hostName}</b>
+                    <span class="be-r-s"><span title={_host === 'online' ? '房主在線' : '房主可能已離開（心跳逾時）'}>{_host === 'online' ? '🟢' : '⚪'}</span> {@render profName(buildLobbyHostProfileTarget(r), r.hostName)} · {fmtRoomAge(r.createdAt)} · {r.roomId}</span>
+                    {#if r.allowUndo || _bothSeated}<span class="be-r-s">{#if r.allowUndo}<span title="此房為練習模式 — 雙方同意可悔棋">🎯 練習</span>{/if}{#if _bothSeated}<span title="雙方就坐，等待開戰中 — 進去只能加入觀戰位"> ⏳ 等待開戰</span>{/if}</span>{/if}
                   </div>
                   <!-- ⚠ 等待中的房間永遠不顯示任何牌組／場面資訊：雙方已選牌組但還沒開打，
-                       先看到對方牌組再決定要不要加入＝牌組狙擊。場面預覽只掛在下面的「對戰中」區。 -->
+                       先看到對方牌組再決定要不要加入＝牌組狙擊。牌組名稱只掛在下面的「對戰中」區。 -->
+                  <button class={_bothSeated ? 'btn-secondary' : 'btn-primary'} onclick={() => joinFromHub(r.roomId)} disabled={hubLocked || !myName.trim()}>{_bothSeated ? '觀戰' : '加入'}</button>
                 </li>
               {/each}
             </ul>
           {/if}
-        </div>
+        </section>
 
         <!-- v3.992 對戰中可觀戰房間 -->
-        <div class="open-rooms-section">
-          <h3>👁 對戰中的房間{#if openRoomsReady}（{playingRooms.length}）{/if}</h3>
+        <section class="be-card open-rooms-section">
+          <h2>👁 對戰中的房間{#if openRoomsReady}（{playingRooms.length}）{/if}</h2>
           {#if playingRooms.length === 0}
             <p class="muted small">{openRoomsReady ? '目前無進行中且開放觀戰的房間。' : openRoomsErr ? '讀取失敗' : '⏳ 讀取中…'}</p>
           {:else}
-            <ul class="open-room-list playing-list">
+            <ul class="be-rooms be-playing" class:all={roomsAll}>
               {#each playingRooms as r (r.roomId)}
                 {@const _arch = roomArchetypes[r.roomId]}
-                {@const _p1Target = buildLobbySeatProfileTarget(r, 0)}
-                {@const _p2Target = buildLobbySeatProfileTarget(r, 1)}
-                <li class="open-room-row playing-row" class:practice-room={r.allowUndo}>
-                  <div class="or-main">
-                    <span class="or-host">⚔️ {r.roomName ?? r.hostName}</span>
-                    {#if r.allowUndo}<span class="or-practice-tag" title="此房為練習模式">🎯 練習</span>{/if}
-                    <button class="btn-sm spectator-btn or-act" onclick={() => handleJoinFromList(r.roomId)} disabled={onlineLoading || friendBusy || !myName.trim()}>
-                      👁 觀戰
-                    </button>
+                <li class:practice={r.allowUndo}>
+                  <div class="be-r-t">
+                    <b>{@render profName(buildLobbySeatProfileTarget(r, 0), r.seats?.[0]?.name)} vs {@render profName(buildLobbySeatProfileTarget(r, 1), r.seats?.[1]?.name)}</b>
+                    <!-- v6.115 牌組原型標籤：名稱由伺服器比對「牌組原型」規則後回傳，前端拿不到任何牌表內容。
+                         ⚠ 只有「對戰中」的房間有，且伺服器在開局放置階段不回（那時對手還看不到你的場面）。 -->
+                    {#if _arch?.p1 || _arch?.p2}<span class="be-r-s be-arch">{_arch?.p1 || '？'} vs {_arch?.p2 || '？'}</span>{/if}
+                    <span class="be-r-s">{r.roomName ?? r.hostName} · {r.roomId}{#if r.allowUndo}<span title="此房為練習模式">{' · '}🎯 練習</span>{/if}</span>
                   </div>
-                  <!-- v6.115 牌組原型標籤：名稱由伺服器比對「牌組原型」規則後回傳，
-                       前端只拿得到名稱字串，拿不到任何牌表內容。
-                       ⚠ 只有「對戰中」的房間有（等待中顯示＝牌組狙擊），
-                       且伺服器在開局放置階段不回（那時對手還看不到你的場面）。 -->
-                  <div class="or-meta">
-                    <span class="or-host-name">
-                      {#if _p1Target}<span class="prof-link or-prof-link" role="button" tabindex="0" title="查看玩家名片" onclick={(e) => { e.stopPropagation(); openProfileModal(_p1Target); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openProfileModal(_p1Target); } }}>{r.seats?.[0]?.name || '?'}</span>{:else}{r.seats?.[0]?.name ?? '?'}{/if}{#if _arch?.p1}<span class="or-arch">【{_arch.p1}】</span>{/if}
-                      <span class="or-vs">vs</span>
-                      {#if _p2Target}<span class="prof-link or-prof-link" role="button" tabindex="0" title="查看玩家名片" onclick={(e) => { e.stopPropagation(); openProfileModal(_p2Target); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openProfileModal(_p2Target); } }}>{r.seats?.[1]?.name || '?'}</span>{:else}{r.seats?.[1]?.name ?? '?'}{/if}{#if _arch?.p2}<span class="or-arch">【{_arch.p2}】</span>{/if}
-                    </span>
-                    <span class="or-code">房號 {r.roomId}</span>
-                  </div>
+                  <button class="btn-secondary" onclick={() => joinFromHub(r.roomId)} disabled={hubLocked || !myName.trim()}>觀戰</button>
+                </li>
+              {/each}
+            </ul>
+            {#if playingRooms.length > 6 && !roomsAll}<button type="button" class="btn-secondary be-more" onclick={() => { roomsAll = true; }}>顯示全部 {playingRooms.length} 間 ▾</button>{/if}
+          {/if}
+        </section>
+        {/if}
+      </div>
+
+      <!-- ⭐v6.563 站長：直接列出最近的對戰復盤 -->
+      <section class="replay-lobby be-card">
+        <h3>🎞️ 最近的對戰復盤 <label class="btn-secondary replay-import small">📂 匯入復盤檔<input type="file" accept=".ptcgreplay,.json,application/json,application/octet-stream" onchange={onReplayFileChosen} disabled={hubLocked} hidden /></label></h3>
+        {#if replayLobbyMsg}<p class="replay-msg">{replayLobbyMsg}</p>{/if}
+        <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.online} onclick={() => toggleReplayFold('online')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.online ? '▾' : '▸'}</span>🌐 線上連線對戰<span class="muted replay-hint">（{replayList.length} 場）</span></button></h4>
+        {#if !replayFold.online}
+          <!-- 收合中 -->
+        {:else if replayList.length === 0}
+          <p class="muted replay-hint">還沒有存下的復盤。打完一場線上連線對戰後就會出現在這裡。</p>
+        {:else}
+          <ul class="replay-list">
+            {#each replayList as r (r.id)}
+              <li>
+                <ReplayRowLabel meta={r.meta} />   <!-- ⭐v6.600 勝敗＋雙方牌組 -->
+                <div class="muted replay-hint">{replayInfoLine(r.meta)}</div>
+                <div class="replay-actions">
+                  <button class="btn-primary small" onclick={() => playSavedReplay(r.id)} disabled={hubLocked}>▶ 觀看</button>
+                  <button class="small" onclick={() => downloadSavedReplay(r.id)}>💾 下載</button>
+                  <button class="small" onclick={() => removeSavedReplay(r.id)}>🗑 刪除</button>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if myTournMatches}
+          <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.tourn} onclick={() => toggleReplayFold('tourn')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.tourn ? '▾' : '▸'}</span>🏆 我的錦標賽對戰<span class="muted replay-hint">{myTournMatches.needLogin ? '' : `（${myTournMatches.matches.length} 場）`}</span></button></h4>
+          {#if !replayFold.tourn}
+            <!-- 收合中 -->
+          {:else if myTournMatches.needLogin}
+            <p class="muted replay-hint">用 email 帳號登入後，這裡會列出自己最近的錦標賽對戰。</p>
+          {:else if myTournMatches.matches.length === 0}
+            <p class="muted replay-hint">還沒有打完的錦標賽對戰。</p>
+          {:else}
+            <ul class="replay-list">
+              {#each myTournMatches.matches as tm (tm.matchId)}
+                <li>
+                  <ReplayRowLabel meta={{ kind: 'tournament', p1name: tm.p1name, p2name: tm.p2name, result: tm.result }} />   <!-- ⭐v6.601 勝／敗／雙敗（伺服器 v1.74 起才有） -->
+                  <div class="muted replay-hint">{myTournMatchLine(tm)}</div>
+                  <div class="replay-actions"><button class="btn-primary small" onclick={() => playMyTournReplay(tm.matchId)} disabled={hubLocked}>{replayLoading ? '載入中…' : '▶ 觀看'}</button></div>
                 </li>
               {/each}
             </ul>
           {/if}
-        </div>
-
-        <!-- 手動輸入房號 fallback -->
-        <details class="manual-code">
-          <summary>🔑 用房號手動加入</summary>
-          <label>房號（4碼）<input class="name-input code-input" placeholder="XXXX" maxlength="4" bind:value={joinInput} /></label>
-          <button class="btn-primary" onclick={handleJoinRoom} disabled={onlineLoading || friendBusy || !joinInput.trim()}>
-            {onlineLoading ? '加入中…' : '加入'}
-          </button>
-        </details>
-
-        {#if onlineError && !showCreateForm}<p class="warn">{onlineError}</p>{/if}
-      </div>
-
-    {:else if onlineStep === 'room'}
+        {/if}
+      </section>
+    {:else}
       <!-- 房間等待室（座位制） -->
       <div class="room-lobby">
         <div class="room-header">
@@ -14891,7 +14834,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
       </div>
     {/if}
   </main>
-  {/if}
 
 <!-- ══════════════════════════════════════════════════════════════════════
      正式對戰（Play Mat 佈局） — setup 和 playing 共用此畫面

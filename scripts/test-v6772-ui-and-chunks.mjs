@@ -17,7 +17,7 @@ const ts = async (p) => import('data:text/javascript;base64,' + Buffer.from((awa
 
 await t('A 首頁不放「和 AI 打一場」「找真人對戰」（站長 2026-12-28：這個不需要）；標題與準備階段不誤導', () => {
   assert.doesNotMatch(HOME, /hm-cta|mode=ai|和 AI 打一場|找真人對戰/); assert.doesNotMatch(GAME, /quickAi|quick-ai/);
-  assert.match(GAME, /aiPlayerIndex === 1 \? '🤖 和 AI 對戰'/); assert.match(GAME, /\{#if game\.phase !== 'setup'\}<strong>\{activePlayer\?\.name\}<\/strong> 行動中/);
+  assert.match(GAME, /\{aiPlayerIndex === 1 \? 'AI 練習' : '同機雙人'\}<\/h2>/); assert.match(GAME, /\{#if game\.phase !== 'setup'\}<strong>\{activePlayer\?\.name\}<\/strong> 行動中/);
 });
 await t('C 站長點名的說明文字不再出現；免責聲明內容還在', () => {
   for (const x of ['請先在上方填寫玩家名稱', '選擇對戰方式', '建立或加入房間，與其他玩家即時對戰', '選好牌組就幫你找對手', '產生房號等對手加入', '別人就不會進去空等', '準備完成後點下方按鈕', '存在這台裝置']) assert.ok(!GAME.includes(x), x);
@@ -89,9 +89,8 @@ await t('L 選項視窗標題：問句不再接「：選擇效果」，其他照
   const f = new Function('label', m[1]); assert.equal(f('寶可夢檢查：先處理哪一項？'), '寶可夢檢查：先處理哪一項？'); assert.equal(f('潔淨支援'), '潔淨支援：選擇效果'); assert.equal(f(undefined), '選擇效果');
 });
 await t('M 訪客名稱只在確定沒登入時給、不存檔 ⇒ 不會帶進登入帳號的積分賽', () => {
-  assert.match(GAME, /let myName      = \$state\(_lastMyName\);/); assert.match(GAME, /if \(myName && !guestName\.includes\(myName\)\) localStorage\.setItem\('ptcg-tw-sim:lastMyName', myName\);/);
-  assert.match(GAME, /\$effect\(\(\) => \{ if \(firebaseUser && !isAnonymous\) untrack\(\(\) => useGuestName\(false\)\); \}\);/, '當場綁定 Google 也要收掉訪客名稱');
-  assert.match(GAME, /onblur=\{\(\) => \{ if \(guestName && !myName\.trim\(\)\) myName = guestName; \}\}/, '清空後離開欄位要恢復');
+  assert.ok(!/localStorage\.setItem\('ptcg-tw-sim:lastMyName'/.test(GAME), '⭐v6.778 對戰名稱不再另外存（只有玩家檔案一份）'); assert.match(GAME, /let myName      = \$state\(\(\(\) => \{ const c = readAccountCache\(\); return c && !c\.anon \? c\.nick : ''; \}\)\(\)\);/);
+  assert.match(GAME, /else if \(u && !isAnonymous\) untrack\(\(\) => \{ useGuestName\(false\); myName = playerNameOf\(u\); \}\); \}\);/, '當場綁定 Google 也要收掉訪客名稱');
   assert.ok(HOME.includes(':global(html:not([data-ui-wide])) .disclaimer details[open] { border: 0; background: none; }'), '手機的免責聲明也不吃外框');
   assert.match(GAME, /useGuestName\(u\.isAnonymous\);/);
   assert.match(GAME, /if \(u && !u\.isAnonymous\) useGuestName\(false\);[^\n]*\n\s*void rkReturnToUnfinished\(!u \|\| u\.isAnonymous\);/, '回房間前先收掉訪客名稱');
@@ -102,7 +101,7 @@ await t('M 訪客名稱只在確定沒登入時給、不存檔 ⇒ 不會帶進�
   const run = (steps, start = '') => new Function('steps', 'start', `const sessionStorage = { m: new Map(), getItem(k) { return this.m.get(k) ?? null; }, setItem(k, v) { this.m.set(k, v); } }; let myName = start, guestName = ''; const out = []; const use = (anon) => {${body}}; for (const x of steps) { if (typeof x === 'string') myName = x; else use(x); out.push(myName); } return out;`)(steps, start);
   const [g, afterLogin] = run([true, false]); assert.match(g, /^訪客\d{4}$/); assert.equal(afterLogin, '');
   { const guest = (m) => new Function('m', `const sessionStorage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; let myName = '', guestName = ''; const anon = true; (() => {${body}})(); return myName;`)(m), m = new Map(), g1 = guest(m); assert.match(g1, /^訪客\d{4}$/); assert.deepEqual([...m.values()], [g1]); m.set([...m.keys()][0], '訪客0001'); assert.equal(guest(m), '訪客0001', '重新整理後名稱不變'); }
-  assert.deepEqual(run([false]), ['']); assert.deepEqual(run([true, false], '小智'), ['小智', '小智']); assert.deepEqual(run([true, '阿明', false]).slice(1), ['阿明', '阿明']);
+  assert.deepEqual(run([false]), ['']); { const r = run([true, false], '小智'); assert.match(r[0], /^訪客\d{4}$/, '⭐v6.778 登出後不留上一個帳號的名稱'); assert.equal(r[1], ''); } assert.deepEqual(run([true, '阿明', false]).slice(1), ['阿明', '阿明']);
 });
 await t('N 紀錄用詞：已經寫好的【1階進化】不再多一個括號；好友頁未登入有「登入」按鈕', async () => {
   const { officialWording } = await ts('src/lib/game/log_wording.ts'), V = await ts('src/lib/game/log_view.ts'), names = { ...V.buildLogNames([]), players: ['甲', '乙'] };

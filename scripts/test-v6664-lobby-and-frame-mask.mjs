@@ -85,7 +85,7 @@ function loadProfileApi(srcOverride) {
       setup(b) {
         b.onResolve({ filter: /^\$lib\// }, (a) => ({ path: a.path, namespace: 'stub' }));
         b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-          contents: 'export const loadIndex=async()=>null;export const loadSet=async()=>[];export const loadAllSets=async()=>[];export const loadCardSetMap=async()=>({});',
+          contents: 'export const loadIndex=async()=>null;export const loadSet=async()=>[];export const loadAllSets=async()=>[];export const loadCardSetMap=async()=>({});export const oldLobbyName=()=>"";export const dropOldLobbyName=()=>{};',
         }));
       },
     }],
@@ -325,6 +325,8 @@ async function buildFrameBundle({ apiSrc, avSrc } = {}) {
           b.onResolve({ filter: /^\$lib\/img-retry$/ }, () => ({ path: 'retry', namespace: 's' }));
           b.onLoad({ filter: /^retry$/, namespace: 's' }, () => ({ contents: 'export const retryImg=()=>({});' }));
           b.onResolve({ filter: /^\$lib\/cards\/pool$/ }, () => ({ path: 'pool', namespace: 's' }));
+          b.onResolve({ filter: /^\$lib\/account\/account-store$/ }, () => ({ path: 'acct', namespace: 's' }));
+          b.onLoad({ filter: /^acct$/, namespace: 's' }, () => ({ contents: 'export const oldLobbyName=()=>"";export const dropOldLobbyName=()=>{};' }));
           b.onLoad({ filter: /^pool$/, namespace: 's' }, () => ({ contents: 'export const loadIndex=async()=>null;export const loadSet=async()=>[];export const loadAllSets=async()=>[];export const loadCardSetMap=async()=>({});' }));
         },
       }],
@@ -801,8 +803,11 @@ function extractLobbyUlBlock(gameSrc, openTag) {
 }
 
 async function buildLobbyTemplateBundle(gameSrc, apiSrc) {
-  const waitUl = extractLobbyUlBlock(gameSrc, '<ul class="open-room-list">');
-  const playUl = extractLobbyUlBlock(gameSrc, '<ul class="open-room-list playing-list">');
+  // ⭐v6.778（Rule 40）：列表換成 be-rooms、名稱連結收成同一個 snippet ⇒ 一起抽真的模板來跑，斷言不變
+  const V778 = gameSrc.includes('<ul class="be-rooms">');
+  const waitUl = extractLobbyUlBlock(gameSrc, V778 ? '<ul class="be-rooms">' : '<ul class="open-room-list">');
+  const playUl = extractLobbyUlBlock(gameSrc, V778 ? '<ul class="be-rooms be-playing" class:all={roomsAll}>' : '<ul class="open-room-list playing-list">');
+  const snip = V778 ? gameSrc.slice(gameSrc.indexOf('{#snippet profName('), gameSrc.indexOf('{/snippet}', gameSrc.indexOf('{#snippet profName(')) + 10) : '';
   const svelteHarness = [
     '<script>',
     "  import { buildLobbyHostProfileTarget, buildLobbySeatProfileTarget } from './profile-api.ts';",
@@ -815,7 +820,9 @@ async function buildLobbyTemplateBundle(gameSrc, apiSrc) {
     '  function openLobbyHostProfile(r) { const t = buildLobbyHostProfileTarget(r); if (t) openProfileModal(t); }',
     '  function openLobbySeatProfile(r, seatIdx) { const t = buildLobbySeatProfileTarget(r, seatIdx); if (t) openProfileModal(t); }',
     '  function handleJoinFromList(roomId) { onJoin(roomId); }',
+    '  const joinFromHub = handleJoinFromList, hubLocked = false, roomsAll = true;',
     '</script>',
+    snip,
     '<div class="lobby"><div class="online-form lobby-unified">',
     '<div id="wait-sec">' + waitUl + '</div>',
     '<div id="play-sec">' + playUl + '</div>',
@@ -842,6 +849,8 @@ async function buildLobbyTemplateBundle(gameSrc, apiSrc) {
         name: 'stubs',
         setup(b) {
           b.onResolve({ filter: /^\$lib\/cards\/pool$/ }, () => ({ path: 'pool', namespace: 's' }));
+          b.onResolve({ filter: /^\$lib\/account\/account-store$/ }, () => ({ path: 'acct', namespace: 's' }));
+          b.onLoad({ filter: /^acct$/, namespace: 's' }, () => ({ contents: 'export const oldLobbyName=()=>"";export const dropOldLobbyName=()=>{};' }));
           b.onLoad({ filter: /^pool$/, namespace: 's' }, () => ({ contents: 'export const loadIndex=async()=>null;export const loadSet=async()=>[];export const loadAllSets=async()=>[];export const loadCardSetMap=async()=>({});' }));
         },
       }],
@@ -881,11 +890,11 @@ async function assertLobbyUidTemplateBehavior(browser, gameSrc, apiSrc) {
     });
 
     const inspect = await pg.evaluate(() => {
-      const waitRows = Array.from(document.querySelectorAll('#wait-sec .open-room-row'));
-      const playRows = Array.from(document.querySelectorAll('#play-sec .open-room-row'));
+      const waitRows = Array.from(document.querySelectorAll('#wait-sec li'));
+      const playRows = Array.from(document.querySelectorAll('#play-sec li'));
       const info = (row) => ({
-        metaText: row.querySelector('.or-meta')?.textContent || '',
-        btnCount: row.querySelectorAll('.or-meta [role="button"], .or-meta .or-prof-link').length,
+        metaText: row.querySelector('.or-meta, .be-r-t')?.textContent || '',
+        btnCount: row.querySelectorAll(':is(.or-meta, .be-r-t) :is([role="button"], .or-prof-link)').length,
       });
       return {
         wOk: info(waitRows[0]),
@@ -911,9 +920,9 @@ async function assertLobbyUidTemplateBehavior(browser, gameSrc, apiSrc) {
     assert.ok(inspect.pWs2.metaText.includes('缺UIDP1') && inspect.pWs2.metaText.includes('空白P2'), 'P2 空白／P1 缺 UID 仍須保留純文字名稱');
 
     // 實測有效 UID：滑鼠點擊、Enter、Space，且送出已 trim 的正規化目標，不觸發加入／觀戰
-    await pg.locator('#wait-sec .open-room-row').nth(0).locator('.or-prof-link').click();
-    const p1Btn = pg.locator('#play-sec .open-room-row').nth(0).locator('.or-prof-link').nth(0);
-    const p2Btn = pg.locator('#play-sec .open-room-row').nth(0).locator('.or-prof-link').nth(1);
+    await pg.locator('#wait-sec li').nth(0).locator('.or-prof-link').click();
+    const p1Btn = pg.locator('#play-sec li').nth(0).locator('.or-prof-link').nth(0);
+    const p2Btn = pg.locator('#play-sec li').nth(0).locator('.or-prof-link').nth(1);
     await p1Btn.focus();
     await pg.keyboard.press('Enter');
     await p2Btn.focus();
@@ -1230,7 +1239,7 @@ if (chromium) {
         }
 
         // 突變 3a：房主條件恢復以原始 r.hostUid 判斷
-        const mutHost = gameSrc.replace('{#if _hostTarget}', '{#if r.hostUid}');
+        const mutHost = gameSrc.replace('profName(buildLobbyHostProfileTarget(r), ', 'profName(r.hostUid ? { roomCode: r.roomId } : null, ');
         assert.notStrictEqual(mutHost, gameSrc, 'C2 突變 3a 錨點未命中');
         await mutantMustBreak(
           'M_restore_raw_host_uid_truthy',
@@ -1239,7 +1248,7 @@ if (chromium) {
         );
 
         // 突變 3b：P1 條件恢復以原始 r.seats?.[0]?.uid 判斷
-        const mutSeat1 = gameSrc.replace('{#if _p1Target}', '{#if r.seats?.[0]?.uid}');
+        const mutSeat1 = gameSrc.replace('profName(buildLobbySeatProfileTarget(r, 0), ', 'profName(r.seats?.[0]?.uid ? { roomCode: r.roomId } : null, ');
         assert.notStrictEqual(mutSeat1, gameSrc, 'C2 突變 3b 錨點未命中');
         await mutantMustBreak(
           'M_restore_raw_seat1_uid_truthy',
@@ -1248,7 +1257,7 @@ if (chromium) {
         );
 
         // 突變 3c：P2 條件恢復以原始 r.seats?.[1]?.uid 判斷
-        const mutSeat2 = gameSrc.replace('{#if _p2Target}', '{#if r.seats?.[1]?.uid}');
+        const mutSeat2 = gameSrc.replace('profName(buildLobbySeatProfileTarget(r, 1), ', 'profName(r.seats?.[1]?.uid ? { roomCode: r.roomId } : null, ');
         assert.notStrictEqual(mutSeat2, gameSrc, 'C2 突變 3c 錨點未命中');
         await mutantMustBreak(
           'M_restore_raw_seat2_uid_truthy',

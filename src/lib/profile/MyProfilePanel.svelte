@@ -8,7 +8,6 @@
   import { onAuthStateChanged } from 'firebase/auth';
   import { auth } from '$lib/firebase';
   import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';
-  import { setBattleNick } from '$lib/account/account-store';
   import { cacheMyProfile } from './my-profile-cache';
   import PlayerProfileEditor from './PlayerProfileEditor.svelte';
   import type { PlayerProfileSelf } from './profile-api';
@@ -21,7 +20,7 @@
     return () => { clearTimeout(tm); unsub(); };
   });
   function loaded(p: PlayerProfileSelf) { if (uid) cacheMyProfile(uid, p); }
-  function saved(p: PlayerProfileSelf) { if (uid) { cacheMyProfile(uid, p); setBattleNick(p.nick || p.defaultNick || ''); } }
+  function saved(p: PlayerProfileSelf) { if (uid) cacheMyProfile(uid, p); }
 </script>
 
 {#if uid === null}

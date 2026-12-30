@@ -57,7 +57,7 @@ const CHECKS = [
     return !!m && +m[1] >= 30 && +m[2] >= 26 && +m[3] >= 34 && +m[4] >= 34;
   }],
   ['★[⑥] 表單欄位有 aria-label（本機設定的名稱與牌組、登入、牌組頁、公布欄搜尋）', true, (S) =>
-    ['aria-label="玩家 1 名稱"', 'aria-label="玩家 2 名稱"', 'aria-label="玩家 1 牌組"', 'aria-label="玩家 2 牌組"', 'aria-label="Email"', 'aria-label="密碼"'].every((a) => S.game.includes(a))
+    ['aria-label="房號（4碼）"', 'aria-label="Email"', 'aria-label="密碼"'].every((a) => S.game.includes(a))
     && ['aria-label="牌組名稱"', 'aria-label="搜尋卡牌"', 'aria-label="卡包篩選"'].every((a) => S.decks.includes(a)) && S.dp.includes('aria-label="搜尋牌組"')],
   ['★[⑥b] 小字灰色調深（首頁頁尾聲明、版本標籤、卡片頁頁尾、卡包發售日）', true, (S) =>
     /\.disclaimer \{[^}]*color: #666;/.test(css(S.home)) && /\.version \{[^}]*color: #5a5566;/.test(css(S.home))

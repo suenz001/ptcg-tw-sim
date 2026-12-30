@@ -202,26 +202,26 @@ await t('D7 選牌組實跑：只列自己的（前一個帳號的一副都不�
 console.log('E 版面（Playwright）');
 const browser = await pwLaunch('test-v6747 E 版面');
 if (browser) {
-  const g = (s) => s.replace(/:global\(((?:[^()]|\([^()]*\))*)\)/g, '$1'), css = g(cssOf(PAGE)) + '\n' + g(cssOf(PANEL)) + '\n' + g(cssOf(DOCK)) + '\n' + g(cssOf(PICK)) + '\n:root{--ui-border:#ccc}' + '\nbody{margin:0;font-family:sans-serif}*{animation:none!important}';
+  const g = (s) => s.replace(/:global\(((?:[^()]|\([^()]*\))*)\)/g, '$1'), css = g(cssOf(PAGE)) + '\n' + g(cssOf(PANEL)) + '\n' + g(cssOf(DOCK)) + '\n' + g(cssOf(PICK)) + '\n' + g(cssOf(rd('src/lib/battle-entry/DeckBar.svelte'))) + '\n:root{--ui-border:#ccc}' + '\nbody{margin:0;font-family:sans-serif}*{animation:none!important}';
   const long = '超級長的玩家名稱與牌組名稱'.repeat(3);
-  const form = `<section class="mt"><h2>⚔️ 積分賽配對 <small>標準賽</small></h2><label class="f">玩家名稱<input type="text" value="${long}"></label><label class="f">使用牌組<select><option>${long}</option></select></label><div class="fpp"><div class="fpp-l">贏得擲硬幣時</div><div class="fp four">${['🎲 隨機', '⚡ 先攻', '🛡️ 後攻', '🤝 對手決定'].map((x) => `<button>${x}</button>`).join('')}</div></div><button class="go">開始配對</button></section>`;
+  const form = `<section class="db"><div class="db-deck"><span class="dt" style="width:46px;height:64px"></span><div class="db-t"><small>我的牌組</small><b>${long}</b></div><span class="db-st">60 張・標準賽 ✓</span></div><div class="db-act"><div class="db-pop"><button class="db-b"><span class="db-w">🪙 先後攻：</span><span class="db-n">🪙&nbsp;</span>隨機 ▾</button></div><div class="db-pop"><button class="db-b main">更換牌組 ▾</button></div></div></section><section class="mt idle"><h2>🎖️ 積分賽配對 <small>標準賽・每人每場 30 分鐘</small></h2><button class="go">開始配對</button></section>`;   // ⭐v6.778 牌組列＋配對卡
   const li = (rp) => `<li><span class="res w">勝</span><div class="h-main"><div class="h-opp">vs ${long}</div><div class="h-sub">12/22 13:40</div></div>${rp ? '<a class="rp" href="#">▶<span class="rp-t">&nbsp;回放</span></a>' : ''}<div class="h-delta"><b class="up">+18</b><span>1703 → 1721</span></div></li>`;
   const dlg = `<div class="bk"><div class="dlg"><h3>找到對手！</h3><div class="o">${long}</div><p class="s">剩下 11 秒</p><div class="two"><button class="go">接受</button><button class="cx">拒絕</button></div></div></div>`;
   for (const w of [320, 360, 390]) await t(`E1 手機 ${w} 寬：不撐寬、按鈕字不被切、觸控高度夠、名字看得到`, async () => {
     const pg = await browser.newPage({ viewport: { width: w, height: 640 } });
     await pg.setContent(`<style>${css}</style><main class="rk-page"><div class="grid"><div class="c-match">${form}</div><div class="col"><section class="card"><ul class="hist">${li(1)}${li(0)}</ul></section></div></div></main>${dlg}`);
-    const m = await pg.evaluate(() => { const q = (s) => [...document.querySelectorAll(s)], R = (e) => e.getBoundingClientRect(); return { doc: document.documentElement.scrollWidth, cut: q('.fp button,.go,.cx,.rp').filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent), low: q('.fp button,.go,.cx,.mt input,.mt select').filter((e) => R(e).height < 43.5).length, fs: q('.mt input,.mt select').map((e) => parseFloat(getComputedStyle(e).fontSize)), opp: Math.min(...q('.h-opp').map((e) => R(e).width)), rp: R(q('.rp')[0]).width, dlg: R(q('.dlg')[0]).right }; });
+    const m = await pg.evaluate(() => { const q = (s) => [...document.querySelectorAll(s)], R = (e) => e.getBoundingClientRect(); return { doc: document.documentElement.scrollWidth, cut: q('.db-b,.go,.cx,.rp').filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent), low: q('.db-b,.go,.cx').filter((e) => R(e).height < 43.5).length, opp: Math.min(...q('.h-opp').map((e) => R(e).width)), rp: R(q('.rp')[0]).width, dlg: R(q('.dlg')[0]).right }; });
     await pg.close();
-    assert.ok(m.doc <= w, '頁面被撐寬 ' + m.doc); assert.deepEqual(m.cut, []); assert.equal(m.low, 0); assert.ok(m.fs.every((x) => x >= 16), 'iPhone 會自動放大'); assert.ok(m.opp >= 80, '對手名字至少看得到幾個字：' + m.opp); assert.ok(m.rp >= 32); assert.ok(m.dlg <= w);
+    assert.ok(m.doc <= w, '頁面被撐寬 ' + m.doc); assert.deepEqual(m.cut, []); assert.equal(m.low, 0); assert.ok(m.opp >= 80, '對手名字至少看得到幾個字：' + m.opp); assert.ok(m.rp >= 32); assert.ok(m.dlg <= w);
   });
   await t('E2 手機橫放（高 320）：找到對手的視窗按得到「接受」', async () => {
     const pg = await browser.newPage({ viewport: { width: 640, height: 320 } }); await pg.setContent(`<style>${css}</style>${dlg}`);
     const m = await pg.evaluate(() => { const b = document.querySelector('.two .go'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), d = document.querySelector('.dlg').getBoundingClientRect(); return { b: r.bottom, d: d.bottom, t: d.top }; }); await pg.close(); assert.ok(m.b <= 320 && m.d <= 320 && m.t >= 0, JSON.stringify(m));
   });
-  await t('E3 桌機：配對在左欄最上面，「我的積分」緊接在下（右欄再長也不拉開），排行榜在右欄頂端', async () => {
+  await t('E3 桌機：牌組列與配對橫跨兩欄，「我的積分」和排行榜並排在下面', async () => {
     const pg = await browser.newPage({ viewport: { width: 1240, height: 900 } });
     await pg.setContent(`<style>${css}</style><main class="rk-page wide"><div class="grid wide"><div class="c-match">${form}</div><div class="col me0"><section class="card">我</section></div><div class="col c-board"><section class="card" style="height:3000px">榜</section></div></div></main>`);
-    const m = await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const a = r('.mt'), b = r('.me0'), c = r('.c-board'); return { gap: b.top - a.bottom, left: b.left - a.left, top: c.top - a.top, side: c.left > a.right }; }); await pg.close();
+    const m = await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const a = r('.mt'), b = r('.me0'), c = r('.c-board'); return { gap: b.top - a.bottom, left: b.left - a.left, top: c.top - b.top, side: c.left > b.right && Math.abs(a.right - c.right) < 1 }; }); await pg.close();
     assert.ok(m.gap >= 0 && m.gap <= 24, '間距 ' + m.gap); assert.equal(m.left, 0); assert.equal(m.top, 0); assert.ok(m.side);
   });
   let code = null; try { code = await bundlePanel(ROOT); } catch (e) { envSkip('test-v6747 G 元件實跑', '沒有 esbuild 或 svelte 編譯器：' + String(e.message).slice(0, 80)); }
@@ -231,8 +231,8 @@ if (browser) {
     G.idle = async (c) => { const h = await openPanel(browser, c); await h.wait(300); const T = await h.T(); await h.pg.close(); assert.deepEqual(h.errors, []); assert.ok(!T.mountErr, T.mountErr); assert.deepEqual([T.local, T.cloud, T.log.length, T.prefs], [1, 0, 0, 0], '打開頁面：本機讀一次、雲端零讀取、零配對請求（⭐v6.755 音量設定改在開始配對時讀）'); };
     G.idle2 = async (c) => { const h = await openPanel(browser, c); await h.wait(100); for (let i = 0; i < 3; i++) { await h.set({ status: { ...OPEN, tiers: [...OPEN.tiers] } }); await h.wait(60); } const T = await h.T(); await h.pg.close(); assert.equal(T.local, 1, '狀態更新不可以重讀牌組'); };
     G.cloudOnce = async (c) => {
-      const h = await openPanel(browser, c, { localDecks: null }); await h.wait(200); assert.equal((await h.T()).cloud, 0, '本機沒有這個帳號的牌組：只是來看頁面也不可以讀整批'); await h.pg.click('.pull'); await h.wait(300); const T = await h.T(); assert.equal(T.cloud, 1, '按了才讀，而且只讀一次'); assert.ok((await h.text()).includes('牌組b')); assert.deepEqual(h.errors, []); await h.pg.close();
-      const k = await openPanel(browser, c); await k.pg.click('h2'); await k.pg.focus('input'); await k.pg.click('.fp button'); await k.wait(200); assert.equal((await k.T()).cloud, 1, '碰到卡片核對一次，之後不再讀'); await k.pg.close();
+      const h = await openPanel(browser, c, { localDecks: null }); await h.wait(200); assert.equal((await h.T()).cloud, 0, '本機沒有這個帳號的牌組：只是來看頁面也不可以讀整批'); await h.pg.click('.db-b.main'); await h.wait(300); const T = await h.T(); assert.equal(T.cloud, 1, '按了才讀，而且只讀一次'); assert.ok((await h.text()).includes('牌組b')); assert.deepEqual(h.errors, []); await h.pg.close();
+      const k = await openPanel(browser, c); await k.pg.click('.mt h2'); await k.pg.click('.db-b.main'); await k.wait(100); await k.pg.click('.dp-it'); await k.wait(200); assert.equal((await k.T()).cloud, 1, '碰到卡片核對一次，之後不再讀'); await k.pg.close();
     };
     G.keep = async (c) => {
       // 開始配對後，牌組核對才回來、父頁安靜地更新狀態 ⇒ 都不可以取消進行中的配對
@@ -258,10 +258,10 @@ if (browser) {
     G.old = async (c) => { const h = await openPanel(browser, c, { minVer: '{"enabled":true,"min":"99.0"}' }); await h.pg.click('.go'); await h.wait(300); assert.equal(n(await h.T(), 'join'), 0, '舊版先提示更新'); await h.pg.click('.two .cx'); await h.wait(300); assert.equal(n(await h.T(), 'join'), 1, '可以略過'); await h.pg.close(); };
     for (const [k, v] of Object.entries({ idle: 'G1 打開頁面：不自我觸發、零雲端讀取、零配對請求', cloudOnce: 'G2 牌組：需要才讀，每次進頁最多一次', keep: 'G3 配對中：牌組核對回來、狀態更新都不取消；登出才取消', leaveEarly: 'G4 按了開始馬上離開 ⇒ 不在背景排隊', enter: 'G5 找到對手 → 接受 → 帶著牌組換到對戰頁', reopen: 'G9 開放時間到了自動重讀：最多 3 次、逐次拉長', closed: 'G6 沒開放／沒登入：不讀牌組與預組，可重新檢查', old: 'G7 舊版網頁先提示更新' })) await t(v, () => G[k](code));
     await t('G8 元件突變都要翻紅（含審查抓到的第一版寫法）', async () => {
-      const alive = [], fixed = "untrack(() => { deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; });";
+      const alive = [], fixed = "untrack(() => { deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; deckId = u ? readPick(u, 'my') : ''; prefDue = deckId; });";
       for (const [name, a, b, k] of [
-        ['第一版：effect 讀自己剛寫的牌組', fixed, 'deckSeq++; pull = null; decks = u ? readMemberDecksLocal(u) : []; if (u && !decks) void pullDecks();', 'idle'],
-        ['沒有 untrack', fixed, "deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; void status.tiers;", 'idle2'],
+        ['第一版：effect 讀自己剛寫的牌組', fixed, "deckSeq++; pull = null; decks = u ? readMemberDecksLocal(u) : []; deckId = u ? readPick(u, 'my') : ''; if (u && !decks) void pullDecks();", 'idle'],
+        ['沒有 untrack', fixed, "deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; deckId = u ? readPick(u, 'my') : ''; void status.tiers;", 'idle2'],
         ['進頁就讀整批', fixed, fixed + ' if (u && !untrack(() => decks)) void untrack(pullDecks);', 'cloudOnce'],
         ['不帶牌組', 'deck: $state.snapshot(d) as Deck', 'deck: { ...d, entries: [] } as Deck', 'enter'],
         ['自動重讀沒有上限', ' || autoN >= 3) return;', ') return;', 'reopen'],

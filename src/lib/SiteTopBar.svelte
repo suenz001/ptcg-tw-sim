@@ -35,9 +35,7 @@
       <a class="stb-link" class:active={active === '/cards'} href="{base}/cards" aria-current={active === '/cards' ? 'page' : undefined}>卡牌資料庫</a>
       <a class="stb-link" class:active={active === '/decks'} href="{base}/decks" aria-current={active === '/decks' ? 'page' : undefined}>牌組編輯器</a>
       <a class="stb-link" class:active={active === '/deck-posts'} href="{base}/deck-posts" aria-current={active === '/deck-posts' ? 'page' : undefined}>牌組公布欄</a>
-      <a class="stb-link" class:active={active === '/game'} href="{base}/game" aria-current={active === '/game' ? 'page' : undefined}>對戰演練</a>
-      <a class="stb-link" class:active={active === '/ranked'} href="{base}/ranked" aria-current={active === '/ranked' ? 'page' : undefined}>積分賽</a>
-      <a class="stb-link" class:active={active === '/tournament'} href="{base}/tournament" aria-current={active === '/tournament' ? 'page' : undefined}>錦標賽</a>
+      <a class="stb-link" class:active={active === '/game'} href="{base}/game" aria-current={active === '/game' ? 'page' : undefined}>對戰</a>
     </nav>
     <div class="stb-tools">
       {#if version}<button class="stb-ver" type="button" onclick={() => runHardRefresh()} title="更新到最新版本（清快取並重新載入這一頁）" aria-label="目前版本 {version}，按下更新到最新版本">v{version} <span aria-hidden="true">🔄</span><b>更新</b></button>{/if}

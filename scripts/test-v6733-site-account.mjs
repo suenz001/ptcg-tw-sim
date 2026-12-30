@@ -219,7 +219,7 @@ chk('D11 打開通知面板就刷新診斷（原本進「個人」分頁時刷�
 chk('D9 私訊輪詢的唯一判準改成帳號面板（面板關掉 ⇒ closeDm）',
   /const friendsPaneOpen = \$derived\(acctPanelsOn && friendsEntryOn && \$accountPanel === 'friends'\);/.test(G) && /\$effect\(\(\) => \{ if \(!friendsPaneOpen\) closeDm\(\); \}\);/.test(G));
 chk('D10 名片讀回來／存檔後寫本機存檔（只有非匿名），帳號圖示才會是名片頭像',
-  /function syncMyProfileNick\(p: PlayerProfileSelf\) \{\s*profileSelf = p;\s*if \(firebaseUser && !firebaseUser\.isAnonymous\) \{\s*writeAccountCache\(\{ uid: firebaseUser\.uid, anon: false, nick: p\.nick \|\| p\.defaultNick \|\| '', avatar: p\.avatar \?\? null, frame: p\.avatarFrame \?\? null \}\);/.test(G));
+  /function syncMyProfileNick\(p: PlayerProfileSelf\) \{\s*profileSelf = p;\s*if \(firebaseUser && !firebaseUser\.isAnonymous\) \{\s*writeAccountCache\(\{ uid: firebaseUser\.uid, anon: false, nick: p\.nick \|\| p\.defaultNick \|\| '', avatar: p\.avatar \?\? null, frame: p\.avatarFrame \?\? null, named: !!p\.nick \}\);/.test(G));
 
 // ── E 牌組頁 ──
 console.log('E 牌組頁');

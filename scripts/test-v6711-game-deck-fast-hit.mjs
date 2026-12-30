@@ -122,7 +122,7 @@ await T('B1 ★對戰頁的 canFastHit 只來自中央判準，且把歸屬紀�
   for (const k of ['hasOwnershipRecord: hasOwnerRec', 'legacyCloudRevUid: legacyRevUid', 'isCrossAccount: isCross', 'localCount: local.length', 'ownership']) assert.ok(seg.includes(k), '少傳 ' + k);
 });
 await T('B2 對戰頁不再就地寫一份快速路徑的判斷（判準只有一份）', () => {
-  const blk = game.slice(game.indexOf('if (u && !u.isAnonymous) {'), game.indexOf('} else if (u && u.isAnonymous) {'));
+  const _end = game.indexOf('} else if (u && u.isAnonymous) {'), blk = game.slice(game.lastIndexOf('if (u && !u.isAnonymous) {', game.indexOf('checkCloudDecksRev(u.uid', 0)), _end);   // ⭐v6.778 前面多了一處同樣的判斷 ⇒ 從這一段往回找
   assert.ok(blk.length > 200 && blk.length < 6000, '區塊定位失效：' + blk.length);
   assert.ok(!/pendingUpsertIds\.length === 0/.test(blk) && !/pendingDeleteIds\.length === 0/.test(blk), '仍有就地判斷（待上傳／待刪除條件）');
   assert.ok(/checkCloudDecksRev\(u\.uid, local\.length\)/.test(blk), 'rev 比對被拿掉了');

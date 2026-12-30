@@ -52,7 +52,7 @@ function extract(source) {
   }
   visit(parse(source, { ecmaVersion: 'latest' }));
   const functionNames = [
-    '_frNormEmail', '_profCleanText', '_profCleanBio', '_profReadPostEngagement', '_profLoadPostEngagement', '_profBuildPublicCard',
+    '_frNormEmail', '_profCleanText', '_profFirstNick', '_profCleanBio', '_profReadPostEngagement', '_profLoadPostEngagement', '_profBuildPublicCard',
     // v6.726（Rule 40）：投稿互動改成三態（沒設定過 ⇒ 互動 > 0 才顯示），判準在這兩支；/me 多回好友邀請收件碼（替身）
     '_profEffectiveShowPostEngagement', '_profPostEngagementPref',
     'dpIdentity', 'dpNormalizeEntries', 'dpValidateDeck', 'dpHash', 'dpPublic', 'dpDefaultAuthorName', 'dpHasNoDailyPostLimit',
@@ -134,7 +134,7 @@ function harness(register, opts = {}) {
     collection(name) {
       if (name === 'deckPosts') return DPOSTS;
       if (name === 'tournamentRegistrations') return {
-        find: () => ({ sort: () => ({ limit: () => ({ toArray: async () => [{ name: '報名暱稱' }] }) }) }),
+        find: () => ({ sort: () => ({ limit: () => ({ toArray: async () => opts.regs ?? [{ name: '報名暱稱' }] }) }) }),
       };
       assert.equal(name, 'playerProfiles');
       return {
@@ -150,7 +150,7 @@ function harness(register, opts = {}) {
       if (!opts.liveAuth) throw Object.assign(new Error('無法讀取帳號'), { code: opts.authErrorCode });
       return opts.liveAuth;
     } }) },
-    profileVerify: async (_req, { required }) => required ? identity : {},
+    profileVerify: async (_req, { required }) => required ? { ...identity, ...opts.me } : {},
   });
   async function request(route, query = {}, body = {}) {
     let code = 200, value;
@@ -245,6 +245,14 @@ const checks = {
     const edit = await h.request('me', { postEngagement: '1' });
     assert.equal(edit.value.profile.postEngagement, 1248);
     assert.equal(edit.value.profile.defaultNick, '報名暱稱');
+    const blank = harness(register, { profile: { nick: '' }, rows: statsRows });   // v6.778 沒設過名稱 ⇒ 帶入報名暱稱並存進名片（一次）
+    assert.equal((await blank.request('me')).value.profile.nick, '報名暱稱');
+    assert.equal((await blank.request('view')).value.nick, '報名暱稱');
+    const lobby = async (ln, name) => (await harness(register, { profile: { nick: '' }, rows: statsRows, regs: [], me: { name } }).request('me', { ln })).value.profile.nick;   // v6.778 複審：舊版會把 Google 名字自動放進大廳名稱
+    assert.equal(await lobby('阿強', 'Wang Xiao Ming'), '阿強');
+    assert.match(await lobby('Wang Xiao Ming', 'Wang Xiao Ming'), /^訪客\d{4}$/);
+    assert.match(await lobby('Alexander Hamil', 'Alexander  Hamil'), /^訪客\d{4}$/);
+    assert.equal(edit.value.profile.nick, '名片');
   },
   save: async register => {
     const h = harness(register, { rows: statsRows });

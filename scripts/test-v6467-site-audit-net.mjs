@@ -138,10 +138,10 @@ async function runChat(src, { hidden }) {
 {
   const fg = await runRooms(CUR.room, { hidden: false });
   const bg = await runRooms(CUR.room, { hidden: true });
-  ok('★★★[④a] 前景節奏不變：房間列表 2000ms', fg.delays[0] === 2000, JSON.stringify(fg));
+  ok('★★★[④a] 前景節奏：房間列表 4000ms（⭐v6.778 站長 2026-12-30 同意 2 → 4 秒）', fg.delays[0] === 4000, JSON.stringify(fg));
   ok('★★[④b] 分頁隱藏：房間列表改 10 秒一發', bg.delays[0] === 10000, JSON.stringify(bg.delays));
   ok('★★★[④c] 回到前景：取消排好的那發、立刻補抓一發，之後回到 2 秒節奏；退訂後監聽移除',
-    bg.callsAfterVisible === bg.callsBefore + 1 && bg.cleared >= 1 && bg.delaysAfter[0] === 2000 && bg.listenersLeft === 0, JSON.stringify(bg));
+    bg.callsAfterVisible === bg.callsBefore + 1 && bg.cleared >= 1 && bg.delaysAfter[0] === 4000 && bg.listenersLeft === 0, JSON.stringify(bg));
   const cfg = await runChat(CUR.room, { hidden: false });
   const cbg = await runChat(CUR.room, { hidden: true });
   ok('★★[④d] 房內聊天：前景 1500ms 不變、隱藏 5000ms、回前景立刻補抓、退訂後監聽移除',

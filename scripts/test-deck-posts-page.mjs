@@ -281,11 +281,11 @@ T('⭐ modal 也要避開動態島（貼齊上緣時關閉鈕會被蓋住）', (
 
 console.log('\n④-4 改顯示名稱（v6.143）');
 
-T('⭐⭐⭐ 編輯只送名稱與說明，**絕不送牌組內容**', () => {
+T('⭐⭐⭐ 編輯只送說明（⭐v6.778 名稱一律用玩家檔案的，不能另外改），**絕不送牌組內容**', () => {
   // ⚠ 切片 anchor **不能用註解** —— P 是剝過註解的，indexOf 會回 -1，
   //   slice(start, -1) 就變成「整個檔案剩下的部分」，斷言等於在掃全檔（v6.143 假紅）。
   const fn = sliceFn(P, 'async function saveEdit', 'function openPostModal');
-  ok(/authorName/.test(fn) && /notes/.test(fn), 'saveEdit 沒有送 authorName 或 notes');
+  ok(!/authorName/.test(fn) && /JSON\.stringify\(\{ notes \}\)/.test(fn), 'saveEdit 要只送 notes');
   ok(!/entries|deckName/.test(fn),
     'saveEdit 送出了 entries 或 deckName —— 換皮繼承讚的漏洞');
   ok(/editBusy/.test(fn), '沒有 busy 防護');

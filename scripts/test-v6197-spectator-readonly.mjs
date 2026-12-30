@@ -242,7 +242,7 @@ await TA('5b surrenderLeave 第二道閘：不可操作的人連 confirm 都不�
 
 // ── 6) leaveOnlineGame：離開的過程中不可以還停在對戰頁 ───────────────
 await TA('6a leaveOnlineGame：打網路之前盤面/座位已經清乾淨', async () => {
-  const fn = slice(PAGE, 'async function leaveOnlineGame(forfeitGameId?: string) {', "mode = 'online';\n  }", 'leaveOnlineGame');
+  const fn = slice(PAGE, 'async function leaveOnlineGame(forfeitGameId?: string) {', "?? myUid;\n  }", 'leaveOnlineGame');
   const body = fn.slice(fn.indexOf('{') + 1, fn.lastIndexOf('}'));
   let snap = null;
   const src = `
@@ -254,8 +254,8 @@ await TA('6a leaveOnlineGame：打網路之前盤面/座位已經清乾淨', asy
     const ORACLE_MODE = false;
     const stopHeartbeat = () => {};
     const localStorage = { getItem: () => null };
-    const leaveRoom = async () => { __snap({ game, mySeatIdx, roomCode, roomData, onlineStep }); };
-    return (async () => { ${body} \n return { game, mySeatIdx, mode, onlineStep }; })();`;
+    const leaveRoom = async () => { __snap({ game, mySeatIdx, roomCode, roomData, onlineStep, mode }); mode = 'local'; myDeckId = '剛選的'; };
+    return (async () => { ${body} \n return { game, mySeatIdx, mode, onlineStep, myDeckId }; })();`;
   const out = await new Function('__snap', src)((x) => { snap = x; });
   assert.ok(snap, 'leaveRoom 沒有被呼叫（守衛失效）');
   assert.equal(snap.game, null, '⭐await leaveRoom 期間盤面還在（離開途中仍停在對戰頁）');
@@ -263,7 +263,8 @@ await TA('6a leaveOnlineGame：打網路之前盤面/座位已經清乾淨', asy
   assert.equal(snap.roomData, null);
   assert.equal(snap.onlineStep, 'join');
   assert.equal(out.game, null);
-  assert.equal(out.mode, 'online', '正對照：離開後仍留在線上大廳');
+  assert.equal(snap.mode, 'online', '正對照：離開後仍留在線上大廳');
+  assert.deepEqual([out.mode, out.myDeckId], ['local', '剛選的'], '⭐v6.778 等離房寫完的時候玩家已經按了別的（AI 開始、進另一間）⇒ 不可以蓋掉');
 });
 
 // ── 7) oraclePollRoom：unsubscribe 之後在路上的那一發不可以再 callback ─

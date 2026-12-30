@@ -168,7 +168,6 @@
   // 編輯顯示名稱與說明（⚠ 牌組內容 entries 與 deckName 永遠不可改 —— 換皮繼承讚的
   //   風險在牌組本身，名稱與說明文字不影響「這是哪一副牌」）
   let editId = $state('');
-  let editName = $state('');
   let editNotes = $state('');
   let editBusy = $state(false);
 
@@ -776,11 +775,10 @@
   }
 
   // ── 編輯顯示名稱與說明 ───────────────────────────────────────────
-  function startEdit(p: MyPost) { editId = p.id; editName = p.authorName; editNotes = p.notes || ''; }
-  function cancelEdit() { editId = ''; editName = ''; editNotes = ''; }
+  function startEdit(p: MyPost) { editId = p.id; editNotes = p.notes || ''; }
+  function cancelEdit() { editId = ''; editNotes = ''; }
   async function saveEdit() {
-    const nm = editName.trim();
-    if (!editId || editBusy || !nm) return;
+    if (!editId || editBusy) return;
     editBusy = true; myError = '';
     mineSeq++;
     myLoading = false;
@@ -793,17 +791,17 @@
       const r = await api('/' + encodeURIComponent(id) + '/rename', {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
-        // ⚠ 只送這兩個欄位。牌組內容不在可編輯範圍內。
-        body: JSON.stringify({ authorName: nm, notes }),
+        // ⚠ 只送說明。牌組內容不在可編輯範圍內；⭐v6.778 名稱一律用玩家檔案的，投稿後不能另外改。
+        body: JSON.stringify({ notes }),
       });
       if (accountSeq !== mineAccountSeq) return;
       mineSeq++;
       myLoading = false;
       myPosts = myPosts.map((x) => (x.id === id
-        ? { ...x, authorName: r.authorName ?? nm, notes: r.notes ?? notes }
+        ? { ...x, notes: r.notes ?? notes }
         : x));
       cancelEdit();
-      void fetchList();   // 公開列表上的名稱與說明也要跟著換
+      void fetchList();   // 公開列表上的說明也要跟著換
     } catch (e: any) {
       if (accountSeq === mineAccountSeq && String(e?.message) !== 'unavailable') myError = String(e?.message ?? e);
     } finally {
@@ -812,7 +810,14 @@
   }
 
   // ── 投稿 ──────────────────────────────────────────────────────────
+  /** ⭐v6.778 名稱一律用玩家檔案的：這台瀏覽器還沒讀過名片 ⇒ 讀一次（伺服器會替沒設過名稱的人補上），之後不再讀。 */
+  async function readMyName() {
+    const u = auth.currentUser;
+    if (!u || u.isAnonymous) return;
+    try { const m = await import('$lib/profile/my-profile-cache'); await Promise.race([m.ensureMyProfileCached(u.uid), new Promise((ok) => setTimeout(ok, 2000))]); } catch { /* 讀不到不影響投稿 */ }
+  }
   function openPostModal() {
+    void readMyName();
     if (postBusy) return;
     postOpen = true; postError = ''; postOk = ''; postNotes = ''; postNotesTouched = false; postCoverId = '';
     myDecks = loadDecks();
@@ -999,6 +1004,7 @@
     const seq = commentSeq;
     commentBusy = true; commentError = '';
     try {
+      if (typeof readMyName === 'function') await readMyName();
       const r = await api('-comments', {
         method: 'POST',
         headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
@@ -1192,7 +1198,7 @@
                   {#if editId !== p.id}
                     <span class="author">{p.authorName}</span>
                     {#if p.status !== 'deleted'}
-                      <button class="small" onclick={() => startEdit(p)} title="修改顯示名稱與說明">編輯</button>
+                      <button class="small" onclick={() => startEdit(p)} title="修改說明">編輯</button>
                     {/if}
                   {/if}
                   <span class="dot">·</span>
@@ -1210,18 +1216,14 @@
                 {#if editId === p.id}
                   <div class="edit-box">
                     <label class="field">
-                      <span>顯示名稱</span>
-                      <input bind:value={editName} maxlength="24" placeholder="顯示名稱"
-                             onkeydown={(e) => { if (e.key === 'Escape') cancelEdit(); }} />
-                    </label>
-                    <label class="field">
                       <span>說明（最多 200 字）</span>
                       <textarea bind:value={editNotes} maxlength="200" rows="3"
+                                onkeydown={(e) => { if (e.key === 'Escape') cancelEdit(); }}
                                 placeholder="這副牌的打法重點、對局思路…"></textarea>
                     </label>
                     <p class="hint small-note">牌組內容與牌組名稱不能修改，要更新請刪除後重新投稿。</p>
                     <div class="edit-actions">
-                      <button class="primary small" disabled={editBusy || !editName.trim()} onclick={saveEdit}>
+                      <button class="primary small" disabled={editBusy} onclick={saveEdit}>
                         {editBusy ? '存檔中…' : '儲存'}
                       </button>
                       <button class="small" onclick={cancelEdit}>取消</button>
@@ -1241,8 +1243,7 @@
           </button>
         {/if}
         <p class="hint small-note">
-          顯示名稱與說明可以隨時修改；<b>牌組內容不能改</b>，要更新請刪除後重新投稿（按讚與下載會重新計算）。
-          一般投稿優先使用玩家名片暱稱。
+          說明可以隨時修改；<b>牌組內容不能改</b>，要更新請刪除後重新投稿（按讚與下載會重新計算）。
         </p>
       {/if}
     {:else}

@@ -562,7 +562,7 @@
         bind:value={nick}
         oninput={() => { saveMsg = ''; }}
       />
-      <small class="ppe-hint">儲存後會同步作為「線上大廳預設名稱」與「未報名錦標賽聊天室暱稱」。</small>
+      <small class="ppe-hint">對戰、報名、聊天室與牌組公布欄都用這個名稱。</small>
     </label>
 
     <label class="ppe-field">

@@ -7664,6 +7664,16 @@ function ptcgTraceText(now) {
      *   @param {string[]} emails 已正規化（小寫）的對方 email，長度 ≤ FR_LIST_CAP
      *   @param {(n:number)=>Promise|null} y 中央讓路節拍
      */
+    async function _frProfileNicks(emails, y) {
+      const out = new Map();
+      if (!emails.length) return out;
+      try {
+        const rows = await db.collection('playerProfiles').find({ _id: { $in: emails } }, { projection: { nick: 1 } }).limit(FR_LIST_CAP).toArray();
+        let k = 0;
+        for (const r of rows) { const n = r.nick && _frAuthNick(r.nick, r._id); if (n) out.set(r._id, n); const w = y(++k); if (w) await w; }
+      } catch (_e) { /* 名片讀不到 ⇒ 照舊用報名暱稱 */ }
+      return out;
+    }
     async function _frLatestNicks(emails, y) {
       const out = new Map();
       if (!Array.isArray(emails) || !emails.length) return out;
@@ -7981,7 +7991,10 @@ function ptcgTraceText(now) {
           for await (const d of ic) { ident.set(d._id, d); const y = me.yield(++k); if (y) await y; }
         }
         // ⭐v1.41【B】「最後一次使用的暱稱」：一發批次查詢（⚠ 絕不 per-friend 各查一次）；沒索引 ⇒ 回空 Map ⇒ 全部退回快照。
-        const latest = await _frLatestNicks(others, me.yield);
+        //   ⭐v2.42 全站只用玩家檔案的名稱 ⇒ 先讀名片（一發，走 _id），名片還沒有名稱的人才查報名暱稱。
+        const latest = await _frProfileNicks(others, me.yield);
+        const noNick = others.filter((x) => !latest.has(x));
+        if (noNick.length) for (const [k, v] of await _frLatestNicks(noNick, me.yield)) latest.set(k, v);
         // ⭐v1.44【v6.300】「正在錦標賽對戰中」：全站共用 5 秒快照（三發固定查詢，與好友人數無關；索引缺席 ⇒ null ⇒ 一律 false）。
         const tplay = await _frTournPlayingEmails(me.yield);
         // ⭐v1.45【v6.302】「這位好友此刻所在的休閒房」：全站共用 5 秒快照（一發固定查詢，與好友人數無關）。
@@ -7992,7 +8005,7 @@ function ptcgTraceText(now) {
         for (const d of docs) {
           const p = _frPublic(d, me.email, ident);
           // ⭐v1.41 顯示優先序：① p.alias（我給的備註名，**伺服器不合併**，留給 UI 套用並同時顯示「原暱稱」）
-          //   → ② TREGS 最新報名暱稱 → ③ friendships 的 nickA/nickB 快照（_frPublic 已填）→ ④「玩家」（_frPublic 已填）。
+          //   → ② 玩家檔案的名稱（沒有才用 TREGS 最新報名暱稱） → ③ friendships 的 nickA/nickB 快照（_frPublic 已填）→ ④「玩家」（_frPublic 已填）。
           const _oe = d.a === me.email ? d.b : d.a;
           const _ln = latest.get(_oe);
           if (_ln) p.nick = _ln;
@@ -8703,6 +8716,20 @@ function ptcgTraceText(now) {
         }
         res.json({ ok: true, friendsApi: 1 });
       } catch (e) { _frFail(res, e, 'invite-cancel'); }
+    });
+    // ⭐v2.42 投降只算在玩家按下去的那一場：原本的端點不看房號，只找「我正在打的第一場」⇒ 舊的那場剛結束、下一場已經開打時會算到新的那場。
+    //   房號＝'mr_'＋對戰編號（見進場那一支）⇒ 用主鍵查一次；那一場已經不是「我的、還在打」就直接回已結束，不交給後面。
+    app.use(async (req, res, next) => {
+      try {
+        if (req.method !== 'POST' || String(req.originalUrl || req.url || '').split('?')[0] !== '/api/tournament/match/forfeit') return next();
+        const room = req.body && req.body.room;
+        if (typeof room !== 'string' || !room.startsWith('mr_')) return next();
+        const id = await tournIdentity(req);
+        if (!id || id.error || !id.verified) return next();   // 錯誤回應由原端點負責
+        const m = await db.collection('tournamentMatches').findOne({ _id: room.slice(3) }, { projection: { status: 1, p1uid: 1, p2uid: 1 } });
+        if (!m || m.status !== 'playing' || (m.p1uid !== id.uid && m.p2uid !== id.uid)) return res.json({ ok: true, note: '對戰已結束' });
+      } catch (_e) { /* 查不到就照舊 */ }
+      return next();
     });
     // 「好友邀請對戰」推播開關：與社群賽偏好同一份帳號層級文件，沒有欄位＝開。
     //   ⭐v2.39 不另開端點、不多查：網頁登記推播時本來就會讀一次 /push/prefs，這裡接手那一發（同樣一次 findOne，多回一個欄位）；
@@ -11610,6 +11637,16 @@ function ptcgTraceText(now) {
       if (typeof raw !== 'string') return '';
       return Array.from(raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, maxLen).join('');
     }
+    /** ⭐v2.42 沒設過名稱的人用哪一個：候選依序取第一個能用的（信箱開頭、信箱不算名稱），都沒有 ⇒「訪客」加上這個帳號固定的 4 位數字。 */
+    function _profFirstNick(email, uid, candidates) {
+      const pre = String(email || '').split('@')[0].toLowerCase();
+      for (const c of candidates) {
+        const n = _profCleanText(c, PROF_NICK_MAX);
+        if (n && !/@/.test(n) && n.toLowerCase() !== pre && n.toLowerCase() !== pre.slice(0, PROF_NICK_MAX) && !/^(?:玩家(?: ?\d)?|訪客\d*|AI 對手)$/.test(n)) return n;
+      }
+      let h = 2166136261; for (const ch of String(uid || email || '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+      return '訪客' + (1000 + (h % 9000));
+    }
     function _profCleanBio(raw) {
       if (typeof raw !== 'string') return '';
       // 保留最多兩個換行，濾除控制字元與過多空白
@@ -12171,7 +12208,15 @@ function ptcgTraceText(now) {
           doc = await profiles.findOne({ _id: em });
           if (!doc?.profileKey) throw new Error('個人名片分享代號未寫入');
         }
-        const defaultNick = (lastReg[0] && lastReg[0].name) || summary.lastDisplayName || me.name || '';
+        // 以前的版本會把 Google 名字自動放進大廳名稱 ⇒ 跟 Google 名字一樣的不採用（可能是真名）
+        const lobbyName = _profCleanText(req.query && req.query.ln, PROF_NICK_MAX);
+        const defaultNick = _profFirstNick(em, me.uid, [lastReg[0] && lastReg[0].name, summary.lastDisplayName, lobbyName && lobbyName === _profCleanText(me.name, PROF_NICK_MAX) ? '' : lobbyName]);
+        // ⭐v2.42 站長 2026-12-30：全站只用玩家檔案的名稱。沒設過 ⇒ 帶入上次報名的暱稱 → 大廳用過的名稱 → 「訪客1234」，存進名片（每個帳號一次），
+        //   聊天室、牌組公布欄、積分賽、好友名單讀名片時就都有名稱，不必各自退回 Google 名字或信箱開頭。
+        if (doc && !doc.nick) {
+          const up = await profiles.updateOne({ _id: em, nick: { $in: [null, ''] } }, { $set: { nick: defaultNick, nickLower: defaultNick.toLowerCase() } });
+          if (up && up.matchedCount) doc.nick = defaultNick; else doc = (await profiles.findOne({ _id: em })) || doc;
+        }
         const validSet = new Set(summary.honors.map((h) => h.eventId));
         const rawPinned = Array.isArray(doc && doc.pinnedHonorIds) ? doc.pinnedHonorIds : [];
         const pinnedHonorIds = rawPinned.map(String).filter((eid) => validSet.has(eid)).slice(0, PROF_MAX_HONORS);
@@ -12418,7 +12463,7 @@ function ptcgTraceText(now) {
           db.collection(PROF_COLL).findOne({ _id: em }, { projection: { nick: 1 } }),
           db.collection(PROF_COLL).findOne({ _id: tgtEmail }, { projection: { nick: 1 } }),
         ]);
-        const myNick = (myProf && myProf.nick) || _frNick(me.name) || '玩家';
+        const myNick = (myProf && myProf.nick) || _profFirstNick(em, me.uid, []);
         const tgtNick = (tgtProf && tgtProf.nick) || _frNick(resolved.fallbackNick) || '玩家';
         const isA = em < tgtEmail;
         const fid = _frFid(pid);

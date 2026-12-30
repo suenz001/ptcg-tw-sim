@@ -269,7 +269,7 @@ async function checkR2(srcRoot, key, tag) {
 
 function checkU(pageRaw, tag) {
   const page = stripCommentsBlankChecked(normEol(pageRaw), 'svelte');
-  ok(`★★ U1${tag} 入口只在 cmAvailable（有連線對戰伺服器）時出現，且標明標準賽與限登入`, /\{#if cmAvailable\}\s*<div class="cm-block"/.test(page) && /自動配對（標準賽）/.test(page) && /限登入玩家|限定登入/.test(page) && /const cmAvailable = casualMatchAvailable\(\);/.test(page));
+  ok(`★★ U1${tag} 入口只在 cmAvailable（有連線對戰伺服器）時出現，且標明標準賽與限登入`, (/\{#if cmAvailable\}\s*<section class="be-card be-match"/.test(page) && /自動配對 <small>標準賽<\/small>/.test(page) || /\{#if cmAvailable\}\s*<div class="cm-block"/.test(page) && /自動配對（標準賽）/.test(page)) && /限登入玩家|限定登入/.test(page) && /const cmAvailable = casualMatchAvailable\(\);/.test(page));
   ok(`★★ U2${tag} 找到對手 ⇒ 接受／拒絕視窗（顯示對手暱稱與剩餘秒數；已接受就顯示等待）`, (/match-hub-live/.test(page) ? /matchHub\.answer\(foundKind, ok\)/.test(dock) && /opponentNick/.test(dock) && /接受<\/button>/.test(dock) && /拒絕<\/button>/.test(dock) && /剩下 \{left\} 秒/.test(dock) && /accepted/.test(dock) : /\{#if cmView\?\.state === 'found'\}\s*<div class="cm-found-backdrop"/.test(page) && /onclick=\{\(\) => cmAnswer\(true\)\}/.test(page) && /onclick=\{\(\) => cmAnswer\(false\)\}/.test(page) && /\{cmView\.opponentNick\}/.test(page)));
   const cr = page.slice(page.indexOf('async function handleCreateRoomCommit()'), page.indexOf('async function handleCreateRoomCommit()') + 600);
   const jr = page.slice(page.indexOf('async function handleJoinRoomCommit()'), page.indexOf('async function handleJoinRoomCommit()') + 600);

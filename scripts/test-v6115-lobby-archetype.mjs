@@ -178,7 +178,7 @@ T('\u2b50\u2b50 \u7b49\u5f85\u4e2d\u7684\u623f\u9593\u5340\u584a\u4e0d\u5f97\u51
   const blk = sliceBetween(PAGE, '{#each lobbyRooms as r (r.roomId)}', '{#each playingRooms as r (r.roomId)}');
   ok(blk, '\u627e\u4e0d\u5230 lobbyRooms \u5340\u584a');
   ok(blk.length < 4000, 'lobbyRooms \u5340\u584a\u622a\u5f97\u592a\u5927\uff08' + blk.length + '\uff09\uff0canchor \u53ef\u80fd\u5931\u6548');
-  for (const bad of ['roomArchetypes', 'deckEntries', 'gameState', 'or-arch']) {
+  for (const bad of ['roomArchetypes', 'deckEntries', 'gameState', 'or-arch', 'be-arch', '_arch']) {
     ok(!blk.includes(bad), '\u7b49\u5f85\u4e2d\u7684\u623f\u9593\u51fa\u73fe\u4e86 ' + bad + ' \u2014\u2014 \u724c\u7d44\u72d9\u64ca');
   }
 });
@@ -187,7 +187,7 @@ T('\u6b63\u5c0d\u7167\uff1a\u5c0d\u6230\u4e2d\u5340\u584a\u78ba\u5be6\u6709\u63a
   const blk = sliceBetween(PAGE, '{#each playingRooms as r (r.roomId)}', '</ul>');
   ok(blk, '\u627e\u4e0d\u5230 playingRooms \u5340\u584a');
   ok(blk.includes('roomArchetypes[r.roomId]'), '\u5c0d\u6230\u4e2d\u5340\u584a\u6c92\u63a5\u724c\u7d44\u540d\u7a31 \u21d2 \u9019\u529f\u80fd\u6839\u672c\u6c92\u4e0a');
-  ok(blk.includes('or-arch'), '\u6c92\u6709\u724c\u7d44\u540d\u7a31\u7684\u6a23\u5f0f\u985e\u5225');
+  ok(blk.includes('be-arch'), '\u6c92\u6709\u724c\u7d44\u540d\u7a31\u7684\u6a23\u5f0f\u985e\u5225');
   for (const bad of ['deckEntries', 'r.gameState', '.hand', '.deck']) {
     ok(!blk.includes(bad), 'UI \u76f4\u63a5\u78b0\u4e86 ' + bad + ' \u2014\u2014 \u724c\u8868\u53ea\u80fd\u7559\u5728\u4f3a\u670d\u5668');
   }
@@ -233,13 +233,13 @@ T('\u2b50 \u6bcf\u4e00\u884c\u90fd\u8981 flex-wrap\uff1b\u624b\u6a5f\u89e3\u9664
 
 T('\u65e2\u6709\u529f\u80fd\u90fd\u9084\u5728', () => {
   for (const [needle, what] of [
-    ['or-practice-tag', '\u7df4\u7fd2\u623f\u6a19\u7c64'],
-    ['or-waiting-tag', '\u7b49\u5f85\u958b\u6230\u6a19\u7c64'],
+    ['title="此房為練習模式 — 雙方同意可悔棋"', '\u7df4\u7fd2\u623f\u6a19\u7c64'],
+    ['title="雙方就坐，等待開戰中 — 進去只能加入觀戰位"', '\u7b49\u5f85\u958b\u6230\u6a19\u7c64'],
     ['hostPresence(r)', '\u623f\u4e3b\u5728\u7dda\u72c0\u614b'],
     ['fmtRoomAge(r.createdAt)', '\u623f\u9f61'],
-    ['\u623f\u865f {r.roomId}', '\u623f\u865f\u986f\u793a'],
-    ['\u7528\u623f\u865f\u624b\u52d5\u52a0\u5165', '\u624b\u52d5\u623f\u865f\u52a0\u5165'],
-    ['spectator-btn', '\u89c0\u6230\u9215'],
+    ['· {r.roomId}', '\u623f\u865f\u986f\u793a'],
+    ['🔑 輸入房號', '\u624b\u52d5\u623f\u865f\u52a0\u5165'],
+    ["{_bothSeated ? '觀戰' : '加入'}", '\u89c0\u6230\u9215'],
   ]) ok(PAGE.includes(needle), what + ' \u4e0d\u898b\u4e86');
 });
 

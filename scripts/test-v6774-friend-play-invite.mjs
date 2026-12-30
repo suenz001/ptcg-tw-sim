@@ -242,8 +242,8 @@ console.log('G 進房、關房、推播點擊、換頁目的（正式程式打�
     && (GP.match(/<RoomInviteFriends [^\n]*\bbattle /g) || []).length === 1 && /let friendInviteOpen = \$state\(false\);/.test(GP) && /\$effect\(\(\) => \{ if \(!showSettingsModal\) friendInviteOpen = false; \}\);/.test(GP));
   chk('G14 設定裡的名單沒有自己的捲動層；房間裡的照舊自己捲', /max-height: none; overflow: visible;/.test(rule(RF, '.battle .rif-list')) && /overflow-y: auto/.test(rule(RF, '.rif-list')));
   chk('G15 邀請小視窗在上方、後面按得到、自己按得到', /align-items: flex-start/.test(rule(RP, '.rip-backdrop')) && /pointer-events: none/.test(rule(RP, '.rip-backdrop')) && /pointer-events: auto/.test(rule(RP, '.rip-card')) && !/background/.test(rule(RP, '.rip-backdrop')));
-  const act = GP.split('\n').filter((l) => /onclick=\{(handleCreateRoom|handleJoinRoom|\(\) => handleJoinFromList\(|\(\) => handleReturnToOldRoom\()/.test(l));
-  chk('G16 接受邀請還在處理時，大廳的建房／加入／觀戰不能按', act.length >= 5 && act.every((l) => l.includes('onlineLoading || friendBusy')), act.length);
+  const act = GP.split('\n').filter((l) => /onclick=\{(createFromHub|startLocal|\(\) => (joinFromHub|cmGo)\(|\(\) => \{ mode = 'online'; void handleReturnToOldRoom\()/.test(l));
+  chk('G16 接受邀請還在處理時，大廳的建房／加入／觀戰不能按', act.length >= 5 && act.every((l) => l.includes('hubLocked')) && /const hubLocked = \$derived\(replayLoading \|\| onlineLoading \|\| localStarting \|\| friendBusy \|\| cmBusy\);/.test(GP), act.length);
   // 斷線卡住 ⇒ 15 秒放棄，不會一直鎖住大廳按鈕
   const FA = await bundle('src/lib/friends/friends-api.ts', { '$lib/firebase': 'export const auth = {}; export const db = {};' }, 'g17.mjs', { 'import.meta.env': JSON.stringify({ VITE_ORACLE_API_URL: 'https://t.local' }) }).catch((e) => { chk('G17 friends-api 打包', false, e.message); return null; });
   if (FA) {

@@ -2,13 +2,13 @@
   // ⭐v6.743 積分賽頁（站長 2026-12-21 確認預覽：我的積分、最近 20 場、排行榜、階級與外框）。
   //   ・請求：打開本頁時讀一次狀態＋排行榜＋（有登入才）最近 20 場；不輪詢。登入狀態改變（登入／換帳號）才重讀一次。
   //     伺服器端排行榜是全站共用 60 秒快取、最近 20 場每人 15 秒快取（Rule 92）。
-  //   ・桌機（≥1024px）左右兩欄；手機用「我的積分／排行榜」兩個分頁切換。寬窄判斷用 JS（matchMedia(WIDE_QUERY)，斷點只有一份）。
+  //   ・桌機（≥1024px）左右兩欄；手機直排（v6.778 起不再分兩個分頁）。寬窄判斷用 JS（matchMedia(WIDE_QUERY)，斷點只有一份）。
   //   ・全頁零 at-html：暱稱是玩家自由輸入。
   import { onMount } from 'svelte';
   import { onAuthStateChanged } from 'firebase/auth';
   import { auth } from '$lib/firebase';
   import { base } from '$app/paths';
-  import PageHeader from '$lib/ui/PageHeader.svelte';
+  import BattleTabs from '$lib/battle-entry/BattleTabs.svelte';
   import AvatarCircle from '$lib/profile/AvatarCircle.svelte';
   import PlayerProfileModal from '$lib/profile/PlayerProfileModal.svelte';
   import type { ProfileLookupTarget } from '$lib/profile/profile-api';
@@ -27,7 +27,7 @@
   import { rankedWindowText, rankedProgress, rankedTierClass, rankedTimeText, rankedRewardRule, rankedRewardNote, rankedIdleText } from '$lib/ranked/ranked-view';
 
   let wide = $state(false);
-  let tab = $state<'me' | 'board'>('me');
+  let allBoard = $state(false), allHist = $state(false);   // ⭐v6.778 先列前幾筆，按了才全部列出（資料本來就在，不另外查）
   let loading = $state(true);
   let status = $state<RankedStatus | null>(null);
   let board = $state<RankedBoard | null>(null);
@@ -128,15 +128,14 @@
 </svelte:head>
 
 <main class="rk-page" class:wide>
-  <PageHeader title="🎖️ 積分賽" cls="page-head">
-    {#snippet sub()}
+  <BattleTabs active="ranked" />
+  <div class="chips">
       {#if status?.season || board?.season}<span class="chip">{(status?.season ?? board?.season)?.name}</span>{/if}
       {#if status}
         {#if status.open}<span class="chip open">● 開放中 {rankedWindowText(status.windows)}</span>
         {:else}<span class="chip">休息中（開放時段 {rankedWindowText(status.windows)}）</span>{/if}
       {/if}
-    {/snippet}
-  </PageHeader>
+  </div>
 
   {#if loading}
     <p class="rk-muted">讀取中…</p>
@@ -157,13 +156,6 @@
           {:else if !status}<section class="card"><p class="rk-muted">暫時讀不到積分賽的狀態。</p><button type="button" class="rk-retry" onclick={() => { void recheck(); }}>重新讀取</button></section>{/if}
         </div>
       {/if}
-      {#if !wide}
-        <div class="seg" role="tablist" aria-label="積分賽">
-          <button type="button" role="tab" aria-selected={tab === 'me'} class:on={tab === 'me'} onclick={() => { tab = 'me'; }}>我的積分</button>
-          <button type="button" role="tab" aria-selected={tab === 'board'} class:on={tab === 'board'} onclick={() => { tab = 'board'; }}>排行榜</button>
-        </div>
-      {/if}
-      {#if wide || tab === 'me'}
         <div class="col">
           {#if loggedIn}
           <section class="card" aria-label="我的積分">
@@ -221,7 +213,7 @@
 
           {#if status?.reward && (rankedRewardRule(status.reward.site, status.reward.minSite) || rankedRewardRule(status.reward.comm, status.reward.minComm))}
             <!-- ⭐v6.746 錦標賽名次獎勵積分 -->
-            <section class="card" aria-label="錦標賽獎勵積分">
+            <section class="card o4" aria-label="錦標賽獎勵積分">
               <h2>🏆 錦標賽獎勵積分 <small><a class="rw-link" href="{base}/tournament">前往錦標賽 →</a></small></h2>
               <dl class="rw-rule">
                 {#if rankedRewardRule(status.reward.site, status.reward.minSite)}<dt>網站賽</dt><dd>{rankedRewardRule(status.reward.site, status.reward.minSite)}</dd>{/if}
@@ -243,7 +235,7 @@
           {/if}
 
           {#if loggedIn}
-            <section class="card" aria-label="最近 20 場">
+            <section class="card o2" aria-label="最近 20 場">
               <h2>🕘 最近 20 場 <small>只算積分賽</small></h2>
               {#if !hist}
                 <p class="rk-muted">暫時讀不到對戰紀錄，請稍後再試。</p>
@@ -251,7 +243,7 @@
                 <p class="rk-muted">本季還沒有對戰紀錄。</p>
               {:else}
                 <ul class="hist">
-                  {#each hist as r, i (i)}
+                  {#each allHist ? hist : hist.slice(0, wide ? 8 : 5) as r, i (i)}
                     <li>
                       <span class="res" class:w={r.state === 'scored' && r.won === true} class:l={r.state === 'scored' && r.won === false}>{r.won === true ? '勝' : r.won === false ? '敗' : '—'}</span>
                       <div class="h-main">
@@ -266,15 +258,14 @@
                     </li>
                   {/each}
                 </ul>
+                {#if !allHist && hist.length > (wide ? 8 : 5)}<button type="button" class="more" onclick={() => { allHist = true; }}>顯示全部 {hist.length} 場 ▾</button>{/if}
               {/if}
             </section>
           {/if}
         </div>
-      {/if}
 
-      {#if wide || tab === 'board'}
         <div class="col c-board">
-          <section class="card" aria-label="排行榜">
+          <section class="card o3" aria-label="排行榜">
             <h2>🏅 排行榜 <small>前 {board?.size ?? 100} 名・每分鐘更新</small></h2>
             {#if loggedIn && me}
               <div class="mine-bar">
@@ -294,7 +285,7 @@
               <table class="lb">
                 <thead><tr><th class="rk">名次</th><th>玩家</th><th class="tr">階級</th><th class="num">積分</th></tr></thead>
                 <tbody>
-                  {#each board.rows as r (r.rank)}
+                  {#each allBoard ? board.rows : board.rows.slice(0, wide ? 10 : 5) as r (r.rank)}
                     <tr class:me-row={board.myRank === r.rank}>
                       <td class="rk">{#if r.rank <= 3}<span class="medal" aria-label={'第 ' + r.rank + ' 名'}>{r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉'}</span>{:else}{r.rank}{/if}</td>
                       <td>
@@ -309,6 +300,7 @@
                   {/each}
                 </tbody>
               </table>
+              {#if board.rows.length > (wide ? 10 : 5)}<button type="button" class="more" onclick={() => { allBoard = !allBoard; }}>{allBoard ? '只看前面 ▴' : `顯示全部 ${board.rows.length} 名 ▾`}</button>{/if}
               <p class="lb-foot">打滿 {board.minGames} 場才會上榜（禁賽、保留中{#if board.idleDays}、{board.idleDays} 天沒打的{/if}不列入）</p>
             {/if}
           </section>
@@ -316,14 +308,13 @@
             {@render tierCard()}
           {/if}
         </div>
-      {/if}
     </div>
   {/if}
   <PlayerProfileModal open={!!profileTarget} target={profileTarget} viewerUid={uid} getAuthCtx={friendsCtxFromAuth} onclose={() => { profileTarget = null; }} />
 </main>
 
 {#snippet tierCard()}
-  <section class="card" aria-label="階級與外框">
+  <section class="card o5" aria-label="階級與外框">
     <h2>🎖️ 階級與外框 <small>達到階級即解鎖，到名片設定自己選戴</small></h2>
     <div class="tiers">
       {#each tiers as t, i (i)}
@@ -343,12 +334,15 @@
   .rk-muted { color: var(--ui-text-muted); margin: 4px 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--ui-bg-elev); font-size: 13px; color: var(--ui-text-muted); max-width: 100%; overflow-wrap: anywhere; }
   .chip.open { color: var(--ui-accent); border-color: var(--ui-accent); font-weight: 600; }
-  .seg { display: flex; background: var(--ui-bg-sunken); border: 1px solid var(--ui-border); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
-  .seg button { flex: 1; padding: 9px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text-muted); font: inherit; font-weight: 600; cursor: pointer; }
-  .seg button.on { background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); }
-  .grid.wide { display: grid; grid-template-columns: 400px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 20px; align-items: start; }
-  .grid.wide > .col { grid-column: 1; }
-  .grid.wide > .c-board { grid-column: 2; grid-row: 1 / span 2; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 12px; }
+  .chips .chip { margin: 0; min-height: 32px; box-sizing: border-box; }
+  .grid.wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+  .grid.wide > .c-match { grid-column: 1 / -1; }
+  /* 手機直排：我的積分 → 最近 20 場 → 排行榜 → 獎勵 → 階級 */
+  .grid:not(.wide) { display: flex; flex-direction: column; }
+  .grid:not(.wide) > .col { display: contents; }
+  .grid:not(.wide) .o2 { order: 2; } .grid:not(.wide) .o3 { order: 3; } .grid:not(.wide) .o4 { order: 4; } .grid:not(.wide) .o5 { order: 5; }
+  .more { display: block; width: 100%; min-height: 44px; margin-top: 10px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-bg); color: var(--ui-link); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
   .col { min-width: 0; }
   .card { background: var(--ui-bg-elev); border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: var(--ui-shadow); padding: 14px; margin-bottom: 12px; }
   .grid.wide .card { padding: 18px; margin-bottom: 16px; }

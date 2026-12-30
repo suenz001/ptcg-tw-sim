@@ -125,7 +125,7 @@ const panel = async (code) => {
     const h = await PN.openPanel(browser, code, { status: { ...S0, ...extra, unfinished: 'AB12' } });
     assert.equal(await h.pg.locator('a.go').getAttribute('href'), '/game?mode=online&rkback=AB12'); assert.equal((await h.pg.locator('a.go').innerText()).trim(), '⚔️ 回到對戰');
     assert.deepEqual([await h.pg.locator('select').count(), await h.pg.locator('button').count(), await h.pg.locator('.hint').count()], [0, 0, 0], '正在對戰中 ⇒ 只有這一顆按鈕');
-    assert.deepEqual((await h.T()).log, [], '不送配對請求'); await h.set({ status: S0 }); await h.wait(60); assert.equal(await h.pg.locator('a.go').count(), 0); assert.equal(await h.pg.locator('select').count(), 1, '打完了 ⇒ 配對表單回來'); assert.deepEqual(h.errors, []); await h.pg.close();
+    assert.deepEqual((await h.T()).log, [], '不送配對請求'); await h.set({ status: S0 }); await h.wait(60); assert.equal(await h.pg.locator('a.go').count(), 0); assert.deepEqual([await h.pg.locator('.db-b.main').count(), await h.pg.locator('.mt .go').count()], [1, 1], '打完了 ⇒ 牌組列與配對鈕回來（⭐v6.778 牌組改在共用的牌組列選）'); assert.deepEqual(h.errors, []); await h.pg.close();
   }
   for (const o of [{ uid: '', status: { ...S0, unfinished: 'AB12' } }, { status: { ...S0, unfinished: '"><x' } }]) { const h = await PN.openPanel(browser, code, o); assert.equal(await h.pg.locator('a.go').count(), 0); await h.pg.close(); }
 };

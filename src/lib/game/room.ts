@@ -1072,6 +1072,7 @@ async function cleanupStaleNonLobbyRooms(): Promise<void> {
 export function subscribeOpenRooms(
   callback: (rooms: Room[], raw?: Room[]) => void,   // v6.525：第二個參數＝未過濾的原始列表（Oracle 版才有；Firestore 版不給）
   onError?: (err: Error) => void,
+  _pace?: () => number,   // v6.778：Oracle 版的輪詢間隔；Firestore 是推送，用不到
 ): () => void {
   // v3.992：同時返回 lobby + playing 房間（playing 房需 spectatorsAllowed !== false）
   //   client 端依 status 分組顯示；spectatorsAllowed 用 client filter（避免 composite index）

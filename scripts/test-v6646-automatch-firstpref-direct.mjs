@@ -45,7 +45,14 @@ const spans = (s) => [...s.matchAll(/value="(random|first|second|opponent)"[^\n]
 
 function checkStatic(pageRaw, tag) {
   const page = stripCommentsBlankChecked(normEol(pageRaw), 'svelte');
+  const V778 = page.includes('<BattleTabs active="game" />');   // ⭐v6.778（Rule 40）：牌組與先後攻改由三個分頁共用的牌組列選
+  if (V778) {
+    const DP = readFileSync(join(ROOT, 'src/lib/battle-entry/DeckPicker.svelte'), 'utf8');
+    ok('★★★ N1 選牌組：📁 我的牌組在前、🎴 內建預組在後', DP.indexOf('📁 我的牌組') > 0 && DP.indexOf('🎴 內建預組') > DP.indexOf('📁 我的牌組') && /<DeckBar deck=\{myPickDeck\} \{decks\} presets=\{PRESET_DECKS\}/.test(page));
+    ok('★★★ N2 先後攻：與對戰房座位同一個元件、同一組選項；手動選會記成上次的偏好；配對用的就是這一個', /options=\{FIRST_PREF_BATTLE\} pref=\{p1FirstPref\}[^\n]*onpref=\{\(v\) => pickMyPref\(v\)\}/.test(page) && /function pickMyPref\(v: string\) \{ p1FirstPref = v as typeof p1FirstPref; _saveFirstPref\(v\); \}/.test(page) && /cmDeckId = p1DeckId; cmFirstPref = p1FirstPref;/.test(page) && /narrow value=\{s\.firstChoicePreference \?\? 'random'\} disabled=\{s\.ready\}/.test(page));
+  }
   const form = cmFormOf(page);
+  if (!V778) {
   ok(`前提${tag} 抓得到自動配對表單`, form.length > 500, form.length);
   const iMy = form.indexOf('<optgroup label="📁 我的牌組">{#each decks as d (d.id)}'), iPre = form.indexOf('<optgroup label="🎴 內建預組">{#each PRESET_DECKS as d (d.id)}');
   ok(`★★★ N1${tag} 牌組選單：📁 我的牌組在前、🎴 內建預組在後（同對戰房），不再用 allDecks（預組在前）`, iMy > 0 && iPre > iMy && !/\{#each allDecks/.test(form), JSON.stringify({ iMy, iPre }));
@@ -55,9 +62,10 @@ function checkStatic(pageRaw, tag) {
   if (page.includes('<FirstPrefPicker')) ok(`★★★ N2${tag} 先後攻選項：與對戰房座位用同一個元件、同一組選項；手動選會記成上次的偏好`, (page.match(/<FirstPrefPicker options=\{FIRST_PREF_BATTLE\}/g) || []).length === 4 && /<FirstPrefPicker options=\{FIRST_PREF_BATTLE\} value=\{cmFirstPref\} onpick=\{\(v\) => \{ cmFirstPref = v as typeof cmFirstPref; _saveFirstPref\(cmFirstPref\); \}\} \/>/.test(form) && /narrow value=\{s\.firstChoicePreference \?\? 'random'\} disabled=\{s\.ready\}/.test(page));
   else ok(`★★★ N2${tag} 先後攻選項：四個值、順序與文字都和對戰房座位相同；手動選會記成上次的偏好`, roomSpans.length === 4 && JSON.stringify(cmSpans) === JSON.stringify(roomSpans)
     && ['random', 'first', 'second', 'opponent'].every((v) => form.includes(`onchange={() => { cmFirstPref = '${v}'; _saveFirstPref('${v}'); }}`)) && /贏得擲硬幣時/.test(form), JSON.stringify({ roomSpans, cmSpans }));
+  }
   ok(`★★ N6${tag} 配對說明文字已移除（連 .cm-hint 樣式也不留）`, !/cm-hint/.test(pageRaw) && !/配對中請保持這個頁面開著/.test(pageRaw) && !/只開放標準賽合法的牌組。找到對手後/.test(pageRaw));
   ok(`★★ N7${tag} 建局前清掉上一次的 startGame 寫入錯誤（審查 P3：否則舊錯誤會讓進場遮罩提早拿掉並顯示無關訊息）`, /try \{ delete \(globalThis as any\)\.__ptcgStartGameError; \} catch \{[^}]*\}\s*startGame\(roomCode, _pendingGame\)\.then\(/.test(page));
-  ok(`★★ N5a${tag} 「配對成功！正在進入對戰…」遮罩與房間畫面在同一個線上區塊裡、早於房間畫面`, /\{#if cmRoomOverlay\}\s*<div class="cm-found-backdrop cm-enter-backdrop"/.test(page) && page.indexOf('{#if cmRoomOverlay}') < page.indexOf("{:else if onlineStep === 'room'}") && (/正在進入對戰…/.test(page) || /<p class="cm-left">\{cmOverlayStage\}/.test(page)));   // ⭐v6.675（Rule 40）文字改由中央 cmOverlayStageText 給（預設仍是「正在進入對戰…」，由 test-v6675 守）
+  ok(`★★ N5a${tag} 「配對成功！正在進入對戰…」遮罩與房間畫面在同一個線上區塊裡、早於房間畫面`, /\{#if cmRoomOverlay\}\s*<div class="cm-found-backdrop cm-enter-backdrop"/.test(page) && page.indexOf('{#if cmRoomOverlay}') < page.indexOf(V778 ? '<div class="room-lobby">' : "{:else if onlineStep === 'room'}") && (/正在進入對戰…/.test(page) || /<p class="cm-left">\{cmOverlayStage\}/.test(page)));   // ⭐v6.675（Rule 40）文字改由中央 cmOverlayStageText 給（預設仍是「正在進入對戰…」，由 test-v6675 守）
 }
 
 async function checkBehavior(pageSrc, sapSrc, tag) {

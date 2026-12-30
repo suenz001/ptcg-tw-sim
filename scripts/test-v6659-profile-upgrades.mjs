@@ -88,6 +88,7 @@ async function loadProfileApi(srcOverride) {
     writeFileSync(stubPool, 'export async function loadIndex(){return [];}\nexport async function loadSet(){return [];}\nexport async function loadAllSets(){return [];}\nexport async function loadCardSetMap(){return {};}\n');
     const prepped = src
       .replace(marker, JSON.stringify('http://api.local'))
+      .replace(/import \{ dropOldLobbyName, oldLobbyName \} from '\$lib\/account\/account-store';/, 'const oldLobbyName = () => "", dropOldLobbyName = () => {};')   // v6.778
       .replace(/from '\$lib\/cards\/pool'/g, `from '${pathToFileURL(stubPool).href}'`);
     assert.ok(!prepped.includes('import.meta'), '還有 import.meta 未替換');
     const out = join(tmp, 'api.mjs');
@@ -784,6 +785,7 @@ async function buildUiBundle(modalSrcOverride) {
     writeFileSync(stubRetry, 'export function retryImg(){ return { update(){}, destroy(){} }; }\n');
     writeFileSync(stubLock, 'export function pageScrollLock(){ return { destroy(){} }; }\n');
     writeFileSync(stubDecks, 'export function loadDecks(){ return []; }\n');
+    const stubAcct = join(dir, 'acct.js'); writeFileSync(stubAcct, 'export const oldLobbyName = () => ""; export const dropOldLobbyName = () => {};');   // v6.778
     writeFileSync(stubPool, 'export async function loadIndex(){ return []; }\nexport async function loadSet(){ return []; }\nexport async function loadAllSets(){ return []; }\nexport async function loadCardSetMap(){ return {}; }\n');
 
     await build({
@@ -798,6 +800,7 @@ async function buildUiBundle(modalSrcOverride) {
         '$lib/page-scroll-lock': stubLock,
         '$lib/decks/storage': stubDecks,
         '$lib/cards/pool': stubPool,
+        '$lib/account/account-store': stubAcct,
         '$lib/ranked/ranked-api': stubRanked,
         '$lib/ranked/ranked-view': join(ROOT, 'src', 'lib', 'ranked', 'ranked-view.ts'),   // Rule 40（v6.744）：外框儲存的純函式（零 import），用真的
       },

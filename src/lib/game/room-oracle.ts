@@ -1033,7 +1033,7 @@ export function filterAndSortOpenRooms(all: OracleRoom[]): Room[] {
   return rooms;
 }
 
-export function subscribeOpenRooms(callback: (rooms: Room[], raw?: Room[]) => void, onError?: (err: Error) => void): () => void {
+export function subscribeOpenRooms(callback: (rooms: Room[], raw?: Room[]) => void, onError?: (err: Error) => void, pace: () => number = () => 4000): () => void {
   // >>> v6525-my-old-rooms
   // ⭐v6.525：除了「給別人看的」過濾後列表，也把**未過濾**的原始列表交出去（房主自己的房被死房／過久／私密房規則
   //   藏起來時仍要能回去；見 casual-reclaim.ts）。只做 _id → roomId 的形狀轉換，不過濾、不排序。
@@ -1089,7 +1089,7 @@ export function subscribeOpenRooms(callback: (rooms: Room[], raw?: Room[]) => vo
       //   讓畫面維持既有的「載入中／空狀態」，而不是被填成假的「目前沒有公開房間」。
       if (lobby === null && playing === null) {
         _inFlight = false;
-        if (alive) timer = setTimeout(legacyTick, _hidden() ? 10000 : 2000);
+        if (alive) timer = setTimeout(legacyTick, _hidden() ? 10000 : pace());
         return;
       }
       { const _all = [...(lobby ?? []), ...(playing ?? [])] as OracleRoom[]; callback(filterAndSortOpenRooms(_all), rawRooms(_all)); }   // v6525-my-old-rooms：多給未過濾的原始列表
@@ -1098,7 +1098,7 @@ export function subscribeOpenRooms(callback: (rooms: Room[], raw?: Room[]) => vo
       onError?.(err as Error);
     }
     _inFlight = false;
-    if (alive) timer = setTimeout(legacyTick, _hidden() ? 10000 : 2000);
+    if (alive) timer = setTimeout(legacyTick, _hidden() ? 10000 : pace());
   };
   const tick = async () => {
     if (!alive) return;
@@ -1132,7 +1132,7 @@ export function subscribeOpenRooms(callback: (rooms: Room[], raw?: Room[]) => vo
       if (_lastAll !== null) callback(filterAndSortOpenRooms(_lastAll), rawRooms(_lastAll));
     }
     _inFlight = false;
-    if (alive) timer = setTimeout(tick, _hidden() ? 10000 : 2000);
+    if (alive) timer = setTimeout(tick, _hidden() ? 10000 : pace());
   };
   tick();
   // ⭐v6.467 回前景：在途就不動（它回來後會用前景節奏排下一發）；否則取消排好的那發、立刻補抓。

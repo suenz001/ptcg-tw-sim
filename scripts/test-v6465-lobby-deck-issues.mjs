@@ -38,15 +38,15 @@ let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? ' — ' + x : '')); } };
 const fnBody = (src, name) => { const i = src.indexOf('async function ' + name + '('); if (i < 0) return ''; const j = src.indexOf('\n  }\n', i); return src.slice(i, j); };
 
+const rdBar = () => readFileSync(join(ROOT, 'src/lib/battle-entry/DeckBar.svelte'), 'utf8').replace(/\r\n/g, '\n');
 function checkStruct(src) {
   const r = {};
   const di = src.slice(src.indexOf('function deckIssuesNow('), src.indexOf('function deckIssuesNow(') + 500);
   r.S1 = /deckEntriesAllInPool\(deck\.entries, pool\)\) return null;/.test(di) && /return validateDeck\(deck, pool\)\.issues;/.test(di);
-  r.S2 = ['p1', 'p2'].every((P) => {
-    const a = src.indexOf(`{:else if ${P}DeckCount === 60 && (${P}DeckIssues?.length ?? 0) > 0}`);
-    const b = src.indexOf(`{:else if ${P}DeckCount === 60}\n            <div class="deck-count-info ok">✓ 60 張</div>`);
-    return a > 0 && b > a && src.includes(`{#each issuesExceptCount(${P}DeckIssues) as iss}`);
-  });
+  // ⭐v6.778（Rule 40）：玩家 1 改用共用的牌組列（DeckBar）、玩家 2／AI 在卡片裡 ⇒ 意圖不變：不合法就不顯示 ✓、把原因列出來、開始鈕不能按
+  const DB = rdBar();
+  r.S2 = /<DeckBar deck=\{myPickDeck\}[^\n]*issues=\{p1DeckIssues\}/.test(src) && src.includes('{#each issuesExceptCount(p2DeckIssues) as iss}') && /!p1DeckValid \|\| !p2DeckValid\} onclick=\{startLocal\}/.test(src)
+    && /const bad = \$derived\(!!deck && \(n !== 60 \|\| !!issues\?\.length\)\);/.test(DB) && DB.includes("'⚠ 不能使用'") && /\{#each list as x \(x\)\}<li>\{x\}<\/li>/.test(DB);
   const seat = src.slice(src.indexOf('{@const seatIssues ='), src.indexOf('<!-- 右側：8 個觀戰位 -->'));
   const oppPart = seat.slice(seat.indexOf('<!-- 別人坐：'));
   r.S3 = /\{@const hasValidDeck = myDeckCount === 60 && seatIssues\.length === 0\}/.test(seat)

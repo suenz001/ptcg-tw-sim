@@ -674,7 +674,7 @@ console.log('\n⑩ 玩家端零改動 / 版本 / 行尾');
 //   改為比「上一版（PREV_SHA）的 blob」vs「**工作樹實際內容**」（不是 HEAD，避免建 commit 前後的雞生蛋），
 //   預期差異清單 PREV_ALLOWED 由每一版主動維護：admin-only 版＝只有 version.ts；
 //   動了玩家端的版本必須把動過的檔案列進來（列不齊就紅 —— 這正是守護意圖）。
-const PREV_SHA = 'a2ed061db6d574319a54c8bf46dba1d2fa9ad564';   // v6.776（上一版）
+const PREV_SHA = 'a75168b28fe29ad92fefc838318b3ef9c6eeff80';   // v6.777（上一版）
 // ⚠ v6.387 是純工具版（scripts/ ＋ oracle-admin/verify-deploy.bat ＋ docs/），src/ 與 static/ 零改動
 //   ⇒ 從它到本版的 src/static 差集就是 v6.388 的全部玩家端改動。
 // ⭐v6.312：純守衛修正（strip-comments.mjs 行級狀態機：修 v6.311 四種「單行區塊／`*` 續行／收尾行接程式碼」假綠；
@@ -763,25 +763,57 @@ const PREV_SHA = 'a2ed061db6d574319a54c8bf46dba1d2fa9ad564';   // v6.776（上�
 //   （countEnergyTypeHostAware 併入繁茂、countAttachedEnergyAsUnits／countOneEnergy 的
 //    state/ownerIdx 改必填）＋ 12 個卡片檔補上 ctx。玩家端會看到傷害數字變正確。
 const PREV_ALLOWED = [
-  // ⚠⚠ v6.777 前移：PREV_SHA 從 a2ed061d（v6.776）起算。
+  // ⚠⚠ v6.778 前移：PREV_SHA 從 a75168b2（v6.777）起算。
   //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-  // ⭐v6.777：對戰中的好友邀請由玩家決定，以及好友邀請第三次複審修正與載入修復改用指紋。
-  'src/lib/friends/RoomInviteFriends.svelte',
-  'src/lib/friends/friend-go.ts',
-  'src/lib/game/casual-reclaim.ts',
+  // ⭐v6.778：對戰、積分賽、錦標賽入口整併與全站統一玩家名稱。
+  'src/lib/SiteBottomNav.svelte',
+  'src/lib/SiteTopBar.svelte',
+  'src/lib/account/account-store.ts',
+  'src/lib/battle-entry/BattleHubCss.svelte',
+  'src/lib/battle-entry/BattleTabs.svelte',
+  'src/lib/battle-entry/DeckBar.svelte',
+  'src/lib/battle-entry/DeckPicker.svelte',
+  'src/lib/battle-entry/DeckThumb.svelte',
+  'src/lib/battle-entry/deck-cover.ts',
+  'src/lib/battle-entry/preset-covers.ts',
+  'src/lib/battle-entry/selection.ts',
   'src/lib/game/room-oracle.ts',
   'src/lib/game/room.ts',
-  'src/lib/load-rescue.ts',
-  'src/lib/notify.ts',
+  'src/lib/profile/MyProfilePanel.svelte',
+  'src/lib/profile/PlayerProfileEditor.svelte',
+  'src/lib/profile/my-profile-cache.ts',
+  'src/lib/profile/profile-api.ts',
+  'src/lib/ranked/RankedMatchPanel.svelte',
+  'src/lib/site-theme.ts',
+  'src/lib/ui/FirstPrefPicker.svelte',
   'src/lib/version.ts',
-  'src/routes/+error.svelte',
+  'src/routes/deck-posts/+page.svelte',
   'src/routes/game/+page.svelte',
-  'src/service-worker.ts',
+  'src/routes/ranked/+page.svelte',
   'static/changelog-archive.html',
   'static/changelog-bodies.html',
   'static/changelog.html',
   'static/site-version.txt',
 ];
+// ── 上一版（v6.777）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
+// ⚠⚠ v6.777 前移：PREV_SHA 從 a2ed061d（v6.776）起算。
+//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
+// ⭐v6.777：對戰中的好友邀請由玩家決定，以及好友邀請第三次複審修正與載入修復改用指紋。
+//   'src/lib/friends/RoomInviteFriends.svelte',
+//   'src/lib/friends/friend-go.ts',
+//   'src/lib/game/casual-reclaim.ts',
+//   'src/lib/game/room-oracle.ts',
+//   'src/lib/game/room.ts',
+//   'src/lib/load-rescue.ts',
+//   'src/lib/notify.ts',
+//   'src/lib/version.ts',
+//   'src/routes/+error.svelte',
+//   'src/routes/game/+page.svelte',
+//   'src/service-worker.ts',
+//   'static/changelog-archive.html',
+//   'static/changelog-bodies.html',
+//   'static/changelog.html',
+//   'static/site-version.txt',
 // ── 上一版（v6.776）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
 // ⚠⚠ v6.776 前移：PREV_SHA 從 9fa1c70b（v6.775）起算。
 //   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
@@ -821,29 +853,6 @@ const PREV_ALLOWED = [
 //   'src/lib/notify.ts',
 //   'src/lib/version.ts',
 //   'src/routes/+error.svelte',
-//   'src/routes/game/+page.svelte',
-//   'src/service-worker.ts',
-//   'static/changelog-archive.html',
-//   'static/changelog-bodies.html',
-//   'static/changelog.html',
-//   'static/site-version.txt',
-// ── 上一版（v6.774）的宣告，保留當歷史紀錄（不再被程式使用）──────────────
-// ⚠⚠ v6.774 前移：PREV_SHA 從 548e2948（v6.773）起算。
-//   ⚠ PREV_SHA 必須是「留在 main 上的那一顆」（IRON_RULES Rule 45）。
-// ⭐v6.774：好友觀戰與邀請：好友模組與元件、對戰頁、room-oracle／room 的 joinRoom want、oracle-client 收件碼比對、service-worker 推播點擊。
-//   'src/lib/friends/FriendInvitePref.svelte',
-//   'src/lib/friends/FriendsPanel.svelte',
-//   'src/lib/friends/RoomInviteFriends.svelte',
-//   'src/lib/friends/RoomInvitePrompt.svelte',
-//   'src/lib/friends/friend-go.ts',
-//   'src/lib/friends/friend-rooms.ts',
-//   'src/lib/friends/friends-api.ts',
-//   'src/lib/friends/room-invite.ts',
-//   'src/lib/game/oracle-client.ts',
-//   'src/lib/game/room-oracle.ts',
-//   'src/lib/game/room.ts',
-//   'src/lib/version.ts',
-//   'src/routes/friends/+page.svelte',
 //   'src/routes/game/+page.svelte',
 //   'src/service-worker.ts',
 //   'static/changelog-archive.html',

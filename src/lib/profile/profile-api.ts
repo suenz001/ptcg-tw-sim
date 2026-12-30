@@ -8,6 +8,7 @@
  *       zoom ∈ [1, 3.5]，x ∈ [0.5 / zoom, 1 - 0.5 / zoom]，
  *       y ∈ [0.5 / (zoom * H/W), 1 - 0.5 / (zoom * H/W)]。
  */
+import { dropOldLobbyName, oldLobbyName } from '$lib/account/account-store';
 import type { Card } from '$lib/cards/types';
 import { loadIndex, loadSet, loadAllSets, loadCardSetMap } from '$lib/cards/pool';
 
@@ -890,6 +891,8 @@ export async function fetchMyProfile(ctx: ProfileAuthCtx, refresh = false, inclu
   const params = new URLSearchParams();
   if (refresh) params.set('refresh', '1');
   if (includePostEngagement) params.set('postEngagement', '1');
+  const ln = oldLobbyName(ctx.uid);   // ⭐v6.778 沒設過名稱的人：大廳用過的名稱帶過去一次，由伺服器決定用不用
+  if (ln) params.set('ln', ln);
   const query = params.toString();
   const res = await reqJson<{ playerProfileApi: number; profile: PlayerProfileSelf }>(
     `/api/player-profile/me${query ? '?' + query : ''}`,
@@ -897,6 +900,7 @@ export async function fetchMyProfile(ctx: ProfileAuthCtx, refresh = false, inclu
   );
   if (!res.ok) return res;
   const p = res.data.profile;
+  if (ln && p.nick) dropOldLobbyName();
   return {
     ok: true as const,
     data: {

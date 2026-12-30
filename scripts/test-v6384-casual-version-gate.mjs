@@ -152,7 +152,8 @@ ok('C3 ⭐⭐⭐ 觀戰真的與加入同一條路（handleJoinFromList → hand
   return /await handleJoinRoom\(\)/.test(seg);
 });
 ok('C4 ⭐⭐ 觀戰按鈕確實呼叫 handleJoinFromList（模板端；否則 C3 只是紙上談兵）',
-  (PAGE.match(/onclick=\{\(\) => handleJoinFromList\(r\.roomId\)\}/g) || []).length >= 2);
+  // ⭐v6.778（Rule 40）：列表按鈕經 joinFromHub（先看互鎖、切到線上）再走同一條路
+  (PAGE.match(/onclick=\{\(\) => joinFromHub\(r\.roomId\)\}/g) || []).length >= 2 && /function joinFromHub\(rc: string\) \{ if \(hubLocked\) return; mode = 'online'; void handleJoinFromList\(rc\); \}/.test(PAGE) && /void handleCreateRoom\(\);/.test(PAGE));
 ok('C5 ⭐ 原本的動作被搬成 Commit（沒有把身分檢查一起搬掉）',
   /async function handleCreateRoomCommit\(\) \{[\s\S]{0,200}?請輸入玩家名稱/.test(PAGE)
   && /async function handleJoinRoomCommit\(\) \{[\s\S]{0,200}?請輸入玩家名稱/.test(PAGE));
@@ -184,9 +185,9 @@ let CH = null, chErr = '';
 try {
   CH = ifChains(PAGE, {
     cvg: PAGE.indexOf('aria-labelledby="cvg-title"'),
-    btnCreate: PAGE.indexOf('onclick={handleCreateRoom}'),
-    btnJoin: PAGE.indexOf('onclick={handleJoinRoom}'),
-    btnSpec: PAGE.indexOf('class="btn-sm spectator-btn or-act"'),
+    btnCreate: PAGE.indexOf('onclick={createFromHub}'),
+    btnJoin: PAGE.indexOf('class="be-code"'),
+    btnSpec: PAGE.indexOf('onclick={() => joinFromHub(r.roomId)}', PAGE.indexOf('be-rooms be-playing')),
   });
 } catch (e) { chErr = 'svelte AST 解析失敗：' + (e && e.message ? String(e.message).split('\n')[0] : e); }
 ok('D1c ⭐ 掃描器自我驗證：互斥偵測器抓得到「一個在 then、一個在 else」', () => {

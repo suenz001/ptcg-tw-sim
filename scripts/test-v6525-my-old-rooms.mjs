@@ -341,7 +341,7 @@ async function judgeClient(files) {
       }
       const wire = /\(rooms, raw\) => \{[\s\S]{0,400}myOldRoomsByUid = myRoomsFromList\(raw, myUid\)/.test(P)
         && /roomCode = await createRoom\([^\n]*\);\n\s*releaseOldLobbyRooms\(_oldRooms, roomCode\);/.test(P)
-        && /\{#if myOldRooms\.length > 0\}[\s\S]{0,900}onclick=\{\(\) => handleReturnToOldRoom\(r\)\}/.test(P)
+        && /\{#if myOldRooms\.length > 0\}[\s\S]{0,900}onclick=\{\(\) => \{ mode = 'online'; void handleReturnToOldRoom\(r\); \}\}/.test(P)
         && /amIHost = !!myUid && findMySeatIdx\(_joined\?\.seats \?\? \[\], myUid\) === 0;/.test(P)
         // Fable 審查 P1-1：進房前（列表、手輸房號、回到房間都走這裡）伺服器說是我 email 的房 ⇒ 先認座位
         && /if \(myEmailOldRoom && myEmailOldRoom\.roomId === _code\) \{\n\s*const _uid = myUid \|\| \(await oracleAuth\(\)\)\.uid;\n\s*await reclaimCasualSeat\(_code, _uid\)\.catch\(\(\) => null\);\n\s*\}\n\s*const _joined = await joinRoom\(/.test(P)

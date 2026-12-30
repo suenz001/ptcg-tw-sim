@@ -538,12 +538,13 @@ else {
 
 console.log('E 接線');
 const THEME = rd('src/lib/site-theme.ts'), TOP = rd('src/lib/SiteTopBar.svelte'), BOT = rd('src/lib/SiteBottomNav.svelte');
-await t('E1 NAV_ITEMS：積分賽在對戰演練與錦標賽之間；頂端列與手機底部導覽都逐條連到 /ranked', () => {
+await t('E1 ⭐v6.778 積分賽併進「對戰」：選單只剩一個入口，積分賽從三個頁面共用的分頁列進去', () => {
   const hrefs = [...THEME.matchAll(/\{ href: '([^']+)', label: '([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(hrefs, ['/cards', '/decks', '/deck-posts', '/game', '/ranked', '/tournament']);
-  assert.ok(TOP.includes('<a class="stb-link" class:active={active === \'/ranked\'} href="{base}/ranked" aria-current={active === \'/ranked\' ? \'page\' : undefined}>積分賽</a>'));
+  assert.deepEqual(hrefs, ['/cards', '/decks', '/deck-posts', '/game']);
+  assert.ok(rd('src/lib/battle-entry/BattleTabs.svelte').includes('<a href="{base}/ranked" class:on={active === \'ranked\'}'));
+  assert.ok(!TOP.includes('<a class="stb-link" class:active={active === \'/ranked\'} href="{base}/ranked" aria-current={active === \'/ranked\' ? \'page\' : undefined}>積分賽</a>'));
   const botLinks = [...BOT.matchAll(/<a class="sbn-link[^"]*"[^>]*href="\{base\}([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual(botLinks, ['/', '/cards', '/decks', '/deck-posts', '/game', '/ranked', '/tournament']);
+  assert.deepEqual(botLinks, ['/', '/cards', '/decks', '/deck-posts', '/game']);
   assert.ok(/^export const THEMED_ROUTES[^\n]*\/\^\\\/ranked\$\//m.test(THEME), '積分賽頁要接上 --ui-* 色票');
   assert.ok(!/^export const LOBBY_ROUTES[^\n]*ranked/m.test(THEME), '積分賽頁不是墨綠底大廳');
 });
@@ -572,7 +573,7 @@ await t('E4 名片編輯器：外框區塊只在讀到積分賽狀態後顯示�
   assert.ok(ED.includes('const previewFrame = $derived(rkReady && !rkAdmin ? clampAvatarFrame(rkChosen) : (serverProfile?.avatarFrame ?? null));'), '有管理員外框時預覽照樣顯示管理員的');
 });
 
-console.log('F 手機底部導覽 8 格（Playwright）');
+console.log('F 手機底部導覽 6 格（Playwright）');
 // Playwright 一律走中央閘（Rule 61；沒有模組或瀏覽器時它自己 envSkip）
 const browser = await pwLaunch('test-v6743 F 手機底部導覽版面');
 if (browser) {
@@ -585,7 +586,7 @@ if (browser) {
   assert.ok(ACC.includes('<button class="sbn-link sa-tab"'), 'SiteAccount 手機分頁的 class 變了，請同步本守衛');
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font-family:'Noto Sans CJK TC','Microsoft JhengHei',sans-serif}${css(BOT)}${css(ACC)}</style></head><body>${nav}</body></html>`;
   for (const w of [320, 360, 390]) {
-    await t(`F1 ${w} 寬：8 格都看得到、每格等寬、「積分賽」「公布欄」「錦標賽」文字不溢出`, async () => {
+    await t(`F1 ${w} 寬：6 格都看得到、每格等寬、文字不溢出`, async () => {
       const pg = await browser.newPage({ viewport: { width: w, height: 700 } });
       await pg.setContent(html);
       const m = await pg.evaluate(() => [...document.querySelectorAll('.sbn > .sbn-link')].map((a) => {
@@ -593,11 +594,11 @@ if (browser) {
         return { w: r.width, x: r.x, text: lb ? lb.textContent : '', over: lb ? lb.scrollWidth > Math.ceil(lb.clientWidth) + 0.5 : false, lbw: lb ? lb.getBoundingClientRect().width : 0 };
       }));
       await pg.close();
-      assert.equal(m.length, 8);
+      assert.equal(m.length, 6);
       const ws = m.map((x) => x.w);
       assert.ok(Math.max(...ws) - Math.min(...ws) < 1, '每格要等寬：' + ws.join(','));
       assert.ok(m[m.length - 1].x + m[m.length - 1].w <= w + 0.5, '最後一格超出畫面');
-      for (const x of m) if (['積分賽', '公布欄', '錦標賽'].includes(x.text)) assert.ok(!x.over, x.text + ' 溢出');
+      for (const x of m) if (['公布欄', '對戰'].includes(x.text)) assert.ok(!x.over, x.text + ' 溢出');
     });
   }
   await browser.close();

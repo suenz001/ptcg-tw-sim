@@ -40,8 +40,10 @@ T('⭐⭐⭐ 訂閱 subscribeOpenRooms 的條件必須含 !isTournament', () => 
   ok(i > 0, '找不到 subscribeOpenRooms 的訂閱點');
   // 往回找最近的 if 條件
   const head = GAME.slice(Math.max(0, i - 1200), i);
-  const m = head.match(/if \(([^)]*onlineStep === 'join'[^)]*)\)/);
-  ok(m, '找不到訂閱的 if 條件（結構改了，請重新檢視本守衛）');
+  // ⭐v6.778（Rule 40）：入口整併後條件集中在 roomsOn → atHub（不必先選線上模式）⇒ 沿著這兩個宣告看，意圖不變：錦標賽頁絕不訂閱
+  ok(/if \(roomsOn\) \{/.test(head) && /const roomsOn = \$derived\(atHub && /.test(GAME), '找不到訂閱的 if 條件（結構改了，請重新檢視本守衛）');
+  const m = GAME.match(/const atHub = \$derived\((.*)\);/);
+  ok(m, '找不到 atHub');
   ok(/!isTournament/.test(m[1]),
     '訂閱條件是「' + m[1] + '」——少了 !isTournament。\n'
     + '      錦標賽頁的 onlineStep 永遠是 join（三個 =\'room\' 賦值點全在休閒路徑上），\n'
@@ -68,7 +70,10 @@ T('⭐ 輪詢間隔沒有被偷偷調快（大廳 2 秒是刻意的下限）', (
   // ⭐v6.467（Rule 40，意圖不變）：間隔改成「分頁隱藏 ? 背景值 : 前景值」⇒ 兩個數字都要抓到、都不得 < 2000
   //   （背景值只會更慢；前景值仍是 2 秒下限）。
   const ms = [...body.matchAll(/setTimeout\((?:tick|legacyTick),\s*(?:_hidden\(\)\s*\?\s*(\d+)\s*:\s*)?(\d+)\)/g)];
-  ok(ms.length >= 2, '找不到輪詢間隔(tick/legacyTick 至少各一,實際 ' + ms.length + ' 個)');
+  // ⭐v6.778（Rule 40）：前景值由呼叫端的 pace() 給（預設 4000；對戰頁 4000／12000）⇒ 每一個值都不得 < 2000
+  for (const x of body.matchAll(/setTimeout\((?:tick|legacyTick),\s*_hidden\(\)\s*\?\s*(\d+)\s*:\s*pace\(\)\)/g)) ms.push([x[0], x[1], (body.match(/pace: \(\) => number = \(\) => (\d+)/) ?? [])[1]]);
+  const pg = GAME.match(/const roomsPace = \(\) => \(roomsSeen \? (\d+) : (\d+)\);/); ok(pg, '找不到對戰頁的 roomsPace'); ms.push(pg);
+  ok(ms.length >= 3, '找不到輪詢間隔(tick/legacyTick 至少各一,實際 ' + ms.length + ' 個)');
   for (const m of ms) for (const v of [m[1], m[2]].filter(Boolean)) ok(Number(v) >= 2000, '大廳輪詢間隔被調成 ' + v + 'ms（< 2000），會放大伺服器負載');
 });
 

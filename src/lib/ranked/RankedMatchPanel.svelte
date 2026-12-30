@@ -3,7 +3,6 @@
   //   流程與交接說明在 ranked-match-client.ts。配對請求只有按下「開始配對」之後才有（搜尋中 3 秒一次、找到對手後 1 秒一次，與大廳自動配對同一份節奏）；
   //   內建預組清單只在可以配對時才讀；自己的牌組見下面 pullDecks。
   import { onMount, onDestroy, untrack } from 'svelte';
-  import { get } from 'svelte/store';
   import { base } from '$app/paths';
   import type { Deck } from '$lib/decks/types';
   import PresetCatalog from '$lib/decks/PresetCatalog.svelte';
@@ -12,35 +11,36 @@
   import { matchHub, matchView, startMatch } from '$lib/casual-match/match-hub-live';   // ⭐v6.755 配對由全站共用的管理員管：離開這一頁照樣排隊
   import { showMatchInline } from '$lib/casual-match/match-dock-signal';
   import { takeRankedNotice, RANKED_ROOM_RE, type RankedFirstPref, type RankedMatcherState } from './ranked-match-client';
-  import FirstPrefPicker, { FIRST_PREF_BATTLE } from '$lib/ui/FirstPrefPicker.svelte';   // ⭐v6.755
+  import { FIRST_PREF_BATTLE } from '$lib/ui/FirstPrefPicker.svelte';
+  import DeckBar from '$lib/battle-entry/DeckBar.svelte';   // ⭐v6.778 三個分頁共用的牌組列
+  import { readPick, savePick } from '$lib/battle-entry/selection';
   import { rankedTimeText } from './ranked-view';
   import type { RankedStatus } from './ranked-api';
   import { accountMenuRequest } from '$lib/account/account-store';
   import { evaluateVersionGate, readMinVersionPayload } from '$lib/version-gate';
   import { hardRefreshNow } from '$lib/hard-refresh';
   import { VERSION } from '$lib/version';
-  import { LS_BATTLE_NAME, savedNick } from '$lib/account/account-store';
+  import { accountCache, playerNameOf } from '$lib/account/account-store';
+  import { ensureMyProfileCached } from '$lib/profile/my-profile-cache';
 
   // uid：登入的帳號（沒登入／匿名 ⇒ 空字串）；onrecheck：只重讀狀態（開放時間到了）
   let { status, uid, onrecheck }: { status: RankedStatus; uid: string; onrecheck: () => Promise<void> } = $props();
   const back = $derived(uid && RANKED_ROOM_RE.test(status.unfinished ?? '') ? status.unfinished! : '');   // ⭐v6.764（站長 2026-12-25）正在對戰中 ⇒ 不顯示配對表單，直接給「回到對戰」（換裝置、過了開放時段都一樣）
   const usable = $derived(!!uid && !!status.season && status.open === true);
 
-  // 名稱、先後攻、上次用的牌組：與對戰頁同一組 localStorage 鍵（兩邊互通）；牌組是本頁自己記
-  const LS_NAME = LS_BATTLE_NAME, LS_PREF = 'ptcg-tw-sim:lastFirstPref', LS_DECK = 'ptcg-tw-sim:rankedLastDeck';
+  // 名稱：玩家檔案的名稱（⭐v6.778 沒有欄位可以改）；先後攻、上次用的牌組：與對戰頁同一組 localStorage 鍵
+  const name = $derived((void $accountCache, playerNameOf(uid)));
+  const LS_PREF = 'ptcg-tw-sim:lastFirstPref';
   const lsGet = (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* 記不住不影響配對 */ } };
   const isPref = (v: string): v is RankedFirstPref => (FIRST_PREF_BATTLE as readonly string[]).includes(v);
 
-  let name = $state(lsGet(LS_NAME));
-  // ⭐v6.750 在本頁打開名片改了暱稱並儲存 ⇒ 配對用的名稱跟著換
-  let nickSeen = get(savedNick).n;
-  $effect(() => { const s = $savedNick; if (s.n === nickSeen) return; nickSeen = s.n; name = s.nick; });
   let pref = $state<RankedFirstPref>((() => { const v = lsGet(LS_PREF); return isPref(v) ? v : 'random'; })());
   let deckId = $state('');
   let decks = $state<Deck[] | null>(null);   // null＝還在讀
   let presets = $state<Deck[]>([]);
   const deckOf = (id: string) => [...(decks ?? []), ...presets].find((d) => d.id === id) ?? null;
+  const deck = $derived(deckOf(deckId));
   const count = (d: Deck) => d.entries.reduce((n, e) => n + (e.count ?? 0), 0);
 
   const NONE: RankedMatcherState = { view: null, busy: false, answering: false, entered: false, error: '', notice: '', unfinished: '' };
@@ -77,15 +77,15 @@
   $effect(() => {
     const u = uid;
     // ⚠ 只依賴 uid：這裡面讀寫的其他狀態不可以讓它重跑（重跑會取消進行中的配對、重讀雲端牌組）
-    untrack(() => { deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; });
+    untrack(() => { deckSeq++; pull = null; pulling = false; decks = u ? readMemberDecksLocal(u) : []; deckId = u ? readPick(u, 'my') : ''; prefDue = deckId; });
   });
-  // 上次用的牌組還在 ⇒ 預先選好（只在還沒選的時候）
-  $effect(() => { if (deckId || (!decks && !presets.length)) return; const id = lsGet(LS_DECK); if (id && deckOf(id)) deckId = id; });
+  // 帶入上次用的那副（清單後到 ⇒ 到的時候才套它的先後攻設定）
+  let prefDue = '';
+  $effect(() => { const d = deck; untrack(() => { if (d && d.id === prefDue) { prefDue = ''; applyPref(d); } }); });
+  function applyPref(d: Deck | null) { const p = normalizeDeckCoinPref(d?.coinPref); if (p && isPref(p)) pref = p; }   // 牌組有設定先後攻 ⇒ 帶入（同大廳；不寫進「上次選的」）
 
   function pickDeck(id: string) {
-    deckId = id; lsSet(LS_DECK, id);
-    const p = normalizeDeckCoinPref(deckOf(id)?.coinPref);
-    if (p && isPref(p)) pref = p;   // 牌組有設定先後攻 ⇒ 帶入（同大廳；不寫進「上次選的」）
+    deckId = id; prefDue = ''; savePick(uid, 'my', id); applyPref(deckOf(id));
   }
   function pickPref(v: RankedFirstPref) { pref = v; lsSet(LS_PREF, v); }
 
@@ -102,12 +102,12 @@
   async function start() {
     if (starting || m.busy) return;
     verAsk = false;
-    if (!name.trim()) { matchHub.message('ranked', '請輸入玩家名稱'); return; }
     if (!deckOf(deckId)) { matchHub.message('ranked', '請先選擇牌組'); return; }
     starting = true;
     const u = uid;
     try {
-      lsSet(LS_NAME, name.trim()); lsSet(LS_DECK, deckId);
+      savePick(u, 'my', deckId);
+      await Promise.race([ensureMyProfileCached(u), new Promise((r) => setTimeout(r, 2000))]);   // 名片還沒讀過 ⇒ 先讀，免得用到暫時的名稱
       if (!(await versionOk())) return;
       if (decks?.some((x) => x.id === deckId)) await Promise.race([pullDecks(), new Promise((r) => setTimeout(r, 2000))]);   // 在別台裝置改過這副牌 ⇒ 用新的
       if (!alive || u !== uid) return;   // 等待期間離開了頁面或換了帳號
@@ -141,8 +141,13 @@
 
 {#if usable}<PresetCatalog onupdate={(items) => { presets = items; }} />{/if}
 
-<section class="mt" aria-label="積分賽配對" onfocusin={() => { if (decks) void pullDecks(); }} onpointerdown={() => { if (decks) void pullDecks(); }}>
-  <h2>⚔️ 積分賽配對 <small>標準賽</small></h2>
+<!-- ⭐v6.778 可以配對時才顯示牌組列；打開選單才讀自己的雲端牌組 -->
+{#if usable && !back && !m.view && !m.entered}
+  <DeckBar {deck} decks={decks ?? []} {presets} loading={!decks} random={false} issues={null} options={FIRST_PREF_BATTLE} {pref} disabled={starting || m.busy} onpick={pickDeck} onpref={(v) => pickPref(v as RankedFirstPref)} onopen={() => { void pullDecks(); }} />
+{/if}
+
+<section class="mt" class:idle={usable && !back && !m.view && !m.entered} aria-label="積分賽配對" onfocusin={() => { if (decks) void pullDecks(); }} onpointerdown={() => { if (decks) void pullDecks(); }}>
+  <h2><span aria-hidden="true">🎖️</span> 積分賽配對 <small>標準賽{#if status.clockMin}・每人每場 {status.clockMin} 分鐘{/if}</small></h2>
   {#if m.entered}
     <div class="srch" role="status"><div class="ring" aria-hidden="true"></div><b>雙方都接受了</b><p class="hint">正在進入對戰…</p></div>
   {:else if m.view}
@@ -170,17 +175,6 @@
     {#if m.notice}<p class="hint left">{m.notice}</p>{/if}
     <button type="button" class="cx" disabled={rechecking} onclick={recheck}>{rechecking ? '確認中…' : '重新檢查'}</button>
   {:else}
-    <label class="f">玩家名稱<input type="text" maxlength="24" placeholder="輸入名稱" bind:value={name} /></label>
-    <label class="f">使用牌組
-      <select value={deckId} onchange={(e) => pickDeck((e.currentTarget as HTMLSelectElement).value)}>
-        <option value="">— 選擇牌組 —</option>
-        {#if decks?.length}<optgroup label="📁 我的牌組">{#each decks as d (d.id)}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
-        {#if presets.length}<optgroup label="🎴 內建預組">{#each presets as d (d.id)}<option value={d.id}>{d.name}</option>{/each}</optgroup>{/if}
-      </select>
-    </label>
-    {#if !decks}<button type="button" class="cx pull" disabled={pulling} onclick={() => { void pullDecks(); }}>{pulling ? '讀取中…' : '📁 讀取我的牌組'}</button>{/if}
-    <FirstPrefPicker options={FIRST_PREF_BATTLE} value={pref} onpick={(v) => pickPref(v as RankedFirstPref)} />
-    {#if status.clockMin}<p class="hint left">⏱ 每人每場 {status.clockMin} 分鐘</p>{/if}
     {#if m.notice}<p class="hint left">{m.notice}</p>{/if}
     {#if m.error}<p class="err">{m.error}</p>{/if}
     {#if m.unfinished}
@@ -192,7 +186,7 @@
       <p class="err">網站有新版本，建議先更新再配對，避免和對手的版本不同。</p>
       <div class="two"><button type="button" class="go" disabled={verBusy} onclick={refresh}>🔄 更新並重新載入</button><button type="button" class="cx" onclick={start}>先不更新</button></div>
     {:else}
-      <button type="button" class="go" disabled={starting || m.busy || !deckId} onclick={start}>{starting || m.busy ? '準備中…' : '開始配對'}</button>
+      <button type="button" class="go" disabled={starting || m.busy || !deck} onclick={start}>{starting || m.busy ? '準備中…' : '開始配對'}</button>
     {/if}
   {/if}
 </section>
@@ -200,15 +194,16 @@
 <style>
   .mt { background: var(--ui-bg-elev); border: 1px solid var(--ui-accent); border-radius: 14px; box-shadow: var(--ui-shadow); padding: 14px; margin-bottom: 12px; color: var(--ui-text); }
   h2 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: baseline; gap: 8px; }
-  h2 small { margin-left: auto; font-weight: 400; color: var(--ui-text-muted); font-size: 12px; }
-  .f { display: block; font-size: 13px; font-weight: 600; color: var(--ui-text-muted); margin: 0 0 10px; }
-  /* 16px：iPhone 上字小於 16px 的輸入框點下去會自動放大整頁 */
-  .f input, .f select { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-size: 16px; font-weight: 500; text-overflow: ellipsis; }
+  h2 small { margin-left: 4px; font-weight: 400; color: var(--ui-text-muted); font-size: 12px; }
   .go { display: block; width: 100%; min-height: 48px; margin-top: 14px; padding: 10px; border: 0; border-radius: 12px; background: var(--ui-chip-active-bg); color: var(--ui-chip-active-text); font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
   .go.back { margin-top: 4px; box-sizing: border-box; text-align: center; text-decoration: none; }
   .cx { min-height: 44px; margin-top: 12px; padding: 8px 26px; border-radius: 10px; border: 1px solid var(--ui-border); background: var(--ui-bg-sunken); color: var(--ui-text); font: inherit; font-weight: 600; cursor: pointer; }
-  .cx.pull { display: block; width: 100%; margin: 0 0 12px; }
   .go:disabled, .cx:disabled { opacity: 0.55; cursor: default; }
+  .mt.idle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; background: var(--ui-accent-soft); }
+  .mt.idle h2 { flex: 1 1 auto; margin: 0; font-size: 19px; }
+  .mt.idle > .go { flex: 0 1 240px; width: auto; margin: 0; }
+  .mt.idle > :is(.hint, .err, .uf, .two) { flex-basis: 100%; margin-top: 0; }
+  @media (max-width: 599px) { .mt.idle { padding: 14px; } .mt.idle > .go { flex: 1 1 130px; } .mt.idle h2 { flex-wrap: wrap; gap: 2px 8px; } .mt.idle h2 small { flex-basis: 100%; margin: 0; } }
   .hint { font-size: 13px; color: var(--ui-text-muted); margin: 6px 0 0; overflow-wrap: anywhere; }
   .hint.left { margin: 10px 0 0; }
   .err { font-size: 13px; font-weight: 600; color: var(--ui-danger); margin: 10px 0 0; overflow-wrap: anywhere; }

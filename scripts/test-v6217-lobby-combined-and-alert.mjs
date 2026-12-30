@@ -218,7 +218,7 @@ function buildSubscribe(stubs) {
 const U = Symbol('u'), N = Symbol('n');
 const roomL = (id, extra) => ({ _id: id, status: 'lobby', schemaVersion: 2, createdAt: 100, ...extra });
 const roomP = (id, extra) => ({ _id: id, status: 'playing', schemaVersion: 2, createdAt: 90, ...extra });
-await T('⭐⭐⭐ 支援合併的伺服器：每 tick 只打 1 發合併請求（不再打兩支），節奏維持 2000ms', async () => {
+await T('⭐⭐⭐ 支援合併的伺服器：每 tick 只打 1 發合併請求（不再打兩支），節奏 4000ms（站長 2026-12-30 同意 2 → 4 秒）', async () => {
   const calls = { combined: 0, legacy: [] }; const delays = []; let timerCb = null; let reply;
   const sub = buildSubscribe({
     U, N,
@@ -237,7 +237,7 @@ await T('⭐⭐⭐ 支援合併的伺服器：每 tick 只打 1 發合併請求�
   timerCb(); await new Promise((r) => setTimeout(r, 20));
   ok(calls.combined === 2 && calls.lastH === 'h1', '第二發沒帶上一發的 h（=' + calls.lastH + '）—— 伺服器永遠回全量，這一版等於沒做');
   ok(cbs.length === 2 && cbs[1].length === 2, '204 之後沒 callback —— 死房/殭屍房過濾不會再跑');
-  ok(delays.length >= 2 && delays.every((d) => d === 2000), '輪詢節奏變了：' + JSON.stringify(delays) + '（站長裁定維持 2 秒）');
+  ok(delays.length >= 2 && delays.every((d) => d === 4000), '輪詢節奏變了：' + JSON.stringify(delays) + '（站長 2026-12-30 裁定 4 秒）');
   const n = delays.length; unsub(); timerCb = null;
   ok(delays.length === n, 'unsubscribe 後還在排下一發');
 });

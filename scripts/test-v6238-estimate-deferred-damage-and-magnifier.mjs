@@ -455,6 +455,9 @@ console.log('\n⑨ 【B】三種桌機版面：unused CSS 警告集合必須與�
     // .preset-toggle-row input、.auth-user button.small 與其 hover）。仍逐項比對完整集合。
     '.auth-user button.small.danger', '.auth-user button.small.danger:hover',
     '.lobby h1', '.lobby h1',
+    // ⭐v6.778（Rule 40）：對戰入口整併，大廳的舊標題、名稱欄、自動配對大按鈕刻意拿掉了（不是失聯），逐條登記；之後清理對戰頁樣式時一起刪。
+    '.setup-card h2', '.setup-card h2', '.setup-card-header h2', '.lobby-unified .name-row .name-input', '.cm-block .cm-cta .cri-title', '.cm-block .cm-cta .cri-chevron',
+    ...['.setup-card h2', '.cm-block .cm-cta .cri-title', '.cm-block .cm-cta .cri-chevron'].map((x) => ":global(html[data-theme='light']:not([data-battle-view])) " + x),
   ];
   BASELINE.sort();
   const r = compile(PAGE, { filename: 'game/+page.svelte', generate: 'client' });

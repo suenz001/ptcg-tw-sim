@@ -8,14 +8,18 @@ import { friendsCtxFromAuth } from '$lib/friends/auth-ctx';
 import { fetchMyProfile, type PlayerProfileSelf } from './profile-api';
 
 export function cacheMyProfile(uid: string, p: PlayerProfileSelf): void {
-  writeAccountCache({ uid, anon: false, nick: p.nick || p.defaultNick || '', avatar: p.avatar ?? null, frame: p.avatarFrame ?? null });
+  writeAccountCache({ uid, anon: false, nick: p.nick || p.defaultNick || '', avatar: p.avatar ?? null, frame: p.avatarFrame ?? null, named: !!p.nick });
 }
 
 let tried = '';   // 這次開頁已經試過的帳號（失敗也不重試）
-export async function ensureMyProfileCached(uid: string): Promise<void> {
-  const has = () => { const c = get(accountCache); return !!c && c.uid === uid && !!c.nick; };
-  if (!uid || tried === uid || has()) return;
-  tried = uid;
+let reading: Promise<void> = Promise.resolve();   // ⭐v6.778 還在讀 ⇒ 後來的人一起等同一次
+export function ensureMyProfileCached(uid: string): Promise<void> {
+  const has = () => { const c = get(accountCache); return !!c && c.uid === uid && c.named; };   // ⭐v6.778 舊存檔的名稱可能是 Google 名字 ⇒ 要重讀一次
+  if (!uid || has()) return Promise.resolve();
+  if (tried !== uid) { tried = uid; reading = read(uid, has); }
+  return reading;
+}
+async function read(uid: string, has: () => boolean): Promise<void> {
   const ctx = await friendsCtxFromAuth();
   if (!ctx?.token || ctx.uid !== uid) return;
   const r = await fetchMyProfile(ctx);

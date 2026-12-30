@@ -73,9 +73,8 @@ export const NAV_ITEMS: readonly { href: string; label: string; match: RegExp }[
   { href: '/cards', label: '卡牌資料庫', match: /^\/cards?(?:\/|$)/ },
   { href: '/decks', label: '牌組編輯器', match: /^\/decks(?:\/|$)/ },
   { href: '/deck-posts', label: '牌組公布欄', match: /^\/deck-posts(?:\/|$)/ },
-  { href: '/game', label: '對戰演練', match: /^\/game(?:\/|$)/ },
-  { href: '/ranked', label: '積分賽', match: /^\/ranked(?:\/|$)/ },   // ⭐v6.743 積分賽頁（站長 2026-12-21：選單一直顯示）
-  { href: '/tournament', label: '錦標賽', match: /^\/tournament(?:\/|$)/ },
+  // ⭐v6.778 對戰、積分賽、錦標賽合成一個入口（站長 2026-12-30）；三個網址都保留，頁面最上面用分頁切換（battle-entry/BattleTabs）
+  { href: '/game', label: '對戰', match: /^\/(?:game|ranked|tournament)(?:\/|$)/ },
 ];
 
 /** 目前所在的導覽項目 href；都不是 ⇒ ''（例如首頁）。 */

@@ -82,6 +82,8 @@ export interface AccountCache {
   frame: string | null;
   /** 有密碼登入方式（沒註冊的頁面靠它決定要不要顯示「更改密碼」） */
   pw: boolean;
+  /** ⭐v6.778 nick 是玩家檔案裡的名稱（舊存檔可能是 Google 名字 ⇒ false，要重讀一次） */
+  named: boolean;
 }
 
 /** 信箱遮罩：wilson@gmail.com → wil…@gmail.com（@ 前 3 個字以內原樣） */
@@ -115,6 +117,7 @@ export function readAccountCache(): AccountCache | null {
       avatar: isAvatar(o.avatar) ? o.avatar : null,
       frame: typeof o.frame === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(o.frame) ? o.frame : null,
       pw: o.pw === true,
+      named: o.named === true,
     };
   } catch { return null; }
 }
@@ -130,7 +133,7 @@ export function writeAccountCache(patch: Omit<Partial<AccountCache>, 'uid'> & { 
   let next: AccountCache | null = null;
   if (uid) {
     const prev = get(accountCache);
-    const base: AccountCache = prev && prev.uid === uid ? prev : { uid, anon: false, email: '', nick: '', avatar: null, frame: null, pw: false };
+    const base: AccountCache = prev && prev.uid === uid ? prev : { uid, anon: false, email: '', nick: '', avatar: null, frame: null, pw: false, named: false };
     next = {
       uid,
       anon: patch.anon ?? base.anon,
@@ -139,6 +142,7 @@ export function writeAccountCache(patch: Omit<Partial<AccountCache>, 'uid'> & { 
       avatar: patch.avatar !== undefined ? (isAvatar(patch.avatar) ? patch.avatar : null) : base.avatar,
       frame: patch.frame !== undefined ? (patch.frame ?? null) : base.frame,
       pw: patch.pw !== undefined ? patch.pw === true : base.pw,
+      named: patch.named !== undefined ? patch.named === true : base.named,
     };
     // 匿名帳號沒有名片
     if (next.anon) { next.nick = ''; next.avatar = null; next.frame = null; next.email = ''; next.pw = false; }
@@ -160,17 +164,28 @@ if (typeof window !== 'undefined') {
   } catch { /* ignore */ }
 }
 
-/** 對戰用的玩家名稱：對戰頁、積分賽頁、自動配對共用的本機鍵（⭐v6.750；⚠ 與 game/+page.svelte 寫的是同一個鍵） */
-export const LS_BATTLE_NAME = 'ptcg-tw-sim:lastMyName';
-/** 剛在共用面板存好的暱稱（遞增 n，同名再存一次也收得到）。 */
-export const savedNick = writable<{ n: number; nick: string }>({ n: 0, nick: '' });
-/** 儲存名片後暱稱同步成對戰用的名稱（與對戰頁的 syncMyProfileNick 相同）；只在玩家按「儲存」時做，讀名片時不動。 */
-export function setBattleNick(nick: string): void {
-  if (!nick) return;
-  try { localStorage.setItem(LS_BATTLE_NAME, nick); } catch { /* 記不住不影響名片 */ }
-  savedNick.update((s) => ({ n: s.n + 1, nick }));
+// ⭐v6.778 玩家名稱（站長 2026-12-30：「現在統一都只使用玩家檔案時設定的名稱就好」）
+//   會員：玩家檔案的名稱（伺服器 GET /api/player-profile/me；沒設過 ⇒ 伺服器補一個存起來：上次報名的暱稱 → 大廳用過的名稱 → 訪客1234）。
+//   名片還沒讀到之前：本機存檔的名稱 → 大廳用過的名稱 → 這個帳號固定的「訪客1234」。沒登入：頁面自己給的「訪客1234」。
+/** v6.777 以前在大廳打過的名稱（舊鍵）。只剩讀：帶給伺服器一次之後就刪掉，免得換帳號時帶到別人的名字。 */
+const LS_OLD_LOBBY_NAME = 'ptcg-tw-sim:lastMyName';
+const OLD_NAME_OWNER = readAccountCache()?.uid ?? null;
+export function oldLobbyName(uid: string): string {
+  if (OLD_NAME_OWNER !== uid) return '';   // 舊鍵不分帳號 ⇒ 開頁當下存檔就是這個帳號才算他的（登入後存檔會馬上換成新帳號，不可以比現在的）
+  try { const n = (localStorage.getItem(LS_OLD_LOBBY_NAME) ?? '').trim().slice(0, 16); return /^(?:玩家(?: ?\d)?|訪客\d*)$/.test(n) ? '' : n; } catch { return ''; }
 }
-
+export function dropOldLobbyName(): void { try { localStorage.removeItem(LS_OLD_LOBBY_NAME); } catch { /* 刪不掉也沒關係 */ } }
+/** 帳號固定的訪客名稱（⚠ 與伺服器 _profFirstNick 同一個算法）。 */
+export function guestNameOf(uid: string): string {
+  let h = 2166136261;
+  for (const ch of uid) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return '訪客' + (1000 + (h % 9000));
+}
+export function playerNameOf(uid: string): string {
+  if (!uid) return '';
+  const c = get(accountCache);
+  return (c && c.uid === uid && c.nick) || oldLobbyName(uid) || guestNameOf(uid);
+}
 /** 名稱首字（頭像還沒設定或圖片載入前顯示） */
 export function accountInitial(nick: string, email: string): string {
   const s = (nick || email || '').trim();

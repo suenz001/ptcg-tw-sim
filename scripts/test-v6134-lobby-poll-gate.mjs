@@ -39,36 +39,15 @@ const callSites = [...SRC.matchAll(/=\s*subscribeOpenRooms\s*\(/g)];
 if (callSites.length === 1) ok('subscribeOpenRooms 全站只有 1 個呼叫點');
 else no('subscribeOpenRooms 呼叫點有 ' + callSites.length + ' 個（新增呼叫點必須重新審 gate，並更新此守衛）');
 
-// ── ① 取呼叫點往前 400 字，必須落在含四個條件的 if 裡
+// ── ① ⭐v6.778（Rule 40）入口整併後房間列表跟 AI、同機雙人在同一頁 ⇒ 不再用「線上模式」當條件，
+//   改成把條件式抽出來實跑。意圖不變：看不到列表的人不輪詢（錦標賽、對戰中、房間裡、看回放、沒有身分、閒置或切到背景）。
+const expr = (k) => (SRC.match(new RegExp('const ' + k + ' = \\$derived\\((.*)\\);\\r?\\n')) || [])[1];
 const idx = SRC.indexOf('= subscribeOpenRooms(');
-const win = idx > 0 ? SRC.slice(Math.max(0, idx - 400), idx) : '';
-const needles = [
-  ['!isTournament', '不在錦標賽頁'],
-  ["mode === 'online'", "已進入線上模式（v6.134 新增：少了這條，打 AI／本機雙人／停在模式選擇的分頁都會輪詢）"],
-  ["onlineStep === 'join'", '停在大廳列表那一步'],
-  ['myUid', '已取得 uid'],
-];
-for (const [n, why] of needles) {
-  if (win.includes(n)) ok('gate 含 ' + n + '（' + why + '）');
-  else no('gate 缺少 ' + n + '（' + why + '）');
-}
-
-// ── ③ 自我驗證：反向對照。舊寫法（缺 mode）必須被判 FAIL
-const legacy = "if (!isTournament && onlineStep === 'join' && myUid) {";
-if (!SRC.includes(legacy)) ok('自我驗證：舊 gate 寫法已不存在');
-else no('自我驗證：仍存在舊 gate 寫法（缺 mode === \'online\'）');
-
-// ── ④ 正對照：確認大廳列表 UI 真的只在 mode 為線上的分支渲染
-//    （若哪天 UI 搬到 mode===null 也要顯示，這條會提醒重新審 gate）
-const uiIdx = SRC.indexOf('{#each lobbyRooms');
-if (uiIdx > 0) {
-  const before = SRC.slice(0, uiIdx);
-  const lastLocal = before.lastIndexOf("{:else if mode === 'local'}");
-  const lastNull = before.lastIndexOf('{#if mode === null}');
-  if (lastLocal > 0 && lastNull > 0 && lastLocal > lastNull) ok('正對照：大廳列表 UI 位於 mode 線上分支之後');
-  else no('正對照：大廳列表 UI 的 mode 分支結構與預期不符 —— gate 需重新審');
-} else {
-  no('正對照：找不到 lobbyRooms 的渲染點（UI 結構已變，需重新審 gate）');
+if (/if \(roomsOn\) \{/.test(SRC.slice(Math.max(0, idx - 400), idx))) ok('訂閱落在 if (roomsOn) 裡'); else no('訂閱沒有落在 if (roomsOn) 裡');
+const run = (o) => { const S = { ORACLE_MODE: true, isTournament: false, isTReplay: false, game: null, mode: null, onlineStep: 'join', myUid: 'u', openRoomsReady: true, roomsAwake: true, roomsAsked: false, ...o }; for (const k of ['inOnlineRoom', 'atHub', 'roomsOn']) S[k] = new Function('S', 'with(S){return ' + expr(k) + '}')(S); return !!S.roomsOn; };
+if (run({})) ok('正對照：在對戰分頁、有在操作 ⇒ 會更新'); else no('正對照：在對戰分頁卻不更新');
+for (const [o, why] of [[{ isTournament: true }, '錦標賽頁'], [{ game: {}, mode: 'local' }, '打 AI／同機雙人'], [{ game: {}, mode: 'online' }, '線上對戰中'], [{ mode: 'online', onlineStep: 'room' }, '在房間裡'], [{ isTReplay: true, mode: 'online' }, '看回放'], [{ myUid: null }, '沒有身分'], [{ roomsAwake: false }, '閒置或在背景'], [{ ORACLE_MODE: false }, '測試站還沒按載入']]) {
+  if (!run(o)) ok('不輪詢：' + why); else no('不該輪詢卻輪詢：' + why);
 }
 
 console.log('\n[v6134-lobby-poll-gate] PASS ' + pass + ' / FAIL ' + fail);
