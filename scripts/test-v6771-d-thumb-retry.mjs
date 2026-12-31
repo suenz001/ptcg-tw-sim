@@ -60,15 +60,19 @@ await t('C 背景、卸載、換卡 ⇒ 不再抓舊的', () => C.quiet(SRC));
 await t('D 對照：官網正常、全部正常 ⇒ 行為不變、不多抓', () => C.normal(SRC));
 await t('E 盤面備援一張卡同時最多兩條', () => C.art(SRC));
 await t('F 匯出圖片：備用圖失敗兩次 ⇒ 仍匯得出來', async () => { assert.deepEqual(await exporter(read(EXPORT), 2), ['proxy', 'thumb', 'thumb', 'thumb']); assert.deepEqual(await exporter(read(EXPORT), 0), ['proxy', 'thumb']); });
-await t('G 卡包封面：停機時 50 包都不會去抓官網；選官方原圖時照舊', async () => {
+await t('G 卡包封面：兩種卡圖設定都只讀本站封面', async () => {
   const load = async (pref) => { const keep = globalThis.localStorage; globalThis.localStorage = { getItem: () => pref, setItem() {} };
     try { const js = (await build({ stdin: { contents: "export * from './cover-url'", loader: 'ts', resolveDir: join(ROOT, 'src/lib/cards') }, plugins: [{ name: 'p', setup(b) { b.onResolve({ filter: /^\$app\/paths$/ }, () => ({ path: 'p', namespace: 'p' })); b.onLoad({ filter: /.*/, namespace: 'p' }, () => ({ contents: 'export const base = "";' })); } }], write: false, bundle: true, format: 'esm', logLevel: 'error' })).outputFiles[0].text;
       return await import('data:text/javascript;base64,' + Buffer.from(js + '\n//' + Math.random()).toString('base64')); } finally { globalThis.localStorage = keep; } };
   const sets = JSON.parse(read('static/cards/index.json')), thumb = await load(null), off = await load('official');
   assert.ok(sets.length >= 50);
-  for (const x of sets) { const u = thumb.coverUrl(x.coverImageUrl); assert.ok(u.startsWith('/covers/') || kind(u) === 'thumb', x.code + ' ' + u); if (/^http/.test(x.coverImageUrl)) assert.equal(off.coverUrl(x.coverImageUrl), x.coverImageUrl); }
-  const banners = sets.filter((x) => /\/archive\//.test(x.coverImageUrl)); assert.ok(banners.length >= 4);
-  for (const x of banners) assert.ok(JSON.parse(read(`static/cards/${x.code}.json`)).some((c) => thumb.coverUrl(x.coverImageUrl).endsWith(c.imageUrl.split('/').pop().replace('.png', '.webp'))), x.code + ' 的主打卡要在那一包裡');
+  // Rule 40：停機時不可依賴外站，官方模式也必須顯示同一張包裝圖。
+  for (const x of sets) {
+    const expected = `/covers/${x.code}.webp`;
+    assert.equal(thumb.coverUrl(x.code), expected);
+    assert.equal(off.coverUrl(x.code), expected);
+    assert.ok(readFileSync(join(ROOT, 'static', expected)).length > 0);
+  }
 });
 await t('Y HEAD-FAIL：v6.770 上會紅', async () => {
   if (!hasBaseCommit(ROOT, BASE)) { shallowSkip('test-v6771-d Y', '由 Z 突變涵蓋'); return; }

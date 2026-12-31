@@ -347,7 +347,7 @@
    "Pokemon": 10,
    "Trainer": 1
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00014443.png",
+  "coverImageUrl": "covers/M-P-H.png",
   "scrapedAt": "2026-04-25T00:00:00.000Z",
   "releaseDate": null,
   "count": 11
@@ -361,7 +361,7 @@
    "Pokemon": 42,
    "Trainer": 24
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00014090.png",
+  "coverImageUrl": "covers/M-P-I.png",
   "scrapedAt": "2026-04-25T00:00:00.000Z",
   "releaseDate": null,
   "count": 66
@@ -376,7 +376,7 @@
    "Trainer": 20,
    "Energy": 21
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00018077.png",
+  "coverImageUrl": "covers/M-P-J.png",
   "scrapedAt": "2026-04-25T00:00:00.000Z",
   "releaseDate": null,
   "count": 167
@@ -555,7 +555,7 @@
    "Pokemon": 43,
    "Trainer": 18
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00010100.png",
+  "coverImageUrl": "covers/SV-P-H.png",
   "scrapedAt": "2026-04-25T17:32:23.797579Z",
   "releaseDate": null,
   "count": 61
@@ -569,7 +569,7 @@
    "Pokemon": 10,
    "Trainer": 12
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00012567.png",
+  "coverImageUrl": "covers/SV-P-I.png",
   "scrapedAt": "2026-04-25T17:32:23.798013Z",
   "releaseDate": null,
   "count": 22
@@ -583,7 +583,7 @@
    "Trainer": 5,
    "Energy": 16
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00007812.png",
+  "coverImageUrl": "covers/SV-P-J.png",
   "scrapedAt": "2026-08-04T08:05:52.335336Z",
   "releaseDate": null,
   "count": 21
@@ -598,7 +598,7 @@
    "Trainer": 22,
    "Energy": 2
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/archive/special/card/m5/assets/images/ogp.png",
+  "coverImageUrl": "covers/M5.png",
   "scrapedAt": "2026-05-29T21:55:00.000Z",
   "releaseDate": "2026-06-05",
   "count": 118
@@ -613,7 +613,7 @@
    "Trainer": 23,
    "Energy": 3
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/archive/special/card/m6/assets/images/ogp.png",
+  "coverImageUrl": "covers/M6.png",
   "scrapedAt": "2026-07-31T04:45:00.000Z",
   "releaseDate": "2026-08-07",
   "count": 113
@@ -628,7 +628,7 @@
    "Trainer": 5,
    "Energy": 8
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/archive/special/card/m6a/images/locale/tw/ogp.jpg",
+  "coverImageUrl": "covers/M6a.png",
   "scrapedAt": "2026-09-09T07:30:00.000Z",
   "releaseDate": "2026-09-16",
   "count": 172
@@ -642,7 +642,7 @@
    "Pokemon": 73,
    "Trainer": 5
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/archive/special/card/m7/assets/images/ogp.png",
+  "coverImageUrl": "covers/M7.png",
   "scrapedAt": "2026-11-26T08:20:22.968Z",
   "releaseDate": "2026-12-04",
   "count": 78
@@ -657,7 +657,7 @@
    "Trainer": 13,
    "Energy": 5
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00019684.png",
+  "coverImageUrl": "covers/MF.png",
   "scrapedAt": "2026-09-15T04:08:27.947Z",
   "releaseDate": "2026-09-16",
   "count": 49
@@ -672,7 +672,7 @@
    "Trainer": 15,
    "Energy": 1
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00019286.png",
+  "coverImageUrl": "covers/MTL.png",
   "scrapedAt": "2026-11-01T08:38:19.909Z",
   "releaseDate": "2026-07-17",
   "count": 24
@@ -687,7 +687,7 @@
    "Trainer": 12,
    "Energy": 2
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00019332.png",
+  "coverImageUrl": "covers/MTS.png",
   "scrapedAt": "2026-11-01T08:39:16.021Z",
   "releaseDate": "2026-07-17",
   "count": 24
@@ -702,7 +702,7 @@
    "Trainer": 12,
    "Energy": 1
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00019310.png",
+  "coverImageUrl": "covers/MTH.png",
   "scrapedAt": "2026-11-01T08:40:07.356Z",
   "releaseDate": "2026-07-17",
   "count": 21
@@ -717,7 +717,7 @@
    "Trainer": 12,
    "Energy": 2
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00019360.png",
+  "coverImageUrl": "covers/MTK.png",
   "scrapedAt": "2026-11-01T08:41:01.087Z",
   "releaseDate": "2026-07-17",
   "count": 25
@@ -731,7 +731,7 @@
    "Pokemon": 53,
    "Trainer": 5
   },
-  "coverImageUrl": "https://asia.pokemon-card.com/tw/card-img/tw00011307.png",
+  "coverImageUrl": "covers/SVI.png",
   "scrapedAt": "2026-11-01T10:47:59.591Z",
   "releaseDate": "2024-08-22",
   "count": 58

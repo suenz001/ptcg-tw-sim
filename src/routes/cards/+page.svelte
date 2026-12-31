@@ -576,7 +576,7 @@
       <div class="setGrid">
         {#each sets as set (set.code)}
           <a class="setTile" href="{base}/cards?set={set.code}">
-            <img src={coverUrl(set.coverImageUrl)} alt="" loading="lazy" />
+            <img src={coverUrl(set.code)} alt="" loading="lazy" />
             <div class="setInfo">
               <div class="setCode">{set.code}</div>
               <div class="setName" title={set.name}>{set.name}</div>

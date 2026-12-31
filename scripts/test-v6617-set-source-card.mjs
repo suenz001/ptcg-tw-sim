@@ -11,7 +11,7 @@
  *   S2 正在看的就是同一個卡包 ⇒ href 是 null（只顯示、不連結）；不同卡包 ⇒ 連到 /cards?set=代號
  *   S5 封面網址只有一份（$lib/cards/cover-url 的 coverUrl，卡包列表與元件共用）；單卡頁張數扣掉下架卡（applyHiddenCountsToSets）
  *   S3 單卡頁（/card/[id]）用同一個元件，卡包摘要由伺服器端 getSetSummary 給（Rule 38：元件只有一份）
- *   S4 SVI 卡包封面是卡圖（card-img/tw000…png），不是 v6.616 誤填的官網商品小圖
+ *   S4 SVI 使用本站系列封面（Rule 40：仍排除錯誤的官網商品小圖）
  * 【B】真瀏覽器（本機 build；沙盒沒有 build ⇒ SHALLOW-SKIP）
  *   B1 /cards?set=ALL 開卡片視窗：出處卡片是連結、href＝?set=SVI、有封面圖與卡包名；點了到 SVI 卡包的列表
  *      （⚠ .modalInner 會 stopPropagation ⇒ 是整頁導航，同既有「📄 單卡頁」連結；審查 P2-2）
@@ -59,7 +59,7 @@ function staticChecks(read) {
   // S4
   let idx = null; try { idx = JSON.parse(read(P_IDX)); } catch { /* */ }
   const svi = idx?.find((e) => e.code === 'SVI');
-  r.S4 = !!svi && /^https:\/\/asia\.pokemon-card\.com\/tw\/card-img\/tw\d{8}\.png$/.test(svi.coverImageUrl ?? '');
+  r.S4 = svi?.coverImageUrl === 'covers/SVI.png';
   // S5
   const ci = strip(read('src/lib/server/cardIndex.ts'));
   r.S5 = !!cards && !!comp && !!ci && /import \{ coverUrl \} from '\$lib\/cards\/cover-url'/.test(cards) && !/function coverUrl\(/.test(cards)
@@ -74,7 +74,7 @@ ok('★★★ S1 卡片視窗改用 SetSourceCard，舊「出自於卡包【…�
 ok('★★★ S2 同卡包只顯示（標目前瀏覽中）、不同卡包連到 /cards?set=代號', S.S2);
 ok('★★ S5 封面網址只有一份、單卡頁張數扣掉下架卡', S.S5);
 ok('★★ S3 單卡頁用同一個元件，卡包摘要來自伺服器 getSetSummary', S.S3);
-ok('★★ S4 SVI 封面是卡圖（不是官網商品小圖）', S.S4);
+ok('★★ S4 SVI 封面是本站系列圖', S.S4);
 // 正對照：判準抓得到「舊文字還在」
 ok('★ S1 正對照：把舊文字塞回去必須紅', staticChecks((p) => (p === P_CARDS ? rd(p) + '\n<p class="footSet">出自於卡包【X】</p>' : rd(p))).S1 === false);
 
@@ -127,7 +127,7 @@ async function browserChecks(buildDir) {
       await pg.click('a.ssc'); await pg.waitForFunction(() => location.search.includes('set=SVI') && document.querySelector('.cardBtn'), null, { timeout: 30000 });
       await pg.waitForTimeout(800);
       const after = await pg.evaluate(() => ({ q: location.search, modal: !!document.querySelector('.modalInner'), sub: document.querySelector('.ph-sub')?.textContent ?? '' }));
-      r.B1 = m.tag === 'A' && /\/cards\?set=SVI$/.test(m.href) && m.name === 'Trianers Camp' && /card-img\/tw00011307\.png$/.test(m.cover ?? '')
+      r.B1 = m.tag === 'A' && /\/cards\?set=SVI$/.test(m.href) && m.name === 'Trianers Camp' && /covers\/SVI\.webp$/.test(m.cover ?? '')
         && /(^|&|\?)set=SVI(&|$)/.test(after.q) && after.modal === false && /共 58 張卡/.test(after.sub);   // 真的到了 SVI 卡包的列表
       r.B1n = JSON.stringify({ m, after }); await ctx.close(); }
     // B2：同卡包 ⇒ 只顯示

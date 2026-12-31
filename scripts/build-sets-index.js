@@ -61,49 +61,6 @@ const SET_NAMES = {
   SVOD: '大吾的鐵啞鈴&巨金怪ex 初階牌組',
 };
 
-// Cover art for every set. Verified 2026-04-17.
-//   - Archive hero images: HEAD 200 confirmed
-//   - Card images: official pokemon-card.com/tw card art
-//     (001 card of set, or the set's featured EX Pokémon)
-const ARCHIVE = 'https://asia.pokemon-card.com/tw/archive/special/card';
-const CARD_IMG = 'https://asia.pokemon-card.com/tw/card-img';
-const SET_COVER_URLS = {
-  // ── H mark ──────────────────────────────────────────────────────────
-  // SV5K + SV5M share the sv5 archive page (「狂野之力」「異度審判」dual release)
-  SV5K: `${ARCHIVE}/sv5/assets/images/hero-visual.jpg`,
-  SV5M: `${ARCHIVE}/sv5/assets/images/hero-visual.jpg`,
-  // SV5a, SV6a, SV7a have no archive page → use 001 card (cover Pokémon)
-  // Static files hosted in static/covers/ (no external hotlink dependency)
-  SV5a: 'covers/SV5a.jpg',
-  SV6:  `${ARCHIVE}/sv6/assets/images/hero-visual.jpg`,
-  SV6a: 'covers/SV6a.jpg',
-  SV7:  `${ARCHIVE}/sv7/assets/images/hero-visual.jpg`,
-  SV7a: 'covers/SV7a.jpg',
-  SV8:  `${ARCHIVE}/sv8/assets/images/hero-visual.jpg`,
-  SV8a: `${ARCHIVE}/sv8a/assets/images/hero-pack.png`,
-  MJ:   'covers/MJ.png',
-  // ── I mark ──────────────────────────────────────────────────────────
-  SV9:   `${ARCHIVE}/sv9/assets/images/hero-visual.jpg`,
-  SV9a:  'covers/SV9a.jpg',
-  SV10:  `${ARCHIVE}/sv10/assets/images/hero-visual.jpg`,
-  // SV11B + SV11W share the sv11 archive page (「漆黑伏特」「純白閃焰」dual release)
-  SV11B: `${ARCHIVE}/sv11/assets/images/hero-visual.png`,
-  SV11W: `${ARCHIVE}/sv11/assets/images/hero-visual.png`,
-  M1S:   `${ARCHIVE}/m1/assets/images/hero-visual.jpg`,
-  M1L:   `${ARCHIVE}/m1/assets/images/hero-visual.jpg`,
-  M2:    `${ARCHIVE}/m2/assets/images/hero-visual.png`,
-  M2a:   `${ARCHIVE}/m2a/assets/images/hero-pkg.png`,
-  MBD:   `${CARD_IMG}/tw00014110.png`,  // 超級蒂安希ex (user-requested fallback)
-  MBG:   `${CARD_IMG}/tw00014131.png`,  // 超級耿鬼ex (user-requested fallback)
-  // ── J mark ──────────────────────────────────────────────────────────
-  MC:    `${ARCHIVE}/mc/assets/images/home/image_package.png`,
-  M3:    `${ARCHIVE}/m3/assets/images/hero-visual.png`,
-  M4:    `${ARCHIVE}/m4/assets/images/hero-img-01-y25ri.png`,
-  // SVOM/SVOD 無 archive 頁 → 用主打 ex 卡面當封面（與 MBD/MBG 同做法）
-  SVOM:  `${CARD_IMG}/tw00012610.png`,  // <瑪俐的>長毛巨魔ex
-  SVOD:  `${CARD_IMG}/tw00012588.png`,  // <大吾的>巨金怪ex
-};
-
 function countBy(cards, key) {
   const out = {};
   for (const c of cards) out[c[key]] = (out[c[key]] || 0) + 1;
@@ -124,7 +81,7 @@ function main() {
     const cards = JSON.parse(fs.readFileSync(path.join(CARDS_DIR, file), 'utf8'));
     const supertypeCounts = countBy(cards, 'supertype');
     // Use the official pack art if we have it; fall back to first card's image.
-    const coverUrl = SET_COVER_URLS[code] ?? cards[0]?.imageUrl ?? '';
+    const coverUrl = `covers/${code}.png`;
     return {
       code,
       name: SET_NAMES[code] ?? code,

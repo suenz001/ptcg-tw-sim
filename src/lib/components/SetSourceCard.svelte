@@ -7,17 +7,16 @@
   //   ・封面與卡包列表的磚同一張圖、同一種裁切（aspect-ratio 0.71、object-fit: cover），玩家在店裡比對外盒最直覺。
   //   ・顏色只讀 layout 的 --ui-* 色票（附淺色後備值）⇒ 淺色／深色、手機／網頁版都跟著頁面主題走。
   import { coverUrl, type SetLite } from '$lib/cards/cover-url';   // 封面網址與型別只有一份（Rule 38）
-  import { retryImg } from '$lib/img-retry';   // 封面有的是官網卡圖（MT*／SVI／M-P）⇒ 載入失敗要能重試／換代理（test-v6101）
 
+  import { retryImg } from '$lib/img-retry';
   let { set, href = null }: { set: SetLite; href?: string | null } = $props();
-  // 封面可能是官網卡圖 ⇒ 掛 use:retryImg（test-v6101 會掃這個檔；不直接寫 src={coverUrl(…)}，那是卡包列表站內封面的豁免字樣）
-  const cover = $derived(coverUrl(set.coverImageUrl));
+  const cover = $derived(coverUrl(set.code));
   // 每一段各自不換行（日期不會被拆成「2024-08-」＋「22」），段與段之間才換行
   const meta = $derived([set.code, set.releaseDate ? `發售 ${set.releaseDate}` : '', set.cardCount ? `${set.cardCount} 張` : ''].filter(Boolean));
 </script>
 
 {#snippet inner()}
-  {#if set.coverImageUrl}<img class="ssc-cover" src={cover} use:retryImg={cover} alt="" loading="lazy" />{/if}
+  {#if cover}<img class="ssc-cover" src={cover} use:retryImg={cover} alt="" loading="lazy" />{/if}
   <span class="ssc-text">
     <span class="ssc-label">出自於卡包{#if !href}<span class="ssc-here">目前瀏覽中</span>{/if}</span>
     <span class="ssc-name">{set.name}</span>
