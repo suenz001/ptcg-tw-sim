@@ -50,8 +50,10 @@ const P_ST = join(ROOT, 'src/lib/decks/storage.ts');
 
 const readOr = (p) => (existsSync(p) ? normEol(readFileSync(p, 'utf8')) : '');
 const DS = readOr(P_DS);      // 新檔：不存在時給空字串 ⇒ 下面每一條各自紅，不會整支崩掉
-const RO = normEol(readFileSync(P_RO, 'utf8'));
-const RT = normEol(readFileSync(P_RT, 'utf8'));
+// Rule 40：換牌組也清掉復盤授權，舊守衛仍以原有座位欄位執行完整突變。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
+const RO = normEol(revertV6782IfPresent('src/lib/game/room-oracle.ts', readFileSync(P_RO, 'utf8')));
+const RT = normEol(revertV6782IfPresent('src/lib/game/room.ts', readFileSync(P_RT, 'utf8')));
 const { revertV6657IfPresent } = await import('./lib/revert-v6657-anon-decks-local.mjs');
 const GP = revertV6657IfPresent('src/routes/game/+page.svelte', normEol(readFileSync(P_GP, 'utf8')));
 const DK = revertV6657IfPresent('src/routes/decks/+page.svelte', normEol(readFileSync(P_DK, 'utf8')));

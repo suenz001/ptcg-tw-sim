@@ -18,6 +18,8 @@
 //   【I】突變 8 條，每條必須紅在**預期**的那條斷言（只捕捉 AssertionError）
 //   【J】HEAD-FAIL：對 BASE(v6.278) blob 跑，各項各自紅
 //   【K】自查：在 package.json test chain 裡／沒有 pin 死版本號
+// Rule 40：此版另有開局授權接線，歷史守衛使用當時的房間函式。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -40,7 +42,7 @@ const ts2js = (code) => esbuild.transformSync(code, { loader: 'ts' }).code;
 // ⚠ Windows checkout 可能是 CRLF；blob／CI 是 LF ⇒ 一律正規化，否則錨點在不同平台假紅。
 const R = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const OC = R(path.join(ROOT, 'src/lib/game/oracle-client.ts'));
-const RO = R(path.join(ROOT, 'src/lib/game/room-oracle.ts'));
+const RO = normEol(revertV6782IfPresent('src/lib/game/room-oracle.ts', R(path.join(ROOT, 'src/lib/game/room-oracle.ts'))));
 const GP = R(path.join(ROOT, 'src/routes/game/+page.svelte'));
 const SRV = R(path.join(ROOT, 'oracle-admin/server_admin_patch.js'));
 const VERSION = /VERSION = '([\d.]+)'/.exec(R(path.join(ROOT, 'src/lib/version.ts')))[1];

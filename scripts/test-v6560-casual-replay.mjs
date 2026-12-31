@@ -222,11 +222,11 @@ async function scenarios(L, srcRoot) {
       r.S1n = `gz=${gz.length} raw=${JSON.stringify(onRed).length}`;
       r.fixture = { redacted: onRed, revealed: local, gzRed: gz, gzRev: await L.RS.gzipText(JSON.stringify(local)) };
     }
-    // P1：開關預設關、只有 true 才開
+    // Rule 40：未設定時由玩家決定；格式錯誤仍須關閉。
     L.RP.setReplayRevealOppPref('true'); const s1 = L.RP.replayRevealsOpponent();
     L.RP.setReplayRevealOppPref(true); const s2 = L.RP.replayRevealsOpponent();
     L.RP.setReplayRevealOppPref(undefined); const s3 = L.RP.replayRevealsOpponent();
-    r.P1 = s1 === false && s2 === true && s3 === false;
+    r.P1 = s1 === false && s2 === true && s3 === true;
   }
   // P2：policy-loader 讀同一份文件；admin 只寫 replayRevealOpp 且 merge
   const pl = readFileSync(join(srcRoot, 'src/lib/cards/policy-loader.ts'), 'utf8');
@@ -244,7 +244,7 @@ async function scenarios(L, srcRoot) {
     }
     r.P3 = calls.length === 2 && calls.every((c) => c.ref === 'config/cardPolicy' && c.opt?.merge === true && Object.keys(c.data).join() === 'replayRevealOpp')
       && calls[0].data.replayRevealOpp === true && calls[1].data.replayRevealOpp === false
-      && /snap\.data\(\)\.replayRevealOpp === true\) \? 'on' : 'off'/.test(adm) && /monSetReplayReveal\(false, this\)">看不到（預設）/.test(adm);
+      && /snap\.data\(\)\.replayRevealOpp : undefined; return value === undefined \|\| value === true \? 'on' : 'off'/.test(adm) && /monSetReplayReveal\(true, this\)">依玩家設定（預設）/.test(adm);
     r.P3n = JSON.stringify(calls);
   }
   // W：對戰頁接線
@@ -346,9 +346,9 @@ const LABEL = {
   A7: '★★ A7 復盤檔驗證：合格的通過、格式／版本／損毀被擋',
   A8: '★★★ A8 跳回合：下一回合每次落在新半回合的第一格、一路跳到終局；上一回合先回本回合開頭再往前',
   S1: '★★★ S1 復盤檔 gzip 來回一致、純 JSON 也能讀、壞檔回錯誤；保留 10 場',
-  P1: '★★★ P1 線上復盤遮蔽開關：預設關、只有 true 才開',
+  P1: '★★★ P1 線上復盤遮蔽開關：未設定由玩家決定、無效值關閉',
   P2: '★★ P2 policy-loader 從 config/cardPolicy 讀開關（文件不存在也重設為關）',
-  P3: '★★★ P3 admin 開關實跑：只寫 replayRevealOpp、merge:true；畫面讀同一欄位、預設按鈕標「看不到」',
+  P3: '★★★ P3 admin 開關實跑：只寫 replayRevealOpp、merge:true；畫面讀同一欄位、預設依玩家設定',
   W1: '★★★ W1 對戰頁：記錄條件（v6.563 起只記休閒線上；錦標賽／觀戰／回放／admin／本機不記）、結束走 finalizeReplay＋saveReplay、半回合存進度',
   W2: '★★★ W2 獎賞卡：攤開的回放雙方翻正面；遮蔽的復盤只翻自己那一側（v6.564）；對手那一側＝對戰中規則',
   W3: '★★ W3 錦標賽與一般復盤走同一個入口；遮蔽時不給切視角；桌機／手機都有跳回合',
@@ -388,7 +388,7 @@ else if (chromium) {
       const openFile = async (bytes, name) => {
         const f = join(tmp, name); writeFileSync(f, bytes);
         await pg.goto(`http://localhost:${port}/game`, { waitUntil: 'load' });
-        await pg.waitForSelector('.mode-card:not([disabled])', { timeout: 60000 });
+        await pg.waitForSelector('.be-ai .be-pick', { timeout: 60000 });
         await pg.waitForSelector('.replay-lobby', { timeout: 20000 });   // ⭐v6.563：清單直接在開始對戰頁
         await pg.locator('.replay-lobby input[type=file]').setInputFiles(f);
         await pg.waitForSelector('.treplay-bar', { timeout: 30000 });
@@ -434,15 +434,16 @@ else if (chromium) {
       ok('★★[E5] 離開復盤回到復盤清單', back);
       // 本機雙人不記錄：明確關掉預設 AI，真的完成兩席設置並換回合。
       await pg.goto(`http://localhost:${port}/game`, { waitUntil: 'load' });
-      await pg.waitForSelector('.mode-card:not([disabled])', { timeout: 60000 });
-      await pg.locator('.mode-card', { hasText: '本機雙人' }).click();
-      const aiToggle = pg.locator('main.lobby .ai-toggle input[type=checkbox]');
-      await aiToggle.uncheck();
-      if (await aiToggle.isChecked() || !(await pg.getByLabel('玩家 2 名稱', { exact: true }).isVisible())) throw new Error('E6 未切成本機雙人');
-      const sels = pg.locator('main.lobby select');
-      await sels.nth(0).selectOption('__preset_tactic_dragonite__');
-      await sels.nth(1).selectOption('__preset_tactic_gardevoir__');
-      const start = pg.locator('button.btn-primary', { hasText: '開始' });
+      // Rule 40：沿用相同兩副預組，改走 v6.778 的共用選牌列與第二席選牌鈕。
+      await pg.waitForSelector('.be-ai .be-pick', { timeout: 60000 });
+      await pg.getByRole('button', { name: '同機雙人', exact: true }).click();
+      await pg.getByText('玩家 2 的牌組', { exact: true }).waitFor();
+      for (const [button, name] of [['.db-b.main', '超級快龍ex（戰術牌組）'], ['.be-ai .be-pick', '超級沙奈朵ex（戰術牌組）']]) {
+        await pg.locator(button).click();
+        await pg.getByRole('tab', { name: /內建預組/ }).click();
+        await pg.locator('.dp-it', { hasText: name }).click();
+      }
+      const start = pg.locator('.be-ai button.btn-primary');
       for (let i = 0; i < 30 && !(await start.isEnabled()); i++) await pg.waitForTimeout(500);
       await start.click();
       await pg.waitForSelector('.playmat', { timeout: 60000 });
@@ -501,7 +502,9 @@ else if (chromium) {
         if (await end.count()) await end.click({ timeout: 5000 });
         await pg.waitForTimeout(600);
         if (w % 5 === 4) ip = await pg.evaluate(async () => {
-          const db = await new Promise((res) => { const r = indexedDB.open('ptcg-tw-sim-replays', 1); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onupgradeneeded = () => { r.result.createObjectStore('replays', { keyPath: 'id' }); }; });
+          const dbName = (await indexedDB.databases()).find(x => x.name?.startsWith('ptcg-tw-sim-replays:'))?.name;
+          if (!dbName) return { steps: 0, halves: 0 };
+          const db = await new Promise((res) => { const r = indexedDB.open(dbName, 1); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onupgradeneeded = () => { r.result.createObjectStore('replays', { keyPath: 'id' }); }; });
           if (!db) return null;
           const row = await new Promise((res) => { const t = db.transaction('replays', 'readonly'); const q = t.objectStore('replays').get('__in_progress__'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
           if (!row) return { steps: 0, halves: 0 };
@@ -526,16 +529,16 @@ else if (chromium) {
           await pg.addScriptTag({ content: readFileSync(O, 'utf8') });
           const res = await pg.evaluate(async (base) => {
             const RS = window.RSX;
-            await new Promise((r) => { const q = indexedDB.deleteDatabase('ptcg-tw-sim-replays'); q.onsuccess = q.onerror = q.onblocked = () => r(); });
-            await RS.saveInProgress('g-live', [{ turn: 1, activePlayerIndex: 0, logLen: 1, state: base.snapshots[0].state }]);
+            await new Promise((r) => { const q = indexedDB.deleteDatabase('ptcg-tw-sim-replays:test'); q.onsuccess = q.onerror = q.onblocked = () => r(); });
+            await RS.saveInProgress('g-live', [{ turn: 1, activePlayerIndex: 0, logLen: 1, state: base.snapshots[0].state }], 'test');
             const mk = (i, gid) => ({ ...base, meta: { ...base.meta, kind: 'online', gameId: gid, savedAt: 1000 + i } });   // ⭐v6.600（Rule 40）：本機（local／ai）的紀錄不再保留 ⇒ 儲存機制改用線上對戰的紀錄驗（意圖：留 10 場、同局一份、清進行中、讀回一致）
-            for (let i = 0; i < 11; i++) await RS.saveReplay(mk(i, 'g' + i));
-            const afterInProg = await RS.loadInProgress('g-live');
-            await RS.saveReplay(mk(20, 'g5'));   // 同一局重存
-            const list = await RS.listReplays();
+            for (let i = 0; i < 11; i++) await RS.saveReplay(mk(i, 'g' + i), 'test');
+            const afterInProg = await RS.loadInProgress('g-live', 'test');
+            await RS.saveReplay(mk(20, 'g5'), 'test');   // 同一局重存
+            const list = await RS.listReplays('test');
             // ⭐複審 P3：listReplays 自己就會切成 10 筆 ⇒ 另外直接數 IndexedDB 原始列數（真的只存 10 場）
-            const raw = await new Promise((r) => { const q = indexedDB.open('ptcg-tw-sim-replays'); q.onsuccess = () => { const db = q.result; const g = db.transaction('replays', 'readonly').objectStore('replays').count(); g.onsuccess = () => { r(g.result); db.close(); }; g.onerror = () => { r(-1); db.close(); }; }; q.onerror = () => r(-2); });
-            const top = await RS.loadReplay(list[0].id);
+            const raw = await new Promise((r) => { const q = indexedDB.open('ptcg-tw-sim-replays:test'); q.onsuccess = () => { const db = q.result; const g = db.transaction('replays', 'readonly').objectStore('replays').count(); g.onsuccess = () => { r(g.result); db.close(); }; g.onerror = () => { r(-1); db.close(); }; }; q.onerror = () => r(-2); });
+            const top = await RS.loadReplay(list[0].id, 'test');
             return { n: list.length, raw, ids: list.map((x) => x.meta.gameId), inProg: afterInProg, same: JSON.stringify(top.snapshots) === JSON.stringify(base.snapshots) };
           }, R.fixture.revealed);
           ok('★★★[E8] 真 IndexedDB：只留最新 10 場、同一局只留一份、存檔後進行中那份清掉、讀回一致', res.n === 10 && res.raw === 10 && res.ids[0] === 'g5' && res.ids.filter((x) => x === 'g5').length === 1 && !res.ids.includes('g0') && res.ids.includes('g1') && res.inProg === null && res.same, JSON.stringify(res));

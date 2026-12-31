@@ -27,7 +27,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_SHA = '27ee20efb00c4716d3da250fc6f40ade32e84a7a';
 const G = 'src/routes/game/+page.svelte', M = 'src/routes/game/MobilePortraitBattle.svelte';
 const norm = (s) => s.replace(/\r\n/g, '\n');
-const cur = { G: norm(readFileSync(join(ROOT, G), 'utf8')), M: norm(readFileSync(join(ROOT, M), 'utf8')) };
+// Rule 40：新增投降身分與房號重驗，仍須在確認後重新核對對局和操作權。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
+const cur = { G: revertV6782IfPresent(G, readFileSync(join(ROOT, G), 'utf8')), M: norm(readFileSync(join(ROOT, M), 'utf8')) };
 
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  PASS ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? ' — ' + x : '')); } };

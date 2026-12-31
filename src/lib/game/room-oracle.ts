@@ -30,6 +30,7 @@ import {
 import { auth } from '$lib/firebase';
 import type { GameState } from './types';
 import type { Card } from '$lib/cards/types';
+import { agreedReplayShare } from './replay-policy';
 import { createGame } from './engine';
 import { buildConcededGame } from './concede';   // ⭐v6.582 認輸並提議重新開局（唯一判準）
 import { gameClockNow } from './server-clock';   // ⭐v6.565 棄權／離開的終局紀錄也蓋遊戲時鐘（計時器用它當對局結束時刻；leaf，無循環）
@@ -315,9 +316,9 @@ async function joinRoomForUid(uid: string, code: string, guestName: string, want
     // v4.961：寫入 sign-in email
     const myEmail = auth.currentUser?.email ?? null;
     const newSeats = seats.map((s, i) => {
-      if (moveUp && i === existingIdx) return { ...s, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+      if (moveUp && i === existingIdx) return { ...s, replayShare: false, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
       if (i !== targetIdx) return s;
-      return { ...s, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: (i < 2 && exp?.first) || ('random' as const) };
+      return { ...s, replayShare: false, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: (i < 2 && exp?.first) || ('random' as const) };
     });
     if (note) note.own = { uid, made: Number(cur.createdAt) || 0, at: targetIdx };
     return { ...cur, seats: newSeats, memberUids: computeMemberUids(newSeats) };
@@ -338,7 +339,7 @@ export async function undoSeat(roomCode: string, own: SeatOwn | undefined): Prom
       const seats = cur.seats ?? [];
       const i = findMySeatIdx(seats, own.uid);
       if (cur.createdAt !== own.made || i < 0 || i !== own.at || (i < 2 && cur.status !== 'lobby')) throw KEEP;
-      const ns = seats.map((s, k) => (k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
+      const ns = seats.map((s, k) => (k === i ? { ...s, replayShare: false, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
       return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
     }, { expectedUid: own.uid });
     return true;
@@ -367,10 +368,10 @@ export async function takeSeat(roomCode: string, targetIdx: number): Promise<voi
     const myEmail = auth.currentUser?.email ?? null;
     const newSeats = seats.map((s, i) => {
       if (i === myIdx) {
-        return { ...s, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+        return { ...s, replayShare: false, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
       }
       if (i === targetIdx) {
-        return { ...s, uid, email: myEmail, name: myName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+        return { ...s, replayShare: false, uid, email: myEmail, name: myName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
       }
       return s;
     });
@@ -392,23 +393,24 @@ export async function setSeatDeck(roomCode: string, deckEntries: DeckEntry[], de
     if (myIdx < 0) throw new Error('你不在此房間');
     if (data.seats[myIdx].role === 'spectator') throw new Error('觀戰位不能設牌組');
     const newSeats = data.seats.map((s, i) =>
-      i === myIdx ? { ...s, deckEntries, deckId: deckId ?? null, ready: false } : s
+      i === myIdx ? { ...s, replayShare: false, deckEntries, deckId: deckId ?? null, ready: false } : s
     );
     return { ...data, seats: newSeats, memberUids: computeMemberUids(newSeats) };
   });
 }
 
-export async function setSeatReady(roomCode: string, ready: boolean): Promise<void> {
+export async function setSeatReady(roomCode: string, ready: boolean, replayShare = false): Promise<void> {
   const uid = await getMyUid();
   await oracleTx(roomCode.toUpperCase(), (data) => {
     const myIdx = findMySeatIdx(data.seats, uid);
     if (myIdx < 0) throw new Error('你不在此房間');
     if (data.seats[myIdx].role === 'spectator') throw new Error('觀戰位不能準備');
+    if (data.status !== 'lobby' || data.gameState) throw new Error('對戰已開始');
     const seat = data.seats[myIdx];
     if (ready && countDeckCards(seat.deckEntries) !== 60) {
       throw new Error('請先選擇 60 張牌組');
     }
-    const newSeats = data.seats.map((s, i) => i === myIdx ? { ...s, ready } : s);
+    const newSeats = data.seats.map((s, i) => i === myIdx ? { ...s, ready, replayShare: ready && replayShare === true } : s);
     return { ...data, seats: newSeats, memberUids: computeMemberUids(newSeats) };
   });
 }
@@ -529,7 +531,7 @@ export async function releaseLobbySeat(roomCode: string, expected?: { uid: strin
       const i = findMySeatIdx(seats, uid);
       if (i < 0) throw NOT_LOBBY;
       const ns = seats.map((s, k) =>
-        k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
+        k === i ? { ...s, replayShare: false, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
       );
       return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
     }, { expectedUid: uid, initialRoom: expected?.room });
@@ -550,7 +552,7 @@ export async function closeRoomIfAlone(roomCode: string, own?: SeatOwn): Promise
       const seats = cur.seats ?? [];
       const i = findMySeatIdx(seats, uid);
       if ((own && cur.createdAt !== own.made) || cur.status !== 'lobby' || i < 0 || cur.hostUid !== uid || seats.some((s, k) => k !== i && !!s?.uid)) throw KEEP;
-      const ns = seats.map((s, k) => (k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
+      const ns = seats.map((s, k) => (k === i ? { ...s, replayShare: false, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s));
       return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
     }, { expectedUid: uid });
     return true;
@@ -560,7 +562,7 @@ export async function closeRoomIfAlone(roomCode: string, own?: SeatOwn): Promise
   }
 }
 
-export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {
+export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<GameState | void> {
   const uid = oracleCurrentUid();
   if (!uid) return;
   const code = roomCode.toUpperCase();
@@ -575,7 +577,7 @@ export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promi
       if (typeof forfeitGameId !== 'string' || !forfeitGameId || data.status !== 'playing' || data.gameState?.id !== forfeitGameId
         || myIdx > 1 || oracleCurrentUid() !== uid) return;
       const staleSurrender = new Error('stale-surrender');
-      await oracleTx(code, (cur) => {
+      const committed = await oracleTx(code, (cur) => {
         if (cur.status !== 'playing' || cur.createdAt !== data.createdAt || cur.gameState?.id !== forfeitGameId
           || findMySeatIdx(cur.seats, uid) !== myIdx) throw staleSurrender;
         const myGs = cur.gameState;
@@ -593,6 +595,8 @@ export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promi
         };
         return { ...cur, gameState: JSON.parse(JSON.stringify(forfeitGame)), status: 'ended' };
       }, { expectedUid: uid }).catch(error => { if (error !== staleSurrender) throw error; });
+      const final = committed?.gameState;
+      if (final?.id === forfeitGameId && final.phase === 'game-over') return final;
       return;
     }
     // ⭐⭐⭐v6.197 觀戰者離開房間要真的把觀戰位還回去。
@@ -610,7 +614,7 @@ export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promi
         const i = findMySeatIdx(seats, uid);
         if (i < 2 || cur.createdAt !== data.createdAt) throw staleSpectator;
         const ns = seats.map((s, k) =>
-          k === i ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
+          k === i ? { ...s, replayShare: false, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
         );
         return { ...cur, seats: ns, memberUids: computeMemberUids(ns) };
       }, { expectedUid: uid }).catch(error => { if (error !== staleSpectator) throw error; });
@@ -772,7 +776,7 @@ export async function checkAndAcceptRestart(roomCode: string, pool: Map<string, 
       mark();
       return {
         ...data,
-        gameState: JSON.parse(JSON.stringify(newGame)),
+        gameState: JSON.parse(JSON.stringify({ ...newGame, replayShared: data.gameState?.replayShared === true })),
         status: 'playing',          // ⭐v6.582 認輸後重開：房間從 'ended' 回到對戰中（一般重開本來就是 playing，不變）
         restartProposed: null,
         restartProposedAt: null,
@@ -871,6 +875,8 @@ export async function startGame(roomCode: string, gameState: GameState): Promise
     const { room, marked } = await oracleTxFlagged(roomCode.toUpperCase(), (data, mark) => {
       if (data.status !== 'lobby') return data;
       if (data.gameState) return data;
+      // 每輪重試都取交易內最新座位，贏得建局的一方也使用這份盤面。
+      gameState.replayShared = agreedReplayShare(data.seats);
       // ⭐v6.761 寫入途中對方剛好離開（這一輪是撞版本後重做）⇒ 不開一局對面沒有人的對戰
       if (Array.isArray(data.seats) && data.seats.length > 1 && (!data.seats[0]?.uid || !data.seats[1]?.uid)) return data;
       mark();
@@ -894,7 +900,9 @@ export async function startGame(roomCode: string, gameState: GameState): Promise
     const finalId = (room as unknown as { gameState?: { id?: unknown } | null } | null | undefined)
       ?.gameState?.id;
     if (typeof finalId === 'string' && typeof gameState.id === 'string') {
-      return finalId === gameState.id;
+      if (finalId !== gameState.id) return false;
+      gameState.replayShared = room.gameState?.replayShared === true;
+      return true;
     }
     return marked;
   } catch (err) {

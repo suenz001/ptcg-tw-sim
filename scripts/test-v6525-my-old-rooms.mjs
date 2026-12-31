@@ -18,6 +18,8 @@
  *   C5 頁面：回到房間（email 來源先認座位、失敗不進房）；開新房只釋放 status==='lobby' 的舊房；畫面區塊與接線
  * 【H】BASE（v6.524-後的 09c0234e）：S、C 逐條紅
  */
+// Rule 40：此版另有開局授權接線，歷史守衛使用當時的房間函式。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -354,7 +356,7 @@ async function judgeClient(files) {
 }
 
 const PATCH = rd('oracle-admin/server_admin_patch.js');
-const FILES = { cr: (() => { try { return rd('src/lib/game/casual-reclaim.ts'); } catch { return null; } })(), ro: rd('src/lib/game/room-oracle.ts'), page: rd('src/routes/game/+page.svelte') };
+const FILES = { cr: (() => { try { return rd('src/lib/game/casual-reclaim.ts'); } catch { return null; } })(), ro: revertV6782IfPresent('src/lib/game/room-oracle.ts', rd('src/lib/game/room-oracle.ts')), page: rd('src/routes/game/+page.svelte') };
 const HS = await judgeServer(PATCH);
 const HC = await judgeClient(FILES);
 if (HS.err) console.log('伺服器實跑錯誤：' + HS.err);

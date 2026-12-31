@@ -251,11 +251,11 @@ else {
           const RS = window.RSX;
           await new Promise((r) => { const q = indexedDB.deleteDatabase('ptcg-tw-sim-replays'); q.onsuccess = q.onerror = q.onblocked = () => r(); });
           // 本機那場用原始寫入（模擬 v6.563 以前留下的；saveReplay 只會被線上對戰呼叫）
-          await RS.saveReplay(fx[0]);
-          const beforeLocal = (await RS.listReplays()).length;
-          await RS.saveReplay(fx[1]); await RS.saveReplay(fx[2]);
-          const raw = await new Promise((r) => { const q = indexedDB.open('ptcg-tw-sim-replays'); q.onsuccess = () => { const db = q.result; const g = db.transaction('replays', 'readonly').objectStore('replays').getAll(); g.onsuccess = () => { r(g.result.map((x) => x.meta?.kind)); db.close(); }; }; });
-          return { beforeLocal, list: (await RS.listReplays()).map((x) => x.meta.gameId), raw };
+          await RS.saveReplay(fx[0], 'guest');
+          const beforeLocal = (await RS.listReplays('guest')).length;
+          await RS.saveReplay(fx[1], 'guest'); await RS.saveReplay(fx[2], 'guest');
+          const raw = await new Promise((r) => { const q = indexedDB.open('ptcg-tw-sim-replays:guest'); q.onsuccess = () => { const db = q.result; const g = db.transaction('replays', 'readonly').objectStore('replays').getAll(); g.onsuccess = () => { r(g.result.map((x) => x.meta?.kind)); db.close(); }; }; });
+          return { beforeLocal, list: (await RS.listReplays('guest')).map((x) => x.meta.gameId), raw };
         }, FIX);
         await pg.goto(`http://localhost:${port}/game`, { waitUntil: 'load' });
         await pg.waitForSelector('.replay-list li', { timeout: 60000 }); await pg.waitForTimeout(500);

@@ -772,6 +772,8 @@ export interface FieldWideRetalHolderSnapshot {
 }
 
 export interface GameState {
+  /** 線上開局交易固定的雙方復盤公開選擇，只供本機復盤使用。 */
+  replayShared?: boolean;
   /** 本局唯一 ID */
   id: string;
   /**

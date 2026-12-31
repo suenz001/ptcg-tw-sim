@@ -227,6 +227,7 @@
     const un = onAuthStateChanged(auth, (u) => {
       if (firebaseUser?.uid !== u?.uid) {
         mineAccountSeq++;
+        dprSeq++; dprLocal = [];
         eligible = [];
         tournamentPost = null;
         tournamentCoverId = '';
@@ -340,7 +341,7 @@
     } else {
       try {
         const RS = await import('$lib/game/replay-store');
-        const rows = await RS.listReplays();
+        const rows = await RS.listReplays(firebaseUser?.uid ?? '');
         if (seq !== dprSeq) return;
         dprLocal = rows as LocalReplayRow[];
       } catch { if (seq === dprSeq) dprLocal = []; }
@@ -371,9 +372,13 @@
   async function dprAttachLocal(id: string) {
     try {
       const RS = await import('$lib/game/replay-store');
-      const data = await RS.loadReplay(id);
+      const owner = firebaseUser?.uid;
+      if (!owner) return;
+      const data = await RS.loadReplay(id, owner);
+      if (owner !== firebaseUser?.uid) return;
       if (!data) { dprMsg = '讀不到這份復盤（可能已被刪除或瀏覽器資料被清除）'; return; }
-      await dprUpload(await RS.gzipText(JSON.stringify(data)));
+      const bytes = await RS.gzipText(JSON.stringify(data));
+      if (owner === firebaseUser?.uid) await dprUpload(bytes);
     } catch (e: any) { dprMsg = String(e?.message ?? e); }
   }
   async function dprAttachFile(ev: Event) {

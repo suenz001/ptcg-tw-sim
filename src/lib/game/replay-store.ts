@@ -74,11 +74,12 @@ export async function parseReplayBytes(bytes: Uint8Array): Promise<{ data: Repla
 }
 
 // ── IndexedDB ────────────────────────────────────────────────────────────
-function openDb(): Promise<IDBDatabase | null> {
+// 舊版未記錄擁有者，保留原資料庫，避免將它指派給後來登入的帳號。
+function openDb(owner: string): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
     try {
-      if (typeof indexedDB === 'undefined') return resolve(null);
-      const req = indexedDB.open(DB_NAME, 1);
+      if (!owner || typeof indexedDB === 'undefined') return resolve(null);
+      const req = indexedDB.open(DB_NAME + ':' + owner, 1);
       req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' }); };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -122,9 +123,9 @@ let _tail: Promise<unknown> = Promise.resolve();
 function inOrder<T>(fn: () => Promise<T>): Promise<T> { const p = _tail.then(fn, fn); _tail = p.catch(() => {}); return p; }
 
 /** 存一場完成的復盤；超過 10 場就刪最舊的。同一局（gameId）重複存只留一份。回傳存檔 id；⭐v6.681 寫入沒有真的完成（中止、空間不足、例外）回 null。 */
-export function saveReplay(data: ReplayData): Promise<string | null> { return inOrder(() => saveReplayNow(data)); }
-async function saveReplayNow(data: ReplayData): Promise<string | null> {
-  const db = await openDb(); if (!db) return null;
+export function saveReplay(data: ReplayData, owner: string): Promise<string | null> { return inOrder(() => saveReplayNow(data, owner)); }
+async function saveReplayNow(data: ReplayData, owner: string): Promise<string | null> {
+  const db = await openDb(owner); if (!db) return null;
   try {
     const gz = await gzipText(JSON.stringify(data));
     // 審查 P3-2：讀舊紀錄失敗（null）不可以當成空清單——那樣不刪重複、不輪替，卻回報已存 ⇒ 直接算沒存到（空的 store 回 []，分得出來）
@@ -146,8 +147,8 @@ async function saveReplayNow(data: ReplayData): Promise<string | null> {
 }
 
 /** 最近的復盤（新→舊），只回摘要。 */
-export async function listReplays(): Promise<SavedReplayInfo[]> {
-  const db = await openDb(); if (!db) return [];
+export async function listReplays(owner: string): Promise<SavedReplayInfo[]> {
+  const db = await openDb(owner); if (!db) return [];
   try {
     // ⭐v6.600 站長：本機的對戰（本機雙人、vs AI）完全不需要復盤紀錄 ⇒ v6.563 以前留下的舊紀錄不列出（存新的一場時順便清掉）
     const all = ((await tx<Row[]>(db, 'readonly', (s) => s.getAll() as IDBRequest<Row[]>)) ?? []).filter((r) => r.id !== IN_PROGRESS_ID && r.meta && !isLocalReplayKind(r.meta.kind));
@@ -159,7 +160,7 @@ export async function listReplays(): Promise<SavedReplayInfo[]> {
  * ⭐v6.757 用伺服器計分的勝敗更正這台裝置的回放標示（已存的舊回放也會修好）。只改摘要，不動盤面；資料沒變就不寫。
  *   讀和寫在同一筆交易裡，不會蓋掉同時在存的回放。回傳更正了幾份。
  */
-export function correctReplayResults(truth: readonly ReplayTruth[]): Promise<number> { return inOrder(() => correctNow(truth)); }
+export function correctReplayResults(truth: readonly ReplayTruth[], owner: string): Promise<number> { return inOrder(() => correctNow(truth, owner)); }
 export interface ReplayTruth { gameId?: string | null; won: boolean | null; oppNick?: string }
 /** 摘要改成這個勝敗；有改才回 true。 */
 export function applyReplayResult(m: ReplayMeta, won: boolean): boolean {
@@ -168,11 +169,11 @@ export function applyReplayResult(m: ReplayMeta, won: boolean): boolean {
   m.result = result; m.winnerName = (won === (m.viewerSeat === 0) ? m.p1name : m.p2name) ?? null;
   return true;
 }
-async function correctNow(truth: readonly ReplayTruth[]): Promise<number> {
+async function correctNow(truth: readonly ReplayTruth[], owner: string): Promise<number> {
   const want = new Map<string, ReplayTruth>();
   for (const t of truth) if (t.gameId && typeof t.won === 'boolean') want.set(t.gameId, t);
   if (!want.size) return 0;
-  const db = await openDb(); if (!db) return 0;
+  const db = await openDb(owner); if (!db) return 0;
   let n = 0;
   try {
     const ok = await txWrite(db, (s) => {
@@ -182,7 +183,7 @@ async function correctNow(truth: readonly ReplayTruth[]): Promise<number> {
           const t = r.meta ? want.get(String(r.meta.gameId).slice(0, 80)) : undefined;
           if (r.id === IN_PROGRESS_ID || !r.meta || !t) continue;
           const m = { ...r.meta };
-          // 回放存在裝置、不分帳號：記錄的那一側就是我的「對手」⇒ 這份是對手的帳號在同一台裝置存的，標示本來就對
+          // 舊資料可能缺少座位標記，仍保留對手名稱的交叉檢查。
           const own = m.viewerSeat === 1 ? m.p2name : m.p1name, opp = m.viewerSeat === 1 ? m.p1name : m.p2name;
           if (t.oppNick && own === t.oppNick && opp !== t.oppNick) continue;
           if (!applyReplayResult(m, t.won === true)) continue;
@@ -195,8 +196,8 @@ async function correctNow(truth: readonly ReplayTruth[]): Promise<number> {
   } catch { return 0; } finally { db.close(); }
 }
 
-export async function loadReplay(id: string): Promise<ReplayData | null> {
-  const db = await openDb(); if (!db) return null;
+export async function loadReplay(id: string, owner: string): Promise<ReplayData | null> {
+  const db = await openDb(owner); if (!db) return null;
   try {
     const row = await tx<Row>(db, 'readonly', (s) => s.get(id) as IDBRequest<Row>);
     if (!row?.gz) return null;
@@ -207,22 +208,25 @@ export async function loadReplay(id: string): Promise<ReplayData | null> {
   } catch { return null; } finally { db.close(); }
 }
 
-export async function deleteReplay(id: string): Promise<boolean> {
-  const db = await openDb(); if (!db) return false;
+export async function deleteReplay(id: string, owner: string): Promise<boolean> {
+  const db = await openDb(owner); if (!db) return false;
   try { await tx(db, 'readwrite', (s) => { s.delete(id); }); return true; } finally { db.close(); }
 }
 
 /** 進行中的對局：存目前為止的步驟（只留一份，換局就覆蓋）。 */
-export async function saveInProgress(gameId: string, steps: ReplayStep[]): Promise<void> {
-  const db = await openDb(); if (!db) return;
+export function saveInProgress(gameId: string, steps: ReplayStep[], owner: string): Promise<void> {
+  return inOrder(() => saveProgressNow(gameId, steps, owner));
+}
+async function saveProgressNow(gameId: string, steps: ReplayStep[], owner: string): Promise<void> {
+  const db = await openDb(owner); if (!db) return;
   try {
     const gz = await gzipText(JSON.stringify(steps));
     await tx(db, 'readwrite', (s) => { s.put({ id: IN_PROGRESS_ID, gameId, gz, savedAt: Date.now() } as Row); });
   } catch { /* 寫不進去就算了 */ } finally { db.close(); }
 }
 /** 重新整理後接著記：只有同一局（gameId 相同）才拿得到。 */
-export async function loadInProgress(gameId: string): Promise<ReplayStep[] | null> {
-  const db = await openDb(); if (!db) return null;
+export async function loadInProgress(gameId: string, owner: string): Promise<ReplayStep[] | null> {
+  const db = await openDb(owner); if (!db) return null;
   try {
     const row = await tx<Row>(db, 'readonly', (s) => s.get(IN_PROGRESS_ID) as IDBRequest<Row>);
     if (!row?.gz || row.gameId !== gameId) return null;

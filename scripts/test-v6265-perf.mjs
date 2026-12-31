@@ -8,6 +8,9 @@
 // ⚠ 上限刻意訂得寬（10ms／10 萬次 ＝ 每次 <0.1µs 量級的純比較），
 //   目的是抓「有人不小心在熱路徑放了昂貴的東西」，不是把 CI 綁在某台機器的絕對速度上。
 // Run: node scripts/test-v6265-perf.mjs
+// Rule 40：此版另有開局授權接線，歷史守衛使用當時的房間函式。
+import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +20,7 @@ import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_SHA = '3fd89b566d729ccddebb3014cdcb9d3cd4bd8fd5';
-const RO = readFileSync(join(ROOT, 'src/lib/game/room-oracle.ts'), 'utf8');
+const RO = normEol(revertV6782IfPresent('src/lib/game/room-oracle.ts', readFileSync(join(ROOT, 'src/lib/game/room-oracle.ts'), 'utf8')));
 const PAGE = readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8');
 
 let pass = 0, fail = 0;

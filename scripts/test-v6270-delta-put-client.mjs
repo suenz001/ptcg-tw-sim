@@ -19,6 +19,9 @@
 //   【I】突變 8 條 —— 每一條必須紅在**預期的那一條斷言**（只捕捉 AssertionError）
 //   【J】HEAD-FAIL：對 BASE（v6.269）blob 跑，各項各自紅（淺複製時 shallowSkip）
 //   【K】自查：守衛在 package.json test chain 裡
+// Rule 40：此版另有開局授權接線，歷史守衛使用當時的房間函式。
+import { normEol } from './lib/eol-agnostic.mjs';
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -37,7 +40,7 @@ const ts2js = (code) => esbuild.transformSync(code, { loader: 'ts' }).code;
 //   讀檔一律正規化成 LF，否則 sha 錨定與 '\n' 錨點在不同平台上會假紅。
 const R = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const OC = R(path.join(ROOT, 'src/lib/game/oracle-client.ts'));
-const RO = R(path.join(ROOT, 'src/lib/game/room-oracle.ts'));
+const RO = normEol(revertV6782IfPresent('src/lib/game/room-oracle.ts', R(path.join(ROOT, 'src/lib/game/room-oracle.ts'))));
 const GP = R(path.join(ROOT, 'src/routes/game/+page.svelte'));
 const SRV = R(path.join(ROOT, 'oracle-admin/server_admin_patch.js'));
 const DUMP_PATH = path.join(ROOT, 'oracle-admin/tournament/dump-client-monitor.cjs');

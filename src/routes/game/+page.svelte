@@ -199,7 +199,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { buildReplayIndex, replayStepLog, replayStepSummary, replayTimelineMarks, type ReplayIndex } from '$lib/game/replay-index';   // ⭐v6.649 回放共用索引（每份回放只建一次）
   import { replayKeyAction, REPLAY_KEY_BLOCKING_OVERLAYS } from '$lib/game/replay-keys';   // ⭐v6.649 回放鍵盤快捷鍵的唯一判準
   import { saveReplay, correctReplayResults, applyReplayResult, listReplays, loadReplay, deleteReplay, saveInProgress, loadInProgress, downloadReplayFile, parseReplayBytes, MAX_SAVED_REPLAYS, replayImportByteLimit, type SavedReplayInfo } from '$lib/game/replay-store';
-  import { replayRevealsOpponent } from '$lib/game/replay-policy';   // ⭐v6.557 手牌互疊量依實際寬度計算（唯一判準）
+  import { maySeeOpponentReplay, readReplayShare, writeReplayShare } from '$lib/game/replay-policy';   // ⭐v6.557 手牌互疊量依實際寬度計算（唯一判準）
   import { evaluateSelectionFilter, isKnownSelectionFilter, isMegaExCard, isPokemonExCard,
            isBasicEnergyOfType as isBasicEnergyOfTypeCentral,
            isGroupsFilter, readSelectionGroups, selectionGroupCounts, selectionGroupBlocked, selectionGroupIndex, groupMax } from '$lib/game/selection-filter';   // ⭐v6.668 多組選擇
@@ -7627,6 +7627,20 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   let replayLobbyOpen = $state(false);
   let replayList = $state<SavedReplayInfo[]>([]);
+  // 登入還原完成但匿名登入失敗時，訪客有自己的本機分區。
+  const replayOwner = $derived(firebaseUser?.uid ?? (tAuthResolved && !auth.currentUser ? 'guest' : ''));
+  let replayShare = $state(false);
+  let replayListSeq = 0;
+  let replaySession = $state.raw<{ owner: string; revealOpp: boolean } | null>(null);
+
+  function updateReplayShare(allow: boolean) {
+    if (!writeReplayShare(replayOwner, allow)) {
+      replayLobbyMsg = '無法儲存公開設定，請確認瀏覽器允許本機儲存。';
+      return;
+    }
+    replayShare = allow;
+    replayLobbyMsg = '';
+  }
   let replayLobbyMsg = $state('');
   // ⭐v6.563 站長：「本機雙人和 vs AI，我覺得沒有必要放入復盤的紀錄裏面，復盤只要放一般對戰就好」⇒ 只記休閒線上對戰（自己是 P1／P2）
   const replayRecordable = $derived(!!game && !isTournament && !isTReplay && !isTournSpectator && !isAdminMode
@@ -7640,23 +7654,31 @@ function _setupSelfPending(g: any, seat: number): string | null {
   // ⭐v6.681 存檔狀態：'local'＝本機雙人只給下載；'saving'＝正在寫入；'saved'＝寫入確認完成；'failed'＝沒存成（空間不足等）
   let replaySaveState = $state<'none' | 'local' | 'saving' | 'saved' | 'failed'>('none');
   // ⭐v6.678（審查 P2-1）終局視窗只認「這一局」的復盤檔：換到不記錄的模式（vs AI、錦標賽）時，上一局的檔不會留在下一局的結算視窗
-  const replayForThisGame = $derived(lastSavedReplay && game && lastSavedReplay.meta?.gameId === game.id ? lastSavedReplay : null);
+  const replayForThisGame = $derived(lastSavedReplay && game && lastSavedReplay.meta?.gameId === game.id
+    && (mode !== 'online' || replaySession?.owner === replayOwner) ? lastSavedReplay : null);
   $effect(() => {
     const g = game;
     if (!g || !(replayRecordable || replayLocalDownloadOnly)) return;
+    if (replayRecordable && !replayOwner) return;
     untrack(() => onReplayGameState(g));
   });
   function onReplayGameState(g: any) {
     if (!g?.id) return;
     const _store = mode === 'online';   // ⭐v6.678 只有線上對戰存進裝置（本機雙人只給下載）
-    if (!_replayRec || _replayRec.gameId !== g.id) {
+    if (!_replayRec || _replayRec.gameId !== g.id || (_store && replaySession?.owner !== replayOwner)) {
+      replaySession = {
+        owner: _store ? replayOwner : '',
+        revealOpp: _store && maySeeOpponentReplay(rkGame, g.replayShared),
+      };
       const rec = createReplayRecorder(g.id);
       _replayRec = rec; _replayLastHalf = '';
+      // 換帳號時不接回另一個帳號的步驟，終局也要重新歸屬。
+      if (_replayFinalizedId === g.id) _replayFinalizedId = '';
       _replayDecks = { gameId: g.id, my: replayMyDeckName(), opp: null, tries: 0, busy: false };   // ⭐v6.600
       if (_store) replayFetchOppArchetype(g);
       if (_replayFinalizedId !== g.id) { lastSavedReplay = null; lastReplayStored = false; replaySaveState = 'none'; }
       // 重新整理後的同一局：把之前存的進度接在前面（只取比目前更早的步驟）
-      if (_store) loadInProgress(g.id).then((prev) => {
+      if (_store) loadInProgress(g.id, replaySession.owner).then((prev) => {
         if (!prev || !prev.length || _replayRec !== rec) return;
         _replayResumedId = g.id;   // ⭐v6.762 前半場是存檔時已遮住對手手牌的版本
         const firstLen = rec.steps.length ? rec.steps[0].logLen : Infinity;
@@ -7664,6 +7686,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
       });
     }
     const rec = _replayRec;
+    if (!replaySession || (_store && replaySession.owner !== replayOwner)) return;
     if (recordStep(rec, g)) {
       const half = (g.turn ?? 0) + '|' + (g.activePlayerIndex ?? '');
       if (_store && half !== _replayLastHalf) {
@@ -7671,8 +7694,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
         if (!_replayDecks.my) _replayDecks.my = replayMyDeckName();   // ⭐v6.600 重新整理後牌組清單較晚載入
         replayFetchOppArchetype(g);
         // 線上對戰、遮蔽開關關閉 ⇒ 進行中那份也先遮再存（中離時它會留在瀏覽器裡）
-        const toSave = stepsForStorage(rec.steps, { online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null, revealOpp: replayRevealsOpponent(rkGame) });
-        if (toSave) void saveInProgress(rec.gameId, toSave);
+        const toSave = stepsForStorage(rec.steps, { online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null, revealOpp: replaySession.revealOpp });
+        if (toSave) void saveInProgress(rec.gameId, toSave, replaySession.owner);
       }
     }
     // ⭐v6.757 站長回報：積分賽獲勝，回放卻標「敗」。原本只認「第一次看到的結束畫面」；之後對局又繼續（悔棋、伺服器盤面較新）
@@ -7682,12 +7705,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (g.phase === 'game-over' && (_replayFinalizedId !== g.id || (rec.endKey !== undefined && rec.endKey !== _end)) && rec.steps.length > 0) {
       _replayFinalizedId = g.id; rec.endKey = _end;
       const data = finalizeReplay({ rec, finalState: g, online: mode === 'online', seat: (myPlayerIndex === 0 || myPlayerIndex === 1) ? myPlayerIndex : null,
-        ai: aiPlayerIndex !== null, revealOpp: replayRevealsOpponent(rkGame), appVersion: VERSION, now: gameClockNow(),
+        ai: aiPlayerIndex !== null, revealOpp: replaySession.revealOpp, appVersion: VERSION, now: gameClockNow(),
         decks: !_store ? undefined : _replayDecks.gameId === g.id ? { my: _replayDecks.my ?? replayMyDeckName(), opp: _replayDecks.opp } : { my: replayMyDeckName() } });   // ⭐v6.600 勝敗＋雙方牌組   // ⭐v6.565 savedAt＝回放終局格的備用結束時刻，跟盤面同一個時鐘
       // ⭐v6.681（sol 6.2 審查 P2）等寫入確認完成才說「已存」；沒存成要照實說（保留下載鈕）。快速換局時只更新同一份資料的狀態
       if (data) {
         lastSavedReplay = data; lastReplayStored = false; replaySaveState = _store ? 'saving' : 'local';
-        if (_store) { const d = data; void saveReplay(d).then((sid) => { if (lastSavedReplay !== d) return; lastReplayStored = !!sid; replaySaveState = sid ? 'saved' : 'failed'; }, () => { if (lastSavedReplay === d) replaySaveState = 'failed'; }); }
+        if (_store) { const d = data; void saveReplay(d, replaySession.owner).then((sid) => { if (lastSavedReplay !== d) return; lastReplayStored = !!sid; replaySaveState = sid ? 'saved' : 'failed'; }, () => { if (lastSavedReplay === d) replaySaveState = 'failed'; }); }
       }
     }
   }
@@ -7728,7 +7751,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // <<< v6595-tourn-replay-download
   async function refreshReplayList() {
-    replayList = await listReplays();
+    const seq = ++replayListSeq;
+    const owner = replayOwner;
+    const list = await listReplays(owner);
+    if (seq === replayListSeq && owner === replayOwner) replayList = list;
   }
   function openReplayLobby() {
     replayLobbyOpen = true; replayLobbyMsg = '';
@@ -7765,8 +7791,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   $effect(() => {
     // 回到「開始對戰」畫面（mode===null、不在錦標賽頁）就刷新清單；登入狀態改變時也重抓錦標賽那一區
+    const owner = replayOwner;
+    replayList = [];
+    replayShare = readReplayShare(owner);
     if (!atHub) return;
-    const _u = (firebaseUser?.uid ?? '') + '|' + isAnonymous;
+    const _u = owner + '|' + isAnonymous;
     // ⭐v6.778 打完一場、離開房間也會回到這裡 ⇒ 只有換了登入身分才不受 30 秒節流
     untrack(() => { replayLobbyOpen = true; void refreshReplayList(); if (_u !== _myTournFor) { _myTournFor = _u; _myTournAt = 0; } void loadMyTournMatches(); });
     void _u;
@@ -7798,7 +7827,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
     replayLobbyMsg = '';
     replayLoading = true;
     try {
-    const data = await loadReplay(id);
+    if (fromRanked) await auth.authStateReady();
+    const owner = fromRanked ? auth.currentUser?.uid ?? '' : replayOwner;
+    const data = await loadReplay(id, owner);
+    if (owner !== (fromRanked ? auth.currentUser?.uid ?? '' : replayOwner)) return;
     if (!data && fromRanked) { saveRankedNotice('讀不到這份回放（可能已被較新的對戰取代，或瀏覽器資料被清除）'); void goto(base + '/ranked', { replaceState: true }); return; }
     if (!data) { replayLobbyMsg = '讀不到這份復盤（可能已被刪除或瀏覽器資料被清除）'; return; }
     rkReplayBack = fromRanked;
@@ -7807,11 +7839,13 @@ function _setupSelfPending(g: any, seat: number): string | null {
     } finally { replayLoading = false; }
   }
   async function downloadSavedReplay(id: string) {
-    const data = await loadReplay(id);
+    const owner = replayOwner;
+    const data = await loadReplay(id, owner);
+    if (owner !== replayOwner) return;
     if (data) await downloadReplayFile(data); else replayLobbyMsg = '讀不到這份復盤';
   }
   async function removeSavedReplay(id: string) {
-    await deleteReplay(id);
+    await deleteReplay(id, replayOwner);
     await refreshReplayList();
   }
   async function onReplayFileChosen(ev: Event) {
@@ -9239,6 +9273,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   //   v6.171 以前兩者是同一個 ⇒「有動作在途」＝「什麼都不能做」，最長 33 秒（重送窗）。
   //   現在只有**佇列已滿**（前面已經排了 TACT_QUEUE_MAX 個手勢還沒送出）才會真的擋，
   //   而且擋下來一定有文字說明（tActSay ／ TACT_BLOCKED_MSG）。
+  let rankedSurrenderId = $state('');
   const actionSending = $derived(isTournament && tInFlight);
   const actionBusy = $derived(isTournament && tInFlight && tActQueue.length >= TACT_QUEUE_MAX);
 
@@ -9556,6 +9591,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     opts: { fromAI?: boolean } = {}
   ) {
     if (!game || !poolReady) return;
+    if (rankedSurrenderId === game.id) return;
     // v2.276 Phase 3：觀戰者所有 action 都被擋（read-only）
     // ⭐v6.197 改問中央述詞 canAct（fail-closed：認不出座位一律當觀戰者）
     if (!canAct) {
@@ -11098,6 +11134,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (rkReportedFor === rkRoomCode) return;
     rkReportedFor = rkRoomCode;
     const code = rkRoomCode;
+    const owner = replayOwner;
     rkResultGameId = String(g.id ?? '');
     rkResultText = '🏆 積分賽：結算中…';
     const _rpRec = _replayRec?.gameId === String(g.id ?? '') ? _replayRec : null, _rpPart = _replayResumedId === g.id || !(mySeatIdx === 0 || mySeatIdx === 1);   // ⭐v6.764 中途換到另一台裝置 ⇒ 這一台只有前半場
@@ -11111,7 +11148,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           if (r.result?.gameId) rkResultGameId = r.result.gameId;   // 伺服器計的是哪一局就顯示在哪一局
           if (r.result?.scored && r.result.gameId) {   // ⭐v6.757 回放的勝敗以計分結果為準（已存的、結算視窗正要下載的都改）
             if (lastSavedReplay?.meta?.gameId === r.result.gameId) applyReplayResult(lastSavedReplay.meta, r.result.won);
-            void correctReplayResults([{ gameId: r.result.gameId, won: r.result.won }]);
+            void correctReplayResults([{ gameId: r.result.gameId, won: r.result.won }], owner);
           }
           if (r.replay && _rpRec) {   // ⭐v6.762 伺服器說需要 ⇒ 結算後傳一次整場紀錄；離開頁面也照樣傳完，失敗不提示
             const rec = { ..._rpRec, steps: _rpRec.steps.slice() };
@@ -11283,11 +11320,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (!_fpOk && cmRankedAbort('先後攻設定失敗')) return;
     if (!_fpOk) { cmReportFault(); cmHideRoomOverlay(); onlineError = '先後攻設定失敗，請在房間裡確認後按準備'; return; }
     if (cmKind === 'ranked') {   // ⭐v6.761 失敗可能只是回應遺失、其實已經開局 ⇒ 再試一次，仍失敗也不當場離開（會變成丟下已開打的對局）；真的沒開局，60 秒時自動取消
-      if (await setSeatReady(roomCode, true).then(() => true, () => false) || _stale()) return;
-      if (!(await setSeatReady(roomCode, true).then(() => true, () => false)) && !_stale()) cmReportFault();
+      if (await setSeatReady(roomCode, true, readReplayShare(replayOwner)).then(() => true, () => false) || _stale()) return;
+      if (!(await setSeatReady(roomCode, true, readReplayShare(replayOwner)).then(() => true, () => false)) && !_stale()) cmReportFault();
       return;
     }
-    await setSeatReady(roomCode, true).catch((e: any) => { if (_stale()) return; cmReportFault(); cmHideRoomOverlay(); onlineError = e?.message ?? '自動準備失敗，請手動按準備'; });   // ⭐v6.676 已離開 ⇒ 不寫過時的錯誤
+    await setSeatReady(roomCode, true, readReplayShare(replayOwner)).catch((e: any) => { if (_stale()) return; cmReportFault(); cmHideRoomOverlay(); onlineError = e?.message ?? '自動準備失敗，請手動按準備'; });   // ⭐v6.676 已離開 ⇒ 不寫過時的錯誤
   }
   // >>> v6698-ranked-room-pending
   /** ⭐v6.698 建房回報的結果是否「不確定」（伺服器可能已經寫入）：網路問題、伺服器 5xx、伺服器回「確認中」。4xx 的明確拒絕不算。 */
@@ -12425,7 +12462,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   $effect(() => { if (showForfeitConfirm && (!oppInactivityWarn || rkGame) && !rkAwayWarn) showForfeitConfirm = false; });   // 確認視窗開著時對手動了 ⇒ 自動關掉
   async function rkClockTick() {
     const g = game;
-    if (!rkClockOn || !g || rkClockBusy === rkClockGame || !poolReady || isSyncing) return;
+    if (!rkClockOn || !g || rankedSurrenderId === g.id || rkClockBusy === rkClockGame || !poolReady || isSyncing) return;
     if (rkClockRetry.game !== rkClockGame) rkClockRetry = { game: rkClockGame, at: 0, rejects: 0, key: '' };
     if (Date.now() < rkClockRetry.at) return;
     if (getServerClockOffsetMs() === null) return;   // 還沒跟伺服器對過時 ⇒ 不自動操作
@@ -12787,7 +12824,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     const seat = roomData?.seats[mySeatIdx];
     if (!seat) return;
     onlineError = '';
-    try { await setSeatReady(roomCode, !seat.ready); }
+    try { await setSeatReady(roomCode, !seat.ready, readReplayShare(replayOwner)); }
     catch (e: any) { onlineError = e.message ?? '切換準備狀態失敗'; }
   }
 
@@ -12809,13 +12846,43 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   玩家回報「觀戰按離開卻冒出投降」就是走到這裡；上層 onLeave 已分流，這裡是第二道。
     if (!canAct) { if (mode === 'online' && isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); return; }
     const gid = game?.id;
-    if (!(await uiConfirm(rkGame ? '現在離開算輸，會扣積分。確定要投降嗎？' : '中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？', { okText: '投降離開', cancelText: '繼續對戰', danger: true }))) return;
+    const ranked = rkGame;
+    const code = roomCode;
+    const owner = replayOwner;
+    if (gid && rankedSurrenderId === gid) return;
+    if (!(await uiConfirm(rkGame ? '現在離開算輸，會扣積分。確定要投降嗎？' : '中離是不好的行為，訓練家應盡力完成對戰，確定要投降/離開嗎？？？', { okText: rkGame ? '投降並查看結算' : '投降離開', cancelText: '繼續對戰', danger: true }))) return;
     // ⭐v6.715 等待期間這一局可能已經結束或換掉：已經離開對戰就不再動作；局已結束（不能操作）⇒ 照一般離開
-    if (!game || game.id !== gid) return;
+    if (!game || game.id !== gid || roomCode !== code || replayOwner !== owner || rkGame !== ranked) return;
+    if (ranked && game.phase === 'game-over') return;
     if (!canAct) { if (mode === 'online' && isTournSpectator) tLeaveSpectate(); else leaveOnlineGame(); return; }
     // v5.568：錦標賽模式投降 → 伺服器即時判對手勝+晉級，再返回賽事大廳(不走一般 leaveOnlineGame)
     if (isTournament) { tForfeitAndLeave(); return; }
+    if (rkGame && gid) {
+      await surrenderRanked(gid);
+      return;
+    }
     if (game?.id) leaveOnlineGame(game.id);
+  }
+  async function surrenderRanked(gid: string) {
+    const code = roomCode;
+    const owner = replayOwner;
+    const seat = myPlayerIndex;
+    if (rankedSurrenderId === gid || !owner || (seat !== 0 && seat !== 1)) return;
+    rankedSurrenderId = gid;
+    try {
+      // 沿用離房的交易，保留訂閱。只有已確認的終盤才能進入既有結算和存檔流程。
+      const final = await leaveRoom(code, gid);
+      if (roomCode !== code || game?.id !== gid || replayOwner !== owner || myPlayerIndex !== seat || !rkGame) return;
+      if (game.phase === 'game-over') return;
+      if (final?.id === gid && final.phase === 'game-over') game = final;
+      else void uiAlert('尚未確認投降結果，請確認連線後再試。');
+    } catch {
+      if (roomCode === code && game?.id === gid && game.phase !== 'game-over' && owner === replayOwner) {
+        void uiAlert('尚未確認投降結果，請確認連線後再試。');
+      }
+    } finally {
+      if (rankedSurrenderId === gid) rankedSurrenderId = '';
+    }
   }
   async function tForfeitAndLeave() {
     const room = tActiveRoom, uid = firebaseUser?.uid;
@@ -13817,8 +13884,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             </label>
             <p class="tourn-field">報名牌組：<b>{tDeckObj?.name ?? '尚未選擇牌組'}</b></p>
             {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
-            <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
-              <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
+            <p class="tourn-field">先後攻：<b>{coinPrefLabel(tCoinPref)}</b></p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
               <button class="btn-primary tourn-join" onclick={tPropose} disabled={tBusy || !tDeckObj || !tNickname.trim() || !tProposeName.trim()}>{tBusy ? '發起中…' : '📣 確認發起（你會自動報名）'}</button>
               <button class="btn-secondary small" onclick={() => { tProposeOpen = false; tError = ''; }} disabled={tBusy}>取消</button>
@@ -13834,8 +13900,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
                 <p class="tourn-field">報名名稱：<b>{tNickname}</b></p>
                 <p class="tourn-field">報名牌組：<b>{tDeckObj?.name ?? '尚未選擇牌組'}</b></p>
                 {#if (tDeckIssues?.length ?? 0) > 0}<ul class="deck-issue-list">{#each tDeckIssues ?? [] as iss}<li>{iss}</li>{/each}</ul>{/if}
-                <FirstPrefPicker options={FIRST_PREF_TOURN} value={tCoinPref} disabled={tBusy} onpick={(v) => { tCoinPref = v; }} />
-              <p class="tourn-coin-hint">擲硬幣贏的話依此自動安排；輸的話由對手決定。</p>
+                <p class="tourn-field">先後攻：<b>{coinPrefLabel(tCoinPref)}</b></p>
                 <div class="tourn-reg-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
                   <button class="btn-primary tourn-join" onclick={() => (lateJoin ? tLateJoin(ev._id) : tournEnroll(ev._id))} disabled={tBusy || !tDeckObj || !tNickname.trim()}>{tBusy ? (lateJoin ? '補報名中…' : '報名中…') : (lateJoin ? '✅ 確認補報名並直接報到' : '✅ 確認報名（鎖定名稱與牌組）')}</button>
                   <button class="btn-secondary small" onclick={() => { tRegFormEventId = ''; tError = ''; }} disabled={tBusy}>取消</button>
@@ -14544,6 +14609,15 @@ function _setupSelfPending(g: any, seat: number): string | null {
       <!-- ⭐v6.563 站長：直接列出最近的對戰復盤 -->
       <section class="replay-lobby be-card">
         <h3>🎞️ 最近的對戰復盤 <label class="btn-secondary replay-import small">📂 匯入復盤檔<input type="file" accept=".ptcgreplay,.json,application/json,application/octet-stream" onchange={onReplayFileChosen} disabled={hubLocked} hidden /></label></h3>
+        <label class="replay-share">
+          <input type="checkbox" checked={replayShare} disabled={!replayOwner || hubLocked}
+            onchange={(e) => {
+              updateReplayShare(e.currentTarget.checked);
+              e.currentTarget.checked = replayShare;
+            }} />
+          <span>允許對手在復盤查看我的隱藏牌</span>
+        </label>
+        <p class="muted replay-hint">一般對戰與積分賽須雙方都開啟，才能在復盤互看手牌、牌庫順序與獎賞卡。任一方關閉，雙方都只能看自己的隱藏牌。此裝置從下次準備起生效。</p>
         {#if replayLobbyMsg}<p class="replay-msg">{replayLobbyMsg}</p>{/if}
         <h4 class="replay-sub"><button type="button" class="replay-fold-btn" aria-expanded={replayFold.online} onclick={() => toggleReplayFold('online')}><span class="replay-fold-arrow" aria-hidden="true">{replayFold.online ? '▾' : '▸'}</span>🌐 線上連線對戰<span class="muted replay-hint">（{replayList.length} 場）</span></button></h4>
         {#if !replayFold.online}
@@ -14993,6 +15067,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
   </div>
   </div>
   <!-- <<< v6576-notice-stack-end -->
+  {#if game && rankedSurrenderId === game.id && game.phase !== 'game-over'}
+    <div class="ranked-surrender-wait" role="status">正在確認投降結果…</div>
+  {/if}
   {#if showEmptyTurnConfirmation}
     <EndTurnConfirmation busy={actionSending || isSyncing}
       onCancel={() => { emptyTurnConfirmation = null; }} onConfirm={confirmEmptyTurn} />
@@ -15105,7 +15182,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   <!-- ── 頂部資訊列 ── -->
   <header class="battle-header">
     {#if mode === 'online' && !isSpectator}
-      <button class="small-back" onclick={surrenderLeave}>🏳 投降離開</button>
+      <button class="small-back" onclick={surrenderLeave} disabled={!!game && rankedSurrenderId === game.id}>🏳 {rkGame ? '投降並查看結算' : '投降離開'}</button>
     {:else if seatUnknown}
       <button class="small-back" onclick={reloadCasualSeat}>↻ 重新整理</button>
     {:else if mode === 'online' && !isTournSpectator && !isTReplay && !isAdminMode}
@@ -19004,7 +19081,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .tourn-vergate .tvg-ghost { background: transparent; color: #a8bccf; border: 1px solid #46566b; font-weight: 600; font-size: 13.5px; }
   .tourn-still-here .tsh-btn:disabled { opacity: 0.6; cursor: default; }
   .tourn-still-here .tsh-note { margin-top: 8px; font-size: 12px; color: #ffd35a; }
-  .tourn-coin-hint { display: block; color: #889; font-size: 11px; margin-top: 3px; }
   .tourn-chat-input { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid #2a3a2a; }
   .tourn-chat-input input { flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid #4a6a4a; background: #142414; color: #eaf5ea; }
   /* v5.584 進入對戰按鈕：大、橘色漸層、脈動發光，醒目好按 */
@@ -19345,7 +19421,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .mode-cards{ display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin:1.5rem 0; }   /* ⭐v6.563 復盤改成卡片下方的清單，回到兩張卡 */
   /* ⭐v6.560 復盤清單 */
   .replay-lobby{ margin:0 0 1.5rem; padding:1rem; border:1px solid #2a4a2a; border-radius:10px; background:rgba(10,22,10,.6); }
-  .replay-lobby h3{ margin:0 0 .4rem; display:flex; align-items:center; gap:.6rem; }
+  .replay-lobby h3{ margin:0 0 .4rem; display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+  .ranked-surrender-wait{ position:fixed; inset:0; z-index:999; display:grid; place-items:center;
+    background:#07150fcc; color:white; font-size:1.1rem; font-weight:600; }
+  .replay-share{ display:flex; align-items:center; gap:.55rem; min-height:44px; cursor:pointer; }
+  .replay-share input{ flex:none; width:1.15rem; height:1.15rem; accent-color:#216445; }
+  .replay-share + .replay-hint{ margin:0; line-height:1.55; }
   .replay-import{ display:inline-block; cursor:pointer; margin-left:auto; font-weight:normal; font-size:.85rem; }
   .replay-hint{ font-size:.8rem; font-weight:normal; }   /* ⚠ 本元件的 .small 是按鈕樣式（有框），說明文字不可以用 */
   .replay-sub{ margin:.8rem 0 .4rem; font-size:.95rem; display:flex; align-items:baseline; gap:.4rem; flex-wrap:wrap; }
@@ -23905,7 +23986,6 @@ function _setupSelfPending(g: any, seat: number): string | null {
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-vergate .tvg-note { color: #3a4c61; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-vergate .tvg-ghost { color: #2f4458; border: 1px solid #93a4ba; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-still-here .tsh-note { color: #775700; }
-    :global(html[data-theme='light']:not([data-battle-view])) .tourn-coin-hint { color: #5b5b6b; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-chat-input { border-top: 1px solid #b5cab5; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-chat-input input { border: 1px solid #94b694; background: #f5f8f5; color: #0a150a; }
     :global(html[data-theme='light']:not([data-battle-view])) .tourn-enter-btn { color: #000000; border: 2px solid #ffc525; background: linear-gradient(135deg, #ead5cd, #edddc9); }

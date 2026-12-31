@@ -13,6 +13,8 @@
 //   把 viewer-role.ts / 桌機頂欄條件 / 手機直式 isMyTurn / onLeave 分流 /
 //   surrenderLeave / leaveOnlineGame / oraclePollRoom / leaveRoom 這幾段**會被打包出去的
 //   原始碼**切出來、剝掉 TS 型別後**真的跑起來**，斷言的是行為不是字面。
+// Rule 40：先還原 v6.782 的復盤與投降接線，原版守衛逐字驗證，現行流程由 v6782 實跑。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
@@ -23,11 +25,11 @@ import { normEol } from './lib/eol-agnostic.mjs';   // v6.378 C-7
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const R = (p) => normEol(readFileSync(join(ROOT, p), 'utf8'));
 const VR   = R('src/lib/game/viewer-role.ts');
-const PAGE = R('src/routes/game/+page.svelte');
+const PAGE = revertV6782IfPresent('src/routes/game/+page.svelte', R('src/routes/game/+page.svelte'));
 const MOB  = R('src/routes/game/MobilePortraitBattle.svelte');
 const OC   = R('src/lib/game/oracle-client.ts');
-const RO   = R('src/lib/game/room-oracle.ts');
-const RF   = R('src/lib/game/room.ts');
+const RO   = revertV6782IfPresent('src/lib/game/room-oracle.ts', R('src/lib/game/room-oracle.ts'));
+const RF   = revertV6782IfPresent('src/lib/game/room.ts', R('src/lib/game/room.ts'));
 const SRV  = R('oracle-admin/server_admin_patch.js');
 
 let pass = 0; const fails = [];

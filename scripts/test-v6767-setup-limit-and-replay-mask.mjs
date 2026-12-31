@@ -2,6 +2,8 @@
 // v6.767 守衛（server v2.35／admin v2.06）：積分賽開局準備有總時間上限；錦標賽回放伺服器端遮蔽、四個開關；併入 v6.765 複審三項。
 //   站長 2026-12-26：「有人故意拖不放置寶可夢那麼我投降離開又會扣我的積分不公平」「同意 都要做成可以由 admin調整」。
 //   A 伺服器掃描（真的 currentActorSeat）　B 結算　C 畫面倒數　D 錦標賽回放遮蔽　E 開關　F 季末與解除保留　Y HEAD-FAIL　Z 突變
+// Rule 40：先還原 v6.782 的復盤與投降接線，原版守衛逐字驗證，現行流程由 v6782 實跑。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { gzipSync, gunzip, gunzipSync, gzip } from 'node:zlib';
@@ -19,7 +21,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = '9af1b2a22ef48a4ee6bce8743115d41eef6f09e6';   // v6.766
 const rd = (p) => normEol(readFileSync(join(ROOT, p), 'utf8'));
 const F = { srv: 'oracle-admin/server_admin_patch.js', adm: 'oracle-admin/admin.html', page: 'src/routes/game/+page.svelte', idle: 'src/lib/ranked/ranked-idle.ts', pol: 'src/lib/game/replay-policy.ts', tr: 'src/lib/game/replay-tourn.ts', loader: 'src/lib/cards/policy-loader.ts', api: 'src/lib/ranked/ranked-api.ts' };
-const CUR = Object.fromEntries(Object.entries(F).map(([k, p]) => [k, rd(p)]));
+const CUR = Object.fromEntries(Object.entries(F).map(([k, p]) => [k, revertV6782IfPresent(p, rd(p))]));
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); console.log('  ✅ ' + name); pass++; } catch (e) { console.log('  ❌ ' + name + '：' + String(e?.stack ?? e).slice(0, 900)); fail++; } }
 const flush = async (n = 40) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };

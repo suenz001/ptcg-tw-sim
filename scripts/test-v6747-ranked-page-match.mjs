@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // v6.747 守衛：積分賽頁直接配對＋最近 20 場看本機回放（站長 2026-12-22）
 //   A 配對狀態機實跑（假伺服器、假計時器）　B 換頁交接　C 回放　D 伺服器　E 接線　F 手機／桌機版面（Playwright）　G 突變
+// Rule 40：先還原 v6.782 的復盤與投降接線，原版守衛逐字驗證，現行流程由 v6782 實跑。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -13,7 +15,7 @@ import { envSkip } from './lib/env-skip.mjs';
 import { bundlePanel, openPanel, DECK } from './lib/mount-ranked-panel.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const rd = (p) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
+const rd = (p) => revertV6782IfPresent(p, readFileSync(join(ROOT, p), 'utf8'));
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); console.log('  ✅ ' + name); pass++; } catch (e) { console.log('  ❌ ' + name + '：' + String(e?.message ?? e).slice(0, 400)); fail++; } }
 const CLIENT = rd('src/lib/ranked/ranked-match-client.ts'), PANEL = rd('src/lib/ranked/RankedMatchPanel.svelte'), PAGE = rd('src/routes/ranked/+page.svelte'), GAME = rd('src/routes/game/+page.svelte'), DOCK = rd('src/lib/casual-match/MatchDock.svelte'), PICK = rd('src/lib/ui/FirstPrefPicker.svelte');

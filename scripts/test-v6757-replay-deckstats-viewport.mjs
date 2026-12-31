@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // v6.757 守衛（伺服器 v2.28）：回放勝敗跟著真正的結果、牌組戰績分三種、iOS 鍵盤收起後底部選單卡在中間。
 //   R 回放重存　S 用計分結果更正　D 牌組戰績　V iOS 可視範圍　Y HEAD-FAIL　Z 突變
+// Rule 40：先還原 v6.782 的復盤與投降接線，原版守衛逐字驗證，現行流程由 v6782 實跑。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import './lib/v6773-server-globals.mjs';   // v6.773 補丁最上層的共用函式
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +17,7 @@ const BASE = 'c25d8bcb8e33bfe696032fa80221680821ed3da0';   // v6.756
 const norm = (s) => s.replace(/\r\n/g, '\n');
 const FILES = { srv: 'oracle-admin/server_admin_patch.js', page: 'src/routes/game/+page.svelte', store: 'src/lib/game/replay-store.ts', stats: 'src/lib/decks/deck-stats.ts',
   decks: 'src/routes/decks/+page.svelte', ranked: 'src/routes/ranked/+page.svelte', vp: 'src/lib/ios-viewport-fix.ts', layout: 'src/routes/+layout.svelte' };
-const CUR = Object.fromEntries(Object.entries(FILES).map(([k, p]) => [k, norm(readFileSync(join(ROOT, p), 'utf8'))]));
+const CUR = Object.fromEntries(Object.entries(FILES).map(([k, p]) => [k, revertV6782IfPresent(p, readFileSync(join(ROOT, p), 'utf8'))]));
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); console.log('  ✅ ' + name); pass++; } catch (e) { console.log('  ❌ ' + name + '：' + String(e?.stack ?? e).slice(0, 700)); fail++; } }
 const mod = async (contents, dir) => { assert.ok(contents, '沒有這個檔'); const o = await build({ stdin: { contents, loader: 'ts', resolveDir: join(ROOT, dir) }, bundle: true, write: false, format: 'esm', define: { 'import.meta.env': '{"VITE_ORACLE_API_URL":"https://x"}' } }); return import('data:text/javascript;base64,' + Buffer.from(o.outputFiles[0].contents).toString('base64') + '#' + Math.random()); };

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // v6.761 守衛：積分賽雙方都接受之後沒有「離開」，只能進對戰、要走只能投降；對戰沒開成 ⇒ 自動取消回積分賽頁（不扣分）。
 //   A 遮罩按鈕　B 沒開成的各種情況（實跑對戰頁自動配對區塊）　C 投降就是輸　D 一般自動配對不變　Y HEAD-FAIL　Z 突變
+// Rule 40：先還原 v6.782 的復盤與投降接線，原版守衛逐字驗證，現行流程由 v6782 實跑。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -12,7 +14,7 @@ import { readBaseBlob, hasBaseCommit, shallowSkip } from './lib/base-blob.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = 'f77904c402db9e872eba581504ed916e9fadc2e5';   // v6.760
-const PAGE = normEol(readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8'));
+const PAGE = normEol(revertV6782IfPresent('src/routes/game/+page.svelte', readFileSync(join(ROOT, 'src/routes/game/+page.svelte'), 'utf8')));
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); console.log('  ✅ ' + name); pass++; } catch (e) { console.log('  ❌ ' + name + '：' + String(e?.stack ?? e).slice(0, 700)); fail++; } }
 const times = (n) => ({ get: () => n-- > 0, set: () => {}, configurable: true });
@@ -87,7 +89,7 @@ await t('D 一般自動配對不變：套牌失敗、逾時都露出房間畫面
   const b = await enter(PAGE, { kind: 'casual' }); b.room(true); b.room(false); assert.equal(b.left(), 0); b.room(true); await b.clock.advance(61000); assert.equal(b.left(), 0); assert.match(b.A.peek().onlineError, /自動開局逾時/); assert.deepEqual([...a.notice(), ...b.notice()], []);
 });
 /** 對手的開局封包還在路上，我這邊剛好讓出座位 ⇒ 撞版本重做時不可以開成一局對面沒有人的對戰（實跑 room-oracle 的 oracleTx／startGame／releaseLobbySeat 原文）。 */
-const ORA = normEol(readFileSync(join(ROOT, 'src/lib/game/room-oracle.ts'), 'utf8'));
+const ORA = revertV6782IfPresent('src/lib/game/room-oracle.ts', readFileSync(join(ROOT, 'src/lib/game/room-oracle.ts'), 'utf8'));
 async function race(src) {
   const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return src.slice(i, j).replace(/^export /gm, ''); };
   const js = transformSync(cut('async function oracleTx(', '/**\n * ⭐⭐⭐v6.265') + cut('async function oracleTxFlagged(', 'async function getMyUid') + cut('export async function releaseLobbySeat(', '// <<< v6525') + cut('export async function startGame(', 'export async function pushGameState('), { loader: 'ts' }).code;

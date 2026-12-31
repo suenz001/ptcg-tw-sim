@@ -136,6 +136,8 @@ export async function makePlayer(js, server, clock, me, shared) {
     const allDecks = __decks; let cmPlaying = false, onlineLoading = false, friendBusy = false;
     const __st = __S;
     let mySeatIdx = -1; const untrack = (f) => f(); let roomData = null, game = null, roomGone = false, firebaseUser = { uid: 'fbA' };
+    // Rule 40：準備時多帶本機復盤選擇，替身只提供測試帳號的偏好。
+    const replayOwner = firebaseUser.uid, readReplayShare = uid => uid === replayOwner;
     Object.defineProperty(__st, 'roomCodeLive', { get: () => roomCode });
     let roomCode = '', onlineError = '', amIHost = false, onlineStep = 'join';
     async function handleSetDeck() { onlineError = ''; if (__st.deckFail) { onlineError = '設定牌組失敗'; __st.onDeckFail?.(); return false; } __st.deckSet = myDeckId; return true; }

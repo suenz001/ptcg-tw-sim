@@ -151,7 +151,7 @@ async function runAll(srcRoot, pageRaw) {
   } else r.C2 = MISSING;
   // D
   const seat = (() => { const a = page.indexOf('async function cmSeatReady()'); return a < 0 ? '' : page.slice(a, page.indexOf('\n  }\n', a)); })();
-  r.D1 = { deck: /if \(_stale\(\)\) \{ if \(!ok\) onlineError = ''; return; \}/.test(seat), ready: /setSeatReady\(roomCode, true\)\.catch\(\(e: any\) => \{ if \(_stale\(\)\) return;/.test(seat) };
+  r.D1 = { deck: /if \(_stale\(\)\) \{ if \(!ok\) onlineError = ''; return; \}/.test(seat), ready: /setSeatReady\(roomCode, true, readReplayShare\(replayOwner\)\)\.catch\(\(e: any\) => \{ if \(_stale\(\)\) return;/.test(seat) };
   const gj = (() => { const a = page.indexOf('async function cmGuestJoin('); return a < 0 ? '' : page.slice(a, page.indexOf('\n  }\n', a)); })();
   r.D2 = /'對戰位置被別人佔走了，請重新開始自動配對';\s*cmStop\(false, true(?:, 'fail')?\);/.test(gj) && !/cmStop\(\);/.test(gj);
   // E

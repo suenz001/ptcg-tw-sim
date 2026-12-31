@@ -51,7 +51,13 @@
     await readReplays(seq);
   }
   /** 這台瀏覽器存的回放（只讀瀏覽器自己的資料，不發請求）。 */
-  async function readReplays(seq: number) { if (!hist?.length) return; await correctReplayResults(hist.filter((h) => h.state === 'scored')); /* ⭐v6.757 回放標的勝敗跟積分賽紀錄一致 */ const l = await listReplays().catch(() => []); if (seq === loadSeq) replays = rankedReplayMap(l); }
+  async function readReplays(seq: number) {
+    const owner = uid;
+    if (!owner || !hist?.length) return;
+    await correctReplayResults(hist.filter((h) => h.state === 'scored'), owner);
+    const list = await listReplays(owner).catch(() => []);
+    if (seq === loadSeq && owner === uid) replays = rankedReplayMap(list);
+  }
 
   /** ⭐v6.747 只重讀狀態（開放時間到了、或剛才讀失敗）。⚠ 不可用 load()：它會把整頁換成「讀取中」⇒ 配對卡片重建、進行中的配對被取消。 */
   async function recheck() { const seq = loadSeq, st = await readStatus(); if (seq === loadSeq && st) status = st; }
@@ -80,7 +86,7 @@
       const id = logged && u ? u.uid : '';
       if (id === lastUid) return;
       lastUid = id;
-      uid = id; loggedIn = logged;
+      uid = id; loggedIn = logged; replays = new Map();
       void load(logged);
     });
     return () => { if (back) clearTimeout(back); unsub(); mq.removeEventListener('change', onMq); document.removeEventListener('visibilitychange', onVis); loadSeq++; };

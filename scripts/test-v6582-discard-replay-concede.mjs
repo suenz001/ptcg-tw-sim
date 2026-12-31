@@ -333,12 +333,14 @@ else if (chromium) {
         const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
         const dialogs = []; pg.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
         await pg.goto(`http://localhost:${port}/game`, { waitUntil: 'load' });
-        await pg.waitForSelector('.mode-card:not([disabled])', { timeout: 60000 });
-        await pg.click('.mode-card');
-        const sels = pg.locator('main.lobby select');
-        await sels.nth(0).selectOption('__preset_tactic_dragonite__');
-        await sels.nth(1).selectOption('__preset_tactic_gardevoir__');
-        const start = pg.locator('button.btn-primary', { hasText: '開始' });
+        // Rule 40：沿用相同兩副預組，改走 v6.778 的共用選牌列與第二席選牌鈕。
+        await pg.waitForSelector('.be-ai .be-pick', { timeout: 60000 });
+        for (const [button, name] of [['.db-b.main', '超級快龍ex（戰術牌組）'], ['.be-ai .be-pick', '超級沙奈朵ex（戰術牌組）']]) {
+          await pg.locator(button).click();
+          await pg.getByRole('tab', { name: /內建預組/ }).click();
+          await pg.locator('.dp-it', { hasText: name }).click();
+        }
+        const start = pg.locator('.be-ai button.btn-primary');
         await start.waitFor({ state: 'visible', timeout: 30000 });
         for (let i = 0; i < 30 && !(await start.isEnabled()); i++) await pg.waitForTimeout(500);
         await start.click();
@@ -387,6 +389,11 @@ else if (chromium) {
         // E3 認輸（vs AI）⇒ 確認視窗 ⇒ 新局（回到開局、對戰紀錄重來）
         const logBefore = await pg.evaluate(() => document.querySelectorAll('.battle-log .log-entry, .log-line, .battle-log li').length);
         await pg.locator('.concede-restart-btn').click();
+        // Rule 40：v6.715 改成頁內確認，仍須先看到認輸警告才按確認。
+        const confirm = pg.locator('dialog.bd[open]');
+        await confirm.waitFor();
+        dialogs.push(await confirm.innerText());
+        await confirm.getByRole('button', { name: '認輸並重開', exact: true }).click();
         await pg.waitForTimeout(3500);
         const after = await pg.evaluate(() => ({ turn: document.querySelector('.battle-header')?.textContent?.match(/回合\s*(\d+)/)?.[1] ?? null, over: !!document.querySelector('.gameover-modal') }));
         ok('★★★ E3 vs AI 認輸 ⇒ 先問確認、然後直接重新開局（回到第 1 回合、沒有卡在結算畫面）、頁面零錯誤',
@@ -406,7 +413,7 @@ else if (chromium) {
           const ctx = await newCtx(vp);
           const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
           await pg.goto(`http://localhost:${port}/game`, { waitUntil: 'load' });
-          await pg.waitForSelector('.mode-card:not([disabled])', { timeout: 60000 });
+          await pg.waitForSelector('.be-ai .be-pick', { timeout: 60000 });
           await pg.waitForSelector('.replay-lobby', { timeout: 20000 });
           await pg.locator('.replay-lobby input[type=file]').setInputFiles(f);
           await pg.waitForSelector('.treplay-bar, .treplay-mob', { timeout: 30000 });

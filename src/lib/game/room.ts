@@ -33,6 +33,7 @@ import {
 import type { GameState } from './types';
 import type { Card } from '$lib/cards/types';
 // v4.60 checkAndAcceptRestart transaction calls createGame internally
+import { agreedReplayShare } from './replay-policy';
 import { createGame } from './engine';
 import { buildConcededGame } from './concede';   // ⭐v6.582 認輸並提議重新開局（唯一判準）
 import { gameClockNow } from './server-clock';   // ⭐v6.565 棄權／離開的終局紀錄也蓋遊戲時鐘（計時器用它當對局結束時刻；leaf，無循環）
@@ -65,6 +66,8 @@ export interface Seat {
    */
   deckId?: string | null;
   ready: boolean;
+  /** 本局準備時同意對手在復盤查看隱藏牌。舊版未送出時視為未同意。 */
+  replayShare?: boolean;
   /** v3.75：本玩家在贏擲幣時希望先攻 / 後攻 / 隨機（對手看不到自己選什麼）。
    *  預設 'random' — 等同舊版行為。 */
   firstChoicePreference?: 'random' | 'first' | 'second' | 'opponent';
@@ -322,7 +325,7 @@ export async function joinRoom(
   const myEmail = auth.currentUser?.email ?? null;
   const newSeats = seats.map((s, i) => {
     if (i !== targetIdx) return s;
-    return { ...s, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+    return { ...s, replayShare: false, uid, email: myEmail, name: guestName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
   });
 
   await updateDoc(ref, {
@@ -359,10 +362,10 @@ export async function takeSeat(
   const newSeats = seats.map((s, i) => {
     if (i === myIdx) {
       // 清空原座位
-      return { ...s, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+      return { ...s, replayShare: false, uid: null, email: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
     }
     if (i === targetIdx) {
-      return { ...s, uid, email: myEmail, name: myName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
+      return { ...s, replayShare: false, uid, email: myEmail, name: myName, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const };
     }
     return s;
   });
@@ -390,7 +393,7 @@ export async function setSeatDeck(
   if (data.seats[myIdx].role === 'spectator') throw new Error('觀戰位不能設牌組');
 
   const newSeats = data.seats.map((s, i) =>
-    i === myIdx ? { ...s, deckEntries, deckId: deckId ?? null, ready: false } : s
+    i === myIdx ? { ...s, replayShare: false, deckEntries, deckId: deckId ?? null, ready: false } : s
   );
   await updateDoc(ref, { seats: newSeats, memberUids: computeMemberUids(newSeats), updatedAt: serverTimestamp() });
 }
@@ -399,6 +402,7 @@ export async function setSeatDeck(
 export async function setSeatReady(
   roomCode: string,
   ready: boolean,
+  replayShare = false,
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('尚未登入');
@@ -411,12 +415,13 @@ export async function setSeatReady(
   const myIdx = findMySeatIdx(data.seats, uid);
   if (myIdx < 0) throw new Error('你不在此房間');
   if (data.seats[myIdx].role === 'spectator') throw new Error('觀戰位不能準備');
+  if (data.status !== 'lobby' || data.gameState) throw new Error('對戰已開始');
   const seat = data.seats[myIdx];
   if (ready && countDeckCards(seat.deckEntries) !== 60) {
     throw new Error('請先選擇 60 張牌組');
   }
 
-  const newSeats = data.seats.map((s, i) => i === myIdx ? { ...s, ready } : s);
+  const newSeats = data.seats.map((s, i) => i === myIdx ? { ...s, ready, replayShare: ready && replayShare === true } : s);
   await updateDoc(ref, { seats: newSeats, memberUids: computeMemberUids(newSeats), updatedAt: serverTimestamp() });
 }
 
@@ -632,11 +637,11 @@ export async function undoSeat(_roomCode: string, _own: SeatOwn | undefined): Pr
 export async function seatedRoom(_roomCode: string, _own: SeatOwn): Promise<{ room: Room; idx: number } | null> { return null; }
 
 // >>> v6687-firestore-leave
-export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<void> {
+export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promise<GameState | void> {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
   const ref = doc(db, 'rooms', roomCode.toUpperCase());
-  await runTransaction(db, async tx => {
+  return runTransaction(db, async tx => {
     const snap = await tx.get(ref);
     if (!snap.exists() || auth.currentUser?.uid !== uid) return;
     const data = snap.data() as RoomData;
@@ -658,12 +663,12 @@ export async function leaveRoom(roomCode: string, forfeitGameId?: string): Promi
         ],
       };
       tx.update(ref, { gameState: JSON.parse(JSON.stringify(forfeitGame)), status: 'ended', updatedAt: serverTimestamp() });
-      return;
+      return forfeitGame;
     }
     // 以交易當下的座位為準，開打後只清除自己占用的觀戰位。
     if (data.status !== 'lobby' && myIdx < 2) return;
     const newSeats = data.seats.map((s, i) =>
-      i === myIdx ? { ...s, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
+      i === myIdx ? { ...s, replayShare: false, uid: null, name: null, deckEntries: null, deckId: null, ready: false, firstChoicePreference: 'random' as const } : s
     );
     if (data.status === 'lobby' && newSeats.every(s => s.uid === null)) tx.delete(ref);
     else tx.update(ref, { seats: newSeats, memberUids: computeMemberUids(newSeats), updatedAt: serverTimestamp() });
@@ -969,7 +974,7 @@ export async function checkAndAcceptRestart(roomCode: string, pool: Map<string, 
         { firstChoicePreferences: prefs },
       );
       tx.update(ref, {
-        gameState: JSON.parse(JSON.stringify(newGame)),
+        gameState: JSON.parse(JSON.stringify({ ...newGame, replayShared: data.gameState?.replayShared === true })),
         status: 'playing',          // ⭐v6.582 認輸後重開：房間從 'ended' 回到對戰中
         restartProposed: deleteField(),
         restartProposedAt: deleteField(),
@@ -998,6 +1003,8 @@ export async function startGame(
       // 已被對方先寫過 → abort，避免覆蓋對方的 gameState
       if (data.status !== 'lobby') return false;
       if (data.gameState) return false;
+      // 每輪重試都取交易內最新座位，贏得建局的一方也使用這份盤面。
+      gameState.replayShared = agreedReplayShare(data.seats);
       tx.update(ref, {
         gameState: JSON.parse(JSON.stringify(gameState)),
         status: 'playing',

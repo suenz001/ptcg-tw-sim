@@ -94,12 +94,12 @@ export function loadCardPolicyOnce(): Promise<void> {
       ]);
       const snap = await getDoc(doc(db, 'config', 'cardPolicy'));
       if (!snap.exists()) setReplayRevealRankedPref(undefined);   // ⭐v6.767
-      if (!snap.exists()) setReplayRevealOppPref(undefined);   // ⭐v6.560 文件不存在 ⇒ 復盤遮蔽開關回預設（關）
+      if (!snap.exists()) setReplayRevealOppPref(undefined);   // ⭐v6.560 文件不存在 ⇒ 復盤公開由玩家決定
       if (!snap.exists()) { setThumbSourcePref(undefined); writeCache(null); return; }   // ⭐ 負快取：沒有設定也記下來（這是「查到了，就是沒有」）
       const data = snap.data() as (Partial<CardPolicy> & { thumbSource?: unknown }) | undefined;
       // ⭐v6.472 卡圖來源（與合法性無關；不經 setCardPolicy 驗證，讀到什麼記什麼，非 'official' 一律＝縮圖）
       setThumbSourcePref(data?.thumbSource);
-      // ⭐v6.560 線上對戰復盤要不要攤開對手的手牌與獎賞卡（admin 監控開關；預設關）
+      // ⭐v6.560 線上對戰復盤要不要攤開對手的手牌與獎賞卡（後台總開關；未設定由玩家決定）
       setReplayRevealOppPref((data as { replayRevealOpp?: unknown } | undefined)?.replayRevealOpp);
       setReplayRevealRankedPref((data as { replayRevealOppRanked?: unknown } | undefined)?.replayRevealOppRanked);   // ⭐v6.767 積分賽另外設
       const policy: CardPolicy = {

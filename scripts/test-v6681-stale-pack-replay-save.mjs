@@ -165,7 +165,7 @@ async function runB1(srcRoot) {
   for (const m of ['ok', 'abort', 'throw', 'readfail']) {
     const rows = new Map([['old', { id: 'old', meta: { gameId: 'g1', savedAt: 0, kind: 'online' }, gz: new Uint8Array(1), savedAt: 0 }]]);   // 同一局的舊紀錄（會被刪掉換新）
     globalThis.indexedDB = fakeIDB(m, rows);
-    let r; try { r = await RS.saveReplay(data); } catch (e) { r = 'THROW'; }
+    let r; try { r = await RS.saveReplay(data, 'test'); } catch (e) { r = 'THROW'; }
     out.push(m + ':' + (r === null ? 'null' : r === 'THROW' ? 'throw' : 'id') + (m === 'throw' ? (rows.has('old') ? ':kept' : ':lost') : ''));
   }
   delete globalThis.indexedDB;

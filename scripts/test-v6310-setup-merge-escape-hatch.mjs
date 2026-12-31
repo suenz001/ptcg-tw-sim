@@ -27,6 +27,8 @@
  * Run: node scripts/test-v6310-setup-merge-escape-hatch.mjs
  *   沙盒：V6310_BASE=<v6.309 sha> V6310_BASE_OLD=<v6.308 sha> V6310_REPO=<repo> 多跑 HEAD-FAIL 與真舊碼對照。
  */
+// Rule 40：此版另有開局授權接線，歷史守衛使用當時的房間函式。
+import { revertV6782IfPresent } from './lib/revert-v6782-replay-choice.mjs';
 import { execFileSync } from 'node:child_process';
 import { transformSync } from 'esbuild';
 import assert from 'node:assert';
@@ -231,7 +233,7 @@ function firestoreStubs(server, G) {
 async function pushViaOracle(G, oracleSrc) {
   const r = sixSteps(M);
   const server = fakeOracle(clone(r.roomBefore5));
-  const RO = loadCjs(oracleSrc, oracleStubs(server, G));
+  const RO = loadCjs(revertV6782IfPresent('src/lib/game/room-oracle.ts', oracleSrc), oracleStubs(server, G));
   await RO.pushGameState('ROOM', clone(r.S_v2), { mySeat: 0 });
   return { written: server.doc().gameState, r };
 }
@@ -248,7 +250,7 @@ await T('D2 room.ts（Firestore）pushGameState 實跑：tx.update 寫入的 gam
   const r = sixSteps(M);
   let updated = null;
   const server = { doc: () => ({ gameState: clone(r.roomBefore5) }), update: (d) => { updated = d; } };
-  const RF = loadCjs(SRC.fire, firestoreStubs(server, M));
+  const RF = loadCjs(revertV6782IfPresent('src/lib/game/room.ts', SRC.fire), firestoreStubs(server, M));
   await RF.pushGameState('ROOM', clone(r.S_v2), { mySeat: 0 });
   assert.ok(updated, 'room.ts 沒有呼叫 tx.update');
   assertMerged(updated.gameState, r, 'room.ts');
@@ -256,7 +258,7 @@ await T('D2 room.ts（Firestore）pushGameState 實跑：tx.update 寫入的 gam
 await T('D3 觀戰者／不知座位（mySeat null）：原樣寫入（不合併）', async () => {
   const r = sixSteps(M);
   const server = fakeOracle(clone(r.roomBefore5));
-  const RO = loadCjs(SRC.oracle, oracleStubs(server, M));
+  const RO = loadCjs(revertV6782IfPresent('src/lib/game/room-oracle.ts', SRC.oracle), oracleStubs(server, M));
   await RO.pushGameState('ROOM', clone(r.S_v2), { mySeat: null });
   assert.equal(server.doc().gameState.players[1].hand.length, 6);
 });
