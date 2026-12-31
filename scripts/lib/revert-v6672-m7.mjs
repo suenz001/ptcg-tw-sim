@@ -1,6 +1,7 @@
 // v6.672 的精確歷史還原（擴充包 M7「波導探求者」上架），供舊版守衛使用。表由 difflib 產生、驗證逐位元回 7a98371d（v6.671）。
 // 鏈：v6.674 起由 revert-v6674 接在本檔前面；revert-v6671 的 revertV6671IfPresent 會先呼叫本檔。資料層（index.json／card-set-map.json）另有物件層級還原。
 import assert from 'node:assert/strict';
+import { revertV6781IfPresent } from './revert-v6781-local-pack-covers.mjs';
 import { normEol } from './eol-agnostic.mjs';
 import { revertV6674IfPresent } from './revert-v6674-push-readiness.mjs';   // v6.674 由新到舊
 
@@ -14,6 +15,11 @@ const V6671_COUNTS = {"M-P-J": {"cardCount": 152, "supertypeCounts": {"Pokemon":
 const V6672_NOW_COUNTS = {"M-P-J": 167, "M6a": 172};
 /** index.json：拿掉本版插入的 M7 那一筆，M-P-J／M6a 張數三欄回 v6.671（其他筆逐字不動） */
 export function revertV6672Index(idx) {
+  // Rule 40：先用 v6.781 的精確錨點還原封面網址，保留舊守衛的全部欄位逐字比對。
+  const path = 'static/cards/index.json';
+  const current = JSON.stringify(idx, null, 1);
+  const beforeCovers = revertV6781IfPresent(path, current);
+  if (beforeCovers !== current) idx = JSON.parse(beforeCovers);
   if (!idx.some((e) => e.code === 'M7')) return idx;
   // fail-closed（複審 P3-1）：兩筆的現值必須正是本版寫入的張數，否則代表之後又動過 ⇒ 由那一版自己的還原先處理
   for (const [code, n] of Object.entries(V6672_NOW_COUNTS)) {
