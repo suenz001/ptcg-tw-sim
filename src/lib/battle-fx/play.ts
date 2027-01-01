@@ -60,6 +60,13 @@ export function moveFxScale(me: Pick<FxItem, 'height' | 'body' | 'h'>, other: Pi
   return Math.min(FX_MAX_SCALE, (FX_BODY * me.h * ratio) / me.body);
 }
 
+/** ⭐v6.789 一格最大幾 px：素材放大超過 FX_MAX_ZOOM 倍就會糊（站長 2027-01-02：不要為了放大犧牲畫質）。素材畫得越大張，這裡自動跟著變大。 */
+export const FX_MAX_ZOOM = 1.15, FX_MIN_BOX = 320;
+export function moveFxBox(me: Pick<FxItem, 'height' | 'body' | 'w' | 'h'>, other: Pick<FxItem, 'height' | 'body' | 'w' | 'h'> | null | undefined): number {
+  const fit = (x: Pick<FxItem, 'height' | 'body' | 'w' | 'h'>, y: Pick<FxItem, 'height'> | null | undefined) => (Math.max(x.w, x.h) * FX_MAX_ZOOM) / moveFxScale(x, y);
+  return Math.round(Math.max(FX_MIN_BOX, Math.min(fit(me, other), other ? fit(other, me) : Infinity)));
+}
+
 export interface MoveFxSide { cardId: string; item: FxItem | null }
 export interface MoveFxPlan { seat: 0 | 1; move: string; attacker: MoveFxSide & { item: FxItem }; defender: MoveFxSide | null; hit: boolean; faint: boolean;
   /** ⭐v6.788 特效：屬性、射出去還是衝上去、爪斬類、這一下造成的傷害（算不出來＝0）、要不要加重、ex 才有特寫 */ kind: FxKind; shot: boolean; slash: boolean; dmg: number; big: boolean; cutin: boolean; /** 素材倉庫的特效；沒有就用程式內建的 */ effect?: FxEffect | null }

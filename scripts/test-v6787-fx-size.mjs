@@ -60,7 +60,7 @@ if (br) {
     }
   };
   await T('C 畫面上的高度比例、腳底對齊', () => stage(COMP));
-  MUT.push([COMP, ' scale(${moveFxScale(me, other).toFixed(3)})', '', stage], [COMP, 'transform-origin:50% ${(me.anchor[1] / me.h) * 100}%;', '', stage], [COMP, 'place(plan.defender.item, plan.attacker.item)', 'place(plan.defender.item, null)', stage], [COMP, 'def && plan.defender?.item)', 'plan.defender?.item)', stage], [COMP, "(it.facing === 'right') !== left", "(it.facing === 'right') === left", stage], [COMP, "(it.facing === 'right') !== left", '!left', stage]);
+  MUT.push([COMP, ' scale(${moveFxScale(me, other).toFixed(3)})', '', stage], [COMP, 'transform-origin:50% ${(me.anchor[1] / me.h) * 100}%;', '', stage], [COMP, 'place(plan.defender.item, plan.attacker.item)', 'place(plan.defender.item, null)', stage], [COMP, 'place(plan.attacker.item, def && plan.defender?.item)', 'place(plan.attacker.item, plan.defender?.item)', stage], [COMP, "(it.facing === 'right') !== left", "(it.facing === 'right') === left", stage], [COMP, "(it.facing === 'right') !== left", '!left', stage]);
 }
 await T(`M ${MUT.length} 個突變都會紅`, async () => { for (const [s, a, b, f] of MUT) { assert.equal(s.split(a).length, 2, '錨點：' + a); let red = false; try { await f(s.replace(a, () => b)); } catch (e) { if (!(e instanceof assert.AssertionError)) throw e; red = true; } assert.ok(red, '存活：' + a); } });
 if (br) await br.close();
