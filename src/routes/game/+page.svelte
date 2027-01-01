@@ -89,7 +89,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import { runKbdShortcut } from '$lib/game/kbd-shortcuts';   // ⭐v6.488 電腦版鍵盤快捷鍵（預設關閉）
   import KbdShortcutsSetting from '$lib/game/KbdShortcutsSetting.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';   // ⭐v6.507 全站頁首統一
-  import { registerAccountPage, accountPanel, writeAccountCache, readAccountCache, playerNameOf } from '$lib/account/account-store';
+  import { registerAccountPage, accountPanel, accountCache, writeAccountCache, readAccountCache, playerNameOf } from '$lib/account/account-store';
   import { createDmOpener } from '$lib/friends/dm-opener';   // ⭐v6.734 私聊動態載入競態   // ⭐v6.733 帳號列搬到全站帳號區塊
   import { goto } from '$app/navigation';   // v6.284 修：initNotifyNav 的回呼一直呼叫 goto 卻沒 import（ReferenceError 被 try/catch 吞掉 ⇒ 通知點擊導頁靜默失效）
   import type { Card } from '$lib/cards/types';
@@ -147,6 +147,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import AvatarCircle from '$lib/profile/AvatarCircle.svelte';
   import {
     fetchMyProfile,
+    clampAvatarFrame,
     fetchProfileBatch,
     buildSelfProfilePreview,
     fetchPlayerProfileView,
@@ -1875,7 +1876,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       const r = await fetchMyProfile(ctx);
       if (firebaseUser?.uid !== bootUid) return;
       if (r.ok) {
-        syncMyProfileNick(r.data);
+        // 邀請收件碼只跟帳號有關，改名期間仍可使用。
+        if (!r.stale) syncMyProfileNick(r.data);
         // ⭐v6.726 好友邀請進房的收件碼：伺服器用秘密算好發給本人（client 不自己算，別人也算不出來）
         myRoomInviteKey = typeof r.data.roomInviteKey === 'string' ? r.data.roomInviteKey : null;
       }
@@ -2042,6 +2044,19 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   let myDeckId    = $state('');           // 在房間內選牌組用
   // 訪客當場綁定 Google 時 onAuthStateChanged 不一定會再叫一次 ⇒ 看登入狀態，變成會員就收掉訪客名稱
+  // 同帳號在另一個分頁改名時，沿用既有的本機同步，不再查名片。
+  $effect(() => {
+    const c = $accountCache;
+    if (firebaseUser && !isAnonymous && c?.uid === firebaseUser.uid && !c.anon && c.nick) {
+      myName = c.nick;
+      untrack(() => {
+        if (profileSelf) {
+          profileSelf.nick = c.nick;
+          profileSelf.avatarFrame = clampAvatarFrame(c.frame);
+        }
+      });
+    }
+  });
   $effect(() => { const u = firebaseUser?.uid; if (!u && !authInitializing) untrack(() => useGuestName(true)); else if (u && !isAnonymous) untrack(() => { useGuestName(false); myName = playerNameOf(u); }); });
   /** 名片還在路上 ⇒ 等它回來再進房、報名（最多 2 秒），免得用到暫時的名稱。 */
   let _profileBoot: Promise<void> | null = null;
@@ -11072,7 +11087,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let rkHandoffWait = $state((rkEntryUrl || cmEntryUrl) && casualMatchAvailable() && hasRankedHandoff(Date.now()));   // 一打開就蓋住畫面，等登入狀態回來（約一秒內）
   let rkHandoffTimer: ReturnType<typeof setTimeout> | undefined, rkLateCid: string | null = null;
   /** 積分賽頁排隊用的那一副（已核對過雲端版本）。本機那份可能是舊的、之後的雲端同步也會整份換掉 decks ⇒ 這一輪配對套牌只認這一副。 */
-  let rkHandoffDeck: { gen: number; deck: Deck } | null = null;
+  let rkHandoffDeck: { gen: number; deck: Deck; name: string } | null = null;
   /** ⭐v6.755 雙方都接受時人就在對戰頁 ⇒ 原地接手，不必重新載入；正在看回放、觀戰、錦標賽 ⇒ 不接（由管理員整頁換過去）。 */
   function cmHostHere(h: RankedHandoff): boolean {
     if (isTournament || isTReplay || game || onlineStep === 'room' || localStarting || replayLoading || rkHandoffWait || !firebaseUser || firebaseUser.uid !== h.uid) return false;
@@ -11099,11 +11114,12 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function cmTakeOver(h: RankedHandoff) {
     rkAutoOpened = true;
     cmEntering = false;
-    myName = h.name; cmDeckId = h.deckId; cmFirstPref = h.firstPref; cmKind = h.kind ?? 'ranked'; cmFormKind = cmKind;
+    cmDeckId = h.deckId; cmFirstPref = h.firstPref; cmKind = h.kind ?? 'ranked'; cmFormKind = cmKind;
     cmError = ''; cmNotice = '';
     const gen = ++cmGen;
     cmFlow = newMatchFlow(h.cid); cmFlowJoined = !!h.cid;   // ⭐v6.752 之後的請求都綁這個帳號；⭐v6.753 流程代號接著積分賽頁那一輪用
-    rkHandoffDeck = { gen, deck: h.deck };
+    // 配對沿用排隊時的暱稱，避免舊快照覆蓋大廳名稱。
+    rkHandoffDeck = { gen, deck: h.deck, name: h.name };
     cmApply(h.view, gen, ++cmReqSeq);
   }
   // ⭐v6.694 積分賽房的對局「雙方都完成開局」⇒ 登記一次（伺服器鎖定第一次正式開局的對局，之後換局不計分）
@@ -11211,7 +11227,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     cmView = v;
     // ⭐v6.755 對手沒開成房，伺服器讓我回到佇列 ⇒ 交回全站的管理員繼續排（可以離開這一頁），等待時間不變
     if ((v.state === 'searching' || v.state === 'found') && rkHandoffDeck) {
-      const _m = { uid: firebaseUser?.uid ?? '', deck: rkHandoffDeck.deck, name: myName.trim(), firstPref: cmFirstPref }, _k = cmKind, _f = cmFlow;
+      const _m = { uid: firebaseUser?.uid ?? '', deck: rkHandoffDeck.deck, name: rkHandoffDeck.name, firstPref: cmFirstPref }, _k = cmKind, _f = cmFlow;
       cmGen++; cmClearTimer(); cmPollSlot.drop(); cmHideRoomOverlay(); cmView = null; cmEntering = false; rkOppTier = null;
       matchHub.adopt(_k, _m, v, _f);
       return;
@@ -11342,7 +11358,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     cmEntering = true;
     try {
       const _oldRooms = myOldRooms.slice();
-      const code = await createRoom(casualMatchRoomName(myName.trim(), v.opponentNick ?? '', cmKind), myName.trim(), false, true, { autoMatch: true });
+      const name = rkHandoffDeck?.gen === gen ? rkHandoffDeck.name : myName.trim();
+      const code = await createRoom(casualMatchRoomName(name, v.opponentNick ?? '', cmKind), name, false, true, { autoMatch: true });
       if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }
       let seq = ++cmReqSeq;
       // >>> v6698-ranked-room-pending
@@ -11425,7 +11442,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
       if (gen !== cmGen) return;
       try {
         const _oldRooms = myOldRooms.slice();
-        const _joined = await joinRoom(code, myName.trim());
+        const name = rkHandoffDeck?.gen === gen ? rkHandoffDeck.name : myName.trim();
+        const _joined = await joinRoom(code, name);
         if (gen !== cmGen) { leaveRoom(code).catch(() => { /* noop */ }); return; }
         // 審查 P3-3：一定要坐在對戰位 P2（座位 1）；被別人搶先坐走 ⇒ 離房並提示（不要變成觀戰）
         // >>> v6687-match-guest-identity

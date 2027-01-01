@@ -489,7 +489,8 @@ function hostHarness(src, kind, replies, fallback, onReport) {
     + (src.match(/\n {2}const CM_RANKED_CONFIRMING = '[^']*';/) || [''])[0];   // Rule 40（v6.700）：次數上限改成絕對期限 CM_RANKED_CONFIRM_MS
   const code = transformSync(triesLine + '\n' + names.map((n) => getFn(src, n)).join('\n') + '\nreturnApi({ cmHostCreate, bump: () => { cmGen++; }, err: () => cmError });', { loader: 'ts' }).code;
   const init = "let __now=1000000;const Date={now:()=>__now};let cmRankedConfirm=null,cmFlow;\n"   // Rule 40（v6.700）：假時鐘（等待會推進時間）
-    + "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='',cmHostWaitTimer=null,roomData=null,onlineError='';\n"
+    // Rule 40：原情境為普通配對，沒有跨頁交接快照，仍須實跑原本的進房與取消判準。
+    + "let rkHandoffDeck=null,cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='',cmHostWaitTimer=null,roomData=null,onlineError='';\n"
     + "const events=[],rec=(k)=>(...a)=>{events.push([k,...a]);return Promise.resolve();};\n"
     + "const createRoom=(...a)=>{events.push(['createRoom']);return Promise.resolve('RK12');};\n"
     + "const casualMatchRoomName=(a,b)=>a+' vs '+b;\n"

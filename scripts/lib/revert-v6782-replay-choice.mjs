@@ -1,5 +1,6 @@
 // v6.782 還原表：按 v6.781 的 Git blob 逐段比對，還原後逐字驗證。
 import assert from 'node:assert/strict';
+import { revertV6783IfPresent } from './revert-v6783-profile-nick.mjs';
 import { normEol } from './eol-agnostic.mjs';
 
 export const V6782_EDITS = {
@@ -426,7 +427,7 @@ export const V6782_EDITS = {
 
 export function revertV6782IfPresent(path, source) {
   const edit = V6782_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6783IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     assert.equal(text.split(from).length, 2, 'v6782 還原錨點：' + path);

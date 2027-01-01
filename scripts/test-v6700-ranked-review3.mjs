@@ -563,7 +563,8 @@ function fe(src, { kind = 'ranked', reply, cost = () => 0, onDelay } = {}) {
   const init = "let __now=0,__seq=0;const __timers=[];const Date={now:()=>__now};\n"
     + "const setTimeout=(f,t)=>{const id=++__seq;__timers.push({id,at:__now+Math.max(0,t||0),f,t});if(options.onDelay)options.onDelay(t,api,__now);return id;};\n"
     + "const clearTimeout=(id)=>{const i=__timers.findIndex((x)=>x.id===id);if(i>=0)__timers.splice(i,1);};\n"
-    + "let cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='menu',cmHostWaitTimer=null,roomData=null,onlineError='',cmRoomOverlay=null,cmOverlayTimer=null,cmRankedConfirm=null,cmFlow;const cmReportFault=()=>{};\n"
+    // Rule 40：原情境為普通配對，沒有跨頁交接快照，仍須實跑原本的進房與取消判準。
+    + "let rkHandoffDeck=null,cmGen=1,cmKind=options.kind,cmEntering=false,myOldRooms=[],myName='Player',cmReqSeq=0,cmAppliedSeq=0,cmView=null,cmError='',roomCode='',rkRoomCode='',rkResultText='',rkResultGameId='',amIHost=false,onlineStep='menu',cmHostWaitTimer=null,roomData=null,onlineError='',cmRoomOverlay=null,cmOverlayTimer=null,cmRankedConfirm=null,cmFlow;const cmReportFault=()=>{};\n"
     + "const events=[],rec=(k)=>(...a)=>{events.push([k,__now,...a]);return Promise.resolve();};\n"
     + "const createRoom=()=>{events.push(['createRoom',__now]);return Promise.resolve('RK12');};\n"
     + "const casualMatchRoomName=(a,b)=>a+' vs '+b;\n"

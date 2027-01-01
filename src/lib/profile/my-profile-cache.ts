@@ -24,5 +24,5 @@ async function read(uid: string, has: () => boolean): Promise<void> {
   if (!ctx?.token || ctx.uid !== uid) return;
   const r = await fetchMyProfile(ctx);
   // 讀取期間換了帳號或登出 ⇒ 不寫（不可把舊帳號寫回來）；期間剛存好新名片 ⇒ 也不寫（不可用舊資料蓋回去）
-  if (r.ok && !has() && (await friendsCtxFromAuth())?.uid === uid) cacheMyProfile(uid, r.data);
+  if (r.ok && !r.stale && !has() && (await friendsCtxFromAuth())?.uid === uid && !has()) cacheMyProfile(uid, r.data);
 }

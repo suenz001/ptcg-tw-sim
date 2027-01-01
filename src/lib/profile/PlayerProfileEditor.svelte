@@ -10,6 +10,9 @@
   import { cardThumb } from '$lib/cards/thumb';
   import { retryImg } from '$lib/img-retry';
   import { loadDecks } from '$lib/decks/storage';
+  import { get } from 'svelte/store';
+  import { accountCache, writeAccountCache } from '$lib/account/account-store';
+  import { cacheMyProfile } from './my-profile-cache';
   import AvatarCircle from './AvatarCircle.svelte';
   import PlayerProfileModal from './PlayerProfileModal.svelte';
   import {
@@ -193,6 +196,10 @@
         loadErr = res.message;
         return;
       }
+      if (res.stale) {
+        loadErr = '暱稱已更新，請重新開啟名片。';
+        return;
+      }
       const p = res.data;
       serverProfile = p;
       nick = p.nick || '';
@@ -245,7 +252,12 @@
         showOfficialCrowns,
         showCommunityCrowns,
       });
-      if (!active) return;
+      // 名片已寫入伺服器，即使面板已關閉，也要讓同一帳號的下一場用新名。
+      const current = get(accountCache);
+      if (!active) {
+        if (res.ok && current?.uid === ctx.uid && !current.anon) cacheMyProfile(ctx.uid, res.data);
+        return;
+      }
       if (!res.ok) {
         saveMsg = res.message;
         return;
@@ -263,6 +275,8 @@
       showCommunityCrowns = p.showCommunityCrowns !== false;
       saveOk = true;
       saveMsg = '✅ 已儲存個人名片';
+      // 名片已儲存，先同步暱稱。關閉面板或外框儲存失敗也不影響改名。
+      onsaved?.(p);
       // ⭐v6.743 外框選擇有變才送（每人 2 秒 1 次）；送失敗不影響名片本身已儲存
       if (rkReady) {
         // ⭐v6.744（Sol 審查 P2-7）送出的是呼叫當下的選擇；等回應期間玩家又改選 ⇒ 只把送出去的標成已儲存，改選的下次儲存照樣會送
@@ -271,12 +285,16 @@
         if (r.sent && r.res.ok) {
           rkSaved = r.saved; rkAdmin = r.res.adminFrame;
           serverProfile = { ...p, avatarFrame: clampAvatarFrame(r.res.avatarFrame) };
+          // 外框回應可能晚於另一個分頁的改名，只更新外框。
+          const latest = get(accountCache);
+          if (latest?.uid === ctx.uid && !latest.anon) {
+            writeAccountCache({ uid: ctx.uid, frame: serverProfile.avatarFrame });
+          }
         } else if (r.sent) {
           saveOk = false;
           saveMsg = '名片已儲存，但外框沒有套用：' + r.res.error;
         }
       }
-      onsaved?.(serverProfile ?? p);
     } finally {
       saving = false;
     }

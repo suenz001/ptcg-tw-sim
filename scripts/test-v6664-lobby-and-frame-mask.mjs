@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build as esbuildBuild, transformSync } from 'esbuild';
 import { compile as svelteCompile } from 'svelte/compiler';
+import { revertV6783IfPresent } from './lib/revert-v6783-profile-nick.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
 import { pwChromium, pwLaunchWith } from './lib/pw.mjs';
@@ -35,7 +36,11 @@ const GAME_PATH = 'src/routes/game/+page.svelte';
 const ADMIN_PATH = 'oracle-admin/admin.html';
 const CHLOG_PATH = 'static/changelog.html';
 
-const read = (rel) => normEol(readFileSync(join(ROOT, rel), 'utf8'));
+// Rule 40：舊版名片測試使用當時的模組介面，保留原有頭像與外框斷言；新同步流程由 v6783 實跑。
+const read = (rel) => {
+  const source = normEol(readFileSync(join(ROOT, rel), 'utf8'));
+  return rel.startsWith('src/lib/profile/') ? revertV6783IfPresent(rel, source) : source;
+};
 
 let pass = 0;
 let fail = 0;

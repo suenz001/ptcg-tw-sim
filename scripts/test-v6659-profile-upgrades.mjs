@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { build, transformSync } from 'esbuild';
 import { compile } from 'svelte/compiler';
 import { hasBaseCommit, readBaseBlob, shallowSkip } from './lib/base-blob.mjs';
+import { revertV6783IfPresent } from './lib/revert-v6783-profile-nick.mjs';
 import { normEol } from './lib/eol-agnostic.mjs';
 import { pwChromium, pwLaunchWith } from './lib/pw.mjs';
 import { revertV6659IfPresent, V6659_PAIRS } from './lib/revert-v6659-profile-upgrades.mjs';
@@ -45,7 +46,11 @@ const SRV_PATH = 'oracle-admin/server_admin_patch.js';
 const ADMIN_PATH = 'oracle-admin/admin.html';
 const CHLOG_PATH = 'static/changelog.html';
 
-const read = (rel) => normEol(readFileSync(join(ROOT, rel), 'utf8'));
+// Rule 40：舊版名片測試使用當時的模組介面，保留原有頭像與外框斷言；新同步流程由 v6783 實跑。
+const read = (rel) => {
+  const source = normEol(readFileSync(join(ROOT, rel), 'utf8'));
+  return rel.startsWith('src/lib/profile/') ? revertV6783IfPresent(rel, source) : source;
+};
 
 let pass = 0, fail = 0;
 const T = async (name, fn) => {
