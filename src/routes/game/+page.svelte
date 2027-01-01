@@ -9638,7 +9638,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   $effect(() => { if (moveFxHere) void loadApprovedFx().then((m) => { moveFxReady = m.size; }); });
   $effect(() => {   // 寶可夢上場就先載牠的圖
     if (!moveFxHere || !moveFxReady || !game) return;
-    for (const p of game.players) for (const c of [p.active, ...p.bench]) { const it = c && approvedFx().get(pool.get(c.cardId)?.name ?? ''); if (it) preloadFx(it); }
+    for (const p of game.players) for (const c of [p.active, ...p.bench]) { const it = c && approvedFx().get(pool.get(c.cardId)?.name ?? ''); if (it) preloadFx(it, pool.get(c.cardId)); }
   });
   $effect(() => { void game; if (moveFxHold) moveFx?.finish(); });   // 播到一半換局、返回、悔棋 ⇒ 立刻停
   /** 玩家開著設定、卡片放大或確認視窗 ⇒ 不蓋上去 */

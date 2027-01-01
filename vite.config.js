@@ -62,7 +62,7 @@ export function cardDataHashes(root = __dirname) {
 // v6.772 對戰引擎＋卡片效果獨立成一個檔：沒動引擎的版本，檔名（內容雜湊）不變 ⇒ 玩家更新時不用重抓那 1.5MB。
 //   BATTLE_SHARED＝引擎和其他頁（卡牌、牌組…）都用到的模組，要另放一檔，否則其他頁會被迫載入整包引擎。
 //   清單由 scripts/test-v6772-ui-and-chunks.mjs 用實際的匯入關係核對，多了少了都會紅。
-export const BATTLE_SHARED = ['cards/energy', 'cards/visibility', 'decks/cardIdMigration', 'game/selection-filter', 'game/types'];
+export const BATTLE_SHARED = ['cards/energy', 'cards/visibility', 'decks/cardIdMigration', 'game/attack-gate', 'game/selection-filter', 'game/types'];
 //   LAYOUT_SHARED＝引擎和每一頁（含首頁）的版型都用到的。只放零匯入的小模組：放了會匯入 svelte 的，整包執行環境會被拉進來，
 //   之後畫面一改、這檔的檔名就變，引擎（匯入這檔）也跟著變，玩家又要重抓。
 export const LAYOUT_SHARED = ['game/modal-slots', 'game/server-clock'];

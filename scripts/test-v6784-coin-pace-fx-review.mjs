@@ -93,12 +93,12 @@ if (browser) {
   const STUB = {
     'firebase/auth': 'export const onAuthStateChanged = (_, f) => { f(T.user); return () => {}; };', '$lib/firebase': 'export const auth = {}, db = {};', '$app/paths': "export const base = '/b';", '$lib/img-retry': 'export const retryImg = () => {};',
     'firebase/firestore': "export const deleteField = () => '__del'; export const doc = (_, a, b) => a + '/' + b; export const getDoc = async (p) => { T.reads.push(p); if (T.noRead) throw new Error('x'); return { data: () => T.review }; }; export const setDoc = async (p, d, o) => { if (T.fail) throw new Error('permission-denied'); T.writes.push([p, d, o]); };",
-    '$lib/cards/pool': "export const loadAllSetsSettled = async () => [{ supertype: 'Pokemon', name: '超級噴火龍Xex', imageUrl: T.png(10, 14) }];",
+    '$lib/cards/pool': "export const loadAllSetsSettled = async () => [{ supertype: 'Pokemon', name: '超級噴火龍Xex', imageUrl: T.png(10, 14), subtype: 'ex', pokemonType: 'Fire', attacks: [{ name: '烈獄狂火X', damage: '130' }] }];",
   };
   const bundleAdmin = async (ADM) => (await build({ stdin: { contents: "import { mount } from 'svelte'; import P from 'virtual:page'; window.__mount = () => mount(P, { target: document.body });", resolveDir: ROOT, loader: 'js' }, bundle: true, write: false, format: 'iife', logLevel: 'silent', conditions: ['browser'],
     plugins: [{ name: 'x', setup(b) {
       b.onResolve({ filter: /^virtual:page$/ }, () => ({ path: 'p.svelte', namespace: 'p' })); b.onLoad({ filter: /.*/, namespace: 'p' }, () => ({ contents: compile(ADM, { generate: 'client', filename: 'p.svelte', css: 'injected' }).js.code, loader: 'js', resolveDir: ROOT }));
-      b.onResolve({ filter: /^(firebase\/|\$lib\/|\$app\/)/ }, (a) => (STUB[a.path] ? { path: a.path, namespace: 's' } : { path: join(ROOT, 'src/lib', a.path.slice(5) + '.ts') })); b.onLoad({ filter: /.*/, namespace: 's' }, (a) => ({ contents: 'const T = window.T;' + STUB[a.path], loader: 'js' }));
+      b.onResolve({ filter: /^(firebase\/|\$lib\/|\$app\/)/ }, (a) => (STUB[a.path] ? { path: a.path, namespace: 's' } : { path: join(ROOT, 'src/lib', a.path.slice(5) + (a.path.endsWith('.svelte') ? '' : '.ts')) })); b.onLoad({ filter: /\.svelte$/, namespace: 'file' }, (a) => ({ contents: compile(readFileSync(a.path, 'utf8'), { generate: 'client', filename: a.path, css: 'injected' }).js.code, loader: 'js', resolveDir: dirname(a.path) })); b.onLoad({ filter: /.*/, namespace: 's' }, (a) => ({ contents: 'const T = window.T;' + STUB[a.path], loader: 'js' }));
     } }] })).outputFiles[0].text;
   const CODE = await bundleAdmin(ADM);
   const open = async (o = {}) => {
@@ -138,6 +138,13 @@ if (browser) {
   await T('C7 沒看過、有動作壞掉 ⇒ 不能通過；突變會紅', async () => { await gate(); const a = 'sel.actions.every((a) => sheets[a.name]?.img && !sheets[a.name].err)'; assert.ok(ADM.includes(a)); const badCode = await bundleAdmin(ADM.replace(a, 'true')); await assert.rejects(() => gate(badCode), assert.AssertionError); });
   await T('C8 讀不到之前的檢查結果要一直看得到；登入連結帶站台前綴', async () => { await use({ noRead: true }, async (h) => { await h.pg.locator('.list button').first().click(); assert.match(await h.text(), /讀不到之前的檢查結果/); }); await use({ user: null }, async (h) => assert.equal(await h.pg.locator('a[href="/b/decks"]').count(), 1)); });
   await T('C9 退件後重新上傳、按重新讀取 ⇒ 舊原因清掉', () => { const index = good(); return use({ index }, async (h) => { await h.pg.getByLabel('要重畫的原因').fill('尾巴畫錯'); await h.pg.locator('button.no').click(); await h.pg.waitForTimeout(100); index.items['mega-x'].rev = 3; await h.pg.getByRole('button', { name: '重新讀取' }).click(); await h.pg.waitForTimeout(400); assert.match(await h.text(), /rev 3/); assert.equal(await h.pg.getByLabel('要重畫的原因').inputValue(), ''); }); });
+  // ⭐v6.788 特效也在這一頁檢查，寶可夢與特效都可以試播對戰裡的演出
+  const withFx = () => ({ ...good(), effects: { 'fire-blast': { name: '火焰爆炸', rev: 2, sig: 'abcdef012345', types: ['Fire'], layers: [{ file: 'evolve.webp', cell: [64, 48], frames: 30, cols: 6, fps: 30, at: 'hit' }] }, broken: { name: '壞的', rev: 1, sig: 'abcdef012345', moves: ['咬'], layers: [{ file: '../a.webp' }] } } });
+  await T('C10 特效：列在清單、可以通過、資料錯的不能通過；試播播得完', () => use({ index: withFx() }, async (h) => {
+    const b = h.pg.locator('.list button'); assert.equal(await b.count(), 3); await h.pg.getByRole('button', { name: '▶ 烈獄狂火X' }).click(); await h.pg.waitForSelector('.move-fx', { timeout: 4000 }); await h.pg.waitForSelector('.move-fx', { state: 'detached', timeout: 6000 });
+    await b.nth(1).click(); assert.match(await h.text(), /Fire 屬性全部/); await h.pg.getByRole('button', { name: /▶ 超級噴火龍Xex・烈獄狂火X/ }).click(); await h.pg.waitForSelector('.move-fx .dmg', { timeout: 6000 }); assert.equal(await h.pg.locator('.move-fx .dmg').innerText(), '-130'); await h.pg.waitForSelector('.move-fx', { state: 'detached', timeout: 6000 });
+    await h.pg.locator('button.ok').click(); await h.pg.waitForTimeout(100); const w = (await h.T()).writes[0][1].items['fx_fire-blast']; assert.deepEqual([w.v, w.rev, w.sig], ['pass', 2, 'abcdef012345']); await b.nth(2).click(); assert.ok(await h.pg.locator('button.ok').isDisabled()); assert.match(await h.text(), /第 1 層的資料不對/);
+  }));
   await T('C6 手機 360 寬不會左右滑', () => use({ w: 360 }, async (h) => { const d = await h.pg.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert.ok(d[0] <= d[1], d.join()); }));
   await browser.close();
 }

@@ -4,7 +4,7 @@
  *   動作種類與幀數都由目錄決定 ⇒ 增加幀數、增加動作不用改程式。
  */
 export const FX_BASE = 'https://suenz001.github.io/ptcg-tw-sim-fx/';
-export const FX_MAX_FRAMES = 60, FX_MAX_CELL = 1024, FX_MAX_SHEET = 4096;
+export const FX_MAX_FRAMES = 60, FX_MAX_CELL = 1024, FX_MAX_SHEET = 4096, /** 一個特效全部圖層的像素（解碼後約 48MB，再大低階手機會當掉） */ FX_MAX_EFFECT_PX = 12e6;
 
 export interface FxAction { name: string; file: string; url: string; frames: number; cols: number; rows: number; fps: number; hit: number | null; loop: boolean }
 export interface FxItem {
@@ -12,6 +12,10 @@ export interface FxItem {
   /** 官方身高（公尺）與身體在圖裡的 px（上傳工具量的）；沒有就照原圖大小 */ height: number | null; body: number | null;
   actions: FxAction[]; errors: string[];
 }
+/** 檔名只准同資料夾內的單一檔名 */
+const FILE_OK = /^[a-z0-9][a-z0-9-]*\.(webp|png)$/;
+/** 換圖就換網址，不會看到舊圖 */
+const fileUrl = (dir: string, file: string, rev: number, sig: string): string => `${FX_BASE}${dir}/${file}?r=${rev}-${/^[0-9a-f]+$/.test(sig) ? sig : 0}`;
 const int = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -36,11 +40,11 @@ export function parseFxIndex(raw: unknown): { items: FxItem[]; error: string } {
       const a = (av && typeof av === 'object' ? av : {}) as Record<string, unknown>;
       const frames = int(a.frames, 1, FX_MAX_FRAMES), cols = int(a.cols, 1, FX_MAX_FRAMES), fps = int(a.fps, 1, 60), file = str(a.file, 80);
       // 檔名只准同資料夾內的單一檔名：不可以指到別的網址或上層
-      if (!/^[a-z][a-z0-9-]{0,23}$/.test(an2) || !/^[a-z0-9][a-z0-9-]*\.(webp|png)$/.test(file) || frames === null || cols === null || fps === null) { errors.push(`動作 ${an2.slice(0, 24)} 的資料不對`); continue; }
+      if (!/^[a-z][a-z0-9-]{0,23}$/.test(an2) || !FILE_OK.test(file) || frames === null || cols === null || fps === null) { errors.push(`動作 ${an2.slice(0, 24)} 的資料不對`); continue; }
       const rows = Math.ceil(frames / cols);
       if (cols * w > FX_MAX_SHEET || rows * h > FX_MAX_SHEET) errors.push(`動作 ${an2} 的大圖超過 ${FX_MAX_SHEET}px`);
       const hit = a.hit === undefined || a.hit === null ? null : int(a.hit, 1, frames); if (a.hit != null && hit === null) errors.push(`動作 ${an2} 的 hit 超出幀數`);
-      actions.push({ name: an2, file, url: `${FX_BASE}fx/${key}/${file}?r=${rev}-${/^[0-9a-f]+$/.test(sig) ? sig : 0}`, frames, cols, rows, fps, hit, loop: a.loop === true });
+      actions.push({ name: an2, file, url: fileUrl(`fx/${key}`, file, rev, sig), frames, cols, rows, fps, hit, loop: a.loop === true });
     }
     if (!actions.some((a) => a.name === 'attack')) errors.push('沒有 attack 動作'); if (!actions.some((a) => a.name === 'hurt')) errors.push('沒有 hurt 動作');
     const height = typeof d.height === 'number' && d.height >= 0.1 && d.height <= 100 ? d.height : null, body = int(d.body, 8, FX_MAX_CELL);
@@ -48,6 +52,41 @@ export function parseFxIndex(raw: unknown): { items: FxItem[]; error: string } {
   }
   return { items, error: '' };
 }
+
+/**
+ * ⭐v6.788 特效也是素材倉庫的資料（站長 2027-01-02：以後特效能叫小秘書改，要保留擴充性）。
+ *   用在哪裡：moves「卡名|招式」或「招式」、types 屬性；愈明確的優先。沒有對應的就用程式內建的特效。
+ *   圖層：什麼時候（蓄力 charge／飛過去 shot／打中 hit）、放在誰身上、多大、怎麼疊。設定寫錯就整個不用，不影響對戰。
+ */
+export interface FxLayer { file: string; url: string; w: number; h: number; frames: number; cols: number; rows: number; fps: number; at: 'charge' | 'shot' | 'hit'; on: 'attacker' | 'target' | 'ground' | 'screen'; scale: number; dx: number; dy: number; delay: number; add: boolean; loop: boolean }
+export interface FxStyle { /** 主色、亮色、深色 */ colors: [string, string, string] | null; mode: 'shot' | 'rush' | 'still' | null; slash: boolean | null; /** 定格毫秒 */ stop: number | null; /** 震動 px */ shake: number | null; /** false＝不要程式內建的打擊特效 */ builtin: boolean }
+export interface FxEffect { /** 前面有 fx_，不會跟寶可夢的代號重複 */ key: string; name: string; rev: number; sig: string; note: string; types: string[]; moves: string[]; style: FxStyle; layers: FxLayer[]; errors: string[] }
+const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && v >= lo && v <= hi ? v : null);
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const one = <T extends string>(v: unknown, all: readonly T[]): T | null => (all.includes(v as T) ? (v as T) : null);
+export function parseFxEffects(raw: unknown): FxEffect[] {
+  const out: FxEffect[] = [], owner = new Map<string, string>();
+  for (const [k, v] of Object.entries(obj((raw as { effects?: unknown } | null)?.effects))) {
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(k)) continue;
+    const d = obj(v), errors: string[] = [], list = (x: unknown) => (Array.isArray(x) ? x : []).map((c) => str(c, 60)).filter(Boolean), name = str(d.name, 40), rev = int(d.rev, 1, 9999) ?? 0, sig = str(d.sig, 64); if (!name) errors.push('沒有 name'); if (!rev) errors.push('rev 要是 1 以上的整數'); if (!/^[0-9a-f]{8,64}$/.test(sig)) errors.push('沒有圖片指紋');
+    const types = list(d.types), moves = list(d.moves); if (!types.length && !moves.length) errors.push('沒有寫用在哪裡（types 或 moves）');
+    for (const x of [...types.map((t) => '屬性 ' + t), ...moves]) { if (owner.has(x)) errors.push(`「${x}」已經由 ${owner.get(x)} 使用`); else owner.set(x, k); }
+    const s = obj(d.style), cs = Array.isArray(s.colors) && s.colors.length === 3 && s.colors.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) ? (s.colors as [string, string, string]) : null; if (s.colors !== undefined && !cs) errors.push('colors 要是三個 #rrggbb');
+    const style: FxStyle = { colors: cs, mode: one(s.mode, ['shot', 'rush', 'still']), slash: typeof s.slash === 'boolean' ? s.slash : null, stop: num(s.stop, 0, 600), shake: num(s.shake, 0, 30), builtin: s.builtin !== false };
+    const layers: FxLayer[] = []; if (Array.isArray(d.layers) && d.layers.length > 6) errors.push('最多 6 層');
+    for (const [i, l] of (Array.isArray(d.layers) ? d.layers.slice(0, 6) : []).entries()) {
+      const a = obj(l), cell = Array.isArray(a.cell) ? a.cell : [], w = int(cell[0], 16, FX_MAX_CELL), h = int(cell[1], 16, FX_MAX_CELL), frames = int(a.frames, 1, FX_MAX_FRAMES), cols = int(a.cols, 1, FX_MAX_FRAMES), fps = int(a.fps, 1, 60), file = str(a.file, 80), at = one(a.at, ['charge', 'shot', 'hit']);
+      if (!w || !h || !frames || !cols || !fps || !at || !FILE_OK.test(file) || cols * w > FX_MAX_SHEET || Math.ceil(frames / cols) * h > FX_MAX_SHEET) { errors.push(`第 ${i + 1} 層的資料不對`); continue; }
+      layers.push({ file, url: fileUrl(`effects/${k}`, file, rev, sig), w, h, frames, cols, rows: Math.ceil(frames / cols), fps, at, on: one(a.on, ['attacker', 'target', 'ground', 'screen']) ?? (at === 'charge' ? 'attacker' : 'target'), scale: num(a.scale, 0.1, 6) ?? 1, dx: num(a.dx, -3, 3) ?? 0, dy: num(a.dy, -3, 3) ?? 0, delay: num(a.delay, 0, 1500) ?? 0, add: a.blend !== 'normal', loop: a.loop === true });
+    }
+    if (layers.reduce((n, l) => n + l.cols * l.w * l.rows * l.h, 0) > FX_MAX_EFFECT_PX) errors.push('圖太大（全部圖層合計不可以超過 1200 萬像素）');
+    out.push({ key: 'fx_' + k, name, rev, sig, note: str(d.note, 300), types, moves, style, layers, errors });
+  }
+  return out;
+}
+/** 卡名|招式 → 招式 → 屬性 */
+export const pickFxEffect = (all: readonly FxEffect[], card: string, move: string, type: string): FxEffect | null =>
+  all.find((e) => e.moves.includes(`${card}|${move}`)) ?? all.find((e) => e.moves.includes(move)) ?? all.find((e) => e.types.includes(type)) ?? null;
 
 /** 大圖實際尺寸對不對得上目錄 */
 export function fxSheetError(it: Pick<FxItem, 'w' | 'h'>, a: Pick<FxAction, 'cols' | 'rows'>, w: number, h: number): string {
@@ -67,10 +106,10 @@ export function fxStatus(it: Pick<FxItem, 'key' | 'rev' | 'sig'>, reviews: Recor
   const r = reviews[it.key]; return r && r.rev === it.rev && r.sig === it.sig ? r.v : 'new';
 }
 /** 複製給小秘書的重畫清單 */
-export function fxRedoText(items: readonly FxItem[], reviews: Record<string, FxReview>): string {
+export function fxRedoText(items: readonly Pick<FxItem, 'key' | 'name' | 'rev' | 'sig' | 'errors'>[], reviews: Record<string, FxReview>): string {
   const rows = items.filter((it) => fxStatus(it, reviews) === 'redo' || it.errors.length).map((it) => {
     const why = [fxStatus(it, reviews) === 'redo' ? reviews[it.key].note || '不符合，請重畫' : '', ...it.errors].filter(Boolean).join('；');
-    return `- ${it.key}（${it.name}，目前 rev ${it.rev}）：${why}`;
+    return `- ${it.key.replace(/^fx_/, 'effects/')}（${it.name}，目前 rev ${it.rev}）：${why}`;
   });
   return rows.length ? `以下動畫請修正後重新上傳，每一隻的 rev 要加 1：\n${rows.join('\n')}` : '';
 }

@@ -11,13 +11,19 @@
   import { auth, db } from '$lib/firebase';
   import { loadAllSetsSettled } from '$lib/cards/pool';
   import { retryImg } from '$lib/img-retry';
-  import { FX_BASE, fxRedoText, fxSheetError, fxStatus, parseFxIndex, readFxReviews, type FxAction, type FxItem, type FxReview, type FxVerdict } from '$lib/battle-fx/manifest';
+  import { FX_BASE, fxRedoText, fxSheetError, fxStatus, parseFxEffects, parseFxIndex, readFxReviews, type FxAction, type FxEffect, type FxItem, type FxReview, type FxVerdict } from '$lib/battle-fx/manifest';
+  import MoveFx from '$lib/battle-fx/MoveFx.svelte';
+  import { forgetBrokenFx, fxLayers, fxSheet, moveFxLook, preloadFx } from '$lib/battle-fx/play';
+  import { isPokemonExCard } from '$lib/game/selection-filter';
+  import type { Card } from '$lib/cards/types';
 
   let user = $state.raw<User | null>(null), ready = $state(false);
   const isAdmin = $derived(user?.email === 'suenz001@yahoo.com.tw');
   let items = $state.raw<FxItem[]>([]), loading = $state(false), msg = $state(''), saveErr = $state(''), reviewErr = $state('');
   let reviews = $state<Record<string, FxReview>>({});
-  let cardImg = $state.raw(new Map<string, string>());
+  let cardImg = $state.raw(new Map<string, string>()), cards = $state.raw(new Map<string, Card[]>());
+  // ⭐v6.788 特效也在這一頁檢查；「試播」直接看對戰裡的完整演出（跟對戰同一支元件）
+  let effects = $state.raw<FxEffect[]>([]), player = $state<ReturnType<typeof MoveFx> | null>(null), foe = $state(''), ko = $state(false), tryErr = $state(''), trying = $state(false);
   let q = $state(''), filter = $state<'all' | 'new' | 'pass' | 'redo' | 'bad'>('all'), selKey = $state('');
   let actName = $state('attack'), playing = $state(true), speed = $state(1), frame = $state(0), flip = $state(false), bg = $state<'check' | 'light' | 'dark'>('check');
   let note = $state(''), noteTouched = $state(false), copied = $state(false), saving = $state(false);
@@ -26,40 +32,44 @@
   let canvas = $state<HTMLCanvasElement | null>(null);
 
   const LABEL = { new: '待看', pass: '通過', redo: '要重畫' } as const;
-  const shown = $derived(items.filter((it) => (filter === 'all' || (filter === 'bad' ? it.errors.length > 0 : fxStatus(it, reviews) === filter))
-    && (!q.trim() || [it.key, it.name, ...it.cards].some((x) => x.toLowerCase().includes(q.trim().toLowerCase())))));
+  const all = $derived<(FxItem | FxEffect)[]>([...items, ...effects]);
+  const shown = $derived(all.filter((it) => (filter === 'all' || (filter === 'bad' ? it.errors.length > 0 : fxStatus(it, reviews) === filter))
+    && (!q.trim() || [it.key, it.name, ...('cards' in it ? it.cards : [...it.types, ...it.moves])].some((x) => x.toLowerCase().includes(q.trim().toLowerCase())))));
   const sel = $derived(items.find((it) => it.key === selKey) ?? null);
+  const eff = $derived(effects.find((e) => e.key === selKey) ?? null), cur = $derived(sel ?? eff);
+  /** 試播的招式：寶可夢＝牠自己卡面上的；特效＝找得到素材、而且會用到這個特效的 */
+  const tries = $derived((sel ? [sel] : items).flatMap((it) => it.cards.flatMap((c) => { const seen = new Map<string, Card>(); for (const k of cards.get(c) ?? []) for (const a of k.attacks ?? []) if (!seen.has(a.name)) seen.set(a.name, k); return [...seen].map(([move, card]) => ({ it, card, move })); })).filter((x) => !eff || moveFxLook(x.card, x.move, [eff]).effect).slice(0, 12));
   const act = $derived<FxAction | null>(sel?.actions.find((a) => a.name === actName) ?? sel?.actions[0] ?? null);
   const sheet = $derived(act ? sheets[act.name]?.img ?? null : null);
   const sheetErrs = $derived(Object.values(sheets).map((x) => x.err).filter(Boolean));
   const canPass = $derived(!!sel && !sel.errors.length && sel.actions.every((a) => sheets[a.name]?.img && !sheets[a.name].err));
-  const lastNote = $derived(sel && fxStatus(sel, reviews) === 'new' ? reviews[sel.key]?.note ?? '' : '');
-  const count = $derived({ all: items.length, new: items.filter((i) => fxStatus(i, reviews) === 'new').length, pass: items.filter((i) => fxStatus(i, reviews) === 'pass').length, redo: items.filter((i) => fxStatus(i, reviews) === 'redo').length, bad: items.filter((i) => i.errors.length).length });
-  const redo = $derived(fxRedoText(items, reviews));
+  const lastNote = $derived(cur && fxStatus(cur, reviews) === 'new' ? reviews[cur.key]?.note ?? '' : '');
+  const count = $derived({ all: all.length, new: all.filter((i) => fxStatus(i, reviews) === 'new').length, pass: all.filter((i) => fxStatus(i, reviews) === 'pass').length, redo: all.filter((i) => fxStatus(i, reviews) === 'redo').length, bad: all.filter((i) => i.errors.length).length });
+  const redo = $derived(fxRedoText(all, reviews));
 
   onMount(() => onAuthStateChanged(auth, (u) => { user = u; ready = true; }));
   $effect(() => { if (isAdmin) untrack(() => { void load(); void loadReviews(); void loadCards(); }); });
 
   async function load() {
-    loading = true; msg = '';
+    loading = true; msg = ''; forgetBrokenFx();
     try {
       const r = await fetch(`${FX_BASE}index.json?t=${Date.now()}`, { cache: 'no-store' });
       if (r.status === 404) { items = []; msg = '還沒有上傳任何動畫。'; return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const p = parseFxIndex(await r.json()), was = sel; items = p.items; msg = p.error || (p.items.length ? '' : '還沒有上傳任何動畫。');
-      if (!sel) pick(items[0] ?? null);
-      else if (was && (was.rev !== sel.rev || was.sig !== sel.sig)) { note = noteOf(sel); noteTouched = false; }   // 同一隻換了新版：舊原因不可以留在欄位裡
+      const raw = await r.json(), p = parseFxIndex(raw), was = cur; items = p.items; effects = parseFxEffects(raw); msg = p.error || (p.items.length ? '' : '還沒有上傳任何動畫。');
+      if (!cur) pick(items[0] ?? null);
+      else if (was && (was.rev !== cur.rev || was.sig !== cur.sig)) { note = noteOf(cur); noteTouched = false; }   // 同一隻換了新版：舊原因不可以留在欄位裡
     } catch (e) { msg = '讀不到動畫目錄：' + String((e as Error)?.message ?? e); } finally { loading = false; }
   }
   async function loadReviews() {
-    try { reviews = readFxReviews((await getDoc(doc(db, 'config', 'fxReview'))).data()); reviewErr = ''; if (sel && !noteTouched) note = noteOf(sel); }
+    try { reviews = readFxReviews((await getDoc(doc(db, 'config', 'fxReview'))).data()); reviewErr = ''; if (cur && !noteTouched) note = noteOf(cur); }
     catch { reviewErr = '讀不到之前的檢查結果，請按「重新讀取」。'; }
   }
   async function loadCards() {
-    try { const m = new Map<string, string>(); for (const c of await loadAllSetsSettled()) if (c.supertype === 'Pokemon' && c.imageUrl && !m.has(c.name)) m.set(c.name, c.imageUrl); cardImg = m; } catch { /* 沒有對照卡圖也能檢查動畫 */ }
+    try { const m = new Map<string, string>(), cs = new Map<string, Card[]>(); for (const c of await loadAllSetsSettled()) if (c.supertype === 'Pokemon' && c.imageUrl) { if (!m.has(c.name)) { m.set(c.name, c.imageUrl); cs.set(c.name, []); } cs.get(c.name)!.push(c); } cardImg = m; cards = cs; } catch { /* 沒有對照卡圖也能檢查動畫 */ }
   }
-  const noteOf = (it: FxItem) => (fxStatus(it, reviews) === 'redo' ? reviews[it.key].note : '');   // 舊版的原因不帶進新版
-  function pick(it: FxItem | null) { selKey = it?.key ?? ''; actName = 'attack'; frame = 0; playing = true; saveErr = ''; note = it ? noteOf(it) : ''; noteTouched = false; }
+  const noteOf = (it: FxItem | FxEffect) => (fxStatus(it, reviews) === 'redo' ? reviews[it.key].note : '');   // 舊版的原因不帶進新版
+  function pick(it: FxItem | FxEffect | null) { selKey = it?.key ?? ''; actName = 'attack'; frame = 0; playing = true; saveErr = ''; tryErr = ''; note = it ? noteOf(it) : ''; noteTouched = false; }
   function step(d: number) { if (!act) return; playing = false; frame = (frame + d + act.frames) % act.frames; }
 
   // 換一隻：把它全部動作的圖都載進來並核對尺寸
@@ -89,13 +99,26 @@
   });
 
   async function verdict(v: FxVerdict | null) {
-    const it = sel; if (!it || saving || (v === 'pass' && !canPass)) return; saving = true; saveErr = '';
+    const it = cur; if (!it || saving || (v === 'pass' && (sel ? !canPass : it.errors.length))) return; saving = true; saveErr = '';
     const row: FxReview | null = v ? { rev: it.rev, sig: it.sig, v, note: v === 'redo' ? note.trim().slice(0, 300) : '', at: Date.now() } : null;
     try {
       await setDoc(doc(db, 'config', 'fxReview'), { items: { [it.key]: row ?? deleteField() } }, { merge: true });
       const next = { ...reviews }; if (row) next[it.key] = row; else delete next[it.key]; reviews = next;
-      if (v && selKey === it.key) { const i = shown.findIndex((x) => x.key === it.key), n = items.slice(items.indexOf(it) + 1).find((x) => fxStatus(x, next) === 'new') ?? items.find((x) => fxStatus(x, next) === 'new') ?? shown[i + 1]; if (n) pick(n); }
+      if (v && selKey === it.key) { const i = shown.findIndex((x) => x.key === it.key), n = all.slice(all.indexOf(it) + 1).find((x) => fxStatus(x, next) === 'new') ?? all.find((x) => fxStatus(x, next) === 'new') ?? shown[i + 1]; if (n) pick(n); }
     } catch (e) { saveErr = '沒有存進去：' + String((e as Error)?.message ?? e); } finally { saving = false; }
+  }
+  /** 等圖載好再播（對戰裡是沒載好就不播，這裡要看得到） */
+  async function tryOut(x: { it: FxItem; card: Card; move: string }) {
+    if (trying) return; trying = true; tryErr = ''; const key = selKey;
+    try {
+      const d = items.find((i) => i.key === foe) ?? items.find((i) => i !== x.it) ?? null, fx = eff ? [eff] : effects.filter((e) => !e.errors.length), look = moveFxLook(x.card, x.move, fx);
+      preloadFx(x.it, x.card, fx); if (d) preloadFx(d);
+      for (let i = 0; i < 100 && !(fxSheet(x.it, 'attack') && (!d || fxSheet(d, 'hurt')) && fxLayers(look.effect).length === (look.effect?.layers.length ?? 0)); i++) await new Promise((r) => setTimeout(r, 100));
+      if (key !== selKey) return;   // 等圖的時候換了別隻
+      if (!fxSheet(x.it, 'attack')) { tryErr = '圖片讀不到，請按「重新讀取」再試。'; return; }
+      if (fxLayers(look.effect).length < (look.effect?.layers.length ?? 0)) tryErr = '有特效圖片讀不到或尺寸不對。';
+      await player?.run({ seat: 0, move: x.move, attacker: { cardId: x.card.name, item: x.it }, defender: d ? { cardId: d.cards[0], item: d } : null, hit: true, faint: ko, ...look, dmg: parseInt(String(x.card.attacks?.find((a) => a.name === x.move)?.damage ?? ''), 10) || 100, big: ko, cutin: isPokemonExCard(x.card) }, () => {});
+    } finally { trying = false; }
   }
   async function copyRedo() { try { await navigator.clipboard.writeText(redo); copied = true; setTimeout(() => { copied = false; }, 2000); } catch { saveErr = '複製失敗，請手動選取下面的文字。'; } }
 </script>
@@ -114,17 +137,20 @@
       {/each}
     </div>
     {#if msg}<p role="status">{msg}</p>{/if}
-    {#if items.length}
+    {#if all.length}
       <div class="cols">
         <ul class="list">
           {#each shown as it (it.key)}
-            <li><button class:sel={it.key === selKey} onclick={() => pick(it)}><b>{it.name || it.key}</b><small class="s-{fxStatus(it, reviews)}">{LABEL[fxStatus(it, reviews)]}{it.errors.length ? '・資料有誤' : ''}</small></button></li>
+            <li><button class:sel={it.key === selKey} onclick={() => pick(it)}><b>{'cards' in it ? '' : '✨ '}{it.name || it.key}</b><small class="s-{fxStatus(it, reviews)}">{LABEL[fxStatus(it, reviews)]}{it.errors.length ? '・資料有誤' : ''}</small></button></li>
           {:else}<li>沒有符合的項目</li>{/each}
         </ul>
-        {#if sel}
+        {#if cur}
           <section>
-            <h2>{sel.name} <small>{sel.key}・rev {sel.rev}</small></h2>
-            {#if sel.errors.length || sheetErrs.length}<ul class="err">{#each [...sel.errors, ...sheetErrs] as e, i (i)}<li>⚠ {e}</li>{/each}</ul>{/if}
+            <h2>{cur.name} <small>{cur.key}・rev {cur.rev}</small></h2>
+            {#if cur.errors.length || sheetErrs.length}<ul class="err">{#each [...cur.errors, ...sheetErrs] as e, i (i)}<li>⚠ {e}</li>{/each}</ul>{/if}
+            {#if tries.length}<div class="bar"><b>試播</b>{#each tries as x, i (i)}<button onclick={() => tryOut(x)} disabled={trying}>▶ {eff ? `${x.card.name}・` : ''}{x.move}</button>{/each}
+              <label class="row">對手 <select bind:value={foe}><option value="">自動</option>{#each items as i (i.key)}<option value={i.key}>{i.name}</option>{/each}</select></label><label class="row"><input type="checkbox" bind:checked={ko} /> 打倒</label></div>{/if}{#if tryErr}<p class="err" role="alert">{tryErr}</p>{/if}
+            {#if sel}
             <div class="view">
               <figure><canvas class="bg-{bg}" bind:this={canvas} width={sel.w || 1} height={sel.h || 1}></canvas><figcaption>第 {frame + 1}／{act?.frames ?? 0} 幀{act?.hit === frame + 1 ? '（命中）' : ''}</figcaption></figure>
               <figure>{#each sel.cards.filter((c) => cardImg.has(c)).slice(0, 1) as c (c)}<img src={cardImg.get(c)} use:retryImg={cardImg.get(c)} alt={c} />{:else}<div class="noimg">沒有對照卡圖</div>{/each}<figcaption>對照卡圖</figcaption></figure>
@@ -138,10 +164,14 @@
               <button class:on={flip} onclick={() => { flip = !flip; }}>左右翻轉</button>
               <button onclick={() => { bg = bg === 'check' ? 'light' : bg === 'light' ? 'dark' : 'check'; }}>換背景</button>
             </div>
-            <p class="names">用在：{sel.cards.join('、')}</p><p class="names">官方身高：{sel.height ? `${sel.height} m（對戰時自動照身高縮放，這裡是原圖大小）` : '沒有填'}</p>{#if sel.note}<p class="names">小秘書備註：{sel.note}</p>{/if}
+            <p class="names">用在：{sel.cards.join('、')}</p><p class="names">官方身高：{sel.height ? `${sel.height} m（對戰時自動照身高縮放，這裡是原圖大小）` : '沒有填'}</p>
+            {:else if eff}<p class="names">用在：{[...eff.moves, ...eff.types.map((t) => `${t} 屬性全部`)].join('、')}</p>
+              <p class="names">{eff.layers.length} 層：{eff.layers.map((l) => `${{ charge: '蓄力', shot: '飛過去', hit: '打中' }[l.at]} ${l.file}`).join('、') || '只改設定'}{eff.style.builtin ? '' : '（不用內建的打擊特效）'}</p>
+              <div class="bar">{#each eff.layers as l (l.url)}<img class="layer bg-dark" src={l.url} use:retryImg={l.url} alt={l.file} />{/each}</div>{#if !tries.length}<p class="names">還沒有素材的寶可夢會用到，沒辦法試播。</p>{/if}{/if}
+            {#if cur.note}<p class="names">小秘書備註：{cur.note}</p>{/if}
             <label>要重畫的原因<textarea bind:value={note} oninput={() => { noteTouched = true; }} rows="2" maxlength="300"></textarea></label>{#if lastNote}<p class="names">上次要求重畫的原因：{lastNote}</p>{/if}
-            <div class="bar"><button class="ok" onclick={() => verdict('pass')} disabled={saving || !canPass}>✓ 通過</button><button class="no" onclick={() => verdict('redo')} disabled={saving}>要重畫</button>{#if fxStatus(sel, reviews) !== 'new'}<button onclick={() => verdict(null)} disabled={saving}>改回待看</button>{/if}</div>
-            {#if act && sheet}<details><summary>看全部幀</summary><img class="sheet bg-{bg}" src={act.url} use:retryImg={act.url} alt="{sel.name} {act.name} 全部幀" /></details>{/if}
+            <div class="bar"><button class="ok" onclick={() => verdict('pass')} disabled={saving || (sel ? !canPass : cur.errors.length > 0)}>✓ 通過</button><button class="no" onclick={() => verdict('redo')} disabled={saving}>要重畫</button>{#if fxStatus(cur, reviews) !== 'new'}<button onclick={() => verdict(null)} disabled={saving}>改回待看</button>{/if}</div>
+            {#if sel && act && sheet}<details><summary>看全部幀</summary><img class="sheet bg-{bg}" src={act.url} use:retryImg={act.url} alt="{sel.name} {act.name} 全部幀" /></details>{/if}
           </section>
         {/if}
       </div>
@@ -150,6 +180,7 @@
     {#if redo}<section><h2>給小秘書的重畫清單</h2><button onclick={copyRedo}>{copied ? '已複製' : '複製'}</button><pre>{redo}</pre></section>{/if}
   {/if}
 </main>
+<MoveFx bind:this={player} mySeat={0} imageOf={(n) => cardImg.get(n) ?? ''} />
 
 <style>
   main { max-width: 1100px; margin: 0 auto; padding: 16px; font: 15px/1.5 system-ui, 'Microsoft JhengHei', sans-serif; color: #1a2332; background: #f5f7fa; min-height: 100vh; box-sizing: border-box; }
@@ -163,6 +194,7 @@
   .list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; margin-bottom: 4px; } .list .sel { outline: 2px solid #2f5fc4; }
   .list b { overflow-wrap: anywhere; } .list small { flex: none; } .s-pass { color: #1d7a3f; } .s-redo { color: #b3261e; } .s-new { color: #5a6878; }
   .view { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; } figure { margin: 0; flex: 1 1 0; min-width: 0; text-align: center; } canvas, figure img { width: 100%; max-width: 384px; border-radius: 8px; }
+  .row { display: inline-flex; align-items: center; gap: 4px; } .row input { min-height: 0; flex: none; } select { font: inherit; min-height: 38px; max-width: 11em; } .layer { max-width: 160px; max-height: 160px; border-radius: 8px; }
   .noimg { padding: 40px 0; color: #5a6878; } .names { overflow-wrap: anywhere; margin: 4px 0; } .err { color: #b3261e; } pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; padding: 10px; border-radius: 8px; }
   .sheet { max-width: 100%; margin-top: 8px; } .bg-light { background: #fff; } .bg-dark { background: #18231c; } .bg-check { background: repeating-conic-gradient(#d9dee5 0 25%, #fff 0 50%) 0 0 / 24px 24px; }
   @media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } .list { max-height: 180px; } }

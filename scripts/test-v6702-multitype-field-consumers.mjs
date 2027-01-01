@@ -468,6 +468,8 @@ const CLASSIFIED = [
   ['routes/game/+page.svelte', "return c.pokemonType ?? basicEnergyTypeFromName(c.name) ?? `?${iid}`;", 'energy', 1],   // 稜鏡充能：各不同屬性基本能量
   ['lib/game/damage-estimate.ts', "const ownType = String(pool.get(act.cardId)?.pokemonType ?? '');", 'ai', 1],
   ['lib/game/ai-energy.ts', "const type = pool.get(t.cardId)?.pokemonType;", 'ai', 1],
+  ['lib/battle-fx/play.ts', "export type FxCard = Pick<Card, 'name' | 'pokemonType'>", 'type', 1],   // ⭐v6.788 招式動畫的特效：只決定顏色與圖案
+  ['lib/battle-fx/play.ts', 'const kind = fxKind(card?.pokemonType)', 'cosmetic', 1],
   ['lib/audio/sfx-events.ts', "const etype: EnergyType = (atkCard?.pokemonType as EnergyType) ?? 'Colorless';", 'cosmetic', 1],
   ['routes/game/+page.svelte', '{#if zoomCard.pokemonType}', 'cosmetic', 1],
   // Rule 40（v6.703）：逐條登記既有能量讀取。變數名稱或卡名比對不能證明目前讀的是能量卡。
