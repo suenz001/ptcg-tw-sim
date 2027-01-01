@@ -9,6 +9,7 @@ export const FX_MAX_FRAMES = 60, FX_MAX_CELL = 1024, FX_MAX_SHEET = 4096;
 export interface FxAction { name: string; file: string; url: string; frames: number; cols: number; rows: number; fps: number; hit: number | null; loop: boolean }
 export interface FxItem {
   key: string; name: string; cards: string[]; rev: number; /** 圖片指紋（上傳工具算的）：圖一換就不同 */ sig: string; w: number; h: number; anchor: [number, number]; facing: 'left' | 'right'; note: string;
+  /** 官方身高（公尺）與身體在圖裡的 px（上傳工具量的）；沒有就照原圖大小 */ height: number | null; body: number | null;
   actions: FxAction[]; errors: string[];
 }
 const int = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
@@ -20,7 +21,7 @@ export function parseFxIndex(raw: unknown): { items: FxItem[]; error: string } {
   const owner = new Map<string, string>(), items: FxItem[] = [];
   for (const [key, v] of Object.entries(src.items as Record<string, unknown>)) {
     const d = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>, errors: string[] = [];
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(key)) { items.push({ key: `${items.length + 1}#${key.slice(0, 40)}`, name: '', cards: [], rev: 0, sig: '', w: 0, h: 0, anchor: [0, 0], facing: 'right', note: '', actions: [], errors: ['代號只能用小寫英文、數字、-'] }); continue; }
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(key)) { items.push({ key: `${items.length + 1}#${key.slice(0, 40)}`, name: '', cards: [], rev: 0, sig: '', w: 0, h: 0, anchor: [0, 0], facing: 'right', note: '', height: null, body: null, actions: [], errors: ['代號只能用小寫英文、數字、-'] }); continue; }
     const name = str(d.name, 40); if (!name) errors.push('沒有 name');
     const cards = (Array.isArray(d.cards) ? d.cards : []).map((c) => str(c, 40)).filter(Boolean);
     if (!cards.length) errors.push('沒有 cards（對應的卡名）');
@@ -42,7 +43,8 @@ export function parseFxIndex(raw: unknown): { items: FxItem[]; error: string } {
       actions.push({ name: an2, file, url: `${FX_BASE}fx/${key}/${file}?r=${rev}-${/^[0-9a-f]+$/.test(sig) ? sig : 0}`, frames, cols, rows, fps, hit, loop: a.loop === true });
     }
     if (!actions.some((a) => a.name === 'attack')) errors.push('沒有 attack 動作'); if (!actions.some((a) => a.name === 'hurt')) errors.push('沒有 hurt 動作');
-    items.push({ key, name, cards, rev, sig, w, h, anchor: [ax ?? 0, ay ?? 0], facing, note: str(d.note, 300), actions, errors });
+    const height = typeof d.height === 'number' && d.height >= 0.1 && d.height <= 100 ? d.height : null, body = int(d.body, 8, FX_MAX_CELL);
+    items.push({ key, name, cards, rev, sig, w, h, anchor: [ax ?? 0, ay ?? 0], facing, note: str(d.note, 300), height, body, actions, errors });
   }
   return { items, error: '' };
 }

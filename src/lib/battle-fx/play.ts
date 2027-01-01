@@ -41,6 +41,17 @@ export function moveWasUsed(prev: GameState, next: GameState, action: GameAction
   return next.players[i].active?.iid !== me.iid;
 }
 
+/**
+ * ⭐v6.787 大小照官方身高（站長 2027-01-01）：兩隻照實際身高比例，大的那隻身體約佔一格的 72%。
+ *   差太多時小的至少有大的 35%（來悲粗茶 0.2m 對超級烈空坐 10.8m，照實際倍率會看不見）。對手用卡圖時，跟 1.7m 比。
+ */
+export const FX_BODY = 0.72, FX_MIN_RATIO = 0.35, FX_CARD_HEIGHT = 1.7, FX_MAX_SCALE = 1.7;
+export function moveFxScale(me: Pick<FxItem, 'height' | 'body' | 'h'>, other: Pick<FxItem, 'height'> | null | undefined): number {
+  if (!me.height || !me.body) return 1;
+  const ratio = Math.max(FX_MIN_RATIO, Math.min(1, me.height / (other?.height ?? FX_CARD_HEIGHT)));
+  return Math.min(FX_MAX_SCALE, (FX_BODY * me.h * ratio) / me.body);
+}
+
 export interface MoveFxSide { cardId: string; item: FxItem | null }
 export interface MoveFxPlan { seat: 0 | 1; move: string; attacker: MoveFxSide & { item: FxItem }; defender: MoveFxSide | null; hit: boolean; faint: boolean }
 

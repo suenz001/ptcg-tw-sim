@@ -138,7 +138,7 @@
               <button class:on={flip} onclick={() => { flip = !flip; }}>左右翻轉</button>
               <button onclick={() => { bg = bg === 'check' ? 'light' : bg === 'light' ? 'dark' : 'check'; }}>換背景</button>
             </div>
-            <p class="names">用在：{sel.cards.join('、')}</p>{#if sel.note}<p class="names">小秘書備註：{sel.note}</p>{/if}
+            <p class="names">用在：{sel.cards.join('、')}</p><p class="names">官方身高：{sel.height ? `${sel.height} m（對戰時自動照身高縮放，這裡是原圖大小）` : '沒有填'}</p>{#if sel.note}<p class="names">小秘書備註：{sel.note}</p>{/if}
             <label>要重畫的原因<textarea bind:value={note} oninput={() => { noteTouched = true; }} rows="2" maxlength="300"></textarea></label>{#if lastNote}<p class="names">上次要求重畫的原因：{lastNote}</p>{/if}
             <div class="bar"><button class="ok" onclick={() => verdict('pass')} disabled={saving || !canPass}>✓ 通過</button><button class="no" onclick={() => verdict('redo')} disabled={saving}>要重畫</button>{#if fxStatus(sel, reviews) !== 'new'}<button onclick={() => verdict(null)} disabled={saving}>改回待看</button>{/if}</div>
             {#if act && sheet}<details><summary>看全部幀</summary><img class="sheet bg-{bg}" src={act.url} use:retryImg={act.url} alt="{sel.name} {act.name} 全部幀" /></details>{/if}

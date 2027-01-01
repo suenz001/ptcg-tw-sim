@@ -2,6 +2,7 @@
 //   歷史守衛的還原鏈由新到舊：revert-v6785 先呼叫本檔，把 v6.786 的改動退回 v6.785。
 import assert from 'node:assert/strict';
 import { normEol } from './eol-agnostic.mjs';
+import { revertV6787IfPresent } from './revert-v6787-fx-size.mjs';
 
 export const V6786_EDITS = {
  "oracle-admin/admin.html": {
@@ -148,7 +149,7 @@ export const V6786_EDITS = {
 
 export function revertV6786IfPresent(path, source) {
   const edit = V6786_EDITS[path];
-  let text = normEol(source);
+  let text = revertV6787IfPresent(path, normEol(source));
   if (!edit || !text.includes(edit.marker)) return text;
   for (const [from, to] of edit.pairs) {
     assert.equal(text.split(from).length, 2, 'v6786 還原錨點：' + path);

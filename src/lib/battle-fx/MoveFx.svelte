@@ -3,7 +3,8 @@
   import { onDestroy } from 'svelte';
   import { retryImg } from '$lib/img-retry';
   import { cardThumb } from '$lib/cards/thumb';
-  import { frameAt, fxSheet, moveFxTiming, type MoveFxPlan, type MoveFxSide } from './play';
+  import { frameAt, fxSheet, moveFxScale, moveFxTiming, type MoveFxPlan, type MoveFxSide } from './play';
+  import type { FxItem } from './manifest';
 
   let { mySeat, imageOf }: { mySeat: 0 | 1; imageOf: (cardId: string) => string } = $props();
   let plan = $state.raw<MoveFxPlan | null>(null), t = $state(0);
@@ -41,6 +42,8 @@
     if ((it.facing === 'right') !== left) { g.translate(it.w, 0); g.scale(-1, 1); }
     g.drawImage(s.img, (frame % s.act.cols) * it.w, Math.floor(frame / s.act.cols) * it.h, it.w, it.h, 0, 0, it.w, it.h); g.restore();
   }
+  /** 腳底對齊同一條地面線，再以腳底為中心照身高縮放 */
+  const place = (me: FxItem, other: FxItem | null | undefined) => `transform-origin:50% ${(me.anchor[1] / me.h) * 100}%;transform:translateY(${(1 - me.anchor[1] / me.h) * 100}%) scale(${moveFxScale(me, other).toFixed(3)})`;
   const attLeft = $derived(plan?.seat === mySeat);
   const attF = $derived(att && tm ? frameAt(t, tm.attackMs, att.act.frames) : 0), defF = $derived(def && tm && struck ? frameAt(t - tm.hitMs, tm.hurtMs, def.act.frames) : 0);   // 換幀才重畫
   $effect(() => { if (att) draw(attC, att, plan?.attacker, attF, attLeft); });
@@ -52,9 +55,9 @@
   <button type="button" class="move-fx" aria-label="略過招式動畫" onclick={skip} {@attach (el) => el.focus({ preventScroll: true })}>
     <span class="name">{plan.move}</span>
     <span class="stage" class:rev={!attLeft}>
-      <span class="side"><canvas bind:this={attC} width={plan.attacker.item.w} height={plan.attacker.item.h} style="transform:translateY({(1 - plan.attacker.item.anchor[1] / plan.attacker.item.h) * 100}%)"></canvas></span>
+      <span class="side"><canvas bind:this={attC} width={plan.attacker.item.w} height={plan.attacker.item.h} style={place(plan.attacker.item, def && plan.defender?.item)}></canvas></span>
       <span class="side" class:struck={struck && !def} class:gone>
-        {#if def && plan.defender?.item}<canvas bind:this={defC} width={plan.defender.item.w} height={plan.defender.item.h} style="transform:translateY({(1 - plan.defender.item.anchor[1] / plan.defender.item.h) * 100}%)"></canvas>
+        {#if def && plan.defender?.item}<canvas bind:this={defC} width={plan.defender.item.w} height={plan.defender.item.h} style={place(plan.defender.item, plan.attacker.item)}></canvas>
         {:else if plan.defender}<img src={cardThumb(imageOf(plan.defender.cardId))} use:retryImg={imageOf(plan.defender.cardId)} alt="" />{/if}
       </span>
     </span>
@@ -62,7 +65,7 @@
 {/if}
 
 <style>
-  .move-fx { position: fixed; inset: 0; z-index: 9700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 0; border: 0; cursor: pointer; color: #fff; font: inherit; background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, .55), rgba(0, 0, 0, .88)); -webkit-tap-highlight-color: transparent; }
+  .move-fx { position: fixed; inset: 0; overflow: hidden; z-index: 9700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 0; border: 0; cursor: pointer; color: #fff; font: inherit; background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, .55), rgba(0, 0, 0, .88)); -webkit-tap-highlight-color: transparent; }
   .move-fx:focus { outline: none; }
   .name { font-size: 1.5rem; font-weight: 700; text-shadow: 0 2px 8px #000; padding: 0 1rem; }
   .stage { display: flex; align-items: flex-end; justify-content: center; }
