@@ -3,7 +3,7 @@
 //   B 動畫素材目錄（battle-fx/manifest）：幀數與動作種類由資料決定；不信任內容（檔名、尺寸、重複卡名）。
 //   C 後台「動畫檢查」頁真的掛載到瀏覽器裡跑：非站長看不到、播放、尺寸不符擋通過、通過／重畫寫進去、rev 變大回到待看。
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,7 +17,7 @@ const DIR = mkdtempSync(join(tmpdir(), 'v6784-')); process.on('exit', () => { tr
 let n = 0, pass = 0, bad = 0;
 async function mod(ts) { const f = join(DIR, `m${n++}.mjs`); writeFileSync(f, transformSync(ts, { loader: 'ts', format: 'esm' }).code); return import(pathToFileURL(f).href); }
 const T = async (name, f) => { try { await f(); pass++; console.log('PASS ' + name); } catch (e) { bad++; console.log('FAIL ' + name + '\n  ' + String(e?.stack ?? e).slice(0, 500)); } };
-const COIN = rd('src/lib/game/coinAnimation.ts'), MAN = rd('src/lib/battle-fx/manifest.ts'), PG = rd('src/routes/game/+page.svelte'), ADM = rd('src/routes/admin/[page=animations]/+page.svelte');
+const COIN = rd('src/lib/game/coinAnimation.ts'), MAN = rd('src/lib/battle-fx/manifest.ts'), PG = rd('src/routes/game/+page.svelte'), ADM = rd('src/routes/[page=animations]/+page.svelte');
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
 async function pace(src) {
@@ -70,7 +70,9 @@ async function manifest(src) {
   assert.equal(m.fxRedoText([it], rv), ''); assert.match(m.fxRedoText([it], { 'mega-x': { rev: 2, sig: 'abcdef012345', v: 'redo', note: '畫成別的角色', at: 0 } }), /mega-x（超級噴火龍Xex，目前 rev 2）：畫成別的角色/);
 }
 async function route() {
-  const { match } = await mod(rd('src/params/animations.ts')); assert.ok(match('animations') && match('Animations')); assert.ok(!match('feedbacks') && !match('animations2') && !match(''));
+  const { match } = await mod(rd('src/params/animations.ts')); assert.ok(match('admin-animations') && match('Admin-Animations')); assert.ok(!match('animations') && !match('admin-animations2') && !match('game') && !match(''));
+  // ⭐v6.785：正式站 /admin/ 由舊後台的資料夾處理，找不到會回首頁外殼、程式用相對路徑載入 ⇒ 兩層網址一定空白。這一頁只能在第一層。
+  assert.ok(existsSync(join(ROOT, 'src/routes/[page=animations]/+page.svelte')) && !existsSync(join(ROOT, 'src/routes/admin/[page=animations]/+page.svelte')));
 }
 await T('A1 擲幣節奏（1～60 枚）', () => pace(COIN)); await T('A2 擲幣佇列實跑：播完、累計、略過', () => queue(PG)); await T('A3 接線與開局秒數', () => wire(PG));
 await T('B1 動畫目錄判讀', () => manifest(MAN)); await T('B2 網址大小寫都可以', route);
@@ -106,7 +108,7 @@ if (browser) {
       if (u.pathname.endsWith('/index.json')) return o.index === 404 ? rt.fulfill({ status: 404, headers: H, body: '' }) : rt.fulfill({ headers: H, contentType: 'application/json', body: JSON.stringify(o.index ?? good()) });
       if (o.slow && /\.webp$/.test(u.pathname)) await new Promise((ok) => setTimeout(ok, 1500));
       if (sheets[u.pathname.split('/').pop()]) return rt.fulfill({ headers: H, contentType: 'image/png', body: sheets[u.pathname.split('/').pop()] }); return rt.fulfill({ status: 404, body: '' }); });
-    await pg.goto('http://localhost/admin/animations');
+    await pg.goto('http://localhost/admin-animations');
     await pg.evaluate((c) => { const png = (w, h, cw = w, ch = h) => { const k = document.createElement('canvas'); k.width = w; k.height = h; const x = k.getContext('2d'); for (let y = 0, i = 0; y < h; y += ch) for (let z = 0; z < w; z += cw, i++) { x.fillStyle = `rgb(${i * 10},0,0)`; x.fillRect(z, y, cw, ch); } return k.toDataURL('image/png'); }; window.T = { ...c, png, reads: [], writes: [] }; }, { user: o.user === undefined ? { email: 'suenz001@yahoo.com.tw' } : o.user, review: o.review ?? null, fail: !!o.fail, noRead: !!o.noRead });
     for (const [f, a] of [['attack.webp', o.sheet ?? [320, 192]], ...(o.noHurt ? [] : [['hurt.webp', [192, 96]]]), ['evolve.webp', [384, 240]]]) sheets[f] = Buffer.from((await pg.evaluate(([w, h]) => T.png(w, h, 64, 48), a)).split(',')[1], 'base64');
     await pg.addScriptTag({ content: o.code ?? CODE }); await pg.evaluate(() => window.__mount()); await pg.waitForTimeout(400);

@@ -3464,6 +3464,7 @@ window.manualRefresh = async function(btn) {
 const CL_SITE_BASE = 'https://suenz001.github.io/ptcg-tw-sim';
 // 只隨admin發布，永不寫入玩家首頁／公開更新檔。
 const CL_ADMIN_ONLY_ENTRIES = [
+  { ver:'v6.785', internal:true, dup:false, summaryHtml:'<b>動畫檢查頁改網址：/admin-animations<\/b>', bodyHtml:'原本的網址在正式站打不開，改成 www.ptcg-tw-sim.com/admin-animations。內容不變。' },
   { ver:'v6.784', internal:true, dup:true, summaryHtml:'<b>後台新增動畫檢查頁（/admin/animations）</b>', bodyHtml:'小秘書上傳對戰動畫後，可以逐幀播放、對照官方卡圖，按通過或要重畫，並複製重畫清單。只有站長帳號看得到。' },
   { ver:'v6.778', internal:true, dup:true, summaryHtml:'<b>玩家名稱統一、投降核對場次的伺服器端（server v2.42）</b>', bodyHtml:'沒設過名稱的帳號會自動補上名稱（上次報名的暱稱、大廳用過的名稱，都沒有就是訪客加四位數字），好友名單改讀玩家檔案。錦標賽投降只算在按下去的那一場。' },
   { ver:'v6.777', internal:true, dup:true, summaryHtml:'<b>好友邀請第三次複審的伺服器端（server v2.41）</b>', bodyHtml:'對戰中（含積分賽、錦標賽）的好友也照樣推播邀請，要不要過去由玩家決定。收件格式不同就重送一次。頁面載入失敗改用建置時的檔案指紋判斷，只重抓壞掉的檔。' },
@@ -5877,7 +5878,7 @@ window.monSetLongPoll = async function (enabled, btn) {
 // v6.160 現行部署版本（純顯示用的對照值，出新版時順手更新即可）。
 //   ⚠ 這只影響「門檻高於現行版本」那句紅字警告要不要出現 —— 過期了最多是多叫一次，
 //     絕不影響版本閘本身的行為（門檻是伺服器給的，擋人判斷在玩家端且處處 fail-open）。
-window.SITE_VERSION_HINT = '6.784';
+window.SITE_VERSION_HINT = '6.785';
 // v6.160 十進位版本比較（與 src/lib/version-compare.ts 同語義：minor 右補 0 到等長再比）。
 //   ⚠ 不可以用 parseFloat 或字串比：'10.0' vs '6.159' 字串比會判反。
 //   回傳 a <= b；任一邊格式不對回 true（＝不警告，寧可少叫也不要亂叫）。

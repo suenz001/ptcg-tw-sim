@@ -2907,7 +2907,7 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 | 預組上架 | `admin@ptcg-tw-sim.com` 有「預組上架專用權限」：`/api/admin-preset-decks` 只能讀目錄、預覽、新增（add）；**不能下架／復原**，也**不在 ADMIN_EMAILS**（其他 admin 端點一律 403）。身分要憑證驗證＋`emailVerified === true`＋向 Firebase Auth 再查（uid 必須是該信箱正式帳號、未停用、仍已驗證）。要立刻收回請在 Firebase 停用帳號（只撤銷 token 時舊 ID token 最多還能用 1 小時）。限制：預覽與新增各自每 2 秒 1 次、名稱 ≤30 字、牌表 ≤80 行、操作識別碼 `muse_` 開頭、上架中 ≤20／累計 ≤60 副；會讓玩家端目錄判壞的牌（例：傳說競技場右半）一律擋。名單寫死在 server_admin_patch.js `PRESET_EDITOR_EMAILS`（哨兵 v214-preset-editor）；上架工具 `scripts/sim/upload-preset.mjs`（密碼只從環境變數讀）。守衛 test-server-v214-preset-editor | server v2.14（2026-12-19 站長同意「只開預組上架」） |
 | AI 練習場 | 在小秘書自己的雲端電腦 clone 公開 repo 離線跑（`scripts/sim/`），**沒有開任何主機或資料庫權限**；成果寫 md 報告交維護 AI 審核上線 | 2026-12-19 |
 | 對戰紀錄 | `/api/ro/battle-matches`、`/api/ro/battle-replay`、`/api/ro/battle-steps`（`/usr/local/bin/ptcg-ro-battle.mjs`）：只讀已歸檔錦標賽，不限歷史日期，半回合與逐動作盤面快照永久保存（取消自動過期，須站長同意才可清理已完賽快照）。清單新增分頁、系統原型及勝局篩選；內部本機權杖 GET 限 `/api/ro/battle-matches`、`/api/ro/tourn-match-access`、`/api/ro/tourn-step-batches`。台北 18:30～24:00 拒絕，其餘時間均可循序讀；清單 ≤200 場、每次最多處理 4 賽事／400 候選對局、同時一個＋間隔 1.5 秒、輸出刪識別欄位。逐動作直接讀已保存批次，不補寫；無一般對戰擴充。副本與說明見 `docs/muse-readonly/` | v6.732（2026-12-18 站長同意） |
-| 對戰動畫素材 | 獨立倉庫 `suenz001/ptcg-tw-sim-fx`（GitHub Pages）的 deploy key，可寫；**只能寫這一個倉庫**，碰不到正式站、主機與主倉庫。只放圖片與目錄，**演出引擎（會在玩家瀏覽器執行的程式）不可由小秘書直接上線**，要維護 AI 檢查後跟主站改版。收回：在該倉庫 Settings → Deploy keys 刪除。站長在 `/admin/animations` 按「通過」才可以播 | 2027-01-01 站長指示（金鑰由站長自己加） |
+| 對戰動畫素材 | 獨立倉庫 `suenz001/ptcg-tw-sim-fx`（GitHub Pages）的 deploy key，可寫；**只能寫這一個倉庫**，碰不到正式站、主機與主倉庫。只放圖片與目錄，**演出引擎（會在玩家瀏覽器執行的程式）不可由小秘書直接上線**，要維護 AI 檢查後跟主站改版。收回：在該倉庫 Settings → Deploy keys 刪除。站長在 `/admin-animations` 按「通過」才可以播 | 2027-01-01 站長指示（金鑰由站長自己加） |
 | 積分賽整場紀錄 | `/api/ro/ranked-matches`、`/api/ro/ranked-replay`（同一支 `ptcg-ro-battle.mjs`、同一把權杖與限制）：只讀目前標準賽制的對局，雙方手牌都在，輸出刪識別欄位。資料由玩家瀏覽器結算後上傳（集合 `rankedReplays`／`rankedReplayData`），只供研究。**沒有任何玩家可用的讀取端點，也不可以新增**；不告知玩家、不寫對外 changelog（站長裁定）。上限 30GB；換賽制後由站長在後台「積分賽 › 規則設定」刪除舊賽制紀錄，AI 不可自行刪 | v6.762（2026-12-25 站長同意） |
 
 1. 要加新路徑／新權限：先問站長 → 改唯讀程式（舊版備份 `.bak-YYYYMMDD`）→ 以 `sudo -u muse` 實測新舊路徑 → **外部帶權杖必須 401** → 更新本表與長期記憶。
@@ -3013,5 +3013,5 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 - 勾選播動畫 ⇒ 播完才**顯示**結算；沒勾 ⇒ 照舊立刻結算。結果一律在出招當下就算好、線上先送出去，只是自己的畫面晚一點更新；動畫失敗、重新整理、略過都直接跳到結果，不可以卡局、不可以讓對手等。
 - 版權：站長說已與官方確認可用（含 AI 重製）；首頁要保留權利人標註。
 - 素材不放主倉庫與主機，在 `suenz001/ptcg-tw-sim-fx`。目錄判讀唯一一份 `src/lib/battle-fx/manifest.ts`：幀數、動作種類由資料決定，內容一律當不可信。
-- 小秘書常畫錯角色 ⇒ 站長在 `/admin/animations` 逐隻看過，按「通過」才可以播；檢查結果綁 `rev`，重新上傳就回到待看。存 Firestore `config/fxReview`，玩家端不讀它。
+- 小秘書常畫錯角色 ⇒ 站長在 `/admin-animations` 逐隻看過，按「通過」才可以播；檢查結果綁 `rev`，重新上傳就回到待看。存 Firestore `config/fxReview`，玩家端不讀它。
 - 擲硬幣節奏唯一一份 `coinFlipDurations`：單枚 0.9 秒、連擲整批最多 3 秒、點一下略過；開局 2.5 秒。
