@@ -56,7 +56,7 @@ function staticChecks(s) {
   out.push(['[B2] 手機直式紀錄讀父層傳入的 logView', /logView=\{battleLogView\}/.test(s.G) && (/\{#each \(logView \?\? game\.log \?\? \[\]\) as entry/.test(s.M) || (s.M.includes('const logShown = $derived(logView ?? game?.log ?? []);') && s.M.includes('buildLogView(logShown, ')))   /* v6.758（Rule 40） */]);
   out.push(['[B3] battleLogView 由正在播／排隊的那一枚擲幣決定，判準走中央 coinLogHoldIndex',
     /const coinLogHold = \$derived\(coinFlip\?\.hold \?\? coinFlipQueue\[0\]\?\.hold \?\? null\);/.test(s.G) && /coinLogHoldIndex\(game\?\.log \?\? \[\], coinLogHold\)/.test(s.G)
-    && /enqueueCoinFlip\(event\.result, event\.label, coinLogHoldKeyFor\(logs, entry\)\)/.test(s.G)]);
+    && /batch\.push\(\{ result: event\.result, label: event\.label, source: coinFlipSource\(msg\), hold: coinLogHoldKeyFor\(logs, entry\) \}\);/.test(s.G) /* ⭐v6.784（Rule 40）整批排隊，每一枚照樣帶 hold */]);
   return out;
 }
 

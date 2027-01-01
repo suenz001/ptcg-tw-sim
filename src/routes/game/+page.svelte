@@ -324,7 +324,7 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
            describePushStage, getNotifyCommunity, saveNotifyCommunity, setNotifyUid } from '$lib/notify';
   // ⭐v6.185 「輪到我需要操作」的需求計算（純函式、有單元測試）
   import { buildActNeed } from '$lib/notify-core';
-  import { parseCoinFlipAnimationEvents, coinLogHoldKeyFor, coinLogHoldIndex, type CoinLogHoldKey } from '$lib/game/coinAnimation';
+  import { parseCoinFlipAnimationEvents, coinFlipBatch, coinFlipSource, coinLogHoldKeyFor, coinLogHoldIndex, type CoinLogHoldKey } from '$lib/game/coinAnimation';
   import {
     loadAudioPrefs, saveVolume, saveMuted, isMuted as isAudioMuted, getMasterVolume as getAudioVolume,
     // v4.928 sub-bus 音量
@@ -2968,7 +2968,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   });
   // <<< v6726-coin-sfx
   // ── 擲硬幣動畫（Session 34） ────────────────────────────────────────────────
-  // 新遊戲開始時播放 2 秒硬幣旋轉 + 1.5 秒結果揭曉
+  // 新遊戲開始時播放 1.2 秒硬幣旋轉 + 1.3 秒結果揭曉（⭐v6.784 原本 3.8 秒）；有重抽懲罰要看時多留 0.8 秒
   let coinFlipStage = $state<'flipping' | 'revealing' | 'done'>('done');
   let coinFlipShownFor = $state<string | null>(null); // 已播過動畫的 game.id
   let coinFlipTimers: ReturnType<typeof setTimeout>[] = [];
@@ -2989,8 +2989,8 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   已標記此 game.id 處理過 → 直接 done、不開 overlay。
     if (isSpectator) { coinFlipStage = 'done'; return; }
     coinFlipStage = 'flipping';
-    coinFlipTimers.push(setTimeout(() => { coinFlipStage = 'revealing'; }, 2000));
-    coinFlipTimers.push(setTimeout(() => { coinFlipStage = 'done'; }, 3800));
+    coinFlipTimers.push(setTimeout(() => { coinFlipStage = 'revealing'; }, 1200));
+    coinFlipTimers.push(setTimeout(() => { coinFlipStage = 'done'; }, (game.mulliganCounts ?? []).some((n) => n > 0) ? 3300 : 2500));
   });
 
   // ── 獎賞卡放置動畫（開局發牌 0→6）────────────────────────────────────────
@@ -3534,24 +3534,28 @@ function _setupSelfPending(g: any, seat: number): string | null {
     for (const t of justArrivedTimers) clearTimeout(t);  // v5.116
     for (const t of prizePickTimers) clearTimeout(t);  // v5.131
     for (const t of drawAnimTimers) clearTimeout(t);
+    for (const t of [coinTimer, coinTallyTimer, ...coinFlipTimers]) if (t !== null) clearTimeout(t);   // v6.784 離開後不再出擲幣聲
   });
 
   // ── 硬幣動畫（Session 28；v2.252：升級為 queue 支援連續多次擲幣） ─────────
   // queue 機制：機關槍合擊、滾球、奔進 等「擲到反面前」類招式會連續擲多次硬幣，
   // 每次擲幣 log 一行（格式『… — 正面』/『… — 反面』），UI 解析後逐個 push 到
-  // queue 排隊播放（每個 1.4s），玩家能完整看到每次擲幣結果。
+  // queue 排隊播放；⭐v6.784 節奏看 coinFlipBatch（單枚 0.9 秒，連擲整批最多 3 秒），點一下畫面直接看結果。
   // ⭐v6.716 hold：這一次擲幣對應的那一行對戰紀錄（動畫播完才顯示，見下方 battleLogView）
-  let coinFlip = $state<null | { result: 'heads' | 'tails'; label: string; id: number; hold: CoinLogHoldKey | null }>(null);
-  let coinFlipQueue = $state<Array<{ result: 'heads' | 'tails'; label: string; id: number; hold: CoinLogHoldKey | null }>>([]);
+  type CoinFlipItem = { result: 'heads' | 'tails'; label: string; source: string; id: number; hold: CoinLogHoldKey | null; ms: number; tally: string; first: boolean };
+  let coinFlip = $state<null | CoinFlipItem>(null);
+  let coinFlipQueue = $state<CoinFlipItem[]>([]);
+  let coinTally = $state('');   // 連擲的累計；這一枚翻到一半才更新，不先爆結果
+  let coinTallyTimer: ReturnType<typeof setTimeout> | null = null;
+  let coinShownAt = 0;   // 遮罩出現的時間：連點招式鈕的第二下不算略過
   let coinTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLogProcessed = 0;
   let coinFlipIdCounter = 0; // 每次擲幣獨立 id，讓 {#key} 強制重建 DOM、重播 CSS 動畫
-  // 每個 flip 動畫播放時間（含 css 翻轉 + label 顯示）— 太短看不清、太長拖節奏
-  const COIN_FLIP_MS = 1400;
 
   function processCoinQueue() {
+    if (coinTallyTimer !== null) { clearTimeout(coinTallyTimer); coinTallyTimer = null; }
     if (coinFlipQueue.length === 0) {
-      coinFlip = null;
+      coinFlip = null; coinTally = '';
       coinTimer = null;
       return;
     }
@@ -3562,12 +3566,26 @@ function _setupSelfPending(g: any, seat: number): string | null {
     //   所以擲幣從來沒有聲音。掛在動畫佇列上，與翻面動畫同步；正面/反面用不同音，
     //   讓玩家不用盯著畫面也知道結果。
     try { playSfx(next.result === 'heads' ? 'coin' : 'coin-tails', { force: true }); } catch { /* 音效不影響遊戲 */ }
-    coinTimer = setTimeout(processCoinQueue, COIN_FLIP_MS);
+    if (!next.tally) coinTally = '';
+    else {
+      if (next.first) coinTally = '';   // 新的一組從零開始
+      coinTallyTimer = setTimeout(() => { coinTally = next.tally; }, next.ms * 0.5);
+    }
+    coinTimer = setTimeout(processCoinQueue, next.ms);
   }
 
-  function enqueueCoinFlip(result: 'heads' | 'tails', label: string, hold: CoinLogHoldKey | null = null) {
-    coinFlipQueue = [...coinFlipQueue, { result, label, id: coinFlipIdCounter++, hold }];
-    if (!coinFlip) processCoinQueue();
+  /** 同一次更新裡的擲幣整批進來（節奏要先知道總共幾枚） */
+  function enqueueCoinFlips(batch: Array<{ result: 'heads' | 'tails'; label: string; source: string; hold: CoinLogHoldKey | null }>) {
+    if (!batch.length) return;
+    coinFlipQueue = [...coinFlipQueue, ...coinFlipBatch(batch).map((f) => ({ ...f, id: coinFlipIdCounter++ }))];
+    if (!coinFlip) { coinShownAt = Date.now(); processCoinQueue(); }
+  }
+  /** ⭐v6.784 點一下：剩下的都不播，直接看結果 */
+  function skipCoinFlips() {
+    if (Date.now() - coinShownAt < 300) return;
+    if (coinTimer !== null) clearTimeout(coinTimer);
+    coinFlipQueue = [];
+    processCoinQueue();
   }
 
   // 監聽 log 新訊息，自動觸發硬幣動畫
@@ -3588,6 +3606,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
     if (animObserve(game).baseline) { lastLogProcessed = _maxTs; return; }
     const fresh = logs.filter((e: any) => (e.timestamp ?? 0) > lastLogProcessed);
     lastLogProcessed = _maxTs;
+    const batch: Parameters<typeof enqueueCoinFlips>[0] = [];
     for (const entry of fresh) {
       const msg = entry.message;
       // >>> v6364-setup-coin
@@ -3600,9 +3619,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
       //   ⇒ v6.364 移除，不「修好」它（引擎的 setup log 根本沒寫出正反面）。
       // <<< v6364-setup-coin
       for (const event of parseCoinFlipAnimationEvents(msg)) {
-        enqueueCoinFlip(event.result, event.label, coinLogHoldKeyFor(logs, entry));
+        batch.push({ result: event.result, label: event.label, source: coinFlipSource(msg), hold: coinLogHoldKeyFor(logs, entry) });
       }
     }
+    untrack(() => enqueueCoinFlips(batch));
   });
 
   // ⭐v6.716「一張都不選」那顆鈕的文字：按鈕與選擇視窗上方的提示共用這一份（審查 P3）
@@ -16869,19 +16889,20 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
   <!-- Coin Flip Overlay -->
   {#if coinFlip}
-    <div class="coin-overlay" in:fade={{ duration: 200 }} out:fade={{ duration: 250 }}>
+    <button type="button" class="coin-overlay" aria-label="略過擲硬幣動畫" onclick={skipCoinFlips} in:fade={{ duration: 200 }} out:fade={{ duration: 250 }}>
       <div class="coin-stage">
         {#key coinFlip.id}
           <!-- key = 每次擲幣唯一 id，確保連續同結果（例如連 3 正面）也會重建 DOM、重播 CSS 動畫與文字 -->
-          <div class="coin coin-{coinFlip.result}">
+          <div class="coin coin-{coinFlip.result}" style={coinFlip.ms < 300 ? 'animation:none' : `animation-duration:${Math.round(coinFlip.ms * 0.75)}ms`}>
             <div class="coin-face coin-heads">🪙</div>
             <div class="coin-face coin-tails">⚫</div>
           </div>
-          <!-- delay 600ms：讓文字在硬幣翻面後立即出現，並在 1400ms 換下一次前保持可見 -->
-          <div class="coin-label" in:fly={{ y: 20, duration: 300, delay: 600 }}>{coinFlip.label}</div>
+          <!-- 翻面約占 3/4，文字在快翻好時出現；連擲時改成一直看得到的累計 -->
+          {#if !coinFlip.tally}<div class="coin-label" in:fly={{ y: 20, duration: 200, delay: coinFlip.ms * 0.5 }}>{coinFlip.label}</div>{/if}
         {/key}
+        {#if coinFlip.tally}<div class="coin-label">{coinFlip.source ? coinFlip.source + '　' : ''}{coinTally || '擲硬幣…'}</div>{/if}
       </div>
-    </div>
+    </button>
   {/if}
 
   <!-- Floating Drag Preview -->
@@ -21083,12 +21104,14 @@ function _setupSelfPending(g: any, seat: number): string | null {
   .drag-hint{ margin-top:.3rem; text-align:center; font-size:.68rem; color:#ffeaa6; background:rgba(0,0,0,.75); padding:.15rem .4rem; border-radius:3px; white-space:nowrap; }
 
   /* ── 硬幣動畫（Session 28） ── */
-  .coin-overlay{ position:fixed; inset:0; z-index:9000; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 50% 50%, rgba(0,0,0,.55), rgba(0,0,0,.88)); backdrop-filter:blur(3px); pointer-events:none; }
+  .coin-overlay{ position:fixed; inset:0; z-index:9000; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 50% 50%, rgba(0,0,0,.55), rgba(0,0,0,.88)); backdrop-filter:blur(3px); border:0; padding:0; margin:0; font:inherit; cursor:pointer; }
   .coin-stage{ display:flex; flex-direction:column; align-items:center; gap:1.2rem; }
   .coin{ width:120px; height:120px; position:relative; transform-style:preserve-3d; animation:coin-flip 1.5s cubic-bezier(.35,.2,.25,1) forwards; }
   .coin-face{ position:absolute; inset:0; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:5rem; backface-visibility:hidden; background:linear-gradient(135deg,#ffd44a,#b58a20); box-shadow:0 0 30px rgba(255,212,74,.6), inset 0 0 20px rgba(0,0,0,.3); border:3px solid #8a6a10; }
   .coin-heads{ transform:rotateY(0deg); }
   .coin-tails{ transform:rotateY(180deg); background:linear-gradient(135deg,#555,#222); color:#eee; box-shadow:0 0 30px rgba(136,136,136,.4), inset 0 0 20px rgba(0,0,0,.5); border-color:#333; }
+  /* ⭐v6.784 外層跟開局那顆共用 .coin（有 filter）、又跟正反面共用 .coin-heads／.coin-tails（有底色）⇒ 立體被壓平，反面也畫成正面、還露出灰色方塊 */
+  .coin-stage > .coin{ filter:none; background:none; border:0; box-shadow:none; }
   .coin.coin-heads{ animation-name:coin-flip-heads; }
   .coin.coin-tails{ animation-name:coin-flip-tails; }
   @keyframes coin-flip-heads{

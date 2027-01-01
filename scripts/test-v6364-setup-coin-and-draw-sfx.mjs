@@ -156,7 +156,7 @@ function coinEnqueueRegion(src) {
 }
 const REGION = coinEnqueueRegion(GAME);
 chk('A5a 哨兵：區間抓得到且形狀合理（>1200 字元、含 enqueueCoinFlip、含 parser 呼叫、含 $effect）',
-  REGION.length > 1200 && REGION.includes('function enqueueCoinFlip(')
+  REGION.length > 1200 && REGION.includes('function enqueueCoinFlips(')   /* ⭐v6.784（Rule 40）整批排隊，意圖不變 */
   && REGION.includes('parseCoinFlipAnimationEvents(msg)') && REGION.includes('$effect(()'),
   String(REGION.length));
 /** 亂數掃描器：先用站上中央 helper 剝註解（等長留白），再數 `Math.random`。 */
@@ -167,12 +167,13 @@ chk('A5c 掃描器自驗①：把亂數塞回**程式碼**（不是註解）⇒ 
   randCount(REGION.replace('      const msg = entry.message;',
     "      const msg = entry.message;\n      if (Math.random() < 0.5) continue;")) === randCount(REGION) + 1);
 chk('A5d 掃描器自驗②：剝註解沒有把程式碼吃掉（區間剝完仍看得到 enqueueCoinFlip 呼叫）',
-  stripCommentsBlank(REGION).includes('enqueueCoinFlip(event.result, event.label'));   // v6.716（Rule 40）：多了第三個引數（擲幣那一行的 hold key），前兩個引數不變
+  stripCommentsBlank(REGION).includes('batch.push({ result: event.result, label: event.label'));   // ⭐v6.784 先收成一批再排隊
+//   // v6.716（Rule 40）：多了第三個引數（擲幣那一行的 hold key），前兩個引數不變
 // ⭐ 全站網：每一個 enqueueCoinFlip( 呼叫的引數裡都不得有亂數
 const callArgs = [];
 {
   const s = stripCommentsBlank(GAME);
-  for (const m of s.matchAll(/enqueueCoinFlip\(/g)) {
+  for (const m of s.matchAll(/enqueueCoinFlips\(|\bbatch\.push\((?=\{ result)/g)) {
     let d = 0, i = m.index + m[0].length - 1;
     for (; i < s.length; i++) {
       if (s[i] === '(') d++;
@@ -181,7 +182,7 @@ const callArgs = [];
     callArgs.push(s.slice(m.index, i + 1));
   }
 }
-chk(`A5e 哨兵：全站抓到 ${callArgs.length} 個 enqueueCoinFlip( 呼叫點（0 個就是空真）`, callArgs.length >= 1, String(callArgs.length));
+chk(`A5e 哨兵：全站抓到 ${callArgs.length} 個 enqueueCoinFlip( 呼叫點（0 個就是空真）`, callArgs.length >= 3 && callArgs.some((c) => c.startsWith('batch.push(')), String(callArgs.length));
 chk('A5f ⭐⭐ 每一個 enqueueCoinFlip 呼叫的引數都不含亂數（不准再 enqueue 捏造的正反面）',
   callArgs.every((c) => !/Math\s*\.\s*random/.test(c)), JSON.stringify(callArgs.filter((c) => /Math\s*\.\s*random/.test(c))));
 chk('A5g 呼叫點掃描器自驗：人工加一個帶亂數的呼叫 ⇒ 必須被抓到',
@@ -212,7 +213,14 @@ function overlayRegion(src) {
   if (a < 0 || b <= a) throw new Error('抓不到開局擲幣 overlay 的 $effect 區間');
   // ⭐v6.580（Rule 40）：本版在 overlay 裡加了一段「只有我自己正在開局才播」（v6580-anim-live-coin 哨兵）——
   //   驅動來源仍是 game.id（本支要守的意圖不變），所以一起剝掉再比 pin；行為由 test-v6580 守。
-  return stripSentinelBlocks(stripSentinelBlocks(src.slice(a, b), 'v6580-anim-live-coin'), 'v6364-setup-coin');
+  // ⭐v6.784（Rule 40）：站長 2027-01-01 同意開局擲幣縮短成 2.5 秒 ⇒ 只把秒數與說明換回去再比 pin（驅動來源仍是 game.id），每處恰好一次。
+  let seg = stripSentinelBlocks(stripSentinelBlocks(src.slice(a, b), 'v6580-anim-live-coin'), 'v6364-setup-coin');
+  for (const [now, old] of [
+    ['播放 1.2 秒硬幣旋轉 + 1.3 秒結果揭曉（⭐v6.784 原本 3.8 秒）；有重抽懲罰要看時多留 0.8 秒', '播放 2 秒硬幣旋轉 + 1.5 秒結果揭曉'],
+    ["coinFlipStage = 'revealing'; }, 1200));", "coinFlipStage = 'revealing'; }, 2000));"],
+    ["coinFlipStage = 'done'; }, (game.mulliganCounts ?? []).some((n) => n > 0) ? 3300 : 2500));", "coinFlipStage = 'done'; }, 3800));"],
+  ]) { if (seg.split(now).length !== 2) throw new Error('v6.784 秒數還原對不上：' + now); seg = seg.replace(now, () => old); }
+  return seg;
 }
 // ⭐ 這個 sha256 是 v6.364 當下「由 game.id 驅動」的那一段 $effect 的逐位元指紋。
 //   任何人改動這一段（包含改成由 log 驅動、或把 game.id 換掉）都會翻紅。

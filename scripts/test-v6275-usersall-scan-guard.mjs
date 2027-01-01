@@ -283,6 +283,8 @@ await T('A5 client 端（src/）讀取檔案集合＝v6.273 已列管清單（�
     //   而且有 localStorage 10 分鐘 TTL 快取 ⇒ 讀取量級是「每人每 10 分鐘 ≤1 次」。
     //   ⚠ 這是**列管**不是豁免：它仍然算在下面的讀取上限斷言裡。
     'src/lib/cards/policy-loader.ts',
+    // ⭐ v6.784 後台動畫檢查：只有站長打開那一頁才讀 config/fxReview 一份（按「重新讀取」再一次），玩家端不讀。
+    'src/routes/admin/[page=animations]/+page.svelte',
   ];
   assert.ok(hits.length >= 7, 'client 端只掃到 ' + hits.length + ' 檔（下限斷言）：' + hits.join(','));
   const extra = hits.filter((h) => !KNOWN.includes(h));

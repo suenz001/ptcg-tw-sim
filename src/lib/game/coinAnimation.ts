@@ -20,6 +20,31 @@ export function parseCoinFlipAnimationEvents(msg: string): CoinFlipAnimationEven
   return [];
 }
 
+// >>> v6784-coin-pace
+// ⭐v6.784（站長 2027-01-01：連擲到正面的招式，結算早就好了動畫還沒播完）：一批擲幣的播放節奏，唯一一份。
+//   只擲 1 枚 0.9 秒；連擲時第一枚 0.9 秒、最後一枚 0.6 秒，中間平均分、越多枚越快，整批最多 3 秒。
+export const COIN_FIRST_MS = 900, COIN_LAST_MS = 600, COIN_MID_MS = 450, COIN_BATCH_MAX_MS = 3000;
+export function coinFlipDurations(n: number): number[] {
+  if (!(n >= 1)) return [];
+  if (n === 1) return [COIN_FIRST_MS];
+  const mid = n === 2 ? 0 : Math.min(COIN_MID_MS, Math.floor((COIN_BATCH_MAX_MS - COIN_FIRST_MS - COIN_LAST_MS) / (n - 2)));
+  return [COIN_FIRST_MS, ...Array<number>(n - 2).fill(mid), COIN_LAST_MS];
+}
+/** 這一枚是誰的擲幣：紀錄「機關槍合擊：第 3 次擲硬幣 — 正面」取冒號前的名稱。 */
+export function coinFlipSource(msg: string): string { const i = msg.indexOf('：'); return i > 0 ? msg.slice(0, i).trim() : ''; }
+/** 一批擲幣排成播放清單：每一枚播多久、播到這一枚時累計幾正幾反。時間照整批算；累計只算同一個來源（混亂判定跟招式的擲幣不可以加在一起），來源只有一枚就不顯示累計。 */
+export function coinFlipBatch<T extends { result: 'heads' | 'tails'; source: string }>(flips: readonly T[]): Array<T & { ms: number; tally: string; first: boolean }> {
+  const ms = coinFlipDurations(flips.length); let h = 0, n = 0;
+  return flips.map((f, i) => {
+    if (i === 0 || flips[i - 1].source !== f.source) { h = 0; n = 0; }
+    const first = n === 0;
+    n++; if (f.result === 'heads') h++;
+    const many = n > 1 || flips[i + 1]?.source === f.source;
+    return { ...f, ms: ms[i], first, tally: many ? `正面 ×${h}　反面 ×${n - h}` : '' };
+  });
+}
+// <<< v6784-coin-pace
+
 // >>> v6716-coin-log-hold
 // ⭐v6.716 擲硬幣的結果不先出現在對戰紀錄（站長回報：引擎在動畫前就擲完，「— 正面」那一行比動畫先出現）。
 //   哪一行要先藏起來，用「時間戳＋訊息＋同時間同訊息的第幾行」認（同一動作裡連擲多次時，時間戳與訊息可能完全相同）；
