@@ -339,7 +339,11 @@ import { ATTACK_LIST_INLINE_MAX } from '$lib/ui-limits';   // ⭐v6.389 招式�
   import EndTurnConfirmation from './EndTurnConfirmation.svelte';
   // ⭐v6.715 原生 alert／confirm 全部換成頁內視窗（站長 2026-12-11 裁定）；佇列與判準唯一一份在 battle-dialog.ts
   import BattleDialog from './BattleDialog.svelte';
-  import { uiAlert, uiConfirm, clearBattleDialogs } from '$lib/game/battle-dialog';
+  import MoveFx from '$lib/battle-fx/MoveFx.svelte';   // ⭐v6.786 招式動畫（先只有 AI 對戰）
+  import MoveFxSetting from '$lib/battle-fx/MoveFxSetting.svelte';
+  import { approvedFx, fxSheet, loadApprovedFx, moveFxEnabled, planMoveFx, preloadFx, type MoveFxPlan } from '$lib/battle-fx/play';
+  import type { GameAction } from '$lib/game/types';
+  import { uiAlert, uiConfirm, clearBattleDialogs, battleDialogPeek } from '$lib/game/battle-dialog';
   // ⭐v6.715（審查 P3）：按了確定、但重新檢查時局面已經變了 ⇒ 告訴玩家「沒有送出」，不要什麼都沒發生
   const notifyStaleConfirm = () => void uiAlert('沒有送出：視窗開著的時候局面已經變了（例如對方先提出了提議、這一局已經結束，或換了房間）。');
   import { hasTakenTurnAction } from '$lib/game/turn-activity';
@@ -3036,6 +3040,9 @@ function _setupSelfPending(g: any, seat: number): string | null {
     duration: number;
     isMine: boolean;  // v5.137：對手取獎賞顯示卡背，我方取獎賞顯示正面
   };
+  // ⭐v6.786 動畫編號一律用流水號：原本的「Date.now() + Math.random()」在這個大小只剩約 1/4096 的精度，
+  //   開局一次發 14 張時約 2% 撞號 ⇒ 畫面直接出現「對戰畫面發生錯誤」（each_key_duplicate）。
+  let animIdSeq = 0;
   let prizePickAnims = $state<PrizePickAnim[]>([]);
   let prizePickIids = $state<Set<string>>(new Set());  // 防 draw-fly 雙觸發
   const prizePickTimers: ReturnType<typeof setTimeout>[] = [];
@@ -3098,7 +3105,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         const effDur = multi > 1 ? 1400 : PRIZE_PICK_DUR;  // 多張時 1.6s→1.4s（略快但看得清）
         const stagger = multi > 1 ? 600 : 0;  // 每張間隔 600ms（第一張主體跑完再啟第二張）
         capturedPicks.forEach((p, i) => {
-          const id = Date.now() + Math.random() + i * 0.001;
+          const id = ++animIdSeq;
           const startDelay = i * stagger;
           // 等 startDelay 後 push 動畫
           const startTimer = setTimeout(() => {
@@ -3292,7 +3299,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
             const el = document.querySelector(`[data-drop-iid="${iid}"]`) as HTMLElement | null;
             if (!el) return;
             const rect = el.getBoundingClientRect();
-            const popId = Date.now() + Math.random();
+            const popId = ++animIdSeq;
             damagePops = [...damagePops, {
               id: popId, amount: Math.abs(diff),
               heal: diff < 0,
@@ -3494,7 +3501,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
           }
         }
         capturedNew.forEach((iid, i) => {
-          const id = Date.now() + Math.random() + i * 0.001;
+          const id = ++animIdSeq;
           const anim: DrawAnim = {
             id, playerIdx: pIdx, iid,
             startX, startY, endX, endY,
@@ -4067,6 +4074,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   let _aiPrevSig = '';
   let _aiStuck = 0;
   function tickAI() {
+    if (moveFxHold) return;   // ⭐v6.786 招式動畫播完、盤面更新後會再排程
     if (!game || !poolReady || aiPlayerIndex === null) return;
     // v5.351：鐵 gate — 線上對局(有 roomCode)永不跑 AI 驅動。aiPlayerIndex 線上預設 1(給 UI)，
     //   若 mode 尚未設成 'online' 的空窗，舊 mode gate 會失效讓 AI 迴圈空轉(setTimeout 無限重排
@@ -9621,11 +9629,59 @@ function _setupSelfPending(g: any, seat: number): string | null {
   }
   // <<< v6705-empty-turn-confirmation
 
+  // >>> v6786-move-fx
+  // ⭐v6.786 招式動畫（Rule 109）：新盤面在出招當下就算好，動畫播完（或略過、切走分頁、圖沒載好）才放上畫面。先只有 AI 對戰。
+  let moveFx = $state<ReturnType<typeof MoveFx> | null>(null);
+  let moveFxOn = $state(moveFxEnabled()), moveFxReady = $state(0);
+  let moveFxHold = false;   // 播放中：不收任何動作、AI 也不往下走
+  const moveFxHere = $derived(moveFxOn && mode === 'local' && aiPlayerIndex !== null && !isTReplay && !!game);
+  $effect(() => { if (moveFxHere) void loadApprovedFx().then((m) => { moveFxReady = m.size; }); });
+  $effect(() => {   // 寶可夢上場就先載牠的圖
+    if (!moveFxHere || !moveFxReady || !game) return;
+    for (const p of game.players) for (const c of [p.active, ...p.bench]) { const it = c && approvedFx().get(pool.get(c.cardId)?.name ?? ''); if (it) preloadFx(it); }
+  });
+  $effect(() => { void game; if (moveFxHold) moveFx?.finish(); });   // 播到一半換局、返回、悔棋 ⇒ 立刻停
+  /** 玩家開著設定、卡片放大或確認視窗 ⇒ 不蓋上去 */
+  const moveFxCovered = () => showSettingsModal || !!zoomCard || !!lightboxUrl || !!battleDialogPeek();
+  /** 這一手要播的動畫；null＝照舊立刻結算（同步判斷，其他模式的出招流程完全不變） */
+  function moveFxPlanFor(prev: GameState, next: GameState, action: GameAction) {
+    if (!moveFxHere || !moveFx || action.type !== 'ATTACK' || moveFxCovered()) return null;
+    const a = prev.players[prev.activePlayerIndex].active;
+    try {
+      const plan = planMoveFx(prev, next, action, pool, approvedFx(), a ? getEffectiveAttacks(prev, a, pool)[action.attackIndex]?.atk.name ?? '' : '');
+      return plan && !document.hidden && fxSheet(plan.attacker.item, 'attack') ? plan : null;   // 圖還沒載好 ⇒ 照舊立刻結算
+    } catch { return null; }
+  }
+  /** 這一手擲的硬幣先播（不然動畫會先爆結果）；前一手的硬幣、出牌展示也等它播完。最多等 7 秒；回傳 false＝不播招式、直接結算 */
+  async function moveFxCoins(prev: GameState, next: GameState): Promise<boolean> {
+    const batch: Parameters<typeof enqueueCoinFlips>[0] = [];
+    for (const e of next.log) if ((e.timestamp ?? 0) > lastLogProcessed) for (const c of parseCoinFlipAnimationEvents(e.message)) batch.push({ result: c.result, label: c.label, source: coinFlipSource(e.message), hold: coinLogHoldKeyFor(next.log, e) });
+    lastLogProcessed = Math.max(lastLogProcessed, ...next.log.slice(-400).map((e) => e.timestamp ?? 0));   // 結算後不再播一次
+    enqueueCoinFlips(batch);
+    const busy = () => !!coinFlip || coinFlipQueue.length > 0 || !!cardRevealCur || cardRevealQueue.length > 0;
+    for (const end = Date.now() + 7000; busy() && game === prev && Date.now() < end && !document.hidden && !moveFxGone;) await new Promise((r) => setTimeout(r, 50));
+    return !busy() && game === prev && !moveFxGone && !moveFxCovered();
+  }
+  let moveFxGone = false; onDestroy(() => { moveFxGone = true; });
+  /** ok＝false：播放期間盤面已經被換掉，這一手作廢。hit＝打中的音效已經播過 */
+  async function playMoveFx(plan: MoveFxPlan, prev: GameState, next: GameState, action: GameAction): Promise<{ ok: boolean; hit: boolean }> {
+    moveFxHold = true; turnBanner = null;
+    let hit = false;
+    try { if (await moveFxCoins(prev, next)) hit = await moveFx!.run(plan, () => playSfxEvents(computeSfxEvents(prev, next, action as never, pool, { mode: 'local', myPlayerIndex, aiPlayerIndex }).filter((e) => e.name.startsWith('attack')))); }
+    catch (e) { console.warn('[move-fx]', e); }
+    finally { moveFxHold = false; }
+    const ok = game === prev && !moveFxGone;
+    if (!ok && !moveFxGone && game && aiPlayerIndex !== null) scheduleAI();   // 播放期間 AI 的那一拍被跳過，補排一次
+    return { ok, hit };
+  }
+  // <<< v6786-move-fx
+
   async function dispatch(
     action: ReturnType<typeof GameActions[keyof typeof GameActions]>,
     opts: { fromAI?: boolean } = {}
   ) {
     if (!game || !poolReady) return;
+    if (moveFxHold) return;   // ⭐v6.786
     if (rankedSurrenderId === game.id) return;
     // v2.276 Phase 3：觀戰者所有 action 都被擋（read-only）
     // ⭐v6.197 改問中央述詞 canAct（fail-closed：認不出座位一律當觀戰者）
@@ -9681,6 +9737,10 @@ function _setupSelfPending(g: any, seat: number): string | null {
         isFirstTurn: game.isFirstTurn,
       });
     }
+    // ⭐v6.786 有動畫才等；沒有就照舊同步往下走
+    let _fxHit = false;
+    const _fxPlan = newState !== prevState ? moveFxPlanFor(prevState, newState, action as GameAction) : null;
+    if (_fxPlan) { const r = await playMoveFx(_fxPlan, prevState, newState, action as GameAction); if (!r.ok) return; _fxHit = r.hit; }
     // v4.74 + v4.75 練習模式：在「人類玩家主要 action」前 snapshot 1 步
     //   - opts.fromAI=true 跳過（AI 自己的 action 不存 snapshot）
     //   - END_TURN 清空（不能跨手悔棋）
@@ -9725,7 +9785,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 
     // v2.118 音效：action-based（state-diff 類在 $effect 觸發）
     if (newState !== prevState) {
-      dispatchSfxForAction(action, prevState, newState);
+      dispatchSfxForAction(action, prevState, newState, _fxHit);
     }
 
     // v3.34 Fix #1：action 被 engine 拒絕（state 完全沒變）→ 不需 push，
@@ -9794,6 +9854,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
   function initiateAttack(attackIndex: number) {
     if (!game || !activePlayer?.active) return;
     if (!canAct) return;   // ⭐v6.197 觀戰／認不出座位：連本地的 copy-attack 選單都不開
+    if (moveFxHold) return;   // ⭐v6.786 播放中用鍵盤按到底下的招式鈕也不算
     // >>> v6640-turn-start-guard
     // ⭐v6.640 剛輪到自己、「你的回合」橫幅還在的那 1 秒內，點招式按鈕不算數，只把橫幅關掉（橫幅不攔點擊，想點掉它的那一下會穿透到招式鈕）。
     //   已經宣告過的招式（出招前擲幣通過、等選擇）不擋，重新開選擇視窗照常。
@@ -13527,10 +13588,11 @@ function _setupSelfPending(g: any, seat: number): string | null {
     action: ReturnType<typeof GameActions[keyof typeof GameActions]>,
     prev: GameState,
     next: GameState,
+    attackPlayed = false,   // ⭐v6.786 招式動畫打中時已經播過攻擊音
   ): void {
     try {
       playSfxEvents(computeSfxEvents(prev, next, action as unknown as ({ type: string } & Record<string, unknown>),
-        pool, { mode, myPlayerIndex, aiPlayerIndex }));
+        pool, { mode, myPlayerIndex, aiPlayerIndex }).filter((e) => !attackPlayed || !e.name.startsWith('attack')));
     } catch { /* 音效不影響遊戲 */ }
   }
 
@@ -13592,6 +13654,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
 <PresetCatalog onupdate={(items) => { PRESET_DECKS = items; }} />
 <!-- ⭐v6.715 頁內確認／提示視窗（取代原生 alert／confirm）：放在最外層 ⇒ 大廳、錦標賽大廳、牌桌都用同一個 -->
 <BattleDialog />
+<MoveFx bind:this={moveFx} mySeat={myIdx} imageOf={(id) => pool.get(id)?.imageUrl ?? ''} />
 
 {#if isTournament && !isTournSpectator && game?.phase === "playing" && tPlayerClock && tPlayerClock.gameStart === game.gameStartTime && (mySeatIdx === 0 || mySeatIdx === 1)}
   <PlayerClockNotice clock={tPlayerClock} seat={mySeatIdx} now={tNow} />
@@ -18311,6 +18374,7 @@ function _setupSelfPending(g: any, seat: number): string | null {
         </details>
         {/if}
         {#if game}<button type="button" class="toggle-btn" style="width:100%" aria-live="polite" onclick={copyBattleLog}>{logCopied || '📋 複製對戰紀錄'}</button>{/if}
+        {#if mode === 'local' && aiPlayerIndex !== null}<MoveFxSetting onchange={(on) => { moveFxOn = on; }} />{/if}
         <KbdShortcutsSetting />
       </div>
     </div>

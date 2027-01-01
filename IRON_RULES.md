@@ -3014,4 +3014,7 @@ runner 原本用 `out.match(/ENV-SKIP/g)` 整篇 grep ⇒ 把兩種東西一起�
 - 版權：站長說已與官方確認可用（含 AI 重製）；首頁要保留權利人標註。
 - 素材不放主倉庫與主機，在 `suenz001/ptcg-tw-sim-fx`。目錄判讀唯一一份 `src/lib/battle-fx/manifest.ts`：幀數、動作種類由資料決定，內容一律當不可信。
 - 小秘書常畫錯角色 ⇒ 站長在 `/admin-animations` 逐隻看過，按「通過」才可以播；檢查結果綁 `rev`，重新上傳就回到待看。存 Firestore `config/fxReview`，玩家端不讀它。
+- v6.786 起 AI 對戰會播：判準唯一一份 `src/lib/battle-fx/play.ts`（有沒有使出招式、播哪一隻、上限 3 秒），畫面是 `MoveFx.svelte`。玩家端只讀素材倉庫的 `approved.json`（每小時由該倉庫的排程從 `config/fxReview` 產生，rev 與圖片指紋都要相同）。沒有動畫時 `dispatch` 必須維持同步，不可以多 await。
+- 素材常見錯誤先用該倉庫的 `tools/pack.py`（切平、兩隻併一格）與 `tools/fix.py`（受擊縮放、殘留底色）擋掉；造型一定要對照官方卡圖，不可以只看切圖。
+- 畫面上 keyed each 的編號用流水號，不可以用 `Date.now() + Math.random()`：精度只剩約 1/4096，會撞號讓整個對戰畫面壞掉。
 - 擲硬幣節奏唯一一份 `coinFlipDurations`：單枚 0.9 秒、連擲整批最多 3 秒、點一下略過；開局 2.5 秒。

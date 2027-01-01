@@ -257,6 +257,7 @@ const FILES = [
   'src/lib/deck-posts/PostCoverPicker.svelte',
   'src/lib/components/SetSourceCard.svelte',   // ⭐v6.617 出自於卡包的封面（有的是官網卡圖）
   'src/routes/[page=animations]/+page.svelte',   // ⭐v6.784 後台動畫檢查
+  'src/lib/battle-fx/MoveFx.svelte',   // ⭐v6.786 招式動畫（對手沒有素材時用卡圖）
   'src/lib/battle-entry/DeckThumb.svelte',   // ⭐v6.778 牌組縮圖（use:retryImg）
   'src/lib/profile/AvatarCircle.svelte',   // ⭐v6.653 玩家圓圈頭像（use:retryImg）
   'src/lib/profile/PlayerProfileEditor.svelte',   // ⭐v6.653 頭像裁切編輯器＆選卡縮圖（use:retryImg）
