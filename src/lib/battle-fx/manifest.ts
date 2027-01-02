@@ -105,6 +105,14 @@ export function readFxReviews(raw: unknown): Record<string, FxReview> {
 export function fxStatus(it: Pick<FxItem, 'key' | 'rev' | 'sig'>, reviews: Record<string, FxReview>): 'new' | FxVerdict {
   const r = reviews[it.key]; return r && r.rev === it.rev && r.sig === it.sig ? r.v : 'new';
 }
+/** ⭐v6.790 維護 AI 審過的清單（素材倉庫 reviewed.json）：{ v:1, ok:{ 代號:'rev-指紋' } }，特效代號前面有 fx_。圖一換就對不上，要重新審。 */
+export function readFxChecked(raw: unknown): Record<string, string> {
+  const d = raw as { v?: unknown; ok?: unknown } | null, ok = d?.v === 1 && d.ok && typeof d.ok === 'object' ? (d.ok as Record<string, unknown>) : {};
+  return Object.fromEntries(Object.entries(ok).filter((e): e is [string, string] => typeof e[1] === 'string'));
+}
+/** 可以「一次通過」的：還沒看過、資料沒錯、維護 AI 審的就是這一版（站長按過要重畫的不算） */
+export const fxBulkPass = <T extends Pick<FxItem, 'key' | 'rev' | 'sig' | 'errors'>>(all: readonly T[], reviews: Record<string, FxReview>, checked: Record<string, string>): T[] =>
+  all.filter((it) => !it.errors.length && !!it.sig && Object.hasOwn(checked, it.key) && checked[it.key] === `${it.rev}-${it.sig}` && fxStatus(it, reviews) === 'new');
 /** 複製給小秘書的重畫清單 */
 export function fxRedoText(items: readonly Pick<FxItem, 'key' | 'name' | 'rev' | 'sig' | 'errors'>[], reviews: Record<string, FxReview>): string {
   const rows = items.filter((it) => fxStatus(it, reviews) === 'redo' || it.errors.length).map((it) => {
